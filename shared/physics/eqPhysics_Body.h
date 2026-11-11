@@ -57,13 +57,8 @@ inline maQuat AngularVelocityToSpin( const maQuat& orientation, const maVec3& an
 class CEqRigidBody : public CEqCollisionObject
 {
 	friend class CEqPhysicsWorld;
+	friend struct eqPhysSolverBody;
 public:
-
-	/// Computes friction velocity to apply
-	static maVec3		ComputeFrictionVelocity( const maVec3& collNormal, const maVec3& collVelocity, float normalImpulse, float denominator, float staticFriction, float dynamicFriction);
-
-	/// Simply applies impulse response to single body
-	static float		ApplyImpulseResponseTo(eqContactPair& pair, float error_correction_factor);
 
 	static void			CopyValues(CEqRigidBody* dest, const CEqRigidBody* src);
 
@@ -124,6 +119,7 @@ public:
 	const maMat3&	GetWorldInvInertiaTensor() const;											///< returns world transformed inverse inertia tensor
 
 	bool				TryWake( bool velocityCheck = true );										///< tries to wake the body up
+	bool				HasWakeVelocity() const;													///< returns true if body moves fast enough to wake others
 	void				Wake();																		///< unfreezes the body even if it was forced to freeze
 	void				Freeze( bool allowForcePreservation = false );										///< force freezes body and external powers will not wake it up
 	bool				IsFrozen() const;															///< indicates that body has been frozen (forced or timed out)
@@ -136,6 +132,10 @@ public:
 
 	void				Integrate( float time );													///< integrates velocities on body and stores position
 	void				Update( float time );														///< updates body position
+
+	void				IntegrateVelocity( float time );											///< applies gravity, forces and damping to velocities
+	void				IntegratePosition( float time );											///< moves the body with its velocities
+	void				ClearForces();																///< clears accumulated force and torque
 	
 	// constraints
 	void				AddConstraint( IEqPhysicsConstraint* constraint );
@@ -151,8 +151,9 @@ protected:
 	void				ComputeInertia(float scale);
 	void				UpdateInertiaTensor();		///< updates inertia tensor
 	void				AccumulateForces(float time);	///< accumulates forces
+	bool				UpdateSleepTime(float time);	///< returns true when body was slow enough for the freeze time
 
-	FixedArray<eqContactPair, 32>	m_contactPairs; // contact pair list in single frame
+	Array<eqContactPair>			m_contactPairs{ PP_SL }; // contact pair list in single frame
 	Array<IEqPhysicsConstraint*>	m_constraints{ PP_SL };
 
 	maMat3			m_invInertiaTensor{ identity3 };
@@ -187,4 +188,8 @@ protected:
 	float				m_frameTimeAccumulator{ 0.0f };
 	float				m_lastFrameTime{ 0.0f };
 	bool				m_minFrameTimeIgnoreMotion{ false };
+
+	int					m_solverIdx{ -1 };		///< index in the world solver during the step, -1 when not simulated
+	int					m_islandIdx{ -1 };		///< union-find parent during the step
+	int					m_detectPass{ -1 };		///< collision detection pass of the step, -1 when not detected
 };

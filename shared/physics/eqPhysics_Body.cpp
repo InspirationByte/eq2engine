@@ -19,7 +19,6 @@
 
 //-----------------------------------------------------------------------------------------
 
-DECLARE_CVAR(ph_showCollisionResponses, "0", nullptr, CV_CHEAT);
 DECLARE_CVAR(ph_debugRigidBody, "0", nullptr, CV_CHEAT);
 
 const float BODY_DAMPING_TIMESCALE = 1.0f;
@@ -144,6 +143,12 @@ bool CEqRigidBody::TryWake( bool velocityCheck )
 	m_flags &= ~BODY_FROZEN;
 	m_freezeTime = BODY_FREEZE_TIME;
 	return true;
+}
+
+bool CEqRigidBody::HasWakeVelocity() const
+{
+	return maLengthSqr(m_linearVelocity) >= BODY_MIN_VELOCITY_WAKE ||
+		maLengthSqr(m_angularVelocity) >= BODY_MIN_VELOCITY_WAKE_ANG;
 }
 
 void CEqRigidBody::Wake()
@@ -291,25 +296,36 @@ void CEqRigidBody::Update(float time)
 
 void CEqRigidBody::AccumulateForces(float time)
 {
+	if (!(m_flags & BODY_NO_AUTO_FREEZE))
+	{
+		if (UpdateSleepTime(time))
+			m_flags |= BODY_FROZEN;
+	}
+
+	IntegrateVelocity(time);
+	IntegratePosition(time);
+	ClearForces();
+}
+
+bool CEqRigidBody::UpdateSleepTime(float time)
+{
+	if (maLengthSqr(m_linearVelocity) < BODY_MIN_VELOCITY &&
+		maLengthSqr(m_angularVelocity) < BODY_MIN_VELOCITY_ANG)
+	{
+		m_freezeTime -= time;
+	}
+	else
+	{
+		m_freezeTime = BODY_FREEZE_TIME;
+	}
+
+	return m_freezeTime < 0.0f;
+}
+
+void CEqRigidBody::IntegrateVelocity(float time)
+{
 	maVec3 linearVelocity = m_linearVelocity;
 	maVec3 angularVelocity = m_angularVelocity;
-	maQuat orientation = m_orientation;
-
-	const int flags = m_flags;
-
-	if (!(flags & BODY_NO_AUTO_FREEZE))
-	{
-		if (maLengthSqr(linearVelocity) < BODY_MIN_VELOCITY &&
-			maLengthSqr(angularVelocity) < BODY_MIN_VELOCITY_ANG)
-		{
-			m_freezeTime -= time;
-
-			if (m_freezeTime < 0.0f)
-				m_flags |= BODY_FROZEN;
-		}
-		else
-			m_freezeTime = BODY_FREEZE_TIME;
-	}
 
 	// gravity to momentum
 	linearVelocity += maVec3(0, -m_gravity, 0) * time;
@@ -331,7 +347,7 @@ void CEqRigidBody::AccumulateForces(float time)
 	if( maLengthSqr(angularVelocity) < BODY_MIN_ANGULAR_VELOCITY )
 		angularVelocity = vec3_zero;
 
-	if(!(flags & BODY_DISABLE_DAMPING))
+	if(!(m_flags & BODY_DISABLE_DAMPING))
 	{
 		// apply damping to angular velocity
 		const float scale = 1.0f - (BODY_ANGULAR_VELOCITY_DAMPING * time * BODY_DAMPING_TIMESCALE);
@@ -344,29 +360,36 @@ void CEqRigidBody::AccumulateForces(float time)
 
 	ASSERT(maIsValid(angularVelocity));
 
+	m_linearVelocity = linearVelocity;
+	m_angularVelocity = angularVelocity;
+}
+
+void CEqRigidBody::IntegratePosition(float time)
+{
+	maQuat orientation = m_orientation;
+
 	// convert angular velocity to spinning
 	// and accumulate
-	const maQuat angVelSpinning = AngularVelocityToSpin(orientation, angularVelocity * m_angularFactor);
+	const maQuat angVelSpinning = AngularVelocityToSpin(orientation, m_angularVelocity * m_angularFactor);
 	ASSERT(angVelSpinning.isValid());
 
+	// exact normalization, contact anchors are transformed with the orientation every substep
 	orientation += (angVelSpinning * time);
 	orientation.normalize();
 	m_orientation = orientation;
 
 	// move by computed linear velocity
-	m_position += linearVelocity * m_linearFactor * time;
-
-	// store applied velocities and orientation
-	m_linearVelocity = linearVelocity;
-	m_angularVelocity = angularVelocity;
-
-	// clear them
-	m_totalTorque = vec3_zero;
-	m_totalForce = vec3_zero;
+	m_position += m_linearVelocity * m_linearFactor * time;
 
 	m_flags |= COLLOBJ_BOUNDBOX_DIRTY;
 
 	UpdateInertiaTensor();
+}
+
+void CEqRigidBody::ClearForces()
+{
+	m_totalTorque = vec3_zero;
+	m_totalForce = vec3_zero;
 }
 
 void CEqRigidBody::UpdateInertiaTensor()
@@ -593,35 +616,6 @@ const maMat3& CEqRigidBody::GetWorldInvInertiaTensor() const
 
 //--------------------------------------------------------------------------------------------------------------------
 
-//
-// STATIC
-//
-maVec3 CEqRigidBody::ComputeFrictionVelocity(	const maVec3& collNormal,
-												const maVec3& collPointVelocity,
-												float normalImpulse, float denominator,
-												float staticFriction, float dynamicFriction)
-{
-	const maVec3 tangent_vel = collPointVelocity - maDot(collPointVelocity, collNormal)  * collNormal;
-
-	const float tangent_speed = maLength(tangent_vel);
-
-	if (tangent_speed > 0.0f)
-	{
-		const maVec3 tangentVec = -tangent_vel / tangent_speed;
-
-		if(denominator > 0.0f)
-		{
-			const float impulseToReverse = tangent_speed / denominator;
-			const float impulseFromNormal = staticFriction * normalImpulse;
-
-			const float frictionImpulse = (impulseToReverse < impulseFromNormal) ? impulseToReverse : dynamicFriction * normalImpulse;
-			return tangentVec * frictionImpulse;
-		}
-	}
-
-	return vec3_zero;
-}
-
 void CEqRigidBody::CopyValues(CEqRigidBody* dest, const CEqRigidBody* src)
 {
 	// TODO: state structure
@@ -655,117 +649,3 @@ void CEqRigidBody::CopyValues(CEqRigidBody* dest, const CEqRigidBody* src)
 	dest->m_invMass = src->m_invMass;
 }
 
-
-float CEqRigidBody::ApplyImpulseResponseTo(eqContactPair& pair, float errorCorrectionFactor)
-{
-	maFixVec3 contactPoint = pair.position;
-	maVec3 contactNormal = pair.normal;
-
-	CEqCollisionObject* bodyA = pair.bodyA;
-	CEqRigidBody* bodyB = (CEqRigidBody*)pair.bodyB;
-
-	maFixVec3 contactRelativePosA(0);
-	maFixVec3 contactRelativePosB;
-	maVec3 contactVelocity;
-	
-	const bool bodyADynamic = bodyA->IsDynamic();
-	
-	// body B
-	maVec3 relVelB;
-	{
-		contactRelativePosB = bodyB->GetPosition() - contactPoint;
-		contactVelocity = relVelB = bodyB->GetVelocityAtLocalPoint(contactRelativePosB);
-	}
-
-	// body A
-	if (bodyADynamic)
-	{
-		contactRelativePosA = bodyA->GetPosition() - contactPoint;
-		contactVelocity -= static_cast<CEqRigidBody*>(bodyA)->GetVelocityAtLocalPoint(contactRelativePosA);;
-	}
-
-	const bool forceFrozenA = (bodyA->GetFlags() & BODY_FORCE_FREEZE);
-	const bool forceFrozenB = (bodyB->GetFlags() & BODY_FORCE_FREEZE);
-
-	float denominator = 0.0f;
-
-	// check velocity from opposite object to add denominator
-	// if object is frozen
-	if(bodyADynamic && (!forceFrozenA /* || forceFrozenA && lengthSqr(relVelB) > 3.0f*/)) // TODO: unfreeze activation variable
-		denominator += static_cast<CEqRigidBody*>(bodyA)->ComputeImpulseDenominator(contactRelativePosA, contactNormal);
-
-	if(!forceFrozenB /* || forceFrozenB && lengthSqr(relVelA) > 3.0f*/) // TODO: unfreeze activation variable
-		denominator += bodyB->ComputeImpulseDenominator(contactRelativePosB, contactNormal);
-
-	if (denominator < 0.0000001f)
-		return 0.0f;
-
-	const float combinedRest = 1.0f + (pair.restitutionA + pair.restitutionB);
-	const float combinedFriction = (pair.frictionA + pair.frictionB) * 0.5f;
-
-	const float impulse = maDot(contactVelocity, contactNormal);
-	const float jacDiagABInv = 1.0f  / denominator;
-
-	const float penetrationImpulse = errorCorrectionFactor * jacDiagABInv;
-	const float velocityImpulse = impulse * jacDiagABInv;
-
-	const float velocityImpulseRest = impulse * combinedRest * jacDiagABInv;
-
-	const float normalImpulse = maMax(0.0f, penetrationImpulse + velocityImpulse);
-	const float normalImpulseRest = maMax(0.0f, penetrationImpulse + velocityImpulseRest);
-
-	// apply impact based on point velocity
-	const maVec3 impulseVector = contactNormal*normalImpulseRest;
-
-#ifdef ENABLE_DEBUG_DRAWING
-	if(ph_showCollisionResponses.GetBool())
-	{
-		const float vectorScale = 0.005f;
-
-		DbgLine()
-			.Start(contactPoint).End(contactPoint + impulseVector * vectorScale)
-			.ColorStart(ColorRGBA(1, 0, 0, 1)).ColorEnd(ColorRGBA(1, 1, 0, 1))
-			.Time(3.0f);
-
-		DbgLine()
-			.Start(contactPoint).End(contactPoint - impulseVector * vectorScale)
-			.ColorStart(ColorRGBA(1, 0, 0, 1)).ColorEnd(ColorRGBA(1, 1, 0, 1))
-			.Time(3.0f);
-
-		DbgBox()
-			.CenterSize(contactPoint, 0.1f)
-			.Color(ColorRGBA(1, 1, 0, 1))
-			.Time(3.0f);
-	}
-#endif
-
-	const maVec3 frictionImpulse = ComputeFrictionVelocity(contactNormal, contactVelocity, normalImpulse, 
-		denominator, combinedFriction, combinedFriction);
-
-	const int pairFlag = pair.flags;
-
-	const int bodyAFlags = bodyA->GetFlags();
-	const int bodyBFlags = bodyB->GetFlags();
-
-	// apply now
-	if( bodyADynamic && 
-		!(pairFlag & COLLPAIRFLAG_OBJECTA_NO_RESPONSE) && 
-		!((bodyAFlags & BODY_INFINITEMASS) && (bodyBFlags & BODY_MOVEABLE)) &&
-		!(bodyBFlags & COLLOBJ_DISABLE_RESPONSE) &&
-		!(bodyAFlags & BODY_FORCE_FREEZE))
-	{
-		static_cast<CEqRigidBody*>(bodyA)->ApplyImpulse(contactRelativePosA, impulseVector - frictionImpulse);
-		static_cast<CEqRigidBody*>(bodyA)->TryWake();
-	}
-
-	if( !(pairFlag & COLLPAIRFLAG_OBJECTB_NO_RESPONSE) && 
-		!((bodyBFlags & BODY_INFINITEMASS) && (bodyAFlags & BODY_MOVEABLE)) &&
-		!(bodyAFlags & COLLOBJ_DISABLE_RESPONSE) &&
-		!(bodyBFlags & BODY_FORCE_FREEZE))
-	{
-		bodyB->ApplyImpulse(contactRelativePosB, -impulseVector + frictionImpulse);
-		bodyB->TryWake();
-	}
-
-	return normalImpulse;
-}

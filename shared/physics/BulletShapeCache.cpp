@@ -70,6 +70,9 @@ static btCollisionShape* ShapeCache_GenerateBulletShape(ArrayCRef<maVec3> vertic
 			convexShape->setMargin(EQ2BULLET(0.1f * margin));
 			convexShape->recalcLocalAabb();
 
+			// faces for contact clipping, the narrow-phase gives the whole manifold instead of one point
+			convexShape->initializePolyhedralFeatures();
+
 			return convexShape;
 		}
 	}

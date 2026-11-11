@@ -30,6 +30,7 @@ TODO:
 
 #pragma once
 #include "eqPhysics_Defs.h"
+#include "eqPhysics_Solver.h"
 #include "core/IEqParallelJobs.h"
 #include "ds/event.h"
 
@@ -150,6 +151,8 @@ public:
 	///< Simulates physics
 	void							SimulateStep( float deltaTime, int iteration);	///< simulates physics
 
+	const eqPhysStepStats&			GetStepStats() const { return m_stepStats; }	///< statistics of the last step
+
 
 	// checks collision (made especially for rays, but could be used in other situations)
 	bool							CheckAllowContactTest(const eqPhysCollisionFilter* filterParams, const CEqCollisionObject* object);
@@ -158,17 +161,38 @@ public:
 
 protected:
 
-	///< Integrates single body without collision detection
-	void							IntegrateSingle(CEqRigidBody* body);
+	///< assigns stable index to the object
+	void							AssignPhysIndex(CEqCollisionObject* object);
+
+	///< removes cached contacts of the object
+	void							RemoveCachedContacts(const CEqCollisionObject* object);
+
+	///< returns AABB of the body extended by motion in this step
+	maBox						GetBodySweptAABB(const CEqRigidBody* body) const;
 
 	///< detects body collisions
 	void							DetectCollisionsSingle(CEqRigidBody* body);
 
-	///< processes contact pairs
-	void							ProcessContactPair(eqContactPair& pair);
-
 	void							DetectBodyCollisions(CEqRigidBody* bodyA, CEqRigidBody* bodyB, float fDt);
-	void							DetectStaticVsBodyCollision(CEqCollisionObject* staticObj, CEqRigidBody* bodyB, float fDt);
+	void							DetectStaticVsBodyCollision(CEqCollisionObject* staticObj, CEqRigidBody* bodyB, const maBox& bodyBox, float fDt);
+
+	// step stages
+	void							SetupSolverContext(float deltaTime);
+	void							RunCollisionDetection();
+	void							WakeBody(CEqRigidBody* body);
+	void							WakeJointPartners();
+	void							WakeTouchedBodies(int firstDetected);
+	void							BuildContactRecords();
+	void							BuildContactConstraints();
+	void							AddPersistentContacts(int groupStart, const eqPhysContactCacheEntry* cacheEntry, uint usedMask);
+	void							SolveConstraints();
+	void							SolveContacts(bool useBias);
+	void							StoreContactCache();
+	void							UpdateIslandsAndSleep();
+	void							SolveContinuous();
+	void							ReportContacts();
+
+	const eqPhysContactCacheEntry*	FindCachedContacts(uint64 key) const;
 
 protected:
 
@@ -191,7 +215,27 @@ protected:
 	Array<IEqPhysicsConstraint*>	m_constraints{ PP_SL };
 	Array<IEqPhysController*>		m_controllers{ PP_SL };
 
-	Array<CEqRigidBody*>			m_simMovingMoveables{ PP_SL };
+	Array<CEqRigidBody*>			m_simMovingMoveables{ PP_SL };	// awake moveable bodies of the step
+	Array<CEqRigidBody*>			m_simDetectBodies{ PP_SL };		// bodies that ran collision detection in this step
+	Array<CEqRigidBody*>			m_simDetectPass{ PP_SL };		// bodies of the current collision detection pass
+	Array<CEqRigidBody*>			m_simRecycleBodies{ PP_SL };	// bodies that skip collision detection (min frame time)
+	Array<CEqRigidBody*>			m_solverBodies{ PP_SL };		// bodies simulated by the solver
+
+	Array<eqPhysContactRecord>		m_contactRecords{ PP_SL };
+	Array<eqPhysContactConstraint>	m_contactConstraints{ PP_SL };
+	Array<IEqPhysicsConstraint*>	m_activeConstraints{ PP_SL };
+
+	// persistent contacts sorted by pair key, double buffered
+	Array<eqPhysContactCacheEntry>	m_contactCache{ PP_SL };
+	Array<eqPhysCachedContactPoint>	m_contactCachePoints{ PP_SL };
+	Array<eqPhysContactCacheEntry>	m_newContactCache{ PP_SL };
+	Array<eqPhysCachedContactPoint>	m_newContactCachePoints{ PP_SL };
+
+	Array<int>						m_islandParent{ PP_SL };
+	Array<int>						m_islandAwake{ PP_SL };
+
+	eqPhysSolverContext				m_solverCtx;
+	eqPhysStepStats					m_stepStats;
 	
 	CEqPhysicsBroadphase*			m_broadphase{ nullptr };
 
@@ -201,6 +245,8 @@ protected:
 	btCollisionDispatcher*			m_collDispatcher{ nullptr };
 
 	int								m_numRayQueries{ 0 };
+	int								m_detectPassIdx{ 0 };
+	uint							m_nextPhysIdx{ 1 };
 	float							m_fDt{ 0.0f };
 	bool							m_debugRaycast{ false };
 };

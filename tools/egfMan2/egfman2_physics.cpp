@@ -18,7 +18,7 @@
 
 #include "egfman2_physics.h"
 
-static constexpr const int PHYSICS_ITERATIONS = 4;
+static constexpr const int PHYSICS_ITERATIONS = 1;
 static constexpr const float PHYSICS_FRAME_INTERVAL = 1.0f / 60.0f;
 static constexpr const int PHYSICS_MAX_STEPS_PER_FRAME = 4;
 

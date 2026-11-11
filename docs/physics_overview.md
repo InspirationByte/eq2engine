@@ -2,15 +2,16 @@
 
 eqPhysics is the engine's own rigid body physics. It is built as `physicsLib` on top of the
 **Bullet collision library** (`bullet2`): Bullet is used only for shapes, narrow-phase contact
-generation and ray / convex tests. Dynamics, contact response, freezing, constraints and the
-broadphase are eqPhysics code.
+generation and ray / convex tests. Dynamics, the soft step solver for contacts and constraints,
+islands and sleeping, continuous collision and the broadphase are eqPhysics code.
 
 Design points:
 
 - Made for a fixed timestep (the game calls `SimulateStep` with a constant delta).
-- Positions use `maFixVec3` (`framework/math/FVector.h`). `FReal` was a fixed-point type; it is
-  `float` by default (`FLOAT_AS_FREAL`, see [framework_math.md](framework_math.md)). World size is
-  limited to ±32767 units (`EQPHYS_MAX_WORLDSIZE`).
+- Positions use `maFixVec3` (`framework/math/FVector.h`). `FReal` is a 16.16 fixed-point type
+  unless `FLOAT_AS_FREAL` is defined (the engine projects do not define it), see
+  [framework_math.md](framework_math.md). World size is limited to ±32767 units
+  (`EQPHYS_MAX_WORLDSIZE`). Pass `FReal` values to `printf`-style functions as `(float)`.
 - Y is up. Gravity pulls along -Y and is set per body (9.81 by default).
 - Collision detection for moving bodies may run as jobs on `CEqJobManager`.
 
@@ -18,7 +19,8 @@ Design points:
 |---|---|
 | `eqPhysics_World.h/.cpp` | `CEqPhysicsWorld` — object lists, simulation step, line and convex sweep tests, surface params |
 | `eqCollision_Object.h/.cpp` | `CEqCollisionObject` — shape, transform, contents / collide mask, flags, collision list |
-| `eqPhysics_Body.h/.cpp` | `CEqRigidBody` — mass, inertia, velocities, forces, freezing, impulse response |
+| `eqPhysics_Body.h/.cpp` | `CEqRigidBody` — mass, inertia, velocities, forces, integration, freezing |
+| `eqPhysics_Solver.h/.cpp` | Soft step solver: softness, solver bodies, contact constraints, contact cache, step statistics |
 | `eqCollision_Pair.h` | `eqCollisionInfo` (ray / sweep result), `eqContactPair` (contact during a step), `eqCollisionPairData` (reported collision) |
 | `eqCollision_Callback.h/.cpp` | `IEqPhysCallback` — per-object simulation and collision callbacks |
 | `eqPhysics_Defs.h/.cpp` | Constants, `eqPhysCollisionFilter`, `eqPhysSurfParam` |
@@ -103,8 +105,10 @@ physics->AddStaticObject(obj);
 - **Contents and collide mask:** two objects collide if `A.contents & B.collideMask` or
   `A.collideMask & B.contents` is non-zero. Bit meanings are defined by the game. Triangle mesh
   subparts are also filtered by their surface param's `contents` / `collideMask`.
-- **Friction, restitution, ERP:** `SetFriction`, `SetRestitution`, `SetErp`. For static objects
-  they multiply the surface param values. ERP is added to `ph_erp` for position correction.
+- **Friction, restitution:** `SetFriction`, `SetRestitution`. For static objects they multiply the
+  surface param values. A contact uses the average friction of both sides and restitution
+  `restitutionA + restitutionB` (clamped to 1). `SetErp` / `GetErp` are kept for compatibility
+  and are not used by the solver.
 - **Moving a static or ghost object:** `SetPosition` / `SetOrientation` / `SetTransform` only mark
   the bounds dirty. Call `physics->SetupCollisionObjectBroadphase(obj)` afterwards to update the
   broadphase. Rigid bodies are updated by the world every step.
@@ -117,12 +121,25 @@ physics->AddStaticObject(obj);
 - **Triangle meshes:** `CEqBulletIndexedMesh` wraps existing vertex and index buffers (they are not
   copied and must stay alive). `AddSubpart(firstIndex, numIndices, firstVertex, numVerts, materialId)`
   adds a batch with a surface param ID. `internalEdges = true` builds the Bullet internal edge
-  info to reduce bumps on triangle edges, which is slow.
+  info and all contacts of a triangle use its face normal, which is slow to build. Without it,
+  an edge contact of a triangle becomes a face contact when the body is in front of the face
+  (`physAdjustTriangleEdgeContact`), so bodies slide over the edges between triangles; the edge
+  normal is kept when the body is beside or below the face, like at the side of a curb.
+  Meshes without the internal edge info (walls) collide on both sides, the face normal is turned
+  to the side of the contact. An edge contact that is kept is dropped when another triangle of
+  the mesh lies under the contact point of the body in about the same plane (`FinishEdgeContacts`
+  after the narrow-phase of the pair): edges inside a flat surface of separate quads, at
+  T-junctions, or under a body sunk into the surface, don't push the body. Narrow-phase points
+  closer than 5 cm are grouped only when their normals are close (cosine 0.85), the grouped
+  normal is unit length.
 - **Shared shapes:** `Initialize(mesh, internalEdges)` builds the BVH of the mesh (and the internal
   edge info) for the object. For many objects with the same mesh, initialize one object as the
   shape source and the others with `Initialize(shapeSource)`: they use its shapes, mesh, bounds and
   surface param without copying or owning them, so the source must outlive them. The source does
   not have to be added to the world.
+- **Convex hulls** (`Initialize(points)` and EGF convex shapes) have Bullet polyhedral features,
+  so the narrow-phase clips their faces and gives the whole contact manifold instead of one GJK
+  point. The clipping uses the shape without its margin.
 
 ### Object flags — `ECollisionObjectFlags`
 
@@ -131,7 +148,7 @@ physics->AddStaticObject(obj);
 | `COLLOBJ_NO_RAYCAST` | Skipped by line and sweep tests, unless the filter has `EQPHYS_FILTER_FLAG_FORCE_RAYCAST` |
 | `COLLOBJ_COLLISIONLIST` | Keep collisions of the step in `GetCollisionList()` (up to `PHYSICS_COLLISION_LIST_MAX` = 8) |
 | `COLLOBJ_DISABLE_COLLISION_CHECK` | The object does not look for collisions with dynamic objects itself, others still collide with it |
-| `COLLOBJ_DISABLE_RESPONSE` | No collision response in either direction (includes `COLLOBJ_DISABLE_COLLISION_CHECK`) |
+| `COLLOBJ_DISABLE_RESPONSE` | The object does not push others: bodies that hit it get no response, the object itself is pushed (and woken) by them. Includes `COLLOBJ_DISABLE_COLLISION_CHECK` |
 | `COLLOBJ_ISGHOST` | Ghost object, set by `AddGhostObject` |
 | `COLLOBJ_MIGHT_MOVE` | Game marker for static objects moved by scripts, not used by eqPhysics itself |
 
@@ -178,10 +195,15 @@ delete body;
 - **Gravity:** `SetGravity(value)` per body, along -Y.
 - **Interpolation:** `GetPrevPosition` / `GetPrevOrientation` return the transform before the
   last step.
-- **Min frame time:** `SetMinFrameTime(time, ignoreMotion)` makes a body integrate and test
-  collisions less often than every step (for distant or cheap objects).
-- `CEqRigidBody::CopyValues(dest, src)` copies the simulation state (for example when replacing
-  a body).
+- **Min frame time:** `SetMinFrameTime(time)` makes a body run collision detection less often than
+  every step (for distant or cheap objects). The body is still simulated every step; in steps
+  without collision detection its cached contacts are reused. `ignoreMotion = false` is treated
+  the same way.
+- **Simulation outside the world:** `CEqRigidBody::CopyValues(dest, src)` copies the simulation
+  state, `Integrate(dt)` integrates a body without the world (car path prediction, AI). It uses the
+  same `IntegrateVelocity(dt)` and `IntegratePosition(dt)` as the world step, so the result matches
+  the world except for contacts and constraints. `Update(dt)` recomputes velocities from the
+  position change and is only used by this manual simulation.
 
 ### Moveable list and freezing
 
@@ -190,9 +212,24 @@ in the moveable list, which is what the step simulates (`AddToMoveableList` /
 `RemoveFromMoveableList`). `IEqPhysCallback::OnStartMove` / `OnStopMove` are called on these
 changes.
 
-A body freezes automatically when its linear and angular velocity stay low for 0.5 s. A frozen
-body is not integrated and not tested for collisions, but stays in the moveable list. Other
-bodies hitting it wake it up.
+Bodies sleep in **islands**: bodies linked by touching contacts or enabled constraints form an
+island, and the island freezes when all its bodies stay below the sleep velocity for 0.5 s
+(squared linear and angular velocity below 0.5). A frozen body is not integrated and not tested
+for collisions, but stays in the moveable list and in the broadphase (a body added frozen or moved
+by the game while frozen is placed there at the step start). Frozen bodies act as static for the
+bodies that touch them.
+
+A moving body (above the `TryWake` velocity thresholds) that touches or is about to touch a frozen
+body wakes it if that body takes the response of the contact (the same rules as the solver, so a
+frozen `COLLOBJ_DISABLE_RESPONSE` body is woken by the hitter, but does not wake others itself), and the wake spreads to the rest of its sleeping island through cached contacts.
+"About to touch" covers the distance the body can move before the solver pushes it on the frozen
+body: the velocity after the forces of the step over the step, one substep (speculative contacts
+are solved up to one substep after the step end) and the min frame time of the body (cached
+contacts are used in the steps without detection). A frozen body is static for the solver, so a
+body that is not woken in time stops the hitter as a wall.
+Woken bodies run collision detection in the same step. Enabled constraints keep their bodies awake
+together. Bodies woken by `OnPreCollide` callbacks (for example debris) are simulated in the same
+step.
 
 | Call / flag | Effect |
 |---|---|
@@ -200,10 +237,11 @@ bodies hitting it wake it up.
 | `Wake()` | Wakes up the body and clears the forced freeze |
 | `Freeze(preserveForces)` | Forced freeze (`BODY_FORCE_FREEZE`): nothing wakes the body except `Wake()` |
 | `IsFrozen()` | Frozen by timeout or by force |
-| `BODY_NO_AUTO_FREEZE` | Never freeze automatically |
+| `BODY_NO_AUTO_FREEZE` | Never freeze automatically, keeps its island awake |
 | `BODY_DISABLE_DAMPING` | No angular damping |
-| `BODY_INFINITEMASS` | The body receives no response from other bodies (trains) |
-| `BODY_ISCAR` | Car body: car vs car contacts use `ph_carVsCarErp` and are reported with `COLLPAIRFLAG_NO_SOUND` on the second car |
+| `BODY_INFINITEMASS` | The body receives no response from moveable bodies (trains); they get the full response, as from a static object |
+| `BODY_FREEZE_PRESERVE_FORCES` | Velocities are kept when the body freezes |
+| `BODY_ISCAR` | Car body: car vs car contacts are reported with `COLLPAIRFLAG_NO_SOUND` on the second car |
 
 ## Simulation step
 
@@ -213,22 +251,46 @@ for (int i = 0; i < numIterations; ++i)
 	physics->SimulateStep(PHYSICS_FRAME_INTERVAL, i);
 ```
 
-`SimulateStep(deltaTime, iteration)` runs these stages:
+`SimulateStep(deltaTime, iteration)` runs a soft step solver in the style of Box2D v3. Velocity is
+the primary state; contacts and constraints are solved together inside the step:
 
-1. `PreApply` of enabled constraints, `Update` of enabled controllers.
+1. `Update` of enabled controllers.
 2. `IEqPhysCallback::PreSimulate` for every moveable body. This runs as `PreSimulateJob` when
    `ph_useJobs` was enabled at `InitWorld`, so callbacks must be thread-safe.
-3. Integrate moveable bodies (forces, gravity, velocities, freeze check) and update their
-   broadphase bounds. Bodies that are not frozen are collected for the next stages.
+3. Collect awake moveable bodies. Bodies with a min frame time skip collision detection in some
+   steps. Frozen bodies linked by constraints to awake bodies are woken.
 4. `GetPreIntegrateEvent()` handlers.
-5. Collision detection for the collected bodies (`CollisionDetectionJob` with jobs): broadphase
-   box query, then Bullet contact generation against static, ghost and dynamic objects. Contacts
-   are stored in the body (up to 32 per step).
-6. Recalculate body velocities from the movement.
-7. Process contact pairs: `OnPreCollide`, position correction (ERP), impulse response with
-   friction, then `OnCollide` and the collision lists. Then `PostSimulate` of the body.
-8. `GetPostIntegrateEvent()` handlers.
-9. `Apply` of enabled constraints (one pass).
+5. Collision detection (`CollisionDetectionJob` with jobs): broadphase box query with the AABB
+   extended by the body motion, then Bullet contact generation against static, ghost and dynamic
+   objects. Points closer than the speculative distance (a few mm plus the motion in the step) are
+   kept. Hulls against hulls and triangles are clipped for separated shapes within this distance
+   too, see "Bullet changes" below. Each object pair is processed once, by the body with the
+   smaller index, and written only to that body. Touched sleeping bodies are woken and detected in
+   an extra pass.
+6. Contact points of each pair are reduced to 8. `OnPreCollide` is called on the calling thread
+   for points that touch or are about to touch: separation minus the approach speed times
+   `dt + h` (the relax pass of the last substep looks one substep ahead) is below the slop. The
+   approach speed is the larger one of the step start and the step end with forces and gravity,
+   so every point the solver can push is reported.
+7. Contact constraints are built for points with a response. Points are matched to the contact
+   cache of the previous step for warm starting; cached points of the pair that still hold
+   (within 2 cm) are added, like Bullet persistent manifolds do.
+8. Solver: for each of `ph_subSteps` substeps — integrate velocities (gravity, forces, damping),
+   warm start, solve constraints and contacts with soft position correction, integrate positions,
+   relax without correction. The points of one pair are solved together: the normals forward and
+   backward, then the friction (`SolveContacts`), so a body that lands on several points doesn't
+   get a sideways impulse from the friction of a partial solution. Then restitution (4 passes)
+   for contacts that approached faster than `ph_restitutionThreshold`, and the contact cache is
+   stored.
+9. Continuous collision: a body that moved more than half of its smallest size sweeps a sphere
+   inside it against static objects and is moved back to the time of impact (velocity is kept for
+   the next step's contacts).
+10. Islands are built and put to sleep, broadphase bounds are updated.
+11. `OnCollide` and the collision lists for the points reported in stage 6, then `PostSimulate`
+    of every awake moveable body.
+12. `GetPostIntegrateEvent()` handlers.
+
+`GetStepStats()` returns counters of the last step (shown with `ph_stats 1`).
 
 ### Callbacks — `IEqPhysCallback`
 
@@ -238,12 +300,33 @@ called by the game object that owns both):
 | Method | When |
 |---|---|
 | `OnStartMove()` / `OnStopMove()` | Body added to / removed from the moveable list |
-| `PreSimulate(dt)` | Before integration. Apply forces here (engine, wheels, buoyancy) |
-| `PostSimulate(dt)` | After the body's contacts are processed |
-| `OnPreCollide(eqContactPair& pair)` | Before response. The pair can be changed, for example by setting `COLLPAIRFLAG_OBJECTA_NO_RESPONSE` / `COLLPAIRFLAG_OBJECTB_NO_RESPONSE` |
-| `OnCollide(const eqCollisionPairData& pair)` | After response, with `appliedImpulse`, `impactVelocity`, position and normal. `bodyA` is always the object the callback is attached to |
+| `PreSimulate(dt)` | Before the solver. Apply forces here (engine, wheels, buoyancy); forces act over the whole step |
+| `PostSimulate(dt)` | After the contacts of the step are reported |
+| `OnPreCollide(eqContactPair& pair)` | Before solving, for each contact point that touches or is about to touch. The normal, friction, restitution and flags can be changed; `COLLPAIRFLAG_OBJECTA_NO_RESPONSE` / `COLLPAIRFLAG_OBJECTB_NO_RESPONSE` make that side immovable for the contact |
+| `OnCollide(const eqCollisionPairData& pair)` | After the step, for the same points, with `appliedImpulse` (impulse transferred in the step, doubled for body vs body), `impactVelocity` (before the step), position and normal. `bodyA` is always the object the callback is attached to |
+
+`eqContactPair` conventions: for a static pair (`COLLPAIRFLAG_OBJECTA_STATIC`, `bodyA` is the
+static object) the normal points from the static object to the body; for a body pair it points
+from `bodyB` to `bodyA`. `position` is on `bodyA`; `depth` is positive when the objects overlap
+and negative for speculative points. Points reused from the contact cache are not reported again.
 
 `COLLPAIRFLAG_USER_PROCESSED` .. `COLLPAIRFLAG_USER_PROCESSED4` are free for game use.
+
+### Bullet changes
+
+`src_dependency/bullet2` has local fixes for contacts of shapes with near zero margins, marked
+`EQ2`:
+
+- `btGjkEpaSolver2::Distance` / `Penetration` return the normal in world space, like the witness
+  points (it was in the space of the first shape, so a rotated body got its local axis as the
+  contact normal).
+- `btGjkPairDetector` keeps the GJK normal when it separates the shapes better than the EPA normal
+  (EPA on touching shapes may return a tilted or flipped axis).
+- `btConvexConvexAlgorithm`: hulls with polyhedral features are clipped against hulls and
+  triangles also when they are separated within the contact threshold (speculative contacts), and
+  without `m_enableSatConvex`. The GJK axis is refined with the face normals of both shapes
+  (`eqRefineSeparatingAxis`), the axis with the largest separation is used. The single GJK point
+  is used only when clipping gives no points.
 
 ## Line and convex sweep tests
 
@@ -274,15 +357,17 @@ physics->TestConvexSweepCollision(shape, rotation, start, end, coll, mask, &filt
 
 ## Constraints and controllers
 
-`IEqPhysicsConstraint` adds impulses between two bodies: `PreApply(dt)` at the start of the step,
-`Apply(dt)` at the end. Constraints are created disabled.
+`IEqPhysicsConstraint` is solved by the world solver together with contacts. Each step the world
+calls `PrepareSolver(ctx)` once, then `WarmStart(ctx)` and `Solve(ctx, useBias)` every substep.
+Constraints are soft (`ph_jointHertz`, `ph_jointDampingRatio`), accumulate their impulses and warm
+start from the previous step. Constraints are created disabled.
 
 | Class | Purpose |
 |---|---|
-| `CEqPointConstraint` | Keeps two body points together, `allowedDistance` and `timescale` for softness |
-| `CEqMaxDistConstraint` | Keeps two body points within `maxDistance` |
-| `CEqAngularLimitConstraint` | Keeps rotation of a joint frame of body 0 relative to a joint frame of body 1 within per-axis `minLimit` / `maxLimit` (radians, equal limits lock the axis). Rotation is measured as a rotation vector in body 1 frame axes. Only pushes back when a limit is exceeded |
-| `CEqHingeJoint` (controller) | Hinge with angle limits from one point and two max distance constraints (car doors, hoods). `Break()` / `Restore()` remove / restore the limit, `SetExtraTorque` |
+| `CEqPointConstraint` | Keeps two body points together (3 rows). `allowedDistance` is a slop, `timescale` limits the stiffness to `1 / timescale` Hz (0 uses `ph_jointHertz`) |
+| `CEqMaxDistConstraint` | Keeps two body points within `maxDistance` (one row, pulls only) |
+| `CEqAngularLimitConstraint` | Keeps rotation of a joint frame of body 0 relative to a joint frame of body 1 within per-axis `minLimit` / `maxLimit` (radians, equal limits lock the axis). Rotation is measured as a rotation vector in body 1 frame axes; each axis has a lower and an upper limit row, angle rates are computed numerically at the step start |
+| `CEqHingeJoint` (controller) | Hinge from one point constraint, two side max distance constraints and a max distance angle limit (car doors, hoods, trailers). `Break()` / `Restore()` remove / restore the limit, `SetExtraTorque`. `Update` applies the hinge damping |
 
 ```cpp
 CEqHingeJoint* hinge = PPNew CEqHingeJoint();
@@ -312,8 +397,8 @@ pointConstraint->Init(childBody, bonePos - childOffset, parentBody, bonePos - pa
 angularConstraint->Init(childBody, boneRotation, parentBody, boneRotation, joint.minLimit, joint.maxLimit, 1.0f / 20.0f);
 ```
 
-`CONSTRAINT_FLAG_BODYA_NOIMPULSE` / `CONSTRAINT_FLAG_BODYB_NOIMPULSE` apply impulses to one body
-only. `IEqPhysController` is any object with `Update(dt)` called at the start of each step while
+`CONSTRAINT_FLAG_BODYA_NOIMPULSE` / `CONSTRAINT_FLAG_BODYB_NOIMPULSE` make that body immovable for
+the constraint. `IEqPhysController` is any object with `Update(dt)` called at the start of each step while
 enabled.
 
 ## Threading
@@ -321,20 +406,27 @@ enabled.
 - The broadphase is protected by a read / write lock. Adding and removing objects takes the write
   lock, but the object lists are not locked: add and remove objects outside `SimulateStep`.
 - With `ph_useJobs 1` (read at `InitWorld`), `PreSimulate` callbacks and collision detection run
-  on worker threads. Collision response and `OnCollide` / `PostSimulate` run on the calling
-  thread.
+  on worker threads. A detection job writes only to its own body. The solver, `OnPreCollide`,
+  `OnCollide` and `PostSimulate` run on the calling thread in body order, so the result does not
+  depend on `ph_useJobs` (checked by `tests/physics`).
 
 ## Console variables and debugging
 
 | ConVar | Purpose |
 |---|---|
 | `ph_useJobs` | Use jobs for `PreSimulate` and collision detection (read at `InitWorld`) |
-| `ph_erp` | Position correction factor for contacts (0.15) |
-| `ph_carVsCarErp` | Same for car vs car contacts (0.15) |
+| `ph_subSteps` | Solver substeps per step (4) |
+| `ph_contactHertz`, `ph_contactDampingRatio` | Contact stiffness (30 Hz, limited by a quarter of the substep rate; static contacts use twice that) and damping ratio (10) |
+| `ph_contactPushVelocity` | Max velocity of overlap correction (3) |
+| `ph_jointHertz`, `ph_jointDampingRatio` | Constraint stiffness (60 Hz) and damping ratio (2) |
+| `ph_restitutionThreshold` | Restitution is applied to contacts approaching faster than this (1) |
+| `ph_warmStarting` | Reuse contact and constraint impulses of the previous step (1) |
+| `ph_continuous` | Continuous collision of fast bodies against static objects (1) |
+| `ph_stats` | Show step statistics |
 | `ph_studioShapeMargin` | Collision margin of shapes created from EGF models (0.05) |
 | `ph_showContacts` | Draw contact points, normals and depth |
 | `ph_showCollisionResponses` | Draw applied impulses |
-| `ph_debugRigidBody` | Draw body state text |
+| `ph_debugRigidBody` | Draw body state text (only in `CEqRigidBody::Integrate`, not in the world step) |
 
 `DebugDrawBodies(mode)` draws body bounds through the debug overlay, frozen bodies in green.
 Modes 1–3 draw oriented boxes (mode 3 also draws static objects), modes 0 and 4 draw world-space

@@ -1,0 +1,1220 @@
+//////////////////////////////////////////////////////////////////////////////////
+// Copyright (C) Inspiration Byte
+// 2009-2026
+//////////////////////////////////////////////////////////////////////////////////
+// Description: eqPhysics solver scenes - resting, stacking, joints, tunnelling,
+//				determinism, frozen bodies and response flags
+//////////////////////////////////////////////////////////////////////////////////
+
+#include <gtest/gtest.h>
+#include <btBulletCollisionCommon.h>
+
+#include "core/core_common.h"
+#include "core/ConVar.h"
+#include "core/IConsoleCommands.h"
+#include "core/platform/eqjobmanager.h"
+#include "physics/eqBulletIndexedMesh.h"
+#include "physics/eqCollision_Callback.h"
+#include "physics/eqCollision_Object.h"
+#include "physics/eqPhysics_Body.h"
+#include "physics/eqPhysics_PointConstraint.h"
+#include "physics/eqPhysics_World.h"
+
+static constexpr const float PHYS_TEST_TIMESTEP = 1.0f / 120.0f;
+static constexpr const float PHYS_TEST_FLOOR_SIZE = 50.0f;
+
+static void physTestSetPhysicsCvar(const char* name, const char* value)
+{
+	ConVar* cvar = const_cast<ConVar*>(g_consoleCommands->FindCvar(name));
+	ASSERT_MSG(cvar, "cvar %s not found", name);
+	if (cvar)
+		cvar->SetValue(value);
+}
+
+class CPhysicsTestScene
+{
+public:
+	CPhysicsTestScene(bool useJobs = true)
+		: m_jobMng("physicsTestsJobMng", 4, 4096)
+		, m_world(m_jobMng)
+	{
+		physTestSetPhysicsCvar("ph_useJobs", useJobs ? "1" : "0");
+
+		m_world.InitWorld();
+		m_world.InitGrid(maBox(maVec3(-PHYS_TEST_FLOOR_SIZE * 2.0f), maVec3(PHYS_TEST_FLOOR_SIZE * 2.0f)));
+	}
+
+	~CPhysicsTestScene()
+	{
+		for (CEqRigidBody* body : m_bodies)
+		{
+			m_world.RemoveBody(body);
+			delete body;
+		}
+
+		for (CEqCollisionObject* obj : m_statics)
+		{
+			m_world.RemoveStaticObject(obj);
+			delete obj;
+		}
+
+		delete m_floorMesh;
+
+		for (CStaticMesh* mesh : m_meshes)
+		{
+			delete mesh->mesh;
+			delete mesh;
+		}
+
+		m_world.DestroyGrid();
+		m_world.DestroyWorld();
+	}
+
+	// floor box with top at y = 0
+	CEqCollisionObject* AddFloorBox()
+	{
+		return AddStaticBox(maVec3(-PHYS_TEST_FLOOR_SIZE, -1.0f, -PHYS_TEST_FLOOR_SIZE), maVec3(PHYS_TEST_FLOOR_SIZE, 0.0f, PHYS_TEST_FLOOR_SIZE));
+	}
+
+	// floor triangle mesh at y = 0
+	CEqCollisionObject* AddFloorMesh()
+	{
+		const float s = PHYS_TEST_FLOOR_SIZE;
+		m_floorVerts[0] = maVec3(-s, 0.0f, -s);
+		m_floorVerts[1] = maVec3(s, 0.0f, -s);
+		m_floorVerts[2] = maVec3(s, 0.0f, s);
+		m_floorVerts[3] = maVec3(-s, 0.0f, s);
+
+		// front faces look up
+		const uint16 indices[6] = { 0, 2, 1, 0, 3, 2 };
+		memcpy(m_floorIndices, indices, sizeof(indices));
+
+		m_floorMesh = new CEqBulletIndexedMesh(reinterpret_cast<ubyte*>(m_floorVerts), sizeof(maVec3),
+			reinterpret_cast<ubyte*>(m_floorIndices), sizeof(uint16), 4, 6);
+		m_floorMesh->AddSubpart(0, 6, 0, 4, -1);
+
+		CEqCollisionObject* obj = PPNew CEqCollisionObject();
+		obj->Initialize(m_floorMesh, false);
+		obj->SetTransform(maTransform(vec3_zero, qidentity));
+		m_world.AddStaticObject(obj);
+		m_statics.append(obj);
+		return obj;
+	}
+
+	CEqCollisionObject* AddStaticBox(const maVec3& mins, const maVec3& maxs)
+	{
+		CEqCollisionObject* obj = PPNew CEqCollisionObject();
+		obj->Initialize(mins - (mins + maxs) * 0.5f, maxs - (mins + maxs) * 0.5f);
+		obj->SetTransform(maTransform((mins + maxs) * 0.5f, qidentity));
+		m_world.AddStaticObject(obj);
+		m_statics.append(obj);
+		return obj;
+	}
+
+	CEqCollisionObject* AddStaticBox(const maVec3& halfSize, const maVec3& position, const maQuat& orientation)
+	{
+		CEqCollisionObject* obj = PPNew CEqCollisionObject();
+		obj->Initialize(-halfSize, halfSize);
+		obj->SetTransform(maTransform(position, orientation));
+		m_world.AddStaticObject(obj);
+		m_statics.append(obj);
+		return obj;
+	}
+
+	// static triangle mesh, triangle front faces are wound as in AddFloorMesh
+	CEqCollisionObject* AddStaticMesh(ArrayCRef<maVec3> verts, ArrayCRef<uint16> indices)
+	{
+		CStaticMesh* mesh = PPNew CStaticMesh();
+		mesh->verts.append(verts.ptr(), verts.numElem());
+		mesh->indices.append(indices.ptr(), indices.numElem());
+		mesh->mesh = new CEqBulletIndexedMesh(reinterpret_cast<ubyte*>(mesh->verts.ptr()), sizeof(maVec3),
+			reinterpret_cast<ubyte*>(mesh->indices.ptr()), sizeof(uint16), mesh->verts.numElem(), mesh->indices.numElem());
+		mesh->mesh->AddSubpart(0, mesh->indices.numElem(), 0, mesh->verts.numElem(), -1);
+		m_meshes.append(mesh);
+
+		CEqCollisionObject* obj = PPNew CEqCollisionObject();
+		obj->Initialize(mesh->mesh, false);
+		obj->SetTransform(maTransform(vec3_zero, qidentity));
+		m_world.AddStaticObject(obj);
+		m_statics.append(obj);
+		return obj;
+	}
+
+	// plane made of quads of cellSize, front faces look along the rotated +Y
+	CEqCollisionObject* AddStaticPlaneMesh(const maVec3& center, const maQuat& orientation, float halfX, float halfZ, float cellSize)
+	{
+		const int cellsX = maMax(1, static_cast<int>(halfX * 2.0f / cellSize + 0.5f));
+		const int cellsZ = maMax(1, static_cast<int>(halfZ * 2.0f / cellSize + 0.5f));
+
+		Array<maVec3> verts(PP_SL);
+		Array<uint16> indices(PP_SL);
+		for (int z = 0; z <= cellsZ; ++z)
+		{
+			for (int x = 0; x <= cellsX; ++x)
+			{
+				const maVec3 local(-halfX + x * halfX * 2.0f / cellsX, 0.0f, -halfZ + z * halfZ * 2.0f / cellsZ);
+				verts.append(center + maRotateVector(local, orientation));
+			}
+		}
+
+		for (int z = 0; z < cellsZ; ++z)
+		{
+			for (int x = 0; x < cellsX; ++x)
+			{
+				const uint16 i0 = z * (cellsX + 1) + x;
+				const uint16 i1 = i0 + 1;
+				const uint16 i3 = i0 + (cellsX + 1);
+				const uint16 i2 = i3 + 1;
+				const uint16 quad[6] = { i0, i2, i1, i0, i3, i2 };
+				indices.append(quad, 6);
+			}
+		}
+
+		return AddStaticMesh(verts, indices);
+	}
+
+	CEqRigidBody* AddBox(const maVec3& halfSize, const maVec3& position, float mass, const maQuat& orientation = qidentity)
+	{
+		CEqRigidBody* body = PPNew CEqRigidBody();
+		body->Initialize(-halfSize, halfSize);
+		body->SetMass(mass);
+		body->SetFriction(0.5f);
+		body->SetRestitution(0.0f);
+		body->SetTransform(maTransform(position, orientation));
+		m_world.AddBody(body);
+		m_bodies.append(body);
+		return body;
+	}
+
+	// body set up the way game objects do it: flags are replaced after the transform, then the body is added
+	CEqRigidBody* AddBoxWithFlags(const maVec3& halfSize, const maVec3& position, float mass, int flags, bool moveable)
+	{
+		CEqRigidBody* body = PPNew CEqRigidBody();
+		body->Initialize(-halfSize, halfSize);
+		body->SetMass(mass);
+		body->SetFriction(0.5f);
+		body->SetRestitution(0.0f);
+		body->SetTransform(maTransform(position, qidentity));
+		body->SetFlags(flags);
+		m_world.AddBody(body, moveable);
+		m_bodies.append(body);
+		return body;
+	}
+
+	// box as a convex hull: the narrow-phase gives one point per test, like game models
+	CEqRigidBody* AddHull(const maVec3& halfSize, const maVec3& position, float mass, int flags = 0, bool setFlags = false)
+	{
+		maVec3 pts[8];
+		for (int i = 0; i < 8; ++i)
+			pts[i] = maVec3((i & 1) ? halfSize.x : -halfSize.x, (i & 2) ? halfSize.y : -halfSize.y, (i & 4) ? halfSize.z : -halfSize.z);
+		CEqRigidBody* body = PPNew CEqRigidBody();
+		body->Initialize(ArrayCRef<maVec3>(pts, 8));
+		body->SetMass(mass);
+		body->SetFriction(0.5f);
+		body->SetRestitution(0.0f);
+		body->SetTransform(maTransform(position, qidentity));
+		if (setFlags)
+			body->SetFlags(flags);
+		m_world.AddBody(body);
+		m_bodies.append(body);
+		return body;
+	}
+
+	CEqRigidBody* AddSphere(float radius, const maVec3& position, float mass)
+	{
+		CEqRigidBody* body = PPNew CEqRigidBody();
+		body->Initialize(radius);
+		body->SetMass(mass);
+		body->SetRestitution(0.0f);
+		body->SetTransform(maTransform(position, qidentity));
+		m_world.AddBody(body);
+		m_bodies.append(body);
+		return body;
+	}
+
+	void Run(float seconds)
+	{
+		const int numSteps = static_cast<int>(seconds / PHYS_TEST_TIMESTEP + 0.5f);
+		for (int i = 0; i < numSteps; ++i)
+			m_world.SimulateStep(PHYS_TEST_TIMESTEP, i % 2);
+	}
+
+	uint64 HashTransforms() const
+	{
+		// FNV-1a over raw transform bits
+		uint64 hash = 14695981039346656037ull;
+		auto hashBytes = [&hash](const void* data, int size) {
+			const ubyte* bytes = reinterpret_cast<const ubyte*>(data);
+			for (int i = 0; i < size; ++i)
+			{
+				hash ^= bytes[i];
+				hash *= 1099511628211ull;
+			}
+		};
+
+		for (const CEqRigidBody* body : m_bodies)
+		{
+			const maFixVec3 position = body->GetPosition();
+			const maQuat orientation = body->GetOrientation();
+			hashBytes(&position, sizeof(position));
+			hashBytes(&orientation, sizeof(orientation));
+		}
+		return hash;
+	}
+
+	CEqPhysicsWorld&	GetWorld() { return m_world; }
+
+private:
+	CEqJobManager					m_jobMng;
+	CEqPhysicsWorld					m_world;
+	Array<CEqRigidBody*>			m_bodies{ PP_SL };
+	Array<CEqCollisionObject*>		m_statics{ PP_SL };
+
+	struct CStaticMesh
+	{
+		Array<maVec3>			verts{ PP_SL };
+		Array<uint16>			indices{ PP_SL };
+		CEqBulletIndexedMesh*	mesh{ nullptr };
+	};
+
+	CEqBulletIndexedMesh*			m_floorMesh{ nullptr };
+	Array<CStaticMesh*>				m_meshes{ PP_SL };
+	maVec3						m_floorVerts[4];
+	uint16							m_floorIndices[6];
+};
+
+//-------------------------------------------------------------------------------------------------
+
+TEST(PHYSICS_SOLVER, BoxRestsOnStaticBox)
+{
+	CPhysicsTestScene scene;
+	scene.AddFloorBox();
+	CEqRigidBody* box = scene.AddBox(maVec3(0.5f), maVec3(0.0f, 0.6f, 0.0f), 10.0f);
+
+	scene.Run(3.0f);
+
+	EXPECT_NEAR(box->GetPosition().y, 0.5f, 0.02f);
+	EXPECT_NEAR(box->GetPosition().x, 0.0f, 0.01f);
+	EXPECT_NEAR(box->GetPosition().z, 0.0f, 0.01f);
+	EXPECT_TRUE(box->IsFrozen());
+}
+
+TEST(PHYSICS_SOLVER, BoxRestsOnMesh)
+{
+	CPhysicsTestScene scene;
+	scene.AddFloorMesh();
+	CEqRigidBody* box = scene.AddBox(maVec3(0.5f), maVec3(0.0f, 2.0f, 0.0f), 10.0f);
+
+	scene.Run(3.0f);
+
+	EXPECT_NEAR(box->GetPosition().y, 0.5f, 0.02f);
+	EXPECT_NEAR(box->GetPosition().x, 0.0f, 0.01f);
+	EXPECT_NEAR(box->GetPosition().z, 0.0f, 0.01f);
+	EXPECT_TRUE(box->IsFrozen());
+}
+
+TEST(PHYSICS_SOLVER, BoxStackSettles)
+{
+	CPhysicsTestScene scene;
+	scene.AddFloorMesh();
+
+	const int numBoxes = 8;
+	CEqRigidBody* boxes[numBoxes];
+	for (int i = 0; i < numBoxes; ++i)
+		boxes[i] = scene.AddBox(maVec3(0.5f), maVec3(0.0f, 0.5f + i * 1.0f, 0.0f), 20.0f);
+
+	scene.Run(5.0f);
+
+	for (int i = 0; i < numBoxes; ++i)
+	{
+		EXPECT_NEAR(boxes[i]->GetPosition().y, 0.5f + i * 1.0f, 0.05f) << "box " << i;
+		EXPECT_NEAR(boxes[i]->GetPosition().x, 0.0f, 0.02f) << "box " << i;
+		EXPECT_NEAR(boxes[i]->GetPosition().z, 0.0f, 0.02f) << "box " << i;
+		EXPECT_TRUE(boxes[i]->IsFrozen()) << "box " << i;
+	}
+}
+
+TEST(PHYSICS_SOLVER, SleepingStackWakesOnHit)
+{
+	CPhysicsTestScene scene;
+	scene.AddFloorMesh();
+
+	CEqRigidBody* bottom = scene.AddBox(maVec3(0.5f), maVec3(0.0f, 0.5f, 0.0f), 20.0f);
+	CEqRigidBody* top = scene.AddBox(maVec3(0.5f), maVec3(0.0f, 1.5f, 0.0f), 20.0f);
+
+	scene.Run(3.0f);
+	ASSERT_TRUE(bottom->IsFrozen());
+	ASSERT_TRUE(top->IsFrozen());
+
+	// a ball hits the top box from the side
+	CEqRigidBody* ball = scene.AddSphere(0.25f, maVec3(-3.0f, 1.5f, 0.0f), 50.0f);
+	ball->SetLinearVelocity(maVec3(15.0f, 0.0f, 0.0f));
+
+	scene.Run(0.5f);
+
+	EXPECT_GT(top->GetPosition().x, 0.1f);
+}
+
+TEST(PHYSICS_SOLVER, PointConstraintChainHolds)
+{
+	CPhysicsTestScene scene;
+
+	const int numLinks = 6;
+	const float linkHalf = 0.25f;
+
+	CEqRigidBody* anchor = scene.AddBox(maVec3(0.1f), maVec3(0.0f, 10.0f, 0.0f), 0.0f);
+	anchor->Freeze();
+
+	CEqRigidBody* links[numLinks];
+	CEqPointConstraint constraints[numLinks];
+
+	CEqRigidBody* prev = anchor;
+	maVec3 prevPivot(0.0f, -0.1f, 0.0f);
+	for (int i = 0; i < numLinks; ++i)
+	{
+		// chain is horizontal at start and swings down
+		links[i] = scene.AddBox(maVec3(linkHalf, 0.05f, 0.05f), maVec3(linkHalf + i * linkHalf * 2.0f, 9.9f, 0.0f), 1.0f);
+
+		constraints[i].Init(prev, prevPivot, links[i], maVec3(-linkHalf, 0.0f, 0.0f), 0.0f, 0.0f);
+		constraints[i].SetEnabled(true);
+		scene.GetWorld().AddConstraint(&constraints[i]);
+
+		prev = links[i];
+		prevPivot = maVec3(linkHalf, 0.0f, 0.0f);
+	}
+
+	// chain swings as a pendulum
+	float minEndHeight = 10.0f;
+	for (int t = 0; t < 30; ++t)
+	{
+		scene.Run(0.1f);
+		minEndHeight = maMin(minEndHeight, static_cast<float>(links[numLinks - 1]->GetPosition().y));
+	}
+
+	// joint gaps stay small
+	maFixVec3 prevPoint = anchor->GetPosition() + maVec3(0.0f, -0.1f, 0.0f);
+	for (int i = 0; i < numLinks; ++i)
+	{
+		const maFixVec3 linkStart = links[i]->GetPosition() + maRotateVector(maVec3(-linkHalf, 0.0f, 0.0f), links[i]->GetOrientation());
+		EXPECT_LT(maLength(maVec3(linkStart - prevPoint)), 0.03f) << "link " << i;
+		prevPoint = links[i]->GetPosition() + maRotateVector(maVec3(linkHalf, 0.0f, 0.0f), links[i]->GetOrientation());
+	}
+
+	// chain swung down to its full length
+	EXPECT_LT(minEndHeight, 7.5f);
+
+	for (int i = 0; i < numLinks; ++i)
+		scene.GetWorld().RemoveConstraint(&constraints[i]);
+}
+
+TEST(PHYSICS_SOLVER, FastBodyDoesNotTunnel)
+{
+	CPhysicsTestScene scene;
+
+	// thin wall at x = 5
+	scene.AddStaticBox(maVec3(5.0f, -5.0f, -5.0f), maVec3(5.1f, 5.0f, 5.0f));
+
+	CEqRigidBody* ball = scene.AddSphere(0.1f, maVec3(0.0f, 0.0f, 0.0f), 1.0f);
+	ball->SetGravity(0.0f);
+	ball->SetLinearVelocity(maVec3(200.0f, 0.0f, 0.0f));
+
+	scene.Run(0.5f);
+
+	EXPECT_LT(ball->GetPosition().x, 5.0f);
+}
+
+TEST(PHYSICS_SOLVER, DeterministicWithAndWithoutJobs)
+{
+	uint64 hashes[2];
+	for (int useJobs = 0; useJobs < 2; ++useJobs)
+	{
+		CPhysicsTestScene scene(useJobs != 0);
+		scene.AddFloorMesh();
+
+		// boxes falling onto each other with some rotation
+		for (int i = 0; i < 12; ++i)
+		{
+			const maQuat orientation(0.3f * i, maVec3(0.0f, 1.0f, 0.0f));
+			scene.AddBox(maVec3(0.4f, 0.3f, 0.5f), maVec3((i % 3) * 0.3f, 1.0f + i * 0.8f, (i % 2) * 0.2f), 10.0f, orientation);
+		}
+
+		scene.Run(2.0f);
+		hashes[useJobs] = scene.HashTransforms();
+	}
+
+	EXPECT_EQ(hashes[0], hashes[1]);
+}
+
+// resting jitter check: a body that never freezes must come to rest by itself
+TEST(PHYSICS_SOLVER, BodyComesToRestWithoutFreezing)
+{
+	for (int floorType = 0; floorType < 2; ++floorType)
+	{
+		CPhysicsTestScene scene;
+		if (floorType)
+			scene.AddFloorMesh();
+		else
+			scene.AddFloorBox();
+
+		// dropped with some rotation
+		const maQuat orientation(0.3f, maVec3(0.0f, 0.0f, 1.0f));
+		CEqRigidBody* box = scene.AddBox(maVec3(0.5f, 0.3f, 0.4f), maVec3(0.0f, 1.5f, 0.0f), 20.0f, orientation);
+		box->AddFlags(BODY_NO_AUTO_FREEZE);
+
+		scene.Run(4.0f);
+
+		EXPECT_FALSE(box->IsFrozen()) << "floor type " << floorType;
+		EXPECT_LT(maLength(box->GetLinearVelocity()), 0.01f) << "floor type " << floorType;
+		EXPECT_LT(maLength(box->GetAngularVelocity()), 0.01f) << "floor type " << floorType;
+
+		// rests on one of its faces
+		const float height = box->GetPosition().y;
+		const bool onFace = maAbs(height - 0.5f) < 0.01f || maAbs(height - 0.3f) < 0.01f || maAbs(height - 0.4f) < 0.01f;
+		EXPECT_TRUE(onFace) << "floor type " << floorType << " height " << height;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+// Frozen bodies and response flags, as used by game objects (object_physics, object_debris)
+
+static constexpr const float PHYS_TEST_HIT_SPEED = 6.0f;
+
+// records game callbacks of one object
+class CPhysicsTestCallback : public IEqPhysCallback
+{
+public:
+	CPhysicsTestCallback(CEqCollisionObject* object) { Attach(object); }
+	~CPhysicsTestCallback() { Detach(); }
+
+	void	OnStartMove() override {}
+	void	OnStopMove() override {}
+	void	PreSimulate(float fDt) override {}
+	void	PostSimulate(float fDt) override {}
+
+	void	OnPreCollide(eqContactPair& pair) override
+	{
+		++m_numPreCollide;
+	}
+
+	void	OnCollide(const eqCollisionPairData& pair) override
+	{
+		if (!pair.GetOppositeTo(m_object)->IsDynamic())
+			return;
+
+		++m_numBodyCollide;
+		m_maxBodyImpulse = maMax(m_maxBodyImpulse, pair.appliedImpulse);
+	}
+
+	int		m_numPreCollide{ 0 };
+	int		m_numBodyCollide{ 0 };
+	float	m_maxBodyImpulse{ 0.0f };
+};
+
+// object_debris: non-moveable force frozen body that starts moving when hit and does not push the hitter
+class CDebrisTestCallback : public CPhysicsTestCallback
+{
+public:
+	CDebrisTestCallback(CEqPhysicsWorld& world, CEqRigidBody* body) : CPhysicsTestCallback(body), m_world(world) {}
+
+	void	OnPreCollide(eqContactPair& pair) override
+	{
+		CPhysicsTestCallback::OnPreCollide(pair);
+
+		CEqRigidBody* body = static_cast<CEqRigidBody*>(m_object);
+		CEqCollisionObject* other = pair.GetOppositeTo(body);
+		if (!other->IsDynamic())
+			return;
+
+		pair.flags |= (pair.bodyA == body) ? COLLPAIRFLAG_OBJECTB_NO_RESPONSE : COLLPAIRFLAG_OBJECTA_NO_RESPONSE;
+
+		if (!(body->GetFlags() & BODY_MOVEABLE))
+		{
+			m_world.AddToMoveableList(body);
+			body->Wake();
+			body->RemoveFlags(BODY_FORCE_FREEZE);
+		}
+	}
+
+	CEqPhysicsWorld&	m_world;
+};
+
+// box that slides on the floor along +X and reaches @targetX box in about 0.17 s
+static CEqRigidBody* physTestAddHitter(CPhysicsTestScene& scene, float targetX)
+{
+	CEqRigidBody* hitter = scene.AddBox(maVec3(0.5f), maVec3(targetX - 2.0f, 0.5f, 0.0f), 10.0f);
+	hitter->SetFriction(0.0f);
+	hitter->SetLinearVelocity(maVec3(PHYS_TEST_HIT_SPEED, 0.0f, 0.0f));
+	return hitter;
+}
+
+static float physTestGetPosX(const CEqRigidBody* body)
+{
+	return static_cast<float>(body->GetPosition().x);
+}
+
+// hitter offset after the time without a target; run before the test scene is created,
+// only one physics world exists at a time
+static float physTestGetFreeHitterOffset(float time)
+{
+	CPhysicsTestScene scene;
+	scene.AddFloorBox();
+	CEqRigidBody* hitter = physTestAddHitter(scene, 0.0f);
+	scene.Run(time);
+	return physTestGetPosX(hitter);
+}
+
+TEST(PHYSICS_RESPONSE, FrozenBodyIsHitAndWakes)
+{
+	CPhysicsTestScene scene;
+	scene.AddFloorBox();
+
+	// object_physics: frozen until hit
+	CEqRigidBody* target = scene.AddBoxWithFlags(maVec3(0.5f), maVec3(0.0f, 0.5f, 0.0f), 10.0f, COLLOBJ_COLLISIONLIST | BODY_FROZEN, true);
+	CPhysicsTestCallback targetCb(target);
+
+	scene.Run(0.1f);
+	ASSERT_TRUE(target->IsFrozen());
+
+	CEqRigidBody* hitter = physTestAddHitter(scene, 0.0f);
+	scene.Run(0.5f);
+
+	EXPECT_GT(physTestGetPosX(target), 0.3f);
+	EXPECT_LT(physTestGetPosX(hitter), physTestGetPosX(target) - 0.95f);
+	EXPECT_GT(targetCb.m_numBodyCollide, 0);
+	EXPECT_GT(targetCb.m_maxBodyImpulse, 10.0f);
+}
+
+TEST(PHYSICS_RESPONSE, FrozenBodyMovedWhileFrozenIsHit)
+{
+	CPhysicsTestScene scene;
+	scene.AddFloorBox();
+
+	CEqRigidBody* target = scene.AddBoxWithFlags(maVec3(0.5f), maVec3(0.0f, 0.5f, 0.0f), 10.0f, COLLOBJ_COLLISIONLIST | BODY_FROZEN, true);
+	scene.Run(0.1f);
+
+	// game moves the frozen object
+	target->SetPosition(maVec3(5.0f, 0.5f, 0.0f));
+	scene.Run(0.1f);
+	ASSERT_TRUE(target->IsFrozen());
+
+	CEqRigidBody* hitter = physTestAddHitter(scene, 5.0f);
+	scene.Run(0.5f);
+
+	EXPECT_GT(physTestGetPosX(target), 5.3f);
+	EXPECT_LT(physTestGetPosX(hitter), physTestGetPosX(target) - 0.95f);
+}
+
+TEST(PHYSICS_RESPONSE, ForceFrozenBodyBlocks)
+{
+	CPhysicsTestScene scene;
+	scene.AddFloorBox();
+
+	// object_physics with break force: does not move until the game wakes it
+	CEqRigidBody* target = scene.AddBoxWithFlags(maVec3(0.5f), maVec3(0.0f, 0.5f, 0.0f), 10.0f, COLLOBJ_COLLISIONLIST | BODY_FROZEN | BODY_FORCE_FREEZE, true);
+	CPhysicsTestCallback targetCb(target);
+	scene.Run(0.1f);
+
+	CEqRigidBody* hitter = physTestAddHitter(scene, 0.0f);
+	scene.Run(0.5f);
+
+	EXPECT_TRUE(target->IsFrozen());
+	EXPECT_NEAR(physTestGetPosX(target), 0.0f, 0.001f);
+	EXPECT_LT(physTestGetPosX(hitter), -0.95f);
+	EXPECT_GT(targetCb.m_numPreCollide, 0);
+	EXPECT_GT(targetCb.m_maxBodyImpulse, 10.0f);
+}
+
+TEST(PHYSICS_RESPONSE, BodyFrozenAfterMovingIsHit)
+{
+	CPhysicsTestScene scene;
+	scene.AddFloorBox();
+
+	// debris that fell and came to rest
+	CEqRigidBody* target = scene.AddBox(maVec3(0.5f), maVec3(0.0f, 1.0f, 0.0f), 10.0f);
+	target->SetMinFrameTime(1.0f / 60.0f);
+
+	scene.Run(3.0f);
+	ASSERT_TRUE(target->IsFrozen());
+	const float restX = physTestGetPosX(target);
+
+	CEqRigidBody* hitter = physTestAddHitter(scene, restX);
+	scene.Run(0.5f);
+
+	EXPECT_GT(physTestGetPosX(target), restX + 0.3f);
+	EXPECT_LT(physTestGetPosX(hitter), physTestGetPosX(target) - 0.95f);
+}
+
+TEST(PHYSICS_RESPONSE, DisableResponseBodyIsPushedWithoutPushing)
+{
+	const float freeHitterOffset = physTestGetFreeHitterOffset(0.5f);
+
+	for (int sleeping = 0; sleeping < 2; ++sleeping)
+	{
+		CPhysicsTestScene scene;
+		scene.AddFloorBox();
+
+		// hubcaps and broken parts: pushed by others, but don't push them
+		CEqRigidBody* target = scene.AddBoxWithFlags(maVec3(0.5f), maVec3(0.0f, 0.5f, 0.0f), 10.0f, COLLOBJ_DISABLE_RESPONSE, true);
+		CPhysicsTestCallback targetCb(target);
+
+		scene.Run(sleeping ? 3.0f : 0.1f);
+		ASSERT_EQ(target->IsFrozen(), sleeping != 0);
+		const float startX = physTestGetPosX(target);
+
+		CEqRigidBody* hitter = physTestAddHitter(scene, startX);
+		CPhysicsTestCallback hitterCb(hitter);
+		const float freeHitterX = startX + freeHitterOffset;
+
+		scene.Run(0.5f);
+
+		EXPECT_NEAR(physTestGetPosX(hitter), freeHitterX, 0.01f) << "sleeping " << sleeping;
+		EXPECT_GT(physTestGetPosX(target), startX + 0.3f) << "sleeping " << sleeping;
+		EXPECT_GT(targetCb.m_numBodyCollide, 0) << "sleeping " << sleeping;
+		EXPECT_GT(hitterCb.m_numBodyCollide, 0) << "sleeping " << sleeping;
+
+		// the pushed body (mass 10) takes about the hit speed
+		EXPECT_GT(targetCb.m_maxBodyImpulse, 10.0f * PHYS_TEST_HIT_SPEED * 0.5f) << "sleeping " << sleeping;
+	}
+}
+
+TEST(PHYSICS_RESPONSE, DebrisStartsMovingWhenHit)
+{
+	const float freeHitterX = physTestGetFreeHitterOffset(0.5f);
+
+	CPhysicsTestScene scene;
+	scene.AddFloorBox();
+
+	// object_debris: non-moveable force frozen body, its callback makes it moveable and disables response for the hitter
+	CEqRigidBody* target = scene.AddBoxWithFlags(maVec3(0.5f), maVec3(0.0f, 0.5f, 0.0f), 10.0f, BODY_FORCE_FREEZE, false);
+	CDebrisTestCallback targetCb(scene.GetWorld(), target);
+	scene.Run(0.1f);
+
+	CEqRigidBody* hitter = physTestAddHitter(scene, 0.0f);
+	scene.Run(0.5f);
+
+	EXPECT_TRUE(target->GetFlags() & BODY_MOVEABLE);
+	EXPECT_GT(physTestGetPosX(target), 0.3f);
+	EXPECT_NEAR(physTestGetPosX(hitter), freeHitterX, 0.01f);
+
+	// object_debris breaks by appliedImpulse * invMass
+	EXPECT_GT(targetCb.m_maxBodyImpulse * target->GetInvMass(), PHYS_TEST_HIT_SPEED * 0.5f);
+}
+
+// vehicle callbacks: engine force, the hit normal is flattened in OnPreCollide (CCar)
+class CVehicleTestCallback : public CPhysicsTestCallback
+{
+public:
+	using CPhysicsTestCallback::CPhysicsTestCallback;
+
+	void	PreSimulate(float fDt) override
+	{
+		static_cast<CEqRigidBody*>(m_object)->ApplyLinearForce(m_force);
+	}
+
+	void	OnPreCollide(eqContactPair& pair) override
+	{
+		CPhysicsTestCallback::OnPreCollide(pair);
+
+		if (!pair.GetOppositeTo(m_object)->IsDynamic())
+			return;
+
+		++m_stepPreCollide;
+
+		if (pair.normal.y < 0.75f)
+			pair.normal.y *= 0.5f;
+		pair.normal = maNormalize(pair.normal);
+	}
+
+	void	OnCollide(const eqCollisionPairData& pair) override
+	{
+		CPhysicsTestCallback::OnCollide(pair);
+
+		if (!pair.GetOppositeTo(m_object)->IsDynamic())
+			return;
+
+		m_stepImpulse += pair.appliedImpulse;
+	}
+
+	maVec3	m_force{ vec3_zero };
+	int			m_stepPreCollide{ 0 };
+	float		m_stepImpulse{ 0.0f };
+};
+
+// Speculative contacts are solved up to one substep after the step end. Every step where the solver
+// stops the vehicle must report the hit to the game (sound and damage of CCar come from OnCollide).
+TEST(PHYSICS_RESPONSE, VehicleHitIsReportedInImpactStep)
+{
+	static constexpr const int NUM_SPEEDS = 4;
+	static constexpr const int NUM_OFFSETS = 6;
+	static constexpr const int NUM_LANES = NUM_SPEEDS * NUM_OFFSETS;
+	static constexpr const float LANE_WIDTH = 4.0f;
+
+	struct Lane
+	{
+		CEqRigidBody*			pole{ nullptr };
+		CEqRigidBody*			vehicle{ nullptr };
+		CPhysicsTestCallback*	poleCb{ nullptr };
+		CVehicleTestCallback*	vehicleCb{ nullptr };
+		float					speed{ 0.0f };
+		float					offset{ 0.0f };
+		bool					hit{ false };
+	};
+
+	int numUnreported = 0;
+
+	// one scene per mode, cases run side by side in lanes along Z
+	for (int engine = 0; engine < 2; ++engine)
+	{
+		CPhysicsTestScene scene;
+		scene.AddFloorBox();
+
+		Lane lanes[NUM_LANES];
+		for (int i = 0; i < NUM_LANES; ++i)
+		{
+			Lane& lane = lanes[i];
+			lane.speed = 4.0f + (i / NUM_OFFSETS) * 4.0f;
+			lane.offset = (i % NUM_OFFSETS) * 0.026f;
+
+			const float laneZ = (i - NUM_LANES / 2) * LANE_WIDTH;
+
+			// pole: object_physics with break force
+			lane.pole = scene.AddHull(maVec3(0.15f, 1.5f, 0.15f), maVec3(0.0f, 1.5f, laneZ + 0.3f), 50.0f, COLLOBJ_COLLISIONLIST | BODY_FROZEN | BODY_FORCE_FREEZE, true);
+			lane.poleCb = PPNew CPhysicsTestCallback(lane.pole);
+		}
+
+		scene.Run(0.05f);
+
+		for (int i = 0; i < NUM_LANES; ++i)
+		{
+			Lane& lane = lanes[i];
+			const float laneZ = (i - NUM_LANES / 2) * LANE_WIDTH;
+
+			// vehicle body is held above the floor by the wheels
+			lane.vehicle = scene.AddHull(maVec3(1.1f, 0.5f, 0.9f), maVec3(-3.0f - lane.offset, 0.8f, laneZ), 1500.0f);
+			lane.vehicle->SetGravity(0.0f);
+			lane.vehicle->SetLinearVelocity(maVec3(lane.speed, 0.0f, 0.0f));
+			lane.vehicleCb = PPNew CVehicleTestCallback(lane.vehicle);
+			if (engine)
+				lane.vehicleCb->m_force = maVec3(1500.0f * 8.0f, 0.0f, 0.0f);
+		}
+
+		float velocityBefore[NUM_LANES];
+		for (int step = 0; step < 120; ++step)
+		{
+			for (int i = 0; i < NUM_LANES; ++i)
+			{
+				lanes[i].vehicleCb->m_stepPreCollide = 0;
+				lanes[i].vehicleCb->m_stepImpulse = 0.0f;
+				velocityBefore[i] = lanes[i].vehicle->GetLinearVelocity().x;
+			}
+
+			scene.Run(PHYS_TEST_TIMESTEP);
+
+			for (int i = 0; i < NUM_LANES; ++i)
+			{
+				Lane& lane = lanes[i];
+				if (lane.hit)
+					continue;
+
+				// the first hit
+				const float velocityChange = velocityBefore[i] - lane.vehicle->GetLinearVelocity().x;
+				if (velocityChange <= 0.5f)
+					continue;
+
+				lane.hit = true;
+
+				const bool reported = lane.vehicleCb->m_stepPreCollide > 0 && lane.vehicleCb->m_stepImpulse > 0.0f;
+				if (!reported)
+					++numUnreported;
+
+				EXPECT_TRUE(reported) << "engine " << engine << " speed " << lane.speed << " offset " << lane.offset << " step " << step;
+
+				// body pair impulse is reported doubled
+				EXPECT_GT(lane.vehicleCb->m_stepImpulse, 1500.0f * velocityChange) << "engine " << engine << " speed " << lane.speed << " offset " << lane.offset;
+			}
+		}
+
+		for (Lane& lane : lanes)
+		{
+			EXPECT_TRUE(lane.hit) << "engine " << engine << " speed " << lane.speed << " offset " << lane.offset;
+			EXPECT_TRUE(lane.pole->IsFrozen());
+			EXPECT_GT(lane.poleCb->m_maxBodyImpulse, 0.0f) << "engine " << engine << " speed " << lane.speed << " offset " << lane.offset;
+
+			delete lane.poleCb;
+			delete lane.vehicleCb;
+		}
+	}
+
+	EXPECT_EQ(numUnreported, 0);
+}
+
+// A frozen body is woken before the solver pushes the vehicle with a speculative contact against it.
+// A body that is still frozen in that step is static for the solver, the vehicle stops on it as on a wall.
+// Offsets cover the vehicle motion between two collision detections.
+TEST(PHYSICS_RESPONSE, VehicleHitsFrozenBodyAtAnyDistance)
+{
+	static constexpr const int NUM_LANES = 12;
+	static constexpr const float LANE_WIDTH = 5.0f;
+	static constexpr const float SPEED = 15.0f;
+	static constexpr const float VEHICLE_MASS = 1500.0f;
+	static constexpr const float OBJECT_MASS = 50.0f;
+
+	// collision detection in every step, and in every fourth step (min frame time of far traffic cars)
+	for (int frameTimeMode = 0; frameTimeMode < 2; ++frameTimeMode)
+	{
+		CPhysicsTestScene scene;
+		scene.AddFloorBox();
+
+		CEqRigidBody* objects[NUM_LANES];
+		CEqRigidBody* vehicles[NUM_LANES];
+		for (int lane = 0; lane < NUM_LANES; ++lane)
+		{
+			const float laneZ = (lane - NUM_LANES / 2) * LANE_WIDTH;
+
+			// object_physics: frozen until hit
+			objects[lane] = scene.AddHull(maVec3(0.3f, 0.6f, 0.3f), maVec3(0.0f, 0.6f, laneZ), OBJECT_MASS, COLLOBJ_COLLISIONLIST | BODY_FROZEN, true);
+		}
+
+		scene.Run(0.05f);
+
+		const float minFrameTime = frameTimeMode ? 1.0f / 30.0f : 0.0f;
+		const float detectionTime = maMax(minFrameTime, PHYS_TEST_TIMESTEP);
+		for (int lane = 0; lane < NUM_LANES; ++lane)
+		{
+			ASSERT_TRUE(objects[lane]->IsFrozen());
+
+			const float laneZ = (lane - NUM_LANES / 2) * LANE_WIDTH;
+			const float offset = lane * SPEED * detectionTime / NUM_LANES;
+
+			// vehicle body is held above the floor by the wheels
+			CEqRigidBody* vehicle = scene.AddHull(maVec3(1.1f, 0.5f, 0.9f), maVec3(-3.0f - offset, 0.8f, laneZ + 0.3f), VEHICLE_MASS);
+			vehicle->SetGravity(0.0f);
+			vehicle->SetMinFrameTime(minFrameTime);
+			vehicle->SetLinearVelocity(maVec3(SPEED, 0.0f, 0.0f));
+			vehicles[lane] = vehicle;
+		}
+
+		scene.Run(0.5f);
+
+		// the vehicle shares its momentum with the light object and keeps going
+		const float sharedSpeed = SPEED * VEHICLE_MASS / (VEHICLE_MASS + OBJECT_MASS);
+		for (int lane = 0; lane < NUM_LANES; ++lane)
+		{
+			const float offset = lane * SPEED * detectionTime / NUM_LANES;
+			EXPECT_GT(vehicles[lane]->GetLinearVelocity().x, sharedSpeed - 0.3f) << "min frame time " << minFrameTime << " offset " << offset;
+			EXPECT_FALSE(objects[lane]->IsFrozen()) << "min frame time " << minFrameTime << " offset " << offset;
+			EXPECT_GT(physTestGetPosX(objects[lane]), 2.0f) << "min frame time " << minFrameTime << " offset " << offset;
+		}
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+// Sliding: friction along walls and slopes made of boxes and triangle meshes
+
+// static wall with the face at z = faceZ looking to -Z, from x = -50 to 50 and y = 0 to 4
+static CEqCollisionObject* physTestAddTestWall(CPhysicsTestScene& scene, bool mesh, float faceZ)
+{
+	CEqCollisionObject* wall;
+	if (mesh)
+		wall = scene.AddStaticPlaneMesh(maVec3(0.0f, 2.0f, faceZ), maQuat(M_PI_HALF_F, maVec3(1.0f, 0.0f, 0.0f)), 50.0f, 2.0f, 2.0f);
+	else
+		wall = scene.AddStaticBox(maVec3(-50.0f, 0.0f, faceZ), maVec3(50.0f, 4.0f, faceZ + 1.0f));
+
+	wall->SetFriction(0.0f);
+	wall->SetRestitution(0.0f);
+	return wall;
+}
+
+// A vehicle body (held above the floor by the wheels) slides along a smooth wall without friction.
+// It keeps its speed and stays at the wall: no bounce, no spin from the triangle edges of the wall.
+TEST(PHYSICS_FRICTION, SlidesAlongWallWithoutFriction)
+{
+	static constexpr const int NUM_LANES = 4;
+	static constexpr const float LANE_WIDTH = 8.0f;
+	static constexpr const float SPEED = 15.0f;
+	static constexpr const float MASS = 1500.0f;
+
+	for (int wallType = 0; wallType < 2; ++wallType)
+	{
+		CPhysicsTestScene scene;
+		const maVec3 halfSize(2.2f, 0.7f, 1.0f);
+
+		CEqRigidBody* bodies[NUM_LANES];
+		float wallZ[NUM_LANES];
+		for (int lane = 0; lane < NUM_LANES; ++lane)
+		{
+			wallZ[lane] = lane * LANE_WIDTH + 1.0f;
+			physTestAddTestWall(scene, wallType == 1, wallZ[lane]);
+
+			// lanes: box and convex hull, moving to the wall or pressed to it by a force
+			const maVec3 position(-30.0f, 1.0f, wallZ[lane] - halfSize.z - 0.02f);
+			CEqRigidBody* body = (lane & 1) ? scene.AddHull(halfSize, position, MASS) : scene.AddBox(halfSize, position, MASS);
+			body->SetFriction(0.0f);
+			body->SetRestitution(0.0f);
+			body->SetGravity(0.0f);
+			body->AddFlags(BODY_NO_AUTO_FREEZE);
+			body->SetLinearVelocity(maVec3(SPEED, 0.0f, (lane & 2) ? 0.0f : 0.5f));
+			bodies[lane] = body;
+		}
+
+		float maxAngularVelocity[NUM_LANES] = { 0 };
+		float maxDistanceFromWall[NUM_LANES] = { 0 };
+		for (int step = 0; step < 240; ++step)
+		{
+			for (int lane = 0; lane < NUM_LANES; ++lane)
+			{
+				if (lane & 2)
+					bodies[lane]->ApplyLinearForce(maVec3(0.0f, 0.0f, MASS * 5.0f));
+			}
+
+			scene.Run(PHYS_TEST_TIMESTEP);
+
+			// the bodies touch the wall after a few steps
+			if (step < 30)
+				continue;
+
+			for (int lane = 0; lane < NUM_LANES; ++lane)
+			{
+				const float distanceFromWall = wallZ[lane] - halfSize.z - static_cast<float>(bodies[lane]->GetPosition().z);
+				maxAngularVelocity[lane] = maMax(maxAngularVelocity[lane], maLength(bodies[lane]->GetAngularVelocity()));
+				maxDistanceFromWall[lane] = maMax(maxDistanceFromWall[lane], distanceFromWall);
+			}
+		}
+
+		for (int lane = 0; lane < NUM_LANES; ++lane)
+		{
+			const maVec3 velocity = bodies[lane]->GetLinearVelocity();
+			const char* shapeName = (lane & 1) ? "hull" : "box";
+			const char* pushName = (lane & 2) ? "force" : "velocity";
+			const char* wallName = wallType ? "mesh" : "box";
+
+			EXPECT_NEAR(velocity.x, SPEED, 0.01f) << wallName << " wall, " << shapeName << ", " << pushName;
+			EXPECT_NEAR(velocity.y, 0.0f, 0.01f) << wallName << " wall, " << shapeName << ", " << pushName;
+			EXPECT_NEAR(velocity.z, 0.0f, 0.05f) << wallName << " wall, " << shapeName << ", " << pushName;
+			EXPECT_LT(maxAngularVelocity[lane], 0.05f) << wallName << " wall, " << shapeName << ", " << pushName;
+			EXPECT_LT(maxDistanceFromWall[lane], 0.05f) << wallName << " wall, " << shapeName << ", " << pushName;
+		}
+	}
+}
+
+// sums the impulses of static contacts reported to the game
+class CStaticImpulseCallback : public CPhysicsTestCallback
+{
+public:
+	using CPhysicsTestCallback::CPhysicsTestCallback;
+
+	void	OnCollide(const eqCollisionPairData& pair) override
+	{
+		if (!pair.GetOppositeTo(m_object)->IsDynamic())
+			m_staticImpulse += pair.appliedImpulse;
+	}
+
+	float	m_staticImpulse{ 0.0f };
+};
+
+// wall like physTestAddTestWall made of separate quads without shared vertices, rows of quads of different
+// sizes meet at T-junctions; backSide turns the front faces away from -Z (double-sided wall)
+static CEqCollisionObject* physTestAddTestJunctionWall(CPhysicsTestScene& scene, float faceZ, float cellSize, bool backSide)
+{
+	static constexpr const float ROWS[][2] = { { 0.0f, 1.0f }, { 1.0f, 2.3f }, { 2.3f, 4.0f } };
+
+	Array<maVec3> verts(PP_SL);
+	Array<uint16> indices(PP_SL);
+	for (int row = 0; row < elementsOf(ROWS); ++row)
+	{
+		const float width = cellSize * (row + 1);
+		for (float x = -50.0f; x < 50.0f - 0.001f; x += width)
+		{
+			const float x1 = maMin(x + width, 50.0f);
+			const uint16 base = verts.numElem();
+			verts.append(maVec3(x, ROWS[row][0], faceZ));
+			verts.append(maVec3(x1, ROWS[row][0], faceZ));
+			verts.append(maVec3(x1, ROWS[row][1], faceZ));
+			verts.append(maVec3(x, ROWS[row][1], faceZ));
+
+			uint16 quad[6] = { base, static_cast<uint16>(base + 2), static_cast<uint16>(base + 1), base, static_cast<uint16>(base + 3), static_cast<uint16>(base + 2) };
+			if (backSide)
+			{
+				QuickSwap(quad[1], quad[2]);
+				QuickSwap(quad[4], quad[5]);
+			}
+			indices.append(quad, 6);
+		}
+	}
+
+	CEqCollisionObject* wall = scene.AddStaticMesh(verts, indices);
+	wall->SetFriction(0.0f);
+	wall->SetRestitution(0.0f);
+	return wall;
+}
+
+// A vehicle body hits a smooth wall at an angle, turns along it and slides on as along a box wall.
+// Triangle edges of the wall don't throw it away (also T-junctions of meshes without shared edges,
+// the back side of double-sided walls, many small triangles under the body), and the game gets
+// the whole impulse of the hit in OnCollide.
+TEST(PHYSICS_FRICTION, VehicleHitsTriangleWallAtAngle)
+{
+	static constexpr const int NUM_ANGLES = 3;
+	static constexpr const float ANGLES[NUM_ANGLES] = { 5.0f, 10.0f, 20.0f };
+	static constexpr const int NUM_OFFSETS = 4;
+	static constexpr const int NUM_LANES = NUM_ANGLES * NUM_OFFSETS;
+	static constexpr const float LANE_WIDTH = 10.0f;
+	static constexpr const float SPEED = 20.0f;
+	static constexpr const float MASS = 1500.0f;
+
+	static constexpr const char* WALL_NAMES[] = { "box", "mesh", "junction mesh", "junction mesh back side" };
+
+	for (int wallType = 0; wallType < elementsOf(WALL_NAMES); ++wallType)
+	{
+		CPhysicsTestScene scene;
+		const maVec3 halfSize(2.2f, 0.7f, 1.0f);
+
+		CEqRigidBody* bodies[NUM_LANES];
+		CStaticImpulseCallback* callbacks[NUM_LANES];
+		for (int lane = 0; lane < NUM_LANES; ++lane)
+		{
+			const float wallZ = lane * LANE_WIDTH + 1.0f;
+			if (wallType == 0)
+			{
+				physTestAddTestWall(scene, false, wallZ);
+			}
+			else if (wallType == 1)
+			{
+				CEqCollisionObject* wall = scene.AddStaticPlaneMesh(maVec3(0.0f, 2.0f, wallZ), maQuat(M_PI_HALF_F, maVec3(1.0f, 0.0f, 0.0f)), 50.0f, 2.0f, 0.5f);
+				wall->SetFriction(0.0f);
+				wall->SetRestitution(0.0f);
+			}
+			else
+			{
+				physTestAddTestJunctionWall(scene, wallZ, 0.12f, wallType == 3);
+			}
+
+			// the body turned to the wall starts 0.3 m from it
+			const float angle = maDeg2Rad(ANGLES[lane / NUM_OFFSETS]);
+			const float offset = (lane % NUM_OFFSETS) * 0.37f;
+			const float extentZ = halfSize.x * maSin(angle) + halfSize.z * maCos(angle);
+			const maVec3 position(-20.0f + offset, 1.0f, wallZ - extentZ - 0.3f);
+			const maQuat orientation(angle, maVec3(0.0f, 1.0f, 0.0f));
+
+			CEqRigidBody* body = scene.AddHull(halfSize, position, MASS);
+			body->SetTransform(maTransform(position, orientation));
+			body->SetFriction(0.0f);
+			body->SetRestitution(0.0f);
+			body->SetGravity(0.0f);
+			body->AddFlags(BODY_NO_AUTO_FREEZE);
+			body->SetLinearVelocity(maRotateVector(maVec3(SPEED, 0.0f, 0.0f), orientation));
+			bodies[lane] = body;
+			callbacks[lane] = PPNew CStaticImpulseCallback(body);
+		}
+
+		float maxAwaySpeed[NUM_LANES] = { 0 };
+		float maxUpSpeed[NUM_LANES] = { 0 };
+		for (int step = 0; step < 120; ++step)
+		{
+			scene.Run(PHYS_TEST_TIMESTEP);
+
+			for (int lane = 0; lane < NUM_LANES; ++lane)
+			{
+				const maVec3 velocity = bodies[lane]->GetLinearVelocity();
+				maxAwaySpeed[lane] = maMax(maxAwaySpeed[lane], -velocity.z);
+				maxUpSpeed[lane] = maMax(maxUpSpeed[lane], maAbs(velocity.y));
+			}
+		}
+
+		for (int lane = 0; lane < NUM_LANES; ++lane)
+		{
+			const float angle = maDeg2Rad(ANGLES[lane / NUM_OFFSETS]);
+			const float offset = (lane % NUM_OFFSETS) * 0.37f;
+			const float approachSpeed = SPEED * maSin(angle);
+			const maVec3 velocity = bodies[lane]->GetLinearVelocity();
+
+			EXPECT_NEAR(velocity.x, SPEED * maCos(angle), 0.1f) << WALL_NAMES[wallType] << " wall, angle " << ANGLES[lane / NUM_OFFSETS] << ", offset " << offset;
+			EXPECT_LT(maxAwaySpeed[lane], 0.6f) << WALL_NAMES[wallType] << " wall, angle " << ANGLES[lane / NUM_OFFSETS] << ", offset " << offset;
+			EXPECT_LT(maxUpSpeed[lane], 0.05f) << WALL_NAMES[wallType] << " wall, angle " << ANGLES[lane / NUM_OFFSETS] << ", offset " << offset;
+
+			// the wall normal is -Z, the reported impulse is the momentum change along it
+			const float momentumChange = MASS * (approachSpeed - velocity.z);
+			EXPECT_NEAR(callbacks[lane]->m_staticImpulse, momentumChange, MASS * approachSpeed * 0.02f) << WALL_NAMES[wallType] << " wall, angle " << ANGLES[lane / NUM_OFFSETS] << ", offset " << offset;
+
+			delete callbacks[lane];
+		}
+	}
+}
+
+// Bodies slide down a slope by gravity with the acceleration g * (sin(a) - mu * cos(a)),
+// or stay when the friction holds them. Triangle edges of the slope don't stop them.
+TEST(PHYSICS_FRICTION, SlidesDownSlopeByGravity)
+{
+	static constexpr const int NUM_FRICTIONS = 4;
+	static constexpr const float FRICTIONS[NUM_FRICTIONS] = { 0.0f, 0.15f, 0.3f, 0.5f };
+	static constexpr const int NUM_LANES = NUM_FRICTIONS * 2;
+	static constexpr const float LANE_WIDTH = 2.5f;
+	static constexpr const float SLIDE_TIME = 1.5f;
+
+	const float angle = maDeg2Rad(20.0f);
+	const maQuat orientation(angle, maVec3(0.0f, 0.0f, 1.0f));
+	const maVec3 normal = maRotateVector(maVec3(0.0f, 1.0f, 0.0f), orientation);
+	maVec3 downhill = maRotateVector(maVec3(1.0f, 0.0f, 0.0f), orientation);
+	if (downhill.y > 0.0f)
+		downhill = -downhill;
+
+	for (int floorType = 0; floorType < 2; ++floorType)
+	{
+		CPhysicsTestScene scene;
+
+		const float halfWidth = NUM_LANES * LANE_WIDTH * 0.5f + 1.0f;
+		Array<CEqCollisionObject*> slopes(PP_SL);
+		if (floorType)
+		{
+			// the friction is set per lane, one slope mesh for each
+			for (int lane = 0; lane < NUM_LANES; ++lane)
+			{
+				const maVec3 laneCenter(0.0f, 0.0f, (lane - NUM_LANES / 2) * LANE_WIDTH);
+				slopes.append(scene.AddStaticPlaneMesh(laneCenter, orientation, 40.0f, LANE_WIDTH * 0.5f, 2.0f));
+			}
+		}
+		else
+		{
+			for (int lane = 0; lane < NUM_LANES; ++lane)
+			{
+				const maVec3 laneCenter(0.0f, 0.0f, (lane - NUM_LANES / 2) * LANE_WIDTH);
+				slopes.append(scene.AddStaticBox(maVec3(40.0f, 1.0f, LANE_WIDTH * 0.5f), laneCenter - normal, orientation));
+			}
+		}
+
+		const maVec3 halfSize(1.0f, 0.4f, 0.8f);
+		CEqRigidBody* bodies[NUM_LANES];
+		for (int lane = 0; lane < NUM_LANES; ++lane)
+		{
+			const float friction = FRICTIONS[lane % NUM_FRICTIONS];
+			slopes[lane]->SetFriction(friction);
+			slopes[lane]->SetRestitution(0.0f);
+
+			// lanes: box and convex hull with each friction
+			const maVec3 position = normal * (halfSize.y + 0.005f) + maVec3(0.0f, 0.0f, (lane - NUM_LANES / 2) * LANE_WIDTH);
+			CEqRigidBody* body = (lane / NUM_FRICTIONS) ? scene.AddHull(halfSize, position, 100.0f) : scene.AddBox(halfSize, position, 100.0f);
+			body->SetTransform(maTransform(position, orientation));
+			body->SetFriction(friction);
+			body->SetRestitution(0.0f);
+			body->AddFlags(BODY_NO_AUTO_FREEZE);
+			bodies[lane] = body;
+		}
+
+		scene.Run(SLIDE_TIME);
+
+		for (int lane = 0; lane < NUM_LANES; ++lane)
+		{
+			const float friction = FRICTIONS[lane % NUM_FRICTIONS];
+			const float gravity = bodies[lane]->GetGravity();
+			const float expectedSpeed = maMax(0.0f, gravity * (maSin(angle) - friction * maCos(angle))) * SLIDE_TIME;
+
+			const maVec3 velocity = bodies[lane]->GetLinearVelocity();
+			const char* shapeName = (lane / NUM_FRICTIONS) ? "hull" : "box";
+			const char* floorName = floorType ? "mesh" : "box";
+
+			EXPECT_NEAR(maDot(velocity, downhill), expectedSpeed, 0.03f) << floorName << " slope, " << shapeName << ", friction " << friction;
+			EXPECT_NEAR(maDot(velocity, normal), 0.0f, 0.02f) << floorName << " slope, " << shapeName << ", friction " << friction;
+			EXPECT_LT(maLength(bodies[lane]->GetAngularVelocity()), 0.02f) << floorName << " slope, " << shapeName << ", friction " << friction;
+		}
+	}
+}

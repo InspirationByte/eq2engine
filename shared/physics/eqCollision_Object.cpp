@@ -293,8 +293,12 @@ bool CEqCollisionObject::Initialize(ArrayCRef<maVec3> points, float margin)
 	m_numShapes = 1;
 	m_shapeList = nullptr;
 
-	m_shape = new btConvexHullShape(reinterpret_cast<const float*>(points.ptr()), points.numElem(), sizeof(points[0]));
-	m_shape->setMargin(margin == 0.0f ? ph_margin.GetFloat() : margin);
+	btConvexHullShape* hullShape = new btConvexHullShape(reinterpret_cast<const float*>(points.ptr()), points.numElem(), sizeof(points[0]));
+	hullShape->setMargin(margin == 0.0f ? ph_margin.GetFloat() : margin);
+
+	// faces for contact clipping, the narrow-phase gives the whole manifold instead of one point
+	hullShape->initializePolyhedralFeatures();
+	m_shape = hullShape;
 	m_shapeOwning = OWNS_SHAPE;
 
 	m_collObject = new btCollisionObject();

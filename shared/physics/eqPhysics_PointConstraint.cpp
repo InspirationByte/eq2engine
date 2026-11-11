@@ -44,91 +44,95 @@ void CEqPointConstraint::Init(CEqRigidBody* body0, const maFixVec3& body0Pos,
 		m_body1->AddConstraint(this);
 }
 
-void CEqPointConstraint::PreApply(float dt)
+void CEqPointConstraint::GetBodies(CEqRigidBody*& bodyA, CEqRigidBody*& bodyB) const
+{
+	bodyA = m_body0;
+	bodyB = m_body1;
+}
+
+void CEqPointConstraint::GetArms(maVec3& rA, maVec3& rB, maFixVec3& pA, maFixVec3& pB) const
+{
+	const maVec3 anchorA = maRotateVector(maVec3(m_body0Pos), m_body0->GetOrientation());
+	const maVec3 anchorB = maRotateVector(maVec3(m_body1Pos), m_body1->GetOrientation());
+
+	pA = m_body0->GetPosition() + anchorA;
+	pB = m_body1->GetPosition() + anchorB;
+
+	// arms in body angular velocity convention: centre of mass - point
+	rA = m_solverBodyA.GetCenterOfMassOffset() - anchorA;
+	rB = m_solverBodyB.GetCenterOfMassOffset() - anchorB;
+}
+
+void CEqPointConstraint::PrepareSolver(const eqPhysSolverContext& ctx)
 {
 	m_satisfied = false;
 
-	m_R0 = maRotateVector(m_body0Pos, m_body0->GetOrientation());
-	m_R1 = maRotateVector(m_body1Pos, m_body1->GetOrientation());
+	if (!SetupSolverBodies(m_body0, m_body1))
+		return;
 
-	const maFixVec3 worldPos0(m_body0->GetPosition() + m_R0);
-	const maFixVec3 worldPos1(m_body1->GetPosition() + m_R1);
-	m_worldPos = 0.5f * (worldPos0 + worldPos1);
+	m_softness = GetJointSoftness(ctx, m_timescale);
 
-	// add a "correction" based on the deviation of point 0
-	const maVec3 deviation(worldPos0 - worldPos1);
-	float deviationAmount = maLength(deviation);
-	
-	if (deviationAmount > m_allowedDistance)
-	{
-		m_VrExtra = ((deviationAmount - m_allowedDistance) / (deviationAmount * maMax(m_timescale, dt)))* deviation;
-	}
-	else
-	{
-		m_VrExtra = vec3_zero;
-	}
+	if (!ctx.enableWarmStarting)
+		m_linearImpulse = vec3_zero;
 }
 
-bool CEqPointConstraint::Apply(float dt)
+void CEqPointConstraint::WarmStart(const eqPhysSolverContext& ctx)
 {
-	const float MaxVelocityMagnitude = 200.0f;
-	const float minVelForProcessing = 0.01f;
-	const int CONSTRAINT_STEPS = 8;
+	maVec3 rA, rB;
+	maFixVec3 pA, pB;
+	GetArms(rA, rB, pA, pB);
 
-	m_satisfied = true;
+	m_solverBodyA.ApplyImpulse(rA, -m_linearImpulse);
+	m_solverBodyB.ApplyImpulse(rB, m_linearImpulse);
+}
 
-	const float compliance = 0.0f;
-	const float stepSize = dt / CONSTRAINT_STEPS;
-	const float dstep = compliance / (stepSize * stepSize);
-	
-	for(int i = 0; i < CONSTRAINT_STEPS; i++)
-	{		
-		// velocity at point, but computed a bit differently
-		const maVec3 currentVel0(m_body0->GetLinearVelocity() + maCross(m_R0, m_body0->GetAngularVelocity()));
-		const maVec3 currentVel1(m_body1->GetLinearVelocity() + maCross(m_R1, m_body1->GetAngularVelocity()));
-		
-		// add a "correction" based on the deviation of point 0
-		maVec3 Vr(m_VrExtra + currentVel0 - currentVel1);
+void CEqPointConstraint::Solve(const eqPhysSolverContext& ctx, bool useBias)
+{
+	maVec3 rA, rB;
+	maFixVec3 pA, pB;
+	GetArms(rA, rB, pA, pB);
 
-		float normalVel = maLength(Vr);
-		if (normalVel < minVelForProcessing)
-			return false;
-	
-		// limit things
-		if (normalVel > MaxVelocityMagnitude)
-		{
-			Vr *= MaxVelocityMagnitude / normalVel;
-			normalVel = MaxVelocityMagnitude;
-		}
+	const maVec3 cdot = m_solverBodyB.GetPointVelocity(rB) - m_solverBodyA.GetPointVelocity(rA);
 
-		const maVec3 N = Vr / normalVel;
+	maVec3 bias = vec3_zero;
+	float massScale = 1.0f;
+	float impulseScale = 0.0f;
 
-		const float numerator = -normalVel - dstep;
-		const float denominator = dstep + m_body0->GetInvMass() + m_body1->GetInvMass() + 
-			maDot(N, maCross(m_body0->GetWorldInvInertiaTensor() * (maCross(m_R0, N)), m_R0)) + 
-			maDot(N, maCross(m_body1->GetWorldInvInertiaTensor() * (maCross(m_R1, N)), m_R1));
+	if (useBias)
+	{
+		maVec3 separation(pB - pA);
 
-		if (denominator < F_EPS)
-			return false;
-	
-		const maVec3 normalImpulse = (numerator / denominator) * N;
+		// allowed deviation acts as a slop
+		const float deviation = maLength(separation);
+		if (deviation <= m_allowedDistance)
+			separation = vec3_zero;
+		else
+			separation *= (deviation - m_allowedDistance) / deviation;
 
-		if (!(m_flags & CONSTRAINT_FLAG_BODYA_NOIMPULSE))
-			m_body0->ApplyWorldImpulse(m_worldPos, normalImpulse);
-
-		if (!(m_flags & CONSTRAINT_FLAG_BODYB_NOIMPULSE))
-			m_body1->ApplyWorldImpulse(m_worldPos, -normalImpulse);
-
-		m_body0->TryWake();
-		m_body1->TryWake();
+		bias = m_softness.biasRate * separation;
+		massScale = m_softness.massScale;
+		impulseScale = m_softness.impulseScale;
 	}
 
-	m_body0->SetConstraintsUnsatisfied();
-	m_body1->SetConstraintsUnsatisfied();
+	// K = (mA + mB) * I - [rA] * IA * [rA] - [rB] * IB * [rB]
+	const maMat3 skewA = PhysSkewMatrix(rA);
+	const maMat3 skewB = PhysSkewMatrix(rB);
+	const float invMassSum = m_solverBodyA.invMass + m_solverBodyB.invMass;
 
-	m_satisfied = true;
+	const maMat3 K = maScale3(invMassSum, invMassSum, invMassSum)
+		- skewA * m_solverBodyA.invInertia * skewA
+		- skewB * m_solverBodyB.invInertia * skewB;
 
-	return true;
+	const float detK = maDet(K);
+	if (maAbs(detK) < F_EPS * F_EPS)
+		return;
+
+	const maVec3 b = (!K) * (cdot + bias);
+	const maVec3 impulse = -massScale * b - impulseScale * m_linearImpulse;
+	m_linearImpulse += impulse;
+
+	m_solverBodyA.ApplyImpulse(rA, -impulse);
+	m_solverBodyB.ApplyImpulse(rB, impulse);
 }
 
 void CEqPointConstraint::Destroy()

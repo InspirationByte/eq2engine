@@ -45,9 +45,19 @@ static constexpr const float PHYSICS_GRID_COLLISION_TOLERANCE	= 0.5f;
 DECLARE_CVAR_F(ph_margin);
 
 DECLARE_CVAR(ph_showContacts, "0", nullptr, CV_CHEAT);
-DECLARE_CVAR(ph_erp, "0.15", "Collision correction", CV_CHEAT);
-DECLARE_CVAR(ph_carVsCarErp, "0.15", "Car versus car erp", CV_CHEAT);
+DECLARE_CVAR(ph_showCollisionResponses, "0", "Draw contact impulses", CV_CHEAT);
 DECLARE_CVAR(ph_useJobs, "1", nullptr, CV_CHEAT);
+DECLARE_CVAR(ph_stats, "0", "Show physics step statistics", CV_CHEAT);
+
+DECLARE_CVAR(ph_subSteps, "4", "Solver substeps per physics step", CV_CHEAT);
+DECLARE_CVAR(ph_contactHertz, "30", "Contact stiffness, limited by a quarter of the substep rate", CV_CHEAT);
+DECLARE_CVAR(ph_contactDampingRatio, "10", "Contact bounciness, higher is less bouncy", CV_CHEAT);
+DECLARE_CVAR(ph_contactPushVelocity, "3", "Max velocity of contact overlap correction", CV_CHEAT);
+DECLARE_CVAR(ph_jointHertz, "60", "Joint stiffness", CV_CHEAT);
+DECLARE_CVAR(ph_jointDampingRatio, "2", "Joint damping ratio", CV_CHEAT);
+DECLARE_CVAR(ph_restitutionThreshold, "1", "Restitution is applied to contacts approaching faster than this", CV_CHEAT);
+DECLARE_CVAR(ph_warmStarting, "1", "Reuse contact and joint impulses of the previous step", CV_CHEAT);
+DECLARE_CVAR(ph_continuous, "1", "Prevent fast bodies tunnelling through static objects", CV_CHEAT);
 
 CEqCollisionObject* eqContactPair::GetOppositeTo(CEqCollisionObject* obj) const
 {
@@ -110,7 +120,90 @@ static void AdjustSingleSidedContact(btManifoldPoint& cp, const btCollisionObjec
 	cp.m_normalWorldOnB = obj->getWorldTransform().getBasis() * tri_normal;
 }
 
+// triangles of meshes with internal edge info collide only on the front side (see AdjustSingleSidedContact)
+static bool physIsSingleSidedTriangle(const btCollisionObjectWrapper* triWrap, int partId, int index)
+{
+	const btCollisionShape* collObjShape = triWrap->getCollisionObject()->getCollisionShape();
+
+	const btBvhTriangleMeshShape* trimesh = nullptr;
+	if (collObjShape->getShapeType() == SCALED_TRIANGLE_MESH_SHAPE_PROXYTYPE)
+		trimesh = static_cast<const btScaledBvhTriangleMeshShape*>(collObjShape)->getChildShape();
+	else if (collObjShape->getShapeType() == TRIANGLE_MESH_SHAPE_PROXYTYPE)
+		trimesh = static_cast<const btBvhTriangleMeshShape*>(collObjShape);
+
+	if (!trimesh)
+		return false;
+
+	const btTriangleInfoMap* triangleInfoMap = trimesh->getTriangleInfoMap();
+	return triangleInfoMap && triangleInfoMap->findIndex(btInternalGetHash(partId, index)) != BT_HASH_NULL;
+}
+
+static constexpr const float CONTACT_FACE_NORMAL_TOLERANCE	= 0.9995f;	// cosine, normals closer to the face normal are face contacts
+static constexpr const float CONTACT_FACE_PLANE_TOLERANCE	= 0.04f;	// distance below the face plane where edge contacts are still adjusted
+
+// Triangle edge contacts are turned into triangle face contacts when the convex is in front of the face.
+// Without this a body that slides over the mesh hits the edges of the next triangles: their
+// speculative contacts point along the surface and stop the body at every triangle border.
+// Real edges (the body is beside or below the face, like at the side of a curb) are kept,
+// returns true for them. faceNormalOut is the face normal turned to the contact side.
+static bool physAdjustTriangleEdgeContact(btManifoldPoint& cp, const btCollisionObjectWrapper* convexWrap, const btCollisionObjectWrapper* triWrap, btVector3& faceNormalOut)
+{
+	const btCollisionShape* triShape = triWrap->getCollisionShape();
+	const btCollisionShape* convexShape = convexWrap->getCollisionShape();
+	if (triShape->getShapeType() != TRIANGLE_SHAPE_PROXYTYPE || !convexShape->isConvex())
+		return false;
+
+	const btTriangleShape* triangle = static_cast<const btTriangleShape*>(triShape);
+	const btTransform& triTrans = triWrap->getWorldTransform();
+	const btTransform& convexTrans = convexWrap->getWorldTransform();
+
+	btVector3 faceNormal;
+	triangle->calcNormal(faceNormal);
+	faceNormal = triTrans.getBasis() * faceNormal;
+
+	// meshes without internal edge info (walls) collide on both sides,
+	// the face looks to the side of the contact
+	if (!physIsSingleSidedTriangle(triWrap, cp.m_partId1, cp.m_index1))
+	{
+		const btScalar normalDot = faceNormal.dot(cp.m_normalWorldOnB);
+		const btScalar centerSide = faceNormal.dot(convexWrap->getWorldTransform().getOrigin() - triTrans * triangle->m_vertices1[0]);
+		if (normalDot < 0.0f || (normalDot == 0.0f && centerSide < 0.0f))
+			faceNormal = -faceNormal;
+	}
+
+	faceNormalOut = faceNormal;
+
+	if (faceNormal.dot(cp.m_normalWorldOnB) >= CONTACT_FACE_NORMAL_TOLERANCE)
+		return false;
+
+	// distance from the face plane to the deepest point of the convex
+	const btVector3 facePoint = triTrans * triangle->m_vertices1[0];
+	const btVector3 supportDir = (-faceNormal) * convexTrans.getBasis();
+	const btVector3 deepestPoint = convexTrans * static_cast<const btConvexShape*>(convexShape)->localGetSupportingVertex(supportDir);
+	const btScalar deepestDistance = (deepestPoint - facePoint).dot(faceNormal);
+
+	if (deepestDistance < -CONTACT_FACE_PLANE_TOLERANCE)
+		return true;
+
+	// the convex point of the contact is kept, its distance is measured to the face plane
+	const btVector3 pointOnConvex = cp.m_positionWorldOnA;
+	const btScalar distance = (pointOnConvex - facePoint).dot(faceNormal);
+
+	cp.m_normalWorldOnB = faceNormal;
+	cp.m_distance1 = distance;
+	cp.m_positionWorldOnB = pointOnConvex - faceNormal * distance;
+	return false;
+}
+
+static constexpr const float CONTACT_NEIGHBOR_NORMAL_TOLERANCE	= 0.98f;	// cosine, neighbor faces closer to the edge face hide the edge
+static constexpr const float CONTACT_NEIGHBOR_PLANE_TOLERANCE	= 0.02f;	// distance between the edge face plane and the neighbor face plane
+static constexpr const float CONTACT_NEIGHBOR_EDGE_TOLERANCE	= 0.001f;	// distance outside the neighbor face edges
+
 //----------------------------------------------------------------------------------------------
+
+// eqCollisionInfo::pad values of narrow-phase results
+static constexpr const int CONTACT_CONVEX_NORMAL	= 1;
+static constexpr const int CONTACT_TRIANGLE_NORMAL	= 2;
 
 const float CONTACT_GROUPING_POSITION_TOLERANCE		= 0.05f;		// distance
 const float CONTACT_GROUPING_NORMAL_TOLERANCE		= 0.85f;		// cosine
@@ -180,6 +273,9 @@ struct CEqManifoldResult : public btManifoldResult
 		else
 			btAdjustInternalEdgeContacts(cp, colObj1Wrap, colObj0Wrap, cp.m_partId1, cp.m_index1);
 
+		btVector3 faceNormal(0.0f, 0.0f, 0.0f);
+		const bool edgeContact = physAdjustTriangleEdgeContact(cp, colObj0Wrap, colObj1Wrap, faceNormal);
+
 		// if something is a NaN we have to deny it
 		if (cp.m_positionWorldOnA != cp.m_positionWorldOnA || 
 			cp.m_normalWorldOnB != cp.m_normalWorldOnB)
@@ -188,7 +284,7 @@ struct CEqManifoldResult : public btManifoldResult
 		maVec3 position;
 		ConvertBulletToDKVectors(position, cp.m_positionWorldOnA);
 		position -= m_center;
-		
+
 		maVec3 normal;
 		ConvertBulletToDKVectors(normal, cp.m_normalWorldOnB);
 
@@ -206,24 +302,171 @@ struct CEqManifoldResult : public btManifoldResult
 		}
 
 		const float distance = cp.getDistance();
+		const int pad = (shape1->getShapeType() == TRIANGLE_SHAPE_PROXYTYPE) ? CONTACT_TRIANGLE_NORMAL : CONTACT_CONVEX_NORMAL;
 
+		if (shape1->getShapeType() == TRIANGLE_SHAPE_PROXYTYPE && colObj0Wrap->getCollisionShape()->isConvex())
+		{
+			const int triangleIdx = AddTriangle(colObj1Wrap, cp.m_partId1, cp.m_index1, faceNormal);
+
+			// edge contacts are checked against the other triangles of the pair when all of them are known
+			if (edgeContact && triangleIdx >= 0 && !m_pendingEdges.isFull())
+			{
+				PendingEdgeContact& pending = m_pendingEdges.append();
+				pending.pointOnConvex = cp.m_positionWorldOnA;
+				pending.normal = cp.m_normalWorldOnB;
+				pending.distance = distance;
+				pending.materialIndex = materialIndex;
+				pending.triangleIdx = triangleIdx;
+				return;
+			}
+		}
+
+		AddCollision(position, normal, distance, materialIndex, pad);
+	}
+
+	// Edge contacts of a triangle mesh are dropped when a neighbor face of the mesh lies under the
+	// contact point of the convex in about the same plane. Its face contact holds the convex there, the
+	// edge is inside the surface (meshes without shared edges, T-junctions, bodies sunk into the surface).
+	void FinishEdgeContacts()
+	{
+		using namespace EqBulletUtils;
+
+		for (const PendingEdgeContact& pending : m_pendingEdges)
+		{
+			const ContactTriangle& edgeTriangle = m_triangles[pending.triangleIdx];
+			const btVector3& edgeFaceNormal = edgeTriangle.normal;
+			const btScalar edgeFaceDistance = (pending.pointOnConvex - edgeTriangle.vertices[0]).dot(edgeFaceNormal);
+
+			bool hidden = false;
+			for (int i = 0; i < m_triangles.numElem() && !hidden; ++i)
+			{
+				if (i == pending.triangleIdx)
+					continue;
+
+				const ContactTriangle& tri = m_triangles[i];
+				if (tri.object != edgeTriangle.object)
+					continue;
+
+				const btScalar normalDot = tri.normal.dot(edgeFaceNormal);
+				if (btFabs(normalDot) < CONTACT_NEIGHBOR_NORMAL_TOLERANCE)
+					continue;
+
+				const btVector3 triNormal = (normalDot < 0.0f) ? -tri.normal : tri.normal;
+				const btScalar faceDistance = (pending.pointOnConvex - tri.vertices[0]).dot(triNormal);
+				if (btFabs(faceDistance - edgeFaceDistance) > CONTACT_NEIGHBOR_PLANE_TOLERANCE)
+					continue;
+
+				const btVector3 projected = pending.pointOnConvex - triNormal * faceDistance;
+				hidden = IsPointInTriangle(tri, triNormal, projected);
+			}
+
+			if (hidden)
+				continue;
+
+			maVec3 position;
+			maVec3 normal;
+			ConvertBulletToDKVectors(position, pending.pointOnConvex);
+			ConvertBulletToDKVectors(normal, pending.normal);
+			AddCollision(position - m_center, normal, pending.distance, pending.materialIndex, CONTACT_TRIANGLE_NORMAL);
+		}
+
+		m_pendingEdges.clear();
+	}
+
+	FixedArray<eqCollisionInfo, 256>	m_collisions;
+	maVec3						m_center;
+	bool							m_singleSided;
+
+private:
+	struct ContactTriangle
+	{
+		btVector3	vertices[3];
+		btVector3	normal;
+		const void*	object;
+		int			partId;
+		int			index;
+	};
+
+	struct PendingEdgeContact
+	{
+		btVector3	pointOnConvex;
+		btVector3	normal;
+		float		distance;
+		int			materialIndex;
+		int			triangleIdx;
+	};
+
+	int AddTriangle(const btCollisionObjectWrapper* triWrap, int partId, int index, const btVector3& faceNormal)
+	{
+		const void* object = triWrap->getCollisionObject();
+		for (int i = 0; i < m_triangles.numElem(); ++i)
+		{
+			const ContactTriangle& tri = m_triangles[i];
+			if (tri.object == object && tri.partId == partId && tri.index == index)
+				return i;
+		}
+
+		if (m_triangles.isFull())
+			return -1;
+
+		const btTriangleShape* triangle = static_cast<const btTriangleShape*>(triWrap->getCollisionShape());
+		const btTransform& triTrans = triWrap->getWorldTransform();
+
+		ContactTriangle& tri = m_triangles.append();
+		for (int i = 0; i < 3; ++i)
+			tri.vertices[i] = triTrans * triangle->m_vertices1[i];
+		tri.normal = faceNormal;
+		tri.object = object;
+		tri.partId = partId;
+		tri.index = index;
+		return m_triangles.numElem() - 1;
+	}
+
+	static bool IsPointInTriangle(const ContactTriangle& tri, const btVector3& normal, const btVector3& point)
+	{
+		for (int i = 0; i < 3; ++i)
+		{
+			const btVector3& a = tri.vertices[i];
+			const btVector3& b = tri.vertices[(i + 1) % 3];
+			const btVector3& c = tri.vertices[(i + 2) % 3];
+
+			// edge plane looks out of the triangle
+			btVector3 edgeNormal = (b - a).cross(normal);
+			const btScalar edgeLength = edgeNormal.length();
+			if (edgeLength < SIMD_EPSILON)
+				return false;
+
+			edgeNormal /= edgeLength;
+			if (edgeNormal.dot(c - a) > 0.0f)
+				edgeNormal = -edgeNormal;
+
+			if (edgeNormal.dot(point - a) > CONTACT_NEIGHBOR_EDGE_TOLERANCE)
+				return false;
+		}
+		return true;
+	}
+
+	void AddCollision(const maVec3& position, const maVec3& normal, float distance, int materialIndex, int pad)
+	{
 #ifdef ENABLE_CONTACT_GROUPING		
 		for(eqCollisionInfo& coll : m_collisions)
 		{
 			if(	coll.materialIndex == materialIndex &&
 				maSimilar(coll.position.x, position.x, CONTACT_GROUPING_POSITION_TOLERANCE) &&
 				maSimilar(coll.position.y, position.y, CONTACT_GROUPING_POSITION_TOLERANCE) &&
-				maSimilar(coll.position.z, position.z, CONTACT_GROUPING_POSITION_TOLERANCE))
-				//dot(coll.normal, normal) > CONTACT_GROUPING_NORMAL_TOLERANCE)
+				maSimilar(coll.position.z, position.z, CONTACT_GROUPING_POSITION_TOLERANCE) &&
+				maDot(coll.normal, normal) > CONTACT_GROUPING_NORMAL_TOLERANCE)
 			{
+				// Points with different normals are kept apart: a face point merged with an edge point
+				// gets a tilted normal, and its separation and approach velocity no longer match.
+				// The averaged normal is unit length, separation and reporting use it as is.
 				coll.position += position;
-				coll.normal += normal;
+				coll.normal = maNormalize(coll.normal + normal);
 				coll.fract += distance;
-				
+
 				coll.position *= 0.5f;
-				coll.normal *= 0.5f;
 				coll.fract *= 0.5f;
-				
+
 				return;
 			}
 		}
@@ -231,19 +474,20 @@ struct CEqManifoldResult : public btManifoldResult
 
 		if (m_collisions.isFull())
 			return;
-		
+
 		eqCollisionInfo& data = m_collisions.append();
-		ConvertBulletToDKVectors(data.normal, cp.m_normalWorldOnB);
-		ConvertBulletToDKVectors(position, cp.m_positionWorldOnA);
-		data.position = position - m_center;
+		data.normal = normal;
+		data.position = position;
 		data.materialIndex = materialIndex;
 		data.fract = distance;
-		data.pad = 1;
+
+		// triangle contacts use the triangle normal (see AdjustSingleSidedContact),
+		// other contacts point from the second object to the first one
+		data.pad = pad;
 	}
 
-	FixedArray<eqCollisionInfo, 64>	m_collisions;
-	maVec3						m_center;
-	bool							m_singleSided;
+	FixedArray<ContactTriangle, 512>	m_triangles;
+	FixedArray<PendingEdgeContact, 256>	m_pendingEdges;
 };
 
 template<typename F>
@@ -330,7 +574,7 @@ public:
 	{
 	}
 private:
-	BatchItems		GetJobItems() override { return m_thisWorld.m_simMovingMoveables; }
+	BatchItems		GetJobItems() override { return m_thisWorld.m_simDetectPass; }
 	void			Process(CEqRigidBody* body) override { m_thisWorld.DetectCollisionsSingle(body); }
 
 	CEqPhysicsWorld&	m_thisWorld;
@@ -444,6 +688,13 @@ void CEqPhysicsWorld::DestroyWorld()
 	m_constraints.clear(true);
 	m_physSurfaceParams.clear(true);
 
+	m_contactCache.clear(true);
+	m_contactCachePoints.clear(true);
+	m_newContactCache.clear(true);
+	m_newContactCachePoints.clear(true);
+	m_contactRecords.clear(true);
+	m_contactConstraints.clear(true);
+
 	SAFE_DELETE(m_collisionWorld);
 	SAFE_DELETE(m_collDispatcher);
 	SAFE_DELETE(m_collConfig);
@@ -546,12 +797,19 @@ void CEqPhysicsWorld::AddBody( CEqRigidBody* body, bool moveable )
 
 	body->m_flags |= COLLOBJ_BOUNDBOX_DIRTY;
 
+	AssignPhysIndex(body);
 	m_dynObjects.append(body);
 
 	if(moveable)
+	{
 		AddToMoveableList( body );
+	}
 	else
+	{
+		// flags may be replaced after the transform was set, AABB is updated here
+		body->UpdateBoundingBoxTransform();
 		SetupCollisionObjectBroadphase( body );
+	}
 }
 
 bool CEqPhysicsWorld::RemoveBody( CEqRigidBody* body )
@@ -570,6 +828,8 @@ bool CEqPhysicsWorld::RemoveBody( CEqRigidBody* body )
 	if (result)
 		RemoveFromMoveableList(body);
 
+	RemoveCachedContacts(body);
+
 	return result;
 }
 
@@ -584,6 +844,7 @@ void CEqPhysicsWorld::AddGhostObject( CEqCollisionObject* object )
 	if (!object->m_callbacks)
 		object->m_flags |= COLLOBJ_COLLISIONLIST;
 
+	AssignPhysIndex(object);
 	m_ghostObjects.append(object);
 	SetupCollisionObjectBroadphase(object);
 }
@@ -611,6 +872,7 @@ void CEqPhysicsWorld::AddStaticObject( CEqCollisionObject* object )
 	if(!object)
 		return;
 
+	AssignPhysIndex(object);
 	m_staticObjects.append(object);
 	SetupCollisionObjectBroadphase( object );
 }
@@ -622,6 +884,8 @@ bool CEqPhysicsWorld::RemoveStaticObject( CEqCollisionObject* object )
 
 	if (!m_staticObjects.fastRemove(object))
 		return false;
+
+	RemoveCachedContacts(object);
 
 	if (object->m_broadphaseUnit)
 	{
@@ -697,6 +961,117 @@ static bool collObjCheckCollisionMask( CEqCollisionObject* objA, CEqCollisionObj
 	return false;
 }
 
+static uint64 physGetPairKey(uint idxA, uint idxB)
+{
+	if (idxA > idxB)
+		QuickSwap(idxA, idxB);
+
+	return (static_cast<uint64>(idxA) << 32) | static_cast<uint64>(idxB);
+}
+
+// motion of the body points during the step
+static float physGetBodyMotionDistance(const CEqRigidBody* body, float dt)
+{
+	const float extent = maLength(body->GetLocalAABB().GetSize()) * 0.5f;
+	return (maLength(body->GetLinearVelocity()) + maLength(body->GetAngularVelocity()) * extent) * dt;
+}
+
+static int physSwapPairFlags(int flags)
+{
+	int result = flags & ~(COLLPAIRFLAG_OBJECTA_NO_RESPONSE | COLLPAIRFLAG_OBJECTB_NO_RESPONSE | COLLPAIRFLAG_OBJECTA_STATIC);
+
+	if (flags & COLLPAIRFLAG_OBJECTA_NO_RESPONSE)
+		result |= COLLPAIRFLAG_OBJECTB_NO_RESPONSE;
+
+	if (flags & COLLPAIRFLAG_OBJECTB_NO_RESPONSE)
+		result |= COLLPAIRFLAG_OBJECTA_NO_RESPONSE;
+
+	return result;
+}
+
+// which side of the contact takes the response, @pairFlags are in A / B order
+static void physGetContactResponse(const CEqCollisionObject* objA, const CEqCollisionObject* objB, int pairFlags, bool& responseA, bool& responseB)
+{
+	const int flagsA = objA->GetFlags();
+	const int flagsB = objB->GetFlags();
+
+	responseA = objA->IsDynamic() &&
+		!(pairFlags & COLLPAIRFLAG_OBJECTA_NO_RESPONSE) &&
+		!((flagsA & BODY_INFINITEMASS) && (flagsB & BODY_MOVEABLE)) &&
+		!(flagsB & COLLOBJ_DISABLE_RESPONSE);
+
+	responseB = objB->IsDynamic() &&
+		!(pairFlags & COLLPAIRFLAG_OBJECTB_NO_RESPONSE) &&
+		!((flagsB & BODY_INFINITEMASS) && (flagsA & BODY_MOVEABLE)) &&
+		!(flagsA & COLLOBJ_DISABLE_RESPONSE);
+}
+
+static bool physCanWakeBody(const CEqRigidBody* body)
+{
+	const int flags = body->GetFlags();
+	return (flags & BODY_FROZEN) && !(flags & BODY_FORCE_FREEZE) && (flags & BODY_MOVEABLE) && body->GetMass() > 0.0f;
+}
+
+static constexpr const int PHYS_WOKEN_THIS_STEP = -2;		// m_islandIdx marker before islands are built
+static constexpr const int PHYS_MAX_DETECT_PASSES = 8;
+static constexpr const float PHYS_CONTACT_MATCH_TOLERANCE = 0.05f;
+static constexpr const int PHYS_RESTITUTION_ITERATIONS = 4;
+static constexpr const float PHYS_CONTACT_BREAKING_DISTANCE = 0.02f;	// same as Bullet gContactBreakingThreshold
+
+//-------------------------------------------------------------------------------------------------
+
+void CEqPhysicsWorld::AssignPhysIndex(CEqCollisionObject* object)
+{
+	if (object->m_physIdx == 0)
+		object->m_physIdx = m_nextPhysIdx++;
+}
+
+void CEqPhysicsWorld::RemoveCachedContacts(const CEqCollisionObject* object)
+{
+	for (int i = m_contactCache.numElem() - 1; i >= 0; --i)
+	{
+		const eqPhysContactCacheEntry& entry = m_contactCache[i];
+		if (entry.objA == object || entry.objB == object)
+			m_contactCache.removeIndex(i);
+	}
+}
+
+const eqPhysContactCacheEntry* CEqPhysicsWorld::FindCachedContacts(uint64 key) const
+{
+	int lo = 0;
+	int hi = m_contactCache.numElem() - 1;
+	while (lo <= hi)
+	{
+		const int mid = (lo + hi) / 2;
+		const uint64 midKey = m_contactCache[mid].key;
+		if (midKey == key)
+			return &m_contactCache[mid];
+
+		if (midKey < key)
+			lo = mid + 1;
+		else
+			hi = mid - 1;
+	}
+	return nullptr;
+}
+
+maBox CEqPhysicsWorld::GetBodySweptAABB(const CEqRigidBody* body) const
+{
+	maBox box = body->GetWorldAABB();
+	if (body->IsFrozen())
+		return box;
+
+	const maVec3 motion = body->GetLinearVelocity() * m_fDt;
+	box.minPoint += maVec3(maMin(motion.x, 0.0f), maMin(motion.y, 0.0f), maMin(motion.z, 0.0f));
+	box.maxPoint += maVec3(maMax(motion.x, 0.0f), maMax(motion.y, 0.0f), maMax(motion.z, 0.0f));
+
+	const float extent = maLength(body->GetLocalAABB().GetSize()) * 0.5f;
+	box.Expand(PHYS_SPECULATIVE_DISTANCE + maLength(body->GetAngularVelocity()) * extent * m_fDt);
+	return box;
+}
+
+//-------------------------------------------------------------------------------------------------
+
 void CEqPhysicsWorld::DetectBodyCollisions(CEqRigidBody* bodyA, CEqRigidBody* bodyB, float fDt)
 {
 	using namespace EqBulletUtils;
@@ -705,23 +1080,15 @@ void CEqPhysicsWorld::DetectBodyCollisions(CEqRigidBody* bodyA, CEqRigidBody* bo
 	if(!collObjCheckCollisionMask(bodyA, bodyB))
 		return;
 
-	// test radius between bodies
-	const float lenA = maLengthSqr(bodyA->GetLocalAABB().GetSize());
-	const float lenB = maLengthSqr(bodyB->GetLocalAABB().GetSize());
-
-	const maFixVec3 centerOffset = (bodyA->GetPosition()-bodyB->GetPosition());
-
-	const float distBetweenObjects = maLengthSqr(maVec3(centerOffset));
-
-	// yep, center is a length also...
-	if(distBetweenObjects > lenA+lenB)
-		return;
-
-	// check the contact pairs of bodyB (because it has been already processed by the order)
-	// if we had any contact pair with bodyA we should discard this collision
-	for (const eqContactPair& pair : bodyB->m_contactPairs)
+	// Each pair is processed once and only written to bodyA, which keeps jobs independent.
+	// Pairs with bodies detected in earlier passes are already processed,
+	// pairs of bodies detected in this pass are processed by the body with smaller index.
 	{
-		if (pair.bodyA == bodyB && pair.bodyB == bodyA)
+		const int passB = bodyB->m_detectPass;
+		if (passB >= 0 && passB < m_detectPassIdx)
+			return;
+
+		if (passB == m_detectPassIdx && !(bodyB->m_flags & COLLOBJ_DISABLE_COLLISION_CHECK) && bodyB->m_physIdx < bodyA->m_physIdx)
 			return;
 	}
 
@@ -732,6 +1099,12 @@ void CEqPhysicsWorld::DetectBodyCollisions(CEqRigidBody* bodyA, CEqRigidBody* bo
 	btCollisionObject* objB = bodyB->m_collObject;
 	if (!objA || !objB)
 		return;
+
+	const bool isGhostPair = ((bodyA->m_flags | bodyB->m_flags) & COLLOBJ_ISGHOST);
+	const float speculativeDistance = isGhostPair ? 0.0f :
+		maMin(PHYS_SPECULATIVE_DISTANCE + physGetBodyMotionDistance(bodyA, fDt) + physGetBodyMotionDistance(bodyB, fDt), PHYS_MAX_SPECULATIVE_DISTANCE);
+
+	const maFixVec3 centerOffset = (bodyA->GetPosition()-bodyB->GetPosition());
 
 	// body a
 	maMat4 eqTransA = maMat4( bodyA->GetOrientation() );
@@ -751,13 +1124,11 @@ void CEqPhysicsWorld::DetectBodyCollisions(CEqRigidBody* bodyA, CEqRigidBody* bo
 	ConvertMatrix4ToBullet(transA, eqTransA);
 	ConvertMatrix4ToBullet(transB, eqTransB);
 
-	//objA->setWorldTransform(transA);
-	//objB->setWorldTransform(transB);
-
 	btCollisionObjectWrapper obA(nullptr, bodyA->m_shape, objA, transA, -1, -1);
 	btCollisionObjectWrapper obB(nullptr, bodyB->m_shape, objB, transB, -1, -1);
 
 	CEqManifoldResult cbResult(&obA, &obB, true, centerOffset);
+	cbResult.m_closestPointDistanceThreshold = speculativeDistance;
 
 	{
 		btCollisionAlgorithm* algorithm = nullptr;
@@ -786,19 +1157,19 @@ void CEqPhysicsWorld::DetectBodyCollisions(CEqRigidBody* bodyA, CEqRigidBody* bo
 	}
 
 	// so collision test were performed, get our results to contact pairs
+	cbResult.FinishEdgeContacts();
+
 	const int numCollResults = cbResult.m_collisions.numElem();
 	const float iterDelta = 1.0f / numCollResults;
 
 	for(eqCollisionInfo& coll : cbResult.m_collisions)
 	{
-		if (bodyA->m_contactPairs.numElem() == bodyA->m_contactPairs.numAllocated())
-			break;
-
 		maVec3	hitNormal = coll.normal;
 		float		hitDepth = -coll.fract; // so hit depth is the time
 		maFixVec3	hitPos = coll.position;
 
-		if(hitDepth < 0 && !(bodyA->m_flags & COLLOBJ_ISGHOST))
+		// keep speculative points
+		if(!isGhostPair && coll.fract > speculativeDistance)
 			continue;
 
 		eqContactPair& newPair = bodyA->m_contactPairs.append();
@@ -812,7 +1183,7 @@ void CEqPhysicsWorld::DetectBodyCollisions(CEqRigidBody* bodyA, CEqRigidBody* bo
 
 		newPair.restitutionA = bodyA->GetRestitution();
 		newPair.frictionA = bodyA->GetFriction();
-		
+
 		newPair.restitutionB = bodyB->GetRestitution();
 		newPair.frictionB = bodyB->GetFriction();
 
@@ -827,7 +1198,7 @@ void CEqPhysicsWorld::DetectBodyCollisions(CEqRigidBody* bodyA, CEqRigidBody* bo
 	}
 }
 
-void CEqPhysicsWorld::DetectStaticVsBodyCollision(CEqCollisionObject* staticObj, CEqRigidBody* bodyB, float fDt)
+void CEqPhysicsWorld::DetectStaticVsBodyCollision(CEqCollisionObject* staticObj, CEqRigidBody* bodyB, const maBox& bodyBox, float fDt)
 {
 	using namespace EqBulletUtils;
 
@@ -837,7 +1208,7 @@ void CEqPhysicsWorld::DetectStaticVsBodyCollision(CEqCollisionObject* staticObj,
 	if(!collObjCheckCollisionMask(staticObj, bodyB))
 		return;
 
-	if( !staticObj->GetWorldAABB().Intersects(bodyB->GetWorldAABB()))
+	if( !staticObj->GetWorldAABB().Intersects(bodyBox))
 		return;
 
 	maVec3 center = (staticObj->GetPosition()-bodyB->GetPosition());
@@ -847,6 +1218,10 @@ void CEqPhysicsWorld::DetectStaticVsBodyCollision(CEqCollisionObject* staticObj,
 	btCollisionObject* objB = bodyB->m_collObject;
 	if (!objA || !objB)
 		return;
+
+	const bool isGhostPair = ((staticObj->m_flags | bodyB->m_flags) & COLLOBJ_ISGHOST);
+	const float speculativeDistance = isGhostPair ? 0.0f :
+		maMin(PHYS_SPECULATIVE_DISTANCE + physGetBodyMotionDistance(bodyB, fDt), PHYS_MAX_SPECULATIVE_DISTANCE);
 
 	// body a
 	maMat4 eqTransA;
@@ -859,45 +1234,28 @@ void CEqPhysicsWorld::DetectStaticVsBodyCollision(CEqCollisionObject* staticObj,
 	}
 
 	// body b
-	maMat4 eqTransB_orig;
-	maMat4 eqTransB_vel;
-
+	maMat4 eqTransB;
 	{
-		// body B
-		eqTransB_orig = maMat4( bodyB->GetOrientation() );
-		eqTransB_orig.translate(bodyB->GetShapeCenter());
-		eqTransB_orig = maTranspose(eqTransB_orig);
-		eqTransB_orig.rows[3] += maVec4(bodyB->GetPosition()+center, 1.0f);
+		eqTransB = maMat4( bodyB->GetOrientation() );
+		eqTransB.translate(bodyB->GetShapeCenter());
+		eqTransB = maTranspose(eqTransB);
+		eqTransB.rows[3] += maVec4(bodyB->GetPosition()+center, 1.0f);
 	}
 
-	{
-		maFixVec3 addVelToPos = maNormalize(bodyB->GetLinearVelocity());
-		eqTransB_vel = maMat4(bodyB->GetOrientation());
-		eqTransB_vel.translate(bodyB->GetShapeCenter());
-		eqTransB_vel = maTranspose(eqTransB_vel);
-		eqTransB_vel.rows[3] += maVec4(bodyB->GetPosition() + center + addVelToPos, 1.0f);
-	}
-
-	btTransform transA; 
+	btTransform transA;
 	btTransform transB;
 
 	ConvertMatrix4ToBullet(transA, eqTransA);
-	ConvertMatrix4ToBullet(transB, eqTransB_orig);
-
-	btTransform transB_vel;
-	ConvertMatrix4ToBullet(transB_vel, eqTransB_vel);
+	ConvertMatrix4ToBullet(transB, eqTransB);
 
 	objA->setWorldTransform(transA);
 	objB->setWorldTransform(transB);
 
-	btVector3 velocity;
-	ConvertDKToBulletVectors(velocity, bodyB->GetLinearVelocity());
-	objB->setInterpolationWorldTransform(transB_vel);
-
 	btCollisionObjectWrapper obA(nullptr, staticObj->m_shape, objA, transA, -1, -1);
 	btCollisionObjectWrapper obB(nullptr, bodyB->m_shape, objB, transB, -1, -1);
-	
+
 	CEqManifoldResult cbResult(&obA, &obB, /*(bodyB->m_flags & BODY_ISCAR)*/true, center);
+	cbResult.m_closestPointDistanceThreshold = speculativeDistance;
 
 	{
 		btCollisionAlgorithm* algorithm = nullptr;
@@ -941,23 +1299,28 @@ void CEqPhysicsWorld::DetectStaticVsBodyCollision(CEqCollisionObject* staticObj,
 		}
 	}
 
+	cbResult.FinishEdgeContacts();
+
 	const int numCollResults = cbResult.m_collisions.numElem();
 	const float iterDelta = 1.0f / numCollResults;
 
 	for(eqCollisionInfo& coll : cbResult.m_collisions)
 	{
-		if (bodyB->m_contactPairs.numElem() == bodyB->m_contactPairs.numAllocated())
-			break;
-
 		maVec3	hitNormal = coll.normal;
 		float		hitDepth = -coll.fract; // so hit depth is the time
 		maFixVec3	hitPos = coll.position;
 
-		if(hitDepth < 0 && !(staticObj->m_flags & COLLOBJ_ISGHOST))
+		// keep speculative points
+		if(!isGhostPair && coll.fract > speculativeDistance)
 			continue;
 
 		if(hitDepth > 1.0f)
 			hitDepth = 1.0f;
+
+		// static pair normal points from the static object to the body,
+		// triangle normals already do
+		if (coll.pad != CONTACT_TRIANGLE_NORMAL)
+			hitNormal = -hitNormal;
 
 		eqContactPair& newPair = bodyB->m_contactPairs.append();
 
@@ -1006,11 +1369,17 @@ void CEqPhysicsWorld::SetupCollisionObjectBroadphase( CEqCollisionObject* collOb
 	using namespace Threading;
 	using namespace EqBulletUtils;
 
+	AssignPhysIndex(collObj);
+
+	// moving bodies are kept in the broadphase with AABB extended by their motion,
+	// so pairs are found before the bodies touch
+	const maBox box = collObj->IsDynamic() ? GetBodySweptAABB(static_cast<CEqRigidBody*>(collObj)) : collObj->GetWorldAABB();
+
 	// check body is in the world
 	if (collObj->m_broadphaseUnit)
 	{
 		Threading::CScopedWriteLocker m(s_eqPhysDynamicRWLock);
-		m_broadphase->SetAabb(collObj->m_broadphaseUnit, collObj->GetWorldAABB());
+		m_broadphase->SetAabb(collObj->m_broadphaseUnit, box);
 	}
 	else
 	{
@@ -1018,204 +1387,38 @@ void CEqPhysicsWorld::SetupCollisionObjectBroadphase( CEqCollisionObject* collOb
 			return;
 
 		Threading::CScopedWriteLocker m(s_eqPhysDynamicRWLock);
-		collObj->m_broadphaseUnit = m_broadphase->CreateUnit(collObj->GetWorldAABB(), collObj);
+		collObj->m_broadphaseUnit = m_broadphase->CreateUnit(box, collObj);
 	}
 
 	collObj->m_flags &= ~COLLOBJ_BROADPHASE_DIRTY;
 }
 
-void CEqPhysicsWorld::IntegrateSingle(CEqRigidBody* body)
-{
-	using namespace Threading;
-
-	// move object
-	body->Integrate( m_fDt );
-	SetupCollisionObjectBroadphase(body);
-}
-
 void CEqPhysicsWorld::DetectCollisionsSingle(CEqRigidBody* body)
 {
-	if (body->IsFrozen() || !body->IsCanIntegrate())
-		return;
-
-	body->UpdateBoundingBoxTransform();
-
 	const bool disabledCollisionChecks = (body->m_flags & COLLOBJ_DISABLE_COLLISION_CHECK);
 	int objectTypeTesting = EQPHYS_FILTER_FLAG_STATICOBJECTS | EQPHYS_FILTER_FLAG_DYNAMICOBJECTS;
 	if(disabledCollisionChecks)
 		objectTypeTesting = EQPHYS_FILTER_FLAG_STATICOBJECTS;
 
-	// TODO: optimize broadphase with pairs
-	// right now it is O^2
-	auto broadphaseCb = [this, body](CEqCollisionObject* collObj) {
+	const maBox bodyBox = GetBodySweptAABB(body);
+
+	auto broadphaseCb = [this, body, &bodyBox](CEqCollisionObject* collObj) {
 		if (collObj == body)
 			return;
 
 		if (collObj->IsDynamic())
 		{
-			DetectBodyCollisions(body, static_cast<CEqRigidBody*>(collObj), body->GetLastFrameTime());
+			DetectBodyCollisions(body, static_cast<CEqRigidBody*>(collObj), m_fDt);
 		}
 		else // purpose for triggers
 		{
-			DetectStaticVsBodyCollision(collObj, body, body->GetLastFrameTime());
+			DetectStaticVsBodyCollision(collObj, body, bodyBox, m_fDt);
 		}
 	};
 
 	{
 		Threading::CScopedReadLocker m(s_eqPhysDynamicRWLock);
-		m_broadphase->BoxTest(body->GetWorldAABB(), broadphaseCb, objectTypeTesting);
-	}
-}
-
-void CEqPhysicsWorld::ProcessContactPair(eqContactPair& pair)
-{
-	CEqRigidBody* bodyB = static_cast<CEqRigidBody*>(pair.bodyB);
-	const int bodyAFlags = pair.bodyA->m_flags;
-	const int bodyBFlags = bodyB->m_flags;
-
-	float appliedImpulse = 0.0f;
-	float impactVelocity = 0.0f;
-
-	bool bodyADisableResponse = false;
-	IEqPhysCallback* callbacksA = pair.bodyA->m_callbacks;
-	IEqPhysCallback* callbacksB = pair.bodyB->m_callbacks;
-
-	//-----------------------------------------------
-	// OBJECT A
-	if (callbacksA)
-		callbacksA->OnPreCollide(pair);
-
-	//-----------------------------------------------
-	// OBJECT B
-	if (callbacksB)
-		callbacksB->OnPreCollide(pair);
-
-	if (pair.flags & COLLPAIRFLAG_OBJECTA_STATIC)
-	{
-		CEqCollisionObject* bodyA = pair.bodyA;
-
-		// correct position
-		if (!(pair.flags & COLLPAIRFLAG_OBJECTB_NO_RESPONSE) && !(bodyAFlags & COLLOBJ_DISABLE_RESPONSE) && pair.depth > 0)
-		{
-			impactVelocity = maAbs(static_cast<double>(maDot(pair.normal, bodyB->GetVelocityAtWorldPoint(pair.position))));
-
-			// apply response
-			pair.normal *= -1.0f;
-			pair.depth *= -1.0f;
-
-			const float combinedErp = ph_erp.GetFloat() + maMax(0.0f, pair.bodyA->m_erp + pair.bodyB->m_erp);
-			const float positionalError = pair.depth * pair.dt;
-
-			bodyB->m_position += pair.normal * positionalError * combinedErp;
-			bodyB->m_prevPosition += pair.normal * positionalError * combinedErp;
-			
-			appliedImpulse = CEqRigidBody::ApplyImpulseResponseTo(pair, positionalError * combinedErp * 2.0f);
-			//appliedImpulse =  CEqRigidBody::ApplyImpulseResponseTo(bodyB, pair.position, pair.normal, 0.0, pair.restitutionA, pair.frictionA);
-		}
-
-		bodyADisableResponse = (bodyAFlags & COLLOBJ_DISABLE_RESPONSE);
-	}
-	else
-	{
-		CEqRigidBody* bodyA = static_cast<CEqRigidBody*>(pair.bodyA);
-
-		const bool isCarCollidingWithCar = (bodyAFlags & BODY_ISCAR) && (bodyBFlags & BODY_ISCAR);
-		const float varyErp = (isCarCollidingWithCar ? ph_carVsCarErp.GetFloat() : ph_erp.GetFloat());
-
-		const int bodyAFlags = pair.bodyA->m_flags;
-		const int bodyBFlags = bodyB->m_flags;
-
-		const float combinedErp = varyErp + maMax(0.0f, pair.bodyA->m_erp + pair.bodyB->m_erp);
-		const float positionalError = pair.depth * pair.dt;
-
-		impactVelocity = maAbs( static_cast<double>(maDot(pair.normal, bodyA->GetVelocityAtWorldPoint(pair.position) - bodyB->GetVelocityAtWorldPoint(pair.position))));
-
-		// correct position
-		if (pair.depth > 0 &&
-			!(pair.flags & COLLPAIRFLAG_OBJECTA_NO_RESPONSE) && 
-			!(bodyAFlags & BODY_FORCE_FREEZE) && 
-			!(bodyAFlags & BODY_INFINITEMASS) && 
-			!(bodyBFlags & COLLOBJ_DISABLE_RESPONSE))
-		{
-			bodyA->m_position += pair.normal * positionalError * combinedErp;
-			bodyA->m_prevPosition += pair.normal * positionalError * combinedErp;
-		}
-
-		if (pair.depth > 0 &&
-			!(pair.flags & COLLPAIRFLAG_OBJECTB_NO_RESPONSE) && 
-			!(bodyBFlags & BODY_FORCE_FREEZE) && 
-			!(bodyBFlags & BODY_INFINITEMASS) && 
-			!(bodyAFlags & COLLOBJ_DISABLE_RESPONSE))
-		{
-			bodyB->m_position -= pair.normal * positionalError * combinedErp;
-			bodyB->m_prevPosition -= pair.normal * positionalError * combinedErp;
-		}
-
-		// apply response
-		//appliedImpulse = 2.0f * CEqRigidBody::ApplyImpulseResponseTo2(bodyA, bodyB, pair.position, pair.normal, 0.0, pair.flags);
-		appliedImpulse = 2.0f * CEqRigidBody::ApplyImpulseResponseTo(pair, positionalError * combinedErp * 2.0f);
-		bodyADisableResponse = (bodyAFlags & COLLOBJ_DISABLE_RESPONSE);
-	}
-
-	eqCollisionPairData tempPairData;
-
-	//-----------------------------------------------
-	// OBJECT A
-	{
-		FixedArray<eqCollisionPairData, PHYSICS_COLLISION_LIST_MAX>& pairs = pair.bodyA->m_collisionList;
-
-		eqCollisionPairData collData;
-		collData.bodyA = pair.bodyA;
-		collData.bodyB = pair.bodyB;
-		collData.fract = pair.depth;
-		collData.normal = pair.normal;
-		collData.position = pair.position;
-		collData.appliedImpulse = appliedImpulse; // because subtracted
-		collData.impactVelocity = impactVelocity;
-		collData.flags = 0;
-
-		if (bodyAFlags & COLLOBJ_DISABLE_RESPONSE || (pair.flags & COLLPAIRFLAG_OBJECTA_NO_RESPONSE))
-			collData.flags |= COLLPAIRFLAG_OBJECTA_NO_RESPONSE;
-
-		if (bodyBFlags & COLLOBJ_DISABLE_RESPONSE || (pair.flags & COLLPAIRFLAG_OBJECTB_NO_RESPONSE))
-			collData.flags |= COLLPAIRFLAG_OBJECTB_NO_RESPONSE;
-
-		if (callbacksA)
-			callbacksA->OnCollide(collData);
-
-		if((bodyAFlags & COLLOBJ_COLLISIONLIST) && pairs.numElem() < PHYSICS_COLLISION_LIST_MAX)
-			pairs.append(std::move(collData));
-	}
-
-	//-----------------------------------------------
-	// OBJECT B
-	{
-		FixedArray<eqCollisionPairData, PHYSICS_COLLISION_LIST_MAX>& pairs = pair.bodyB->m_collisionList;
-
-		eqCollisionPairData collData;
-		collData.bodyA = pair.bodyB;
-		collData.bodyB = pair.bodyA;
-		collData.fract = pair.depth;
-		collData.normal = pair.normal;
-		collData.position = pair.position;
-		collData.appliedImpulse = appliedImpulse; // because subtracted
-		collData.impactVelocity = impactVelocity;
-		collData.flags = 0;
-
-		if ((bodyBFlags & BODY_ISCAR) && !(pair.flags & COLLPAIRFLAG_OBJECTA_STATIC))
-			collData.flags = COLLPAIRFLAG_NO_SOUND;
-
-		if (bodyADisableResponse || (pair.flags & COLLPAIRFLAG_OBJECTA_NO_RESPONSE))
-			collData.flags |= COLLPAIRFLAG_OBJECTB_NO_RESPONSE;
-
-		if (bodyBFlags & COLLOBJ_DISABLE_RESPONSE || (pair.flags & COLLPAIRFLAG_OBJECTB_NO_RESPONSE))
-			collData.flags |= COLLPAIRFLAG_OBJECTA_NO_RESPONSE;
-
-		if (callbacksB)
-			callbacksB->OnCollide(collData);
-
-		if((bodyBFlags & COLLOBJ_COLLISIONLIST) && pairs.numElem() < PHYSICS_COLLISION_LIST_MAX)
-			pairs.append(std::move(collData));
+		m_broadphase->BoxTest(bodyBox, broadphaseCb, objectTypeTesting);
 	}
 }
 
@@ -1225,22 +1428,1094 @@ void CEqPhysicsWorld::ProcessContactPair(eqContactPair& pair)
 //
 //----------------------------------------------------------------------------------------------------
 
+void CEqPhysicsWorld::SetupSolverContext(float deltaTime)
+{
+	eqPhysSolverContext& ctx = m_solverCtx;
+
+	ctx.dt = deltaTime;
+	ctx.inv_dt = deltaTime > 0.0f ? 1.0f / deltaTime : 0.0f;
+	ctx.subStepCount = maMax(1, ph_subSteps.GetInt());
+	ctx.h = deltaTime / ctx.subStepCount;
+	ctx.inv_h = ctx.h > 0.0f ? 1.0f / ctx.h : 0.0f;
+
+	// contact stiffness is limited by the substep rate
+	const float contactHertz = maMin(ph_contactHertz.GetFloat(), 0.25f * ctx.inv_h);
+	const float contactDampingRatio = ph_contactDampingRatio.GetFloat();
+
+	ctx.contactSoftness = PhysMakeSoftness(contactHertz, contactDampingRatio, ctx.h);
+	ctx.staticSoftness = PhysMakeSoftness(2.0f * contactHertz, contactDampingRatio, ctx.h);
+
+	ctx.jointHertz = ph_jointHertz.GetFloat();
+	ctx.jointDampingRatio = ph_jointDampingRatio.GetFloat();
+	ctx.jointSoftness = PhysMakeSoftness(maMin(ctx.jointHertz, 0.25f * ctx.inv_h), ctx.jointDampingRatio, ctx.h);
+
+	ctx.contactPushMaxVelocity = ph_contactPushVelocity.GetFloat();
+	ctx.restitutionThreshold = ph_restitutionThreshold.GetFloat();
+	ctx.enableWarmStarting = ph_warmStarting.GetBool();
+}
+
+void CEqPhysicsWorld::WakeBody(CEqRigidBody* body)
+{
+	body->TryWake(false);
+	body->m_islandIdx = PHYS_WOKEN_THIS_STEP;
+	m_simDetectPass.append(body);
+}
+
+void CEqPhysicsWorld::WakeJointPartners()
+{
+	// joints keep linked bodies awake together
+	bool changed = true;
+	while (changed)
+	{
+		changed = false;
+		for (IEqPhysicsConstraint* constr : m_constraints)
+		{
+			if (!constr->IsEnabled())
+				continue;
+
+			CEqRigidBody* bodyA = nullptr;
+			CEqRigidBody* bodyB = nullptr;
+			constr->GetBodies(bodyA, bodyB);
+			if (!bodyA || !bodyB)
+				continue;
+
+			const bool awakeA = (bodyA->m_flags & BODY_MOVEABLE) && !bodyA->IsFrozen();
+			const bool awakeB = (bodyB->m_flags & BODY_MOVEABLE) && !bodyB->IsFrozen();
+
+			if (awakeA && physCanWakeBody(bodyB))
+			{
+				WakeBody(bodyB);
+				changed = true;
+			}
+			else if (awakeB && physCanWakeBody(bodyA))
+			{
+				WakeBody(bodyA);
+				changed = true;
+			}
+		}
+	}
+}
+
+void CEqPhysicsWorld::WakeTouchedBodies(int firstDetected)
+{
+	// Distance the body can move toward a sleeping body before that body is simulated.
+	// The solver pushes speculative contacts up to one substep after the step end, with the velocity
+	// after the forces of the step, and bodies with minimal frame time reuse the contacts in the steps
+	// without collision detection. A sleeping body is static for the solver, so it is woken before that.
+	auto getWakeDistance = [this](const CEqRigidBody* body) {
+		const float extent = maLength(body->GetLocalAABB().GetSize()) * 0.5f;
+
+		float linearSpeed = maLength(body->m_linearVelocity);
+		float angularSpeed = maLength(body->m_angularVelocity);
+		if (body->m_mass > 0.0f)
+		{
+			const maVec3 acceleration = maVec3(0.0f, -body->m_gravity, 0.0f) + body->m_totalForce * body->m_invMass;
+			const maVec3 angularAcceleration = body->m_invInertiaTensor * body->m_totalTorque;
+			linearSpeed = maMax(linearSpeed, maLength(body->m_linearVelocity + acceleration * m_fDt));
+			angularSpeed = maMax(angularSpeed, maLength(body->m_angularVelocity + angularAcceleration * m_fDt));
+		}
+
+		const float horizon = m_fDt + m_solverCtx.h + maMax(body->m_minFrameTime, 0.0f);
+		return (linearSpeed + angularSpeed * extent) * horizon;
+	};
+
+	// moving bodies wake sleeping bodies they touch or are about to touch
+	for (int i = firstDetected; i < m_simDetectBodies.numElem(); ++i)
+	{
+		CEqRigidBody* body = m_simDetectBodies[i];
+		if (!body->HasWakeVelocity())
+			continue;
+
+		const float motionDistance = getWakeDistance(body);
+
+		for (const eqContactPair& pair : body->m_contactPairs)
+		{
+			CEqCollisionObject* other = pair.GetOppositeTo(body);
+			if (!other->IsDynamic())
+				continue;
+
+			CEqRigidBody* otherBody = static_cast<CEqRigidBody*>(other);
+			if (!physCanWakeBody(otherBody))
+				continue;
+
+			if ((body->m_flags | otherBody->m_flags) & COLLOBJ_ISGHOST)
+				continue;
+
+			// only bodies that take the response from this contact are woken,
+			// bodies with COLLOBJ_DISABLE_RESPONSE are pushed by others but don't push them
+			bool responseA, responseB;
+			physGetContactResponse(pair.bodyA, pair.bodyB, pair.flags, responseA, responseB);
+			if (!(pair.bodyA == otherBody ? responseA : responseB))
+				continue;
+
+			const float separation = -pair.depth;
+			if (separation > PHYS_LINEAR_SLOP && separation > motionDistance)
+				continue;
+
+			WakeBody(otherBody);
+		}
+	}
+
+	// woken bodies wake the rest of their sleeping island through cached contacts and joints
+	bool changed = true;
+	while (changed)
+	{
+		changed = false;
+		for (const eqPhysContactCacheEntry& entry : m_contactCache)
+		{
+			if (!entry.touching || !entry.objA->IsDynamic() || !entry.objB->IsDynamic())
+				continue;
+
+			CEqRigidBody* bodyA = static_cast<CEqRigidBody*>(entry.objA);
+			CEqRigidBody* bodyB = static_cast<CEqRigidBody*>(entry.objB);
+
+			if (bodyA->m_islandIdx == PHYS_WOKEN_THIS_STEP && physCanWakeBody(bodyB))
+			{
+				WakeBody(bodyB);
+				changed = true;
+			}
+			else if (bodyB->m_islandIdx == PHYS_WOKEN_THIS_STEP && physCanWakeBody(bodyA))
+			{
+				WakeBody(bodyA);
+				changed = true;
+			}
+		}
+	}
+
+	WakeJointPartners();
+}
+
+void CEqPhysicsWorld::RunCollisionDetection()
+{
+	m_detectPassIdx = 0;
+
+	while (m_simDetectPass.numElem() > 0)
+	{
+		for (CEqRigidBody* body : m_simDetectPass)
+		{
+			body->m_detectPass = m_detectPassIdx;
+			body->m_contactPairs.clear(false);
+			body->UpdateBoundingBoxTransform();
+			SetupCollisionObjectBroadphase(body);
+		}
+
+		if(m_collDetJob)
+		{
+			m_collDetJob->InitSignal();
+			m_collDetJob->InitJob();
+			m_collDetJob->StartJobs(m_jobMng);
+			m_collDetJob->GetSignal()->Wait();
+		}
+		else
+		{
+			PROF_EVENT("Moving Bodies CollDet");
+			for (CEqRigidBody* body : m_simDetectPass)
+				DetectCollisionsSingle(body);
+		}
+
+		++m_stepStats.wakePasses;
+
+		const int firstDetected = m_simDetectBodies.numElem();
+		m_simDetectBodies.append(m_simDetectPass);
+		m_simDetectPass.clear(false);
+
+		if (m_detectPassIdx + 1 >= PHYS_MAX_DETECT_PASSES)
+			break;
+
+		WakeTouchedBodies(firstDetected);
+		++m_detectPassIdx;
+	}
+
+	m_stepStats.detectBodies = m_simDetectBodies.numElem();
+}
+
+void CEqPhysicsWorld::BuildContactRecords()
+{
+	PROF_EVENT("Build Contact Records");
+
+	m_contactRecords.clear(false);
+
+	// The relax pass of the last substep runs on the positions at the step end, so speculative
+	// contacts are solved up to one substep after the step: s < -vn * (dt + h)
+	const float reportHorizon = m_fDt + m_solverCtx.h;
+
+	// point velocity (solver convention) at the step start and after the forces and gravity of the step
+	auto getPointVelocities = [this](const CEqCollisionObject* obj, const maFixVec3& point, maVec3& startVelocity, maVec3& endVelocity) {
+		startVelocity = vec3_zero;
+		endVelocity = vec3_zero;
+
+		if (!obj->IsDynamic())
+			return;
+
+		const CEqRigidBody* rigid = static_cast<const CEqRigidBody*>(obj);
+		if (rigid->IsFrozen())
+			return;
+
+		const maVec3 r(rigid->m_position + rigid->m_centerOfMassTrans - point);
+		startVelocity = rigid->m_linearVelocity + maCross(rigid->m_angularVelocity, r);
+		endVelocity = startVelocity;
+
+		if (rigid->m_mass <= 0.0f)
+			return;
+
+		const maVec3 linearVelocity = rigid->m_linearVelocity + (maVec3(0.0f, -rigid->m_gravity, 0.0f) + rigid->m_totalForce * rigid->m_invMass) * m_fDt;
+		const maVec3 angularVelocity = rigid->m_angularVelocity + (rigid->m_invInertiaTensor * rigid->m_totalTorque) * m_fDt;
+		endVelocity = linearVelocity + maCross(angularVelocity, r);
+	};
+
+	for (CEqRigidBody* body : m_simDetectBodies)
+	{
+		const Array<eqContactPair>& pairs = body->m_contactPairs;
+		const int numPairs = pairs.numElem();
+
+		int groupStart = 0;
+		while (groupStart < numPairs)
+		{
+			// contact points of one object pair are written together
+			const CEqCollisionObject* other = pairs[groupStart].GetOppositeTo(body);
+			int groupEnd = groupStart + 1;
+			while (groupEnd < numPairs && pairs[groupEnd].GetOppositeTo(body) == other)
+				++groupEnd;
+
+			const bool isGhostPair = ((pairs[groupStart].bodyA->m_flags | pairs[groupStart].bodyB->m_flags) & COLLOBJ_ISGHOST);
+
+			// reduce the points: the deepest first, then the points farthest from the selected ones
+			FixedArray<int, PHYS_MAX_PAIR_CONTACT_POINTS> selected;
+			const int groupSize = groupEnd - groupStart;
+			if (!isGhostPair && groupSize > PHYS_MAX_PAIR_CONTACT_POINTS)
+			{
+				int deepest = groupStart;
+				for (int i = groupStart + 1; i < groupEnd; ++i)
+				{
+					if (pairs[i].depth > pairs[deepest].depth)
+						deepest = i;
+				}
+				selected.append(deepest);
+
+				while (!selected.isFull())
+				{
+					int best = -1;
+					float bestDistSqr = -1.0f;
+					for (int i = groupStart; i < groupEnd; ++i)
+					{
+						float minDistSqr = COM_FLT_MAX;
+						for (const int sel : selected)
+							minDistSqr = maMin(minDistSqr, maLengthSqr(maVec3(pairs[i].position - pairs[sel].position)));
+
+						if (minDistSqr > bestDistSqr)
+						{
+							bestDistSqr = minDistSqr;
+							best = i;
+						}
+					}
+
+					if (best == -1 || bestDistSqr <= 0.0f)
+						break;
+
+					selected.append(best);
+				}
+
+				// keep the narrow-phase order
+				arraySort(selected, [](const int a, const int b) { return a - b; });
+			}
+
+			const int numSelected = selected.numElem() ? selected.numElem() : groupSize;
+			for (int s = 0; s < numSelected; ++s)
+			{
+				const eqContactPair& pair = pairs[selected.numElem() ? selected[s] : groupStart + s];
+
+				eqPhysContactRecord& record = m_contactRecords.append();
+				record.pair = pair;
+				record.ghost = isGhostPair;
+
+				const bool staticPair = (pair.flags & COLLPAIRFLAG_OBJECTA_STATIC);
+				const float separation = -pair.depth;
+
+				// static pair normals point from the static object to the body,
+				// body pair normals point from bodyB to bodyA;
+				// the narrow-phase point is on pair.bodyA
+				record.normalAB = staticPair ? pair.normal : -pair.normal;
+				record.pointA = pair.position;
+				record.pointB = pair.position + record.normalAB * separation;
+
+				// only touching points and points that are about to touch are reported to the game;
+				// every point the solver can push must be reported, otherwise the game gets no
+				// OnPreCollide / OnCollide for the step with the impact
+				maVec3 velStartA, velEndA, velStartB, velEndB;
+				getPointVelocities(pair.bodyA, pair.position, velStartA, velEndA);
+				getPointVelocities(pair.bodyB, pair.position, velStartB, velEndB);
+				const float normalVelocity = maMin(maDot(record.normalAB, velStartB - velStartA), maDot(record.normalAB, velEndB - velEndA));
+
+				record.reported = isGhostPair || separation <= PHYS_LINEAR_SLOP || separation + normalVelocity * reportHorizon <= PHYS_LINEAR_SLOP;
+			}
+
+			groupStart = groupEnd;
+		}
+	}
+
+	m_stepStats.contactRecords = m_contactRecords.numElem();
+
+	// game callbacks can modify normal, friction, restitution and response flags
+	{
+		PROF_EVENT("OnPreCollide");
+		for (eqPhysContactRecord& record : m_contactRecords)
+		{
+			if (!record.reported)
+				continue;
+
+			eqContactPair& pair = record.pair;
+
+			IEqPhysCallback* callbacksA = pair.bodyA->m_callbacks;
+			IEqPhysCallback* callbacksB = pair.bodyB->m_callbacks;
+
+			if (callbacksA)
+				callbacksA->OnPreCollide(pair);
+
+			if (callbacksB)
+				callbacksB->OnPreCollide(pair);
+		}
+	}
+}
+
+void CEqPhysicsWorld::AddPersistentContacts(int groupStart, const eqPhysContactCacheEntry* cacheEntry, uint usedMask)
+{
+	// The narrow-phase returns few points per step (often one per triangle),
+	// cached points of the pair that still hold are kept, like Bullet persistent manifolds do.
+	if (groupStart < 0 || !cacheEntry || groupStart >= m_contactConstraints.numElem())
+		return;
+
+	const int groupEnd = m_contactConstraints.numElem();
+	CEqCollisionObject* objA = m_contactConstraints[groupStart].objA;
+	CEqCollisionObject* objB = m_contactConstraints[groupStart].objB;
+
+	const maFixVec3 posA = objA->GetPosition();
+	const maFixVec3 posB = objB->GetPosition();
+	const maQuat orientA = objA->GetOrientation();
+	const maQuat orientB = objB->GetOrientation();
+
+	CEqRigidBody* rigidA = objA->IsDynamic() ? static_cast<CEqRigidBody*>(objA) : nullptr;
+	CEqRigidBody* rigidB = objB->IsDynamic() ? static_cast<CEqRigidBody*>(objB) : nullptr;
+
+	const float toleranceSqr = maSqr(PHYS_CONTACT_MATCH_TOLERANCE);
+
+	for (int i = 0; i < cacheEntry->numPoints; ++i)
+	{
+		if (usedMask & (1u << i))
+			continue;
+
+		if (m_contactConstraints.numElem() - groupStart >= PHYS_MAX_PAIR_CONTACT_POINTS)
+			break;
+
+		const eqPhysCachedContactPoint& cached = m_contactCachePoints[cacheEntry->firstPoint + i];
+
+		const maFixVec3 anchorA = posA + maRotateVector(cached.localAnchorA, orientA);
+		const maFixVec3 anchorB = posB + maRotateVector(cached.localAnchorB, orientB);
+		const maVec3 delta(anchorB - anchorA);
+		const float separation = maDot(delta, cached.normal);
+
+		// point separated or slid away
+		if (separation > PHYS_CONTACT_BREAKING_DISTANCE)
+			continue;
+
+		if (maLengthSqr(delta - cached.normal * separation) > maSqr(PHYS_CONTACT_BREAKING_DISTANCE))
+			continue;
+
+		// skip if the narrow-phase found the same point
+		bool duplicate = false;
+		for (int j = groupStart; j < groupEnd; ++j)
+		{
+			if (maLengthSqr(maVec3(m_contactConstraints[j].anchorA - anchorA)) < toleranceSqr)
+			{
+				duplicate = true;
+				break;
+			}
+		}
+
+		if (duplicate)
+			continue;
+
+		bool responseA, responseB;
+		physGetContactResponse(objA, objB, cached.pairFlags, responseA, responseB);
+
+		eqPhysSolverBody solverA;
+		eqPhysSolverBody solverB;
+		solverA.Setup(rigidA, responseA);
+		solverB.Setup(rigidB, responseB);
+
+		if (!solverA.IsMovable() && !solverB.IsMovable())
+			continue;
+
+		eqPhysContactConstraint& cc = m_contactConstraints.append();
+		cc = eqPhysContactConstraint();
+		cc.bodyA = solverA;
+		cc.bodyB = solverB;
+		cc.objA = objA;
+		cc.objB = objB;
+		cc.normal = cached.normal;
+		cc.anchorA = anchorA;
+		cc.anchorB = anchorB;
+		cc.localAnchorA = cached.localAnchorA;
+		cc.localAnchorB = cached.localAnchorB;
+		cc.baseSeparation = separation;
+		cc.friction = cached.friction;
+		cc.restitution = cached.restitution;
+		cc.pairFlags = cached.pairFlags;
+		cc.normalImpulse = cached.normalImpulse;
+		cc.frictionImpulse = cached.frictionImpulse;
+		cc.recordIdx = -1;
+		cc.staticPair = !objA->IsDynamic() || !objB->IsDynamic();
+
+		++m_stepStats.persistentPoints;
+		++m_stepStats.warmStartedPoints;
+	}
+}
+
+void CEqPhysicsWorld::BuildContactConstraints()
+{
+	PROF_EVENT("Build Contact Constraints");
+
+	m_contactConstraints.clear(false);
+
+	uint64 groupKey = 0;
+	int groupStart = -1;
+	const eqPhysContactCacheEntry* cacheEntry = nullptr;
+	uint cacheUsedMask = 0;
+
+	for (int recordIdx = 0; recordIdx < m_contactRecords.numElem(); ++recordIdx)
+	{
+		eqPhysContactRecord& record = m_contactRecords[recordIdx];
+		if (record.ghost)
+			continue;
+
+		const eqContactPair& pair = record.pair;
+		const bool staticPair = (pair.flags & COLLPAIRFLAG_OBJECTA_STATIC);
+
+		CEqCollisionObject* objA = pair.bodyA;
+		CEqCollisionObject* objB = pair.bodyB;
+
+		bool responseA, responseB;
+		physGetContactResponse(objA, objB, pair.flags, responseA, responseB);
+
+		CEqRigidBody* rigidA = objA->IsDynamic() ? static_cast<CEqRigidBody*>(objA) : nullptr;
+		CEqRigidBody* rigidB = objB->IsDynamic() ? static_cast<CEqRigidBody*>(objB) : nullptr;
+
+		// impact velocity at contact begin, as reported to the game before
+		if (staticPair)
+		{
+			if (responseB && pair.depth > 0.0f)
+				record.impactVelocity = maAbs(maDot(pair.normal, rigidB->GetVelocityAtWorldPoint(pair.position)));
+		}
+		else
+		{
+			record.impactVelocity = maAbs(maDot(pair.normal, rigidA->GetVelocityAtWorldPoint(pair.position) - rigidB->GetVelocityAtWorldPoint(pair.position)));
+		}
+
+		eqPhysSolverBody solverA;
+		eqPhysSolverBody solverB;
+		solverA.Setup(rigidA, responseA);
+		solverB.Setup(rigidB, responseB);
+
+		if (!solverA.IsMovable() && !solverB.IsMovable())
+			continue;
+
+		// normal after callbacks, grouped narrow-phase points have averaged normals
+		maVec3 normal = staticPair ? pair.normal : -pair.normal;
+		const float normalLenSqr = maLengthSqr(normal);
+		if (!(normalLenSqr > 0.25f))
+			continue;
+		normal /= maSqrt(normalLenSqr);
+		maFixVec3 anchorA = record.pointA;
+		maFixVec3 anchorB = record.pointB;
+		int pairFlags = pair.flags & ~COLLPAIRFLAG_OBJECTA_STATIC;
+
+		// constraint objects are ordered by physics index, the same as cached contacts
+		if (objA->m_physIdx > objB->m_physIdx)
+		{
+			QuickSwap(objA, objB);
+			QuickSwap(solverA, solverB);
+			QuickSwap(anchorA, anchorB);
+			normal = -normal;
+			pairFlags = physSwapPairFlags(pairFlags);
+		}
+
+		// contact points of one pair are added together
+		const uint64 key = physGetPairKey(objA->m_physIdx, objB->m_physIdx);
+		if (key != groupKey || groupStart < 0)
+		{
+			AddPersistentContacts(groupStart, cacheEntry, cacheUsedMask);
+
+			groupKey = key;
+			groupStart = m_contactConstraints.numElem();
+			cacheEntry = FindCachedContacts(key);
+			cacheUsedMask = 0;
+		}
+
+		record.constraintIdx = m_contactConstraints.numElem();
+
+		eqPhysContactConstraint& cc = m_contactConstraints.append();
+		cc = eqPhysContactConstraint();
+		cc.bodyA = solverA;
+		cc.bodyB = solverB;
+		cc.objA = objA;
+		cc.objB = objB;
+		cc.normal = normal;
+		cc.anchorA = anchorA;
+		cc.anchorB = anchorB;
+		cc.localAnchorA = maRotateVector(maVec3(anchorA - objA->GetPosition()), !objA->GetOrientation());
+		cc.localAnchorB = maRotateVector(maVec3(anchorB - objB->GetPosition()), !objB->GetOrientation());
+		cc.baseSeparation = maDot(maVec3(anchorB - anchorA), normal);
+		cc.friction = (pair.frictionA + pair.frictionB) * 0.5f;
+		cc.restitution = maClamp(pair.restitutionA + pair.restitutionB, 0.0f, 1.0f);
+		cc.pairFlags = pairFlags;
+		cc.recordIdx = recordIdx;
+		cc.staticPair = staticPair;
+
+		// warm starting from the matching cached point
+		if (cacheEntry)
+		{
+			const float toleranceSqr = maSqr(PHYS_CONTACT_MATCH_TOLERANCE);
+			for (int i = 0; i < cacheEntry->numPoints; ++i)
+			{
+				if (cacheUsedMask & (1u << i))
+					continue;
+
+				const eqPhysCachedContactPoint& cached = m_contactCachePoints[cacheEntry->firstPoint + i];
+				if (maLengthSqr(cached.localAnchorA - cc.localAnchorA) > toleranceSqr ||
+					maLengthSqr(cached.localAnchorB - cc.localAnchorB) > toleranceSqr ||
+					maDot(cached.normal, cc.normal) < 0.95f)
+				{
+					continue;
+				}
+
+				cacheUsedMask |= (1u << i);
+				cc.normalImpulse = cached.normalImpulse;
+				cc.frictionImpulse = cached.frictionImpulse;
+				++m_stepStats.warmStartedPoints;
+				break;
+			}
+		}
+	}
+
+	AddPersistentContacts(groupStart, cacheEntry, cacheUsedMask);
+
+	// bodies that skip collision detection in this step reuse their cached contacts
+	for (const eqPhysContactCacheEntry& entry : m_contactCache)
+	{
+		CEqRigidBody* rigidA = entry.objA->IsDynamic() ? static_cast<CEqRigidBody*>(entry.objA) : nullptr;
+		CEqRigidBody* rigidB = entry.objB->IsDynamic() ? static_cast<CEqRigidBody*>(entry.objB) : nullptr;
+
+		// contacts of detected bodies are refreshed or ended
+		if ((rigidA && rigidA->m_detectPass >= 0) || (rigidB && rigidB->m_detectPass >= 0))
+			continue;
+
+		// contacts of sleeping bodies are kept
+		if (!(rigidA && rigidA->m_solverIdx >= 0) && !(rigidB && rigidB->m_solverIdx >= 0))
+			continue;
+
+		for (int i = 0; i < entry.numPoints; ++i)
+		{
+			const eqPhysCachedContactPoint& cached = m_contactCachePoints[entry.firstPoint + i];
+
+			bool responseA, responseB;
+			physGetContactResponse(entry.objA, entry.objB, cached.pairFlags, responseA, responseB);
+
+			eqPhysSolverBody solverA;
+			eqPhysSolverBody solverB;
+			solverA.Setup(rigidA, responseA);
+			solverB.Setup(rigidB, responseB);
+
+			if (!solverA.IsMovable() && !solverB.IsMovable())
+				continue;
+
+			eqPhysContactConstraint& cc = m_contactConstraints.append();
+			cc = eqPhysContactConstraint();
+			cc.bodyA = solverA;
+			cc.bodyB = solverB;
+			cc.objA = entry.objA;
+			cc.objB = entry.objB;
+			cc.normal = cached.normal;
+			cc.localAnchorA = cached.localAnchorA;
+			cc.localAnchorB = cached.localAnchorB;
+			cc.anchorA = entry.objA->GetPosition() + maRotateVector(cached.localAnchorA, entry.objA->GetOrientation());
+			cc.anchorB = entry.objB->GetPosition() + maRotateVector(cached.localAnchorB, entry.objB->GetOrientation());
+			cc.baseSeparation = maDot(maVec3(cc.anchorB - cc.anchorA), cc.normal);
+			cc.friction = cached.friction;
+			cc.restitution = cached.restitution;
+			cc.pairFlags = cached.pairFlags;
+			cc.normalImpulse = cached.normalImpulse;
+			cc.frictionImpulse = cached.frictionImpulse;
+			cc.recordIdx = -1;
+			cc.staticPair = !entry.objA->IsDynamic() || !entry.objB->IsDynamic();
+
+			++m_stepStats.recycledConstraints;
+		}
+	}
+
+	m_stepStats.contactConstraints = m_contactConstraints.numElem();
+}
+
+void CEqPhysicsWorld::SolveContacts(bool useBias)
+{
+	const eqPhysSolverContext& ctx = m_solverCtx;
+	const int numConstraints = m_contactConstraints.numElem();
+
+	// Normals of all points of one pair are solved before their friction, like Box2D manifolds do.
+	// Friction solved right after each normal sees the rotation of a partial solution
+	// and leaves a sideways impulse when a body lands on several points.
+	// The normals are solved forward and backward, so the first point doesn't take most of the impulse.
+	int groupStart = 0;
+	while (groupStart < numConstraints)
+	{
+		const eqPhysContactConstraint& first = m_contactConstraints[groupStart];
+		int groupEnd = groupStart + 1;
+		while (groupEnd < numConstraints && m_contactConstraints[groupEnd].objA == first.objA && m_contactConstraints[groupEnd].objB == first.objB)
+			++groupEnd;
+
+		for (int i = groupStart; i < groupEnd; ++i)
+			PhysSolveContactNormal(m_contactConstraints[i], ctx, useBias);
+
+		if (groupEnd - groupStart > 1)
+		{
+			for (int i = groupEnd - 1; i >= groupStart; --i)
+				PhysSolveContactNormal(m_contactConstraints[i], ctx, useBias);
+		}
+
+		for (int i = groupStart; i < groupEnd; ++i)
+			PhysSolveContactFriction(m_contactConstraints[i]);
+
+		groupStart = groupEnd;
+	}
+}
+
+void CEqPhysicsWorld::SolveConstraints()
+{
+	PROF_EVENT("Solve Constraints");
+
+	const eqPhysSolverContext& ctx = m_solverCtx;
+
+	for (eqPhysContactConstraint& cc : m_contactConstraints)
+		PhysPrepareContact(cc, ctx);
+
+	m_activeConstraints.clear(false);
+	for (IEqPhysicsConstraint* constr : m_constraints)
+	{
+		if (!constr->IsEnabled())
+			continue;
+
+		CEqRigidBody* bodyA = nullptr;
+		CEqRigidBody* bodyB = nullptr;
+		constr->GetBodies(bodyA, bodyB);
+		if (!bodyA || !bodyB)
+			continue;
+
+		constr->PrepareSolver(ctx);
+		if (constr->m_solverActive)
+			m_activeConstraints.append(constr);
+	}
+	m_stepStats.jointConstraints = m_activeConstraints.numElem();
+
+	for (int subStep = 0; subStep < ctx.subStepCount; ++subStep)
+	{
+		for (CEqRigidBody* body : m_solverBodies)
+			body->IntegrateVelocity(ctx.h);
+
+		if (ctx.enableWarmStarting)
+		{
+			for (IEqPhysicsConstraint* constr : m_activeConstraints)
+				constr->WarmStart(ctx);
+
+			for (eqPhysContactConstraint& cc : m_contactConstraints)
+				PhysWarmStartContact(cc);
+		}
+
+		// solve
+		for (IEqPhysicsConstraint* constr : m_activeConstraints)
+			constr->Solve(ctx, true);
+
+		SolveContacts(true);
+
+		for (CEqRigidBody* body : m_solverBodies)
+			body->IntegratePosition(ctx.h);
+
+		// relax
+		for (IEqPhysicsConstraint* constr : m_activeConstraints)
+			constr->Solve(ctx, false);
+
+		SolveContacts(false);
+
+		// impulse transferred in this substep
+		for (eqPhysContactConstraint& cc : m_contactConstraints)
+			cc.totalNormalImpulse += cc.normalImpulse;
+	}
+
+	// points of one pair share the bounce, one sequential pass gives most of it to the first point
+	for (int i = 0; i < PHYS_RESTITUTION_ITERATIONS; ++i)
+	{
+		for (eqPhysContactConstraint& cc : m_contactConstraints)
+			PhysApplyRestitution(cc, ctx);
+	}
+
+	for (CEqRigidBody* body : m_solverBodies)
+		body->ClearForces();
+}
+
+void CEqPhysicsWorld::StoreContactCache()
+{
+	PROF_EVENT("Store Contact Cache");
+
+	m_newContactCache.clear(false);
+	m_newContactCachePoints.clear(false);
+
+	// constraints of one object pair are added together
+	eqPhysContactCacheEntry* entry = nullptr;
+	for (const eqPhysContactConstraint& cc : m_contactConstraints)
+	{
+		const uint64 key = physGetPairKey(cc.objA->m_physIdx, cc.objB->m_physIdx);
+		if (!entry || entry->key != key || entry->numPoints >= 32)
+		{
+			entry = &m_newContactCache.append();
+			*entry = eqPhysContactCacheEntry();
+			entry->key = key;
+			entry->objA = cc.objA;
+			entry->objB = cc.objB;
+			entry->firstPoint = m_newContactCachePoints.numElem();
+		}
+
+		eqPhysCachedContactPoint& point = m_newContactCachePoints.append();
+		point.localAnchorA = cc.localAnchorA;
+		point.localAnchorB = cc.localAnchorB;
+		point.normal = cc.normal;
+		point.normalImpulse = cc.normalImpulse;
+		point.frictionImpulse = cc.tangentImpulse1 * cc.tangent1 + cc.tangentImpulse2 * cc.tangent2;
+		point.friction = cc.friction;
+		point.restitution = cc.restitution;
+		point.pairFlags = cc.pairFlags;
+
+		++entry->numPoints;
+
+		if (cc.baseSeparation < PHYS_LINEAR_SLOP || cc.totalNormalImpulse > 0.0f)
+			entry->touching = 1;
+	}
+
+	// keep contacts of sleeping bodies
+	for (const eqPhysContactCacheEntry& oldEntry : m_contactCache)
+	{
+		const CEqRigidBody* rigidA = oldEntry.objA->IsDynamic() ? static_cast<CEqRigidBody*>(oldEntry.objA) : nullptr;
+		const CEqRigidBody* rigidB = oldEntry.objB->IsDynamic() ? static_cast<CEqRigidBody*>(oldEntry.objB) : nullptr;
+
+		const bool activeA = rigidA && (rigidA->m_detectPass >= 0 || rigidA->m_solverIdx >= 0);
+		const bool activeB = rigidB && (rigidB->m_detectPass >= 0 || rigidB->m_solverIdx >= 0);
+		if (activeA || activeB)
+			continue;
+
+		eqPhysContactCacheEntry& newEntry = m_newContactCache.append();
+		newEntry = oldEntry;
+		newEntry.firstPoint = m_newContactCachePoints.numElem();
+		m_newContactCachePoints.append(m_contactCachePoints.ptr() + oldEntry.firstPoint, oldEntry.numPoints);
+	}
+
+	arraySort(m_newContactCache, [](const eqPhysContactCacheEntry& a, const eqPhysContactCacheEntry& b) {
+		return (a.key > b.key) - (a.key < b.key);
+	});
+
+	m_contactCache.swap(m_newContactCache);
+	m_contactCachePoints.swap(m_newContactCachePoints);
+
+	m_stepStats.cachedPairs = m_contactCache.numElem();
+}
+
+static int physFindIslandRoot(Array<int>& parents, int idx)
+{
+	while (parents[idx] != idx)
+	{
+		parents[idx] = parents[parents[idx]];
+		idx = parents[idx];
+	}
+	return idx;
+}
+
+static void physLinkIslands(Array<int>& parents, int idxA, int idxB)
+{
+	const int rootA = physFindIslandRoot(parents, idxA);
+	const int rootB = physFindIslandRoot(parents, idxB);
+	if (rootA == rootB)
+		return;
+
+	// smaller index is the root, keeps islands deterministic
+	if (rootA < rootB)
+		parents[rootB] = rootA;
+	else
+		parents[rootA] = rootB;
+}
+
+void CEqPhysicsWorld::UpdateIslandsAndSleep()
+{
+	PROF_EVENT("Islands");
+
+	Array<int>& parents = m_islandParent;
+	const int numBodies = m_solverBodies.numElem();
+
+	parents.setNum(numBodies, false);
+	for (int i = 0; i < numBodies; ++i)
+		parents[i] = i;
+
+	for (const eqPhysContactConstraint& cc : m_contactConstraints)
+	{
+		if (!cc.bodyA.IsMovable() || !cc.bodyB.IsMovable())
+			continue;
+
+		if (cc.baseSeparation >= PHYS_LINEAR_SLOP && cc.totalNormalImpulse <= 0.0f)
+			continue;
+
+		physLinkIslands(parents, cc.bodyA.body->m_solverIdx, cc.bodyB.body->m_solverIdx);
+	}
+
+	for (IEqPhysicsConstraint* constr : m_activeConstraints)
+	{
+		if (!constr->m_solverBodyA.IsMovable() || !constr->m_solverBodyB.IsMovable())
+			continue;
+
+		physLinkIslands(parents, constr->m_solverBodyA.body->m_solverIdx, constr->m_solverBodyB.body->m_solverIdx);
+	}
+
+	// island stays awake if any body is moving or must not freeze
+	m_islandAwake.setNum(numBodies, false);
+	for (int i = 0; i < numBodies; ++i)
+		m_islandAwake[i] = 0;
+
+	for (int i = 0; i < numBodies; ++i)
+	{
+		CEqRigidBody* body = m_solverBodies[i];
+		const int root = physFindIslandRoot(parents, i);
+
+		if (root == i)
+			++m_stepStats.islands;
+
+		bool awake = true;
+		if (!(body->m_flags & BODY_NO_AUTO_FREEZE))
+			awake = !body->UpdateSleepTime(m_fDt);
+
+		if (awake)
+			m_islandAwake[root] = 1;
+	}
+
+	for (int i = 0; i < numBodies; ++i)
+	{
+		CEqRigidBody* body = m_solverBodies[i];
+		const int root = physFindIslandRoot(parents, i);
+		if (m_islandAwake[root])
+			continue;
+
+		if (root == i)
+			++m_stepStats.sleptIslands;
+
+		body->m_flags |= BODY_FROZEN;
+
+		if (!(body->m_flags & BODY_FREEZE_PRESERVE_FORCES))
+		{
+			body->m_linearVelocity = vec3_zero;
+			body->m_angularVelocity = vec3_zero;
+		}
+	}
+}
+
+void CEqPhysicsWorld::SolveContinuous()
+{
+	if (!ph_continuous.GetBool())
+		return;
+
+	PROF_EVENT("Continuous");
+
+	eqPhysCollisionFilter filter;
+	filter.flags = EQPHYS_FILTER_FLAG_STATICOBJECTS;
+
+	for (CEqRigidBody* body : m_solverBodies)
+	{
+		if (body->m_flags & (COLLOBJ_ISGHOST | COLLOBJ_DISABLE_RESPONSE))
+			continue;
+
+		const maBox& localBox = body->GetLocalAABB();
+		const maVec3 localSize = localBox.GetSize();
+		const float minExtent = maMin(localSize.x, maMin(localSize.y, localSize.z));
+		if (minExtent <= PHYS_LINEAR_SLOP)
+			continue;
+
+		const maVec3 localCenter = localBox.GetCenter();
+		const maFixVec3 start = body->m_prevPosition + maRotateVector(localCenter, body->m_prevOrientation);
+		const maFixVec3 end = body->m_position + maRotateVector(localCenter, body->m_orientation);
+		const maVec3 motion(end - start);
+
+		// slow bodies are handled by speculative contacts
+		if (maLengthSqr(motion) <= maSqr(0.5f * minExtent))
+			continue;
+
+		++m_stepStats.continuousBodies;
+
+		// sphere inside the body does not hit surfaces the body slides on
+		const float radius = 0.25f * minExtent;
+		btSphereShape sphereShape(radius);
+
+		eqCollisionInfo coll;
+		if (!TestConvexSweepCollision(&sphereShape, qidentity, start, end, coll, body->GetCollideMask(), &filter))
+			continue;
+
+		if (coll.fract >= 1.0f)
+			continue;
+
+		maVec3 normal = coll.normal;
+		if (maDot(normal, motion) > 0.0f)
+			normal = -normal;
+
+		// distance from the body centre to its surface along the normal
+		const maVec3 halfSize = localSize * 0.5f;
+		const float supportDistance =
+			maAbs(maDot(maRotateVector(maVec3(1.0f, 0.0f, 0.0f), body->m_orientation), normal)) * halfSize.x +
+			maAbs(maDot(maRotateVector(maVec3(0.0f, 1.0f, 0.0f), body->m_orientation), normal)) * halfSize.y +
+			maAbs(maDot(maRotateVector(maVec3(0.0f, 0.0f, 1.0f), body->m_orientation), normal)) * halfSize.z;
+
+		// move the body to the time of impact, velocity is kept for the next step contacts
+		maFixVec3 newCenter = start + motion * coll.fract + normal * maMax(0.0f, supportDistance - radius);
+		if (maDot(maVec3(newCenter - start), motion) < 0.0f)
+			newCenter = start;
+
+		body->m_position += newCenter - end;
+		body->m_flags |= COLLOBJ_BOUNDBOX_DIRTY;
+
+		++m_stepStats.continuousHits;
+	}
+}
+
+void CEqPhysicsWorld::ReportContacts()
+{
+	PROF_EVENT("OnCollide");
+
+	for (const eqPhysContactRecord& record : m_contactRecords)
+	{
+		if (!record.reported)
+			continue;
+
+		const eqContactPair& pair = record.pair;
+		const int bodyAFlags = pair.bodyA->m_flags;
+		const int bodyBFlags = pair.bodyB->m_flags;
+		const bool staticPair = (pair.flags & COLLPAIRFLAG_OBJECTA_STATIC);
+
+		float appliedImpulse = 0.0f;
+		if (record.constraintIdx >= 0)
+		{
+			const eqPhysContactConstraint& cc = m_contactConstraints[record.constraintIdx];
+			appliedImpulse = cc.totalNormalImpulse;
+
+#ifdef ENABLE_DEBUG_DRAWING
+			if (ph_showCollisionResponses.GetBool() && appliedImpulse > 0.0f)
+			{
+				const float vectorScale = 0.005f;
+				const maFixVec3 contactPoint = cc.anchorA;
+				const maVec3 impulseVector = cc.normal * appliedImpulse;
+
+				DbgLine()
+					.Start(contactPoint).End(contactPoint + impulseVector * vectorScale)
+					.ColorStart(ColorRGBA(1, 0, 0, 1)).ColorEnd(ColorRGBA(1, 1, 0, 1))
+					.Time(3.0f);
+
+				DbgBox()
+					.CenterSize(contactPoint, 0.1f)
+					.Color(ColorRGBA(1, 1, 0, 1))
+					.Time(3.0f);
+			}
+#endif
+		}
+
+		// static pairs that took the response report the normal and depth from the body side
+		maVec3 reportNormal = pair.normal;
+		float reportDepth = pair.depth;
+		if (staticPair)
+		{
+			if (!(pair.flags & COLLPAIRFLAG_OBJECTB_NO_RESPONSE) && !(bodyAFlags & COLLOBJ_DISABLE_RESPONSE) && pair.depth > 0.0f)
+			{
+				reportNormal = -reportNormal;
+				reportDepth = -reportDepth;
+			}
+		}
+		else
+		{
+			appliedImpulse *= 2.0f;
+		}
+
+		const bool bodyADisableResponse = (bodyAFlags & COLLOBJ_DISABLE_RESPONSE);
+
+		IEqPhysCallback* callbacksA = pair.bodyA->m_callbacks;
+		IEqPhysCallback* callbacksB = pair.bodyB->m_callbacks;
+
+		//-----------------------------------------------
+		// OBJECT A
+		{
+			CEqCollisionObject::CollisionPairList& pairs = pair.bodyA->m_collisionList;
+
+			eqCollisionPairData collData;
+			collData.bodyA = pair.bodyA;
+			collData.bodyB = pair.bodyB;
+			collData.fract = reportDepth;
+			collData.normal = reportNormal;
+			collData.position = pair.position;
+			collData.appliedImpulse = appliedImpulse;
+			collData.impactVelocity = record.impactVelocity;
+			collData.flags = 0;
+
+			if (bodyAFlags & COLLOBJ_DISABLE_RESPONSE || (pair.flags & COLLPAIRFLAG_OBJECTA_NO_RESPONSE))
+				collData.flags |= COLLPAIRFLAG_OBJECTA_NO_RESPONSE;
+
+			if (bodyBFlags & COLLOBJ_DISABLE_RESPONSE || (pair.flags & COLLPAIRFLAG_OBJECTB_NO_RESPONSE))
+				collData.flags |= COLLPAIRFLAG_OBJECTB_NO_RESPONSE;
+
+			if (callbacksA)
+				callbacksA->OnCollide(collData);
+
+			if((bodyAFlags & COLLOBJ_COLLISIONLIST) && pairs.numElem() < PHYSICS_COLLISION_LIST_MAX)
+				pairs.append(std::move(collData));
+		}
+
+		//-----------------------------------------------
+		// OBJECT B
+		{
+			CEqCollisionObject::CollisionPairList& pairs = pair.bodyB->m_collisionList;
+
+			eqCollisionPairData collData;
+			collData.bodyA = pair.bodyB;
+			collData.bodyB = pair.bodyA;
+			collData.fract = reportDepth;
+			collData.normal = reportNormal;
+			collData.position = pair.position;
+			collData.appliedImpulse = appliedImpulse;
+			collData.impactVelocity = record.impactVelocity;
+			collData.flags = 0;
+
+			if ((bodyBFlags & BODY_ISCAR) && !staticPair)
+				collData.flags = COLLPAIRFLAG_NO_SOUND;
+
+			if (bodyADisableResponse || (pair.flags & COLLPAIRFLAG_OBJECTA_NO_RESPONSE))
+				collData.flags |= COLLPAIRFLAG_OBJECTB_NO_RESPONSE;
+
+			if (bodyBFlags & COLLOBJ_DISABLE_RESPONSE || (pair.flags & COLLPAIRFLAG_OBJECTB_NO_RESPONSE))
+				collData.flags |= COLLPAIRFLAG_OBJECTA_NO_RESPONSE;
+
+			if (callbacksB)
+				callbacksB->OnCollide(collData);
+
+			if((bodyBFlags & COLLOBJ_COLLISIONLIST) && pairs.numElem() < PHYSICS_COLLISION_LIST_MAX)
+				pairs.append(std::move(collData));
+		}
+	}
+}
+
 void CEqPhysicsWorld::SimulateStep(float deltaTime, int iteration)
 {
 	if(!m_broadphase)
 		return;
 
 	m_fDt = deltaTime;
+	m_stepStats = eqPhysStepStats();
 
-	{
-		PROF_EVENT("Constraints PreApply");
-		for (IEqPhysicsConstraint* constr : m_constraints)
-		{
-			if (!constr->IsEnabled())
-				continue;
-			constr->PreApply(m_fDt);
-		}
-	}
+	SetupSolverContext(deltaTime);
 
 	{
 		PROF_EVENT("Controllers Update");
@@ -1251,9 +2526,6 @@ void CEqPhysicsWorld::SimulateStep(float deltaTime, int iteration)
 			contr->Update(m_fDt);
 		}
 	}
-
-	m_simMovingMoveables.clear();
-	m_simMovingMoveables.reserve(m_moveable.numElem());
 
 	if(m_preSimJob)
 	{
@@ -1275,68 +2547,132 @@ void CEqPhysicsWorld::SimulateStep(float deltaTime, int iteration)
 	}
 
 	{
-		PROF_EVENT("Moving Bodies Integrate");
+		PROF_EVENT("Moving Bodies Prepare");
 		for (CEqCollisionObject* ghost : m_ghostObjects)
 			ghost->ClearContacts();
+
+		m_simDetectBodies.clear(false);
+		m_simDetectPass.clear(false);
+		m_simRecycleBodies.clear(false);
 
 		for (CEqRigidBody* body : m_moveable)
 		{
 			body->ClearContacts();
-			IntegrateSingle(body);
+			body->m_detectPass = -1;
+			body->m_islandIdx = -1;
+			body->m_solverIdx = -1;
 
-			if (!body->IsFrozen())
-				m_simMovingMoveables.append(body);
+			if (body->IsFrozen())
+			{
+				// frozen bodies are hit by others, keep them in the broadphase
+				// (added frozen or moved by the game while frozen)
+				body->UpdateBoundingBoxTransform();
+				SetupCollisionObjectBroadphase(body);
+
+				if (!(body->m_flags & BODY_FREEZE_PRESERVE_FORCES))
+				{
+					body->ClearForces();
+					body->m_linearVelocity = vec3_zero;
+					body->m_angularVelocity = vec3_zero;
+				}
+				continue;
+			}
+
+			// minimal frame time limits the collision detection rate,
+			// cached contacts are used in steps without collision detection
+			if (body->m_frameTimeAccumulator < body->m_minFrameTime)
+				body->m_frameTimeAccumulator += m_fDt;
+			else
+				body->m_frameTimeAccumulator = 0.0f;
+
+			body->m_lastFrameTime = m_fDt;
+
+			if (body->IsCanIntegrate())
+				m_simDetectPass.append(body);
+			else
+				m_simRecycleBodies.append(body);
 		}
-	}
 
-	m_fDt = deltaTime;
+		WakeJointPartners();
+
+		m_stepStats.recycleBodies = m_simRecycleBodies.numElem();
+	}
 
 	m_preIntegrateEvt(m_fDt, iteration);
 
-	if(m_collDetJob)
+	RunCollisionDetection();
+	BuildContactRecords();
+
 	{
-		m_collDetJob->InitSignal();
-		m_collDetJob->InitJob();
-		m_collDetJob->StartJobs(m_jobMng);
-		m_collDetJob->GetSignal()->Wait();
+		PROF_EVENT("Solver Bodies");
+
+		// bodies woken by callbacks are simulated right away
+		m_simMovingMoveables.clear(false);
+		m_solverBodies.clear(false);
+		for (CEqRigidBody* body : m_moveable)
+		{
+			if (body->IsFrozen())
+				continue;
+
+			m_simMovingMoveables.append(body);
+			if (body->m_mass <= 0.0f)
+				continue;
+
+			body->m_solverIdx = m_solverBodies.append(body);
+			body->m_prevPosition = body->m_position;
+			body->m_prevOrientation = body->m_orientation;
+			body->UpdateInertiaTensor();
+		}
+		m_stepStats.solverBodies = m_solverBodies.numElem();
 	}
-	else
-	{
-		PROF_EVENT("Moving Bodies CollDet");
-		for (CEqRigidBody* body : m_simMovingMoveables)
-			DetectCollisionsSingle(body);
-	}
+
+	BuildContactConstraints();
+	SolveConstraints();
+	StoreContactCache();
+	SolveContinuous();
+	UpdateIslandsAndSleep();
 
 	{
 		PROF_EVENT("Moving Bodies Update");
-		for (CEqRigidBody* body : m_simMovingMoveables)
-			body->Update(m_fDt);
+		for (CEqRigidBody* body : m_solverBodies)
+		{
+			body->UpdateBoundingBoxTransform();
+			SetupCollisionObjectBroadphase(body);
+		}
 	}
-	
+
+	ReportContacts();
+
 	{
-		PROF_EVENT("Moving Bodies Process Contact Pairs");
+		PROF_EVENT("Moving Bodies PostSim");
 		for (CEqRigidBody* body : m_simMovingMoveables)
 		{
-			for (eqContactPair& pair : body->m_contactPairs)
-				ProcessContactPair(pair);
-
 			IEqPhysCallback* callbacks = body->m_callbacks;
 			if (callbacks)
 				callbacks->PostSimulate(m_fDt);
 		}
 	}
-	
+
 	m_postIntegrateEvt(m_fDt, iteration);
 
+	for (CEqRigidBody* body : m_moveable)
 	{
-		PROF_EVENT("Constraits apply");
-		for (IEqPhysicsConstraint* constr : m_constraints)
-		{
-			if (!constr->IsEnabled())
-				continue;
-			constr->Apply(m_fDt);
-		}
+		body->m_solverIdx = -1;
+		body->m_detectPass = -1;
+		body->m_islandIdx = -1;
 	}
+
+#ifdef ENABLE_DEBUG_DRAWING
+	if (ph_stats.GetBool())
+	{
+		const eqPhysStepStats& stats = m_stepStats;
+		debugoverlay->Text(color_white,
+			"phys: detect %d (passes %d) recycle %d solver %d | records %d constraints %d (persistent %d, recycled %d, warm %d) joints %d | islands %d slept %d | ccd %d hits %d | cache %d",
+			stats.detectBodies, stats.wakePasses, stats.recycleBodies, stats.solverBodies,
+			stats.contactRecords, stats.contactConstraints, stats.persistentPoints, stats.recycledConstraints, stats.warmStartedPoints, stats.jointConstraints,
+			stats.islands, stats.sleptIslands, stats.continuousBodies, stats.continuousHits, stats.cachedPairs);
+	}
+#endif // ENABLE_DEBUG_DRAWING
 
 	m_numRayQueries = 0;
 }
