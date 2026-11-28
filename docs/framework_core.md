@@ -193,3 +193,18 @@ block for further zones.
 The implementation (`core/e2core/profiler_core.cpp`) forwards markers to Tracy and can record a
 JSON trace with the console commands `ptrace_start` / `ptrace_stop` (file name in the
 `ptrace_file` ConVar).
+
+## PPMem memory events in Tracy
+
+When Tracy is enabled (`TRACY_ENABLE`, configurations `Release`, `ReleaseAsan` and `Profile`),
+PPMem reports its tracked blocks (allocated with a source line) to the profiler: allocation in
+`PPInitAllocInternal`, free in `PPBeforeFreeAllocInternal`, and reallocation as a free of the old
+user pointer plus an allocation of the new one (`core/e2core/ppmem_core.cpp`). Both PPMem and
+these events are only active together in `Release`: `ReleaseAsan` and `Profile` disable PPMem
+tracking, `Debug` disables Tracy. Every reported allocation has a
+matching free — a free event without a matching allocation, or an allocation for an address that
+is still tracked, terminates the profiling session with an instrumentation failure in the Tracy
+GUI. Untracked blocks (plain CRT allocations without a PPMem header) are not reported, since
+their frees cannot be matched reliably. Tracked blocks are grouped by source line: each
+allocation pool is named `"file:line"` of the `PPSourceLine` it was allocated with, and every
+event is only sent while the profiler GUI is connected (`TRACY_ON_DEMAND`).
