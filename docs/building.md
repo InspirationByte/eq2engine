@@ -86,6 +86,10 @@ names are the lowercase configuration and platform: `debug_x64`, `release_x64`,
 
 For VS Code, additionally run the `vscode` action for the same script
 (`./utils/premake5 --file=samples/GPUDriven/premake5.lua vscode`), open the folder and press F5.
+The generated `.vscode/tasks.json` contains a `Build All (<configuration>|<platform>)` task per
+configuration (the first one is the default build task) and a `Build <app> & deps` task per
+runnable application. An application task builds its dependencies: make target dependencies on
+Linux, MSBuild project references on Windows.
 `egfMan2` is built on Linux as well and uses the D-Bus xdg-desktop-portal backend for native file dialogs.
 
 ## Output layout

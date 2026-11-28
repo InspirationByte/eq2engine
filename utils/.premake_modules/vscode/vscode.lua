@@ -138,6 +138,8 @@ function vscode.generateWorkspace(wks)
     tasksFile:write(string.format('\t\t"cwd": "${workspaceRoot}%s",\n\t},\n', makefileLocation))
     tasksFile:write('\t"tasks":\n\t[\n')
 
+    vscode.project.vscode_tasks(wks, tasksFile)
+
     -- Create launch.json file
     local launchFile = io.open(wks.location .. "/.vscode/launch.json", "w")
     launchFile:write('{\n\t"version": "2.0.0",\n\t"configurations":\n\t[\n')
@@ -149,7 +151,6 @@ function vscode.generateWorkspace(wks)
     -- For each project
     for prj in p.workspace.eachproject(wks) do
         if project.isc(prj) or project.iscpp(prj) then
-            vscode.project.vscode_tasks(prj, tasksFile)
             vscode.project.vscode_launch(prj, launchFile)
             vscode.project.vscode_c_cpp_properties(prj, propsFile)
 

@@ -52,44 +52,112 @@ function m.getcorecount()
 	return cores
 end
 
-function m.vscode_tasks(prj, tasksFile)
-	local output = ""
+local function isRunnableConfig(cfg)
+	return cfg.kind == "ConsoleApp" or cfg.kind == "WindowedApp"
+end
 
+-- Splits a configuration name 'Configuration|Platform' into its parts
+local function solutionConfigParts(cfg)
+	local configName, platform = cfg.name:match("^(.-)%|(.*)$")
+	if configName == nil then
+		return cfg.name, nil
+	end
+	return configName, platform
+end
+
+local function makeConfigName(cfg)
+	return string.lower(cfg.name):gsub("%|", "_")
+end
+
+local function solutionPath(scope, name)
 	local slnLocation = ''
-    if prj.vscode_solution ~= nil then
-        slnLocation = '/'..prj.vscode_solution
-    end
+	if scope.vscode_solution ~= nil then
+		slnLocation = '/'..scope.vscode_solution
+	end
+	return string.format('${workspaceRoot}%s/%s.sln', slnLocation, name)
+end
 
-	for cfg in project.eachconfig(prj) do
-		local buildName = "Build " .. prj.name .. " (" .. cfg.name .. ")"
-		local target = path.getrelative(prj.workspace.location, prj.location)
-		target = target:gsub("/", "\\\\")
+local function buildTaskString(label, linuxCommand, windowsArgs, isDefault)
+	local output = ''
+	output = output .. '\t\t{\n'
+	output = output .. string.format('\t\t\t"label": "%s",\n', label)
+	output = output .. '\t\t\t"type": "shell",\n'
+	output = output .. '\t\t\t"linux":\n'
+	output = output .. '\t\t\t{\n'
+	output = output .. string.format('\t\t\t\t"command": "%s",\n', linuxCommand)
+	output = output .. '\t\t\t\t"problemMatcher": "$gcc",\n'
+	output = output .. '\t\t\t},\n'
+	output = output .. '\t\t\t"windows":\n'
+	output = output .. '\t\t\t{\n'
+	output = output .. '\t\t\t\t"command": "cls && msbuild",\n'
+	output = output .. '\t\t\t\t"args":\n'
+	output = output .. '\t\t\t\t[\n'
+	for _, arg in ipairs(windowsArgs) do
+		output = output .. string.format('\t\t\t\t\t"%s",\n', arg)
+	end
+	output = output .. '\t\t\t\t],\n'
+	output = output .. '\t\t\t\t"problemMatcher": "$msCompile",\n'
+	output = output .. '\t\t\t},\n'
+	output = output .. '\t\t\t"group":\n'
+	output = output .. '\t\t\t{\n'
+	output = output .. '\t\t\t\t"kind": "build",\n'
+	if isDefault then
+		output = output .. '\t\t\t\t"isDefault": true,\n'
+	end
+	output = output .. '\t\t\t},\n'
+	output = output .. '\t\t},\n'
+	return output
+end
 
-		output = output .. '\t\t{\n'
-		output = output .. string.format('\t\t\t"label": "%s",\n', buildName)
-		output = output .. '\t\t\t"type": "shell",\n'
-		output = output .. '\t\t\t"linux":\n'
-		output = output .. '\t\t\t{\n'
-		output = output .. string.format('\t\t\t\t"command": "clear && time make config=%s %s -j%s",\n', string.lower(cfg.name):gsub("%|", "_"), prj.name, m.getcorecount())
-		output = output .. '\t\t\t\t"problemMatcher": "$gcc",\n'
-		output = output .. '\t\t\t},\n'
-		output = output .. '\t\t\t"windows":\n'
-		output = output .. '\t\t\t{\n'
-		output = output .. '\t\t\t\t"command": "cls && msbuild",\n'
-		output = output .. '\t\t\t\t"args":\n'
-		output = output .. '\t\t\t\t[\n'
-		output = output .. string.format('\t\t\t\t\t"/m:%s",\n', m.getcorecount())
-		output = output .. string.format('\t\t\t\t\t"${workspaceRoot}%s/%s.sln",\n', slnLocation, prj.workspace.name)
-		output = output .. string.format('\t\t\t\t\t"/p:Configuration=%s",\n', cfg.name)
-		output = output .. string.format('\t\t\t\t\t"/t:%s",\n', target)
-		output = output .. '\t\t\t\t],\n'
-		output = output .. '\t\t\t\t"problemMatcher": "$msCompile",\n'
-		output = output .. '\t\t\t},\n'
-		output = output .. '\t\t\t"group":\n'
-		output = output .. '\t\t\t{\n'
-		output = output .. '\t\t\t\t"kind": "build",\n'
-		output = output .. '\t\t\t},\n'
-		output = output .. '\t\t},\n'
+-- Generates the whole tasks.json: a 'Build All' task per configuration and one
+-- 'Build <app> & deps' task per runnable project. Application build targets include their
+-- dependencies: make target dependencies on Linux, MSBuild project references on Windows.
+function m.vscode_tasks(wks, tasksFile)
+	local output = ""
+	local first = true
+
+	for cfg in p.workspace.eachconfig(wks) do
+		local configName, platform = solutionConfigParts(cfg)
+		local windowsArgs = {
+			string.format('/m:%s', m.getcorecount()),
+			solutionPath(wks, wks.name),
+			string.format('/p:Configuration=%s', configName),
+		}
+		if platform ~= nil then
+			table.insert(windowsArgs, string.format('/p:Platform=%s', platform))
+		end
+
+		output = output .. buildTaskString(
+			string.format('Build All (%s)', cfg.name),
+			string.format('clear && time make config=%s -j%s', makeConfigName(cfg), m.getcorecount()),
+			windowsArgs,
+			first)
+		first = false
+	end
+
+	for prj in p.workspace.eachproject(wks) do
+		if project.isc(prj) or project.iscpp(prj) then
+			for cfg in project.eachconfig(prj) do
+				if isRunnableConfig(cfg) then
+					local configName, platform = solutionConfigParts(cfg)
+					local windowsArgs = {
+						string.format('/m:%s', m.getcorecount()),
+						solutionPath(prj, wks.name),
+						string.format('/p:Configuration=%s', configName),
+					}
+					if platform ~= nil then
+						table.insert(windowsArgs, string.format('/p:Platform=%s', platform))
+					end
+					table.insert(windowsArgs, string.format('/t:%s', prj.name))
+
+					output = output .. buildTaskString(
+						string.format('Build %s & deps (%s)', prj.name, cfg.name),
+						string.format('clear && time make config=%s %s -j%s', makeConfigName(cfg), prj.name, m.getcorecount()),
+						windowsArgs,
+						false)
+				end
+			end
+		end
 	end
 
 	tasksFile:write(output)
@@ -162,7 +230,7 @@ function m.vscode_launch(prj, launchFile)
 				end
 				output = output .. '\t\t\t],\n'
 			end
-			output = output .. string.format('\t\t\t"preLaunchTask": "Build %s (%s)",\n', prj.name, cfg.name)
+			output = output .. string.format('\t\t\t"preLaunchTask": "Build %s & deps (%s)",\n', prj.name, cfg.name)
 			output = output .. '\t\t},\n'
 		end
 	end
