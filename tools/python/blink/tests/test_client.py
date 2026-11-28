@@ -1,6 +1,7 @@
 """Tests of the BLINK client against a Python server with blink.Hello (no Blender needed)."""
 
 import logging
+import socket
 import time
 import unittest
 
@@ -10,6 +11,21 @@ import blink
 
 logging.getLogger("eqrpc").setLevel(logging.CRITICAL)
 logging.getLogger("blink").setLevel(logging.CRITICAL)
+
+
+def _free_port():
+	"""A free port outside the ephemeral range: outgoing connections never take such ports,
+	so the port stays free until the test binds it again."""
+	for port in range(20000, 21000):
+		probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+		try:
+			probe.bind(("127.0.0.1", port))
+		except OSError:
+			continue
+		finally:
+			probe.close()
+		return port
+	raise RuntimeError("no free port in range")
 
 
 class Server:
@@ -80,9 +96,7 @@ class ClientTests(unittest.TestCase):
 
 	def test_waits_and_reconnects(self):
 		# no server yet: the client waits and tries again
-		probe = Server()
-		port = probe.port
-		probe.close()
+		port = _free_port()
 
 		client = AppClient()
 		try:

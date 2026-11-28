@@ -105,6 +105,7 @@ class TcpTransport:
 	def listen(self, address):
 		"""Accepts connections on 'host:port'; port 0 takes a free port (`listen_port`)."""
 		sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+		sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 		try:
 			sock.bind(parse_address(address, "0.0.0.0"))
 			sock.listen(16)
