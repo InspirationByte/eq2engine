@@ -92,6 +92,7 @@ private:
 	void			operator=(const CEqMutex& s) = delete;
 
 	MutexHandle_t	m_nHandle;
+	void* volatile	m_tracyCtx{ nullptr };	// profiler lock context, created on the first locked use
 };
 
 
@@ -135,6 +136,7 @@ private:
 	void					operator=(const CEqReadWriteLock& s) = delete;
 
 	ReadWriteLockHandle_t	m_nHandle;
+	void* volatile			m_tracyCtx{ nullptr };	// profiler lock context, created on the first locked use
 };
 
 

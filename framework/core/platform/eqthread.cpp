@@ -23,6 +23,11 @@
 #define _Requires_lock_held_(lock)
 #endif
 
+#ifdef TRACY_ENABLE
+#include <client/TracyLock.hpp>
+#include <tracy/Tracy.hpp>
+#endif
+
 namespace Threading
 {
 using threadfunc_t = unsigned int (*)(void*);
@@ -925,6 +930,24 @@ int CEqThread::Run()
 
 //--------------------------------------------------------
 
+#ifdef TRACY_ENABLE
+
+// source locations announced to the profiler by every lock instance of the type
+static constexpr tracy::SourceLocationData s_tracyMutexSrcloc{ "CEqMutex", "Threading::CEqMutex", TracyFile, TracyLine, 0 };
+static constexpr tracy::SourceLocationData s_tracyRwLockSrcloc{ "CEqReadWriteLock", "Threading::CEqReadWriteLock", TracyFile, TracyLine, 0 };
+
+// true when the profiler is running and accepts events
+static bool ProfilerConnectedForEvents()
+{
+#ifdef TRACY_ON_DEMAND
+	return tracy::ProfilerAvailable() && tracy::GetProfiler().IsConnected();
+#else
+	return tracy::ProfilerAvailable();
+#endif
+}
+
+#endif // TRACY_ENABLE
+
 CEqMutex::CEqMutex()
 {
 	MutexCreate(m_nHandle);
@@ -933,16 +956,63 @@ CEqMutex::CEqMutex()
 CEqMutex::~CEqMutex()
 {
 	MutexDestroy(m_nHandle);
+
+#ifdef TRACY_ENABLE
+	delete static_cast<tracy::LockableCtx*>(Atomic::Load(m_tracyCtx));
+	Atomic::Store(m_tracyCtx, static_cast<void*>(nullptr));
+#endif
 }
 
 bool CEqMutex::Lock(bool blocking)
 {
-	return MutexLock(m_nHandle, blocking);
+#ifdef TRACY_ENABLE
+	if (tracy::LockableCtx* tracyCtx = static_cast<tracy::LockableCtx*>(Atomic::Load(m_tracyCtx)))
+	{
+		if (blocking)
+		{
+			// the wait start time is recorded before the actual lock, the obtain time after it
+			const bool reportObtain = tracyCtx->BeforeLock();
+			const bool locked = MutexLock(m_nHandle, blocking);
+			if (reportObtain)
+				tracyCtx->AfterLock();
+			return locked;
+		}
+
+		// non-blocking lock never waits, only a successful attempt is reported
+		const bool locked = MutexLock(m_nHandle, blocking);
+		tracyCtx->AfterTryLock(locked);
+		return locked;
+	}
+#endif
+
+	const bool locked = MutexLock(m_nHandle, blocking);
+
+#ifdef TRACY_ENABLE
+	// the lock that triggered the creation is not reported itself; the context is published
+	// with a compare-exchange, the losing thread discards its copy
+	if (locked && ProfilerConnectedForEvents())
+	{
+		tracy::LockableCtx* newCtx = new tracy::LockableCtx(&s_tracyMutexSrcloc);
+		if (Atomic::CompareExchange<void>(m_tracyCtx, nullptr, static_cast<void*>(newCtx)) != nullptr)
+			delete newCtx;
+	}
+#endif
+
+	return locked;
 }
 
 void CEqMutex::Unlock()
 {
+#ifdef TRACY_ENABLE
+	tracy::LockableCtx* tracyCtx = static_cast<tracy::LockableCtx*>(Atomic::Load(m_tracyCtx));
+#endif
+
 	MutexUnlock(m_nHandle);
+
+#ifdef TRACY_ENABLE
+	if (tracyCtx)
+		tracyCtx->AfterUnlock();
+#endif
 }
 
 CEqSignal::CEqSignal(bool manualReset)
@@ -980,26 +1050,103 @@ CEqReadWriteLock::CEqReadWriteLock()
 CEqReadWriteLock::~CEqReadWriteLock()
 {
 	ReadWriteLockDestroy(m_nHandle);
+
+#ifdef TRACY_ENABLE
+	delete static_cast<tracy::SharedLockableCtx*>(Atomic::Load(m_tracyCtx));
+	Atomic::Store(m_tracyCtx, static_cast<void*>(nullptr));
+#endif
 }
 
 void CEqReadWriteLock::LockRead()
 {
+#ifdef TRACY_ENABLE
+	if (tracy::SharedLockableCtx* tracyCtx = static_cast<tracy::SharedLockableCtx*>(Atomic::Load(m_tracyCtx)))
+	{
+		const bool reportObtain = tracyCtx->BeforeLockShared();
+		ReadWriteLockRead(m_nHandle);
+		if (reportObtain)
+			tracyCtx->AfterLockShared();
+		return;
+	}
+#endif
+
 	ReadWriteLockRead(m_nHandle);
+
+#ifdef TRACY_ENABLE
+	// a read lock is shared, so creation races between threads: the context is published with
+	// a compare-exchange, the losing thread discards its copy; the read lock that triggered
+	// the creation is not reported
+	if (ProfilerConnectedForEvents())
+	{
+		tracy::SharedLockableCtx* newCtx = new tracy::SharedLockableCtx(&s_tracyRwLockSrcloc);
+		if (Atomic::CompareExchange<void>(m_tracyCtx, nullptr, static_cast<void*>(newCtx)) != nullptr)
+			delete newCtx;
+	}
+#endif
 }
 
 void CEqReadWriteLock::UnlockRead()
 {
+#ifdef TRACY_ENABLE
+	tracy::SharedLockableCtx* tracyCtx = static_cast<tracy::SharedLockableCtx*>(Atomic::Load(m_tracyCtx));
+#endif
+
 	ReadWriteUnlockRead(m_nHandle);
+
+#ifdef TRACY_ENABLE
+	if (tracyCtx)
+		tracyCtx->AfterUnlockShared();
+#endif
 }
 
 bool CEqReadWriteLock::LockWrite(bool blocking)
 {
-	return ReadWriteLockWrite(m_nHandle, blocking);
+#ifdef TRACY_ENABLE
+	if (tracy::SharedLockableCtx* tracyCtx = static_cast<tracy::SharedLockableCtx*>(Atomic::Load(m_tracyCtx)))
+	{
+		if (blocking)
+		{
+			const bool reportObtain = tracyCtx->BeforeLock();
+			const bool locked = ReadWriteLockWrite(m_nHandle, blocking);
+			if (reportObtain)
+				tracyCtx->AfterLock();
+			return locked;
+		}
+
+		const bool locked = ReadWriteLockWrite(m_nHandle, blocking);
+		tracyCtx->AfterTryLock(locked);
+		return locked;
+	}
+#endif
+
+	const bool locked = ReadWriteLockWrite(m_nHandle, blocking);
+
+#ifdef TRACY_ENABLE
+	// the lock that triggered the creation is not reported itself; the context is published
+	// with a compare-exchange, the losing thread discards its copy
+	if (locked && ProfilerConnectedForEvents())
+	{
+		tracy::SharedLockableCtx* newCtx = new tracy::SharedLockableCtx(&s_tracyRwLockSrcloc);
+		if (Atomic::CompareExchange<void>(m_tracyCtx, nullptr, static_cast<void*>(newCtx)) != nullptr)
+			delete newCtx;
+	}
+#endif
+
+	return locked;
 }
 
 void CEqReadWriteLock::UnlockWrite()
 {
+#ifdef TRACY_ENABLE
+	tracy::SharedLockableCtx* tracyCtx = static_cast<tracy::SharedLockableCtx*>(Atomic::Load(m_tracyCtx));
+#endif
+
 	ReadWriteUnlockWrite(_Requires_lock_held_(m_nHandle) m_nHandle);
+
+#ifdef TRACY_ENABLE
+	if (tracyCtx)
+		tracyCtx->AfterUnlock();
+#endif
 }
 
 

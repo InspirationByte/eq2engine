@@ -32,6 +32,16 @@ void CMyCache::Add(const Item& item)
 Use the scoped lockers with blocking mode only: they unlock in the destructor without checking
 whether a non-blocking lock succeeded.
 
+### Tracy lock profiling
+
+When Tracy is enabled (`TRACY_ENABLE`, configurations `Release`, `ReleaseAsan` and `Profile`),
+every `CEqMutex` and `CEqReadWriteLock` instance reports wait/hold events to the profiler: the
+context is announced on the first locked use after the profiler GUI connects (context creation
+is published with a compare-exchange between threads), the lock that triggered the creation is
+not reported itself. Each type has one source location in the profiler UI
+(`Threading::CEqMutex` / `Threading::CEqReadWriteLock`), all instances are grouped under it.
+The context pointer lives in the lock object (`m_tracyCtx`) and is deleted in the destructor.
+
 ### Signals
 
 `CEqSignal(manualReset = false)` — an event a thread can wait on.

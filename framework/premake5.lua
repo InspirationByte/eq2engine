@@ -2,8 +2,9 @@ group "Framework"
 
 -- eqCore essentials
 project "coreLib"
-	properties { "staticlib", "unitybuild", "concurrency_vis" }
+	properties { "staticlib", "unitybuild", "concurrency_vis", "tracy" }
 	uses { "public" }
+	defines { "TRACY_IMPORTS" }
     files {
 		"core/**",
 	}
