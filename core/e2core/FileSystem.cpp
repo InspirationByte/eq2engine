@@ -1101,8 +1101,9 @@ void CFileSystem::AddSearchPath(const char* pathId, const char* pszDir)
 	}
 
 #ifdef USE_PATH_TO_FILE_MAPPING
-	if(!isWritePath)
-		FSSearchPathInfo::MapFiles(m_basePath, m_directories[pathInfoIdx]);
+	// write paths can hold readable content too (game data, dev addons), so they need the
+	// case-insensitive mapping as well
+	FSSearchPathInfo::MapFiles(m_basePath, m_directories[pathInfoIdx]);
 #endif
 }
 
