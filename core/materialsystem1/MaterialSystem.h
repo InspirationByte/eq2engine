@@ -233,6 +233,10 @@ private:
 
 	TransientBufferCollection	m_transientUniformBuffers;
 
+	// deduplicates transient uniform slice allocations by their content hash, cleared when
+	// the transient ring switches buffers
+	Map<uint64, int64>			m_transientSliceDedup{ PP_SL };
+
 	IMaterialPtr				m_defaultMaterial;
 	IMaterialPtr				m_gridMaterial;
 	IMaterialPtr				m_overdrawMaterial;

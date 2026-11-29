@@ -66,6 +66,7 @@ static VertexLayoutDesc& GetDynamicMeshLayout()
 DECLARE_CVAR(r_vSync, "0", "Vertical syncronization", CV_ARCHIVE);
 DECLARE_CVAR(r_pipelineCacheDisable, "0", "Disable pipeline cache and reusing compatible pipelines", CV_CHEAT);
 DECLARE_CVAR(r_showPipelineCacheMisses, "0", "Show warning messages about shader pipeline cache misses", CV_ARCHIVE);
+DECLARE_CVAR(mat_debugDedupTransient, "1", nullptr, CV_CHEAT);
 
 DECLARE_CVAR_CLAMP(r_loadmiplevel, "0", 0, 3, "Mipmap level to load, needs texture reloading", CV_ARCHIVE);
 DECLARE_CVAR_CLAMP(r_anisotropic, "4", 1, 16, "Mipmap anisotropic filtering quality, needs texture reloading", CV_ARCHIVE);
@@ -1567,6 +1568,10 @@ GPUBufferView CMaterialSystem::GetTransientUniformBuffer(const void* data, int64
 		{
 			collection.bufferIdx = (collection.bufferIdx + 1) % elementsOf(collection.buffers);
 			collection.bufferOffsets[collection.bufferIdx] = 0;
+
+			// slices of the switched-out buffer are rewritten on the next visit, the cached
+			// offsets are no longer related to their contents
+			m_transientSliceDedup.clear();
 		}
 	}
 
@@ -1577,11 +1582,26 @@ GPUBufferView CMaterialSystem::GetTransientUniformBuffer(const void* data, int64
 
 	if (data && size > 0)
 	{
+		// identical contents share one slice: the shaders create the same uniform block for
+		// every draw command of a material, which would defeat the bind group cache otherwise.
+		// The dedup map is cleared when the ring switches buffers, so every entry refers to a
+		// slice of the current pass over the ring, which cannot be overwritten before the switch
+		const uint64 contentHash = (mat_debugDedupTransient.GetBool() && size <= 256) ? (HashBytes(HashFNV1aOffset, data, size) ^ (uint64)size) : 0;
+		if (contentHash != 0)
+		{
+			auto it = m_transientSliceDedup.find(contentHash);
+			if (!it.atEnd())
+				return GPUBufferView(buffer, *it, size);
+		}
+
 		if (!m_bufferCmdRecorder)
 			m_bufferCmdRecorder = g_renderAPI->CreateCommandRecorder("BufferSubmit");
 
 		const int64 writeOffset = NextBufferOffset(size, collection.bufferOffsets[bufferIndex], maxTransientBufferSize, bufferAlignment);
 		m_bufferCmdRecorder->WriteBuffer(buffer, data, size, writeOffset);
+
+		if (contentHash != 0)
+			m_transientSliceDedup.insert(contentHash, writeOffset);
 
 		return GPUBufferView(buffer, writeOffset, size);
 	}

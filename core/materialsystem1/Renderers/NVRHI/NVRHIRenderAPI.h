@@ -78,6 +78,10 @@ public:
 	IGPUBindGroupPtr			CreateBindGroup(const IGPURenderPipeline* renderPipeline, const BindGroupDesc& bindGroupDesc) const;
 	IGPUBindGroupPtr			CreateBindGroup(const IGPUComputePipeline* computePipeline, const BindGroupDesc& bindGroupDesc) const;
 
+	// framebuffers are cached by the hash of their descriptor: the engine re-creates the same
+	// framebuffer for every pass of every frame
+	nvrhi::FramebufferHandle	AcquireFramebuffer(uint64 descHash, const nvrhi::FramebufferDesc& framebufferDesc) const;
+
 
 //-------------------------------------------------------------
 // Buffer management
@@ -137,6 +141,9 @@ protected:
 	// pipelines with equal binding layouts share layout objects, so they can share binding sets too
 	Map<uint, nvrhi::BindingLayoutHandle>	m_rhiBindingLayouts{ PP_SL };
 	CEqMutex						m_rhiBindingLayoutsMutex;
+
+	mutable Map<uint64, nvrhi::FramebufferHandle>	m_rhiFramebuffers{ PP_SL };
+	mutable CEqMutex				m_rhiFramebuffersMutex;
 
 	Map<int, ShaderInfo>		m_shaderCache{ PP_SL };
 	nvrhi::DeviceHandle			m_rhiDevice{ nullptr };

@@ -8,7 +8,6 @@
 #include "NVRHIRenderDefs.h"
 #include "NVRHITexture.h"
 #include "NVRHIRenderAPI.h"
-#include "../RenderWorker.h"
 
 //-------------------------------------------
 
@@ -380,6 +379,34 @@ static void NVRHIBeginRenderPass(const RenderPassDesc& renderPassDesc, nvrhi::Co
 	}
 }
 
+static uint64 nvrhiCalcFramebufferHash(const RenderPassDesc& renderPassDesc)
+{
+	uint64 framebufferHash = HashFNV1aOffset;
+	for (const RenderPassDesc::ColorTargetDesc& colorTarget : renderPassDesc.colorTargets)
+	{
+		uint64 targetId = 0;
+		uint64 resolveId = 0;
+		if (colorTarget.target.texture)
+			targetId = reinterpret_cast<uint64>(static_cast<const CNVRHITexture*>(colorTarget.target.texture.Ptr())->GetNVRHITextureHandle().Get());
+		if (colorTarget.resolveTarget.texture)
+			resolveId = reinterpret_cast<uint64>(static_cast<const CNVRHITexture*>(colorTarget.resolveTarget.texture.Ptr())->GetNVRHITextureHandle().Get());
+		framebufferHash = HashBytes(framebufferHash, &targetId, sizeof(targetId));
+		framebufferHash = HashBytes(framebufferHash, &colorTarget.target.arraySlice, sizeof(colorTarget.target.arraySlice));
+		framebufferHash = HashBytes(framebufferHash, &resolveId, sizeof(resolveId));
+		framebufferHash = HashBytes(framebufferHash, &colorTarget.resolveTarget.arraySlice, sizeof(colorTarget.resolveTarget.arraySlice));
+	}
+	if (renderPassDesc.depthStencil)
+	{
+		uint64 depthId = 0;
+		if (renderPassDesc.depthStencil.texture)
+			depthId = reinterpret_cast<uint64>(static_cast<const CNVRHITexture*>(renderPassDesc.depthStencil.texture.Ptr())->GetNVRHITextureHandle().Get());
+		framebufferHash = HashBytes(framebufferHash, &depthId, sizeof(depthId));
+		framebufferHash = HashBytes(framebufferHash, &renderPassDesc.depthStencil.arraySlice, sizeof(renderPassDesc.depthStencil.arraySlice));
+		framebufferHash = HashBytes(framebufferHash, &renderPassDesc.depthReadOnly, sizeof(renderPassDesc.depthReadOnly));
+	}
+	return framebufferHash;
+}
+
 void CNVRHIRenderPassRecorder::InternalBeginRenderPass(const RenderPassDesc& renderPassDesc)
 {
 #ifdef NVRHI_TRACY_PROFILER
@@ -392,7 +419,12 @@ void CNVRHIRenderPassRecorder::InternalBeginRenderPass(const RenderPassDesc& ren
 	auto rhiFramebufferDesc = nvrhi::FramebufferDesc();
 	NVRHIBeginRenderPass(renderPassDesc, m_rhiCommandList, rhiFramebufferDesc);
 
-	m_rhiFramebuffer = CNVRHIRenderAPI::Instance.GetNVRHIDevice()->createFramebuffer(rhiFramebufferDesc);
+	// framebuffers are created once per unique attachment set: the engine begins the same
+	// passes every frame, and the framebuffer is not a per-pass state. The identity is the
+	// nvrhi texture: transient render targets are reallocated from rotating heaps every
+	// frame while the engine texture pointer stays the same
+	const uint64 framebufferHash = nvrhiCalcFramebufferHash(renderPassDesc);
+	m_rhiFramebuffer = CNVRHIRenderAPI::Instance.AcquireFramebuffer(framebufferHash, rhiFramebufferDesc);
 
 	IVector2D renderTargetDims = 0;
 	for (int i = 0; i < renderPassDesc.colorTargets.numElem(); ++i)

@@ -23,6 +23,8 @@
 
 #include "../RenderWorker.h"
 #include "NVRHIComputePassRecorder.h"
+#include "NVRHITexture.h"
+
 
 static void nvrhiFillTransientTextureHeapDesc(nvrhi::HeapDesc& heapDesc)
 {
@@ -1423,3 +1425,24 @@ void CNVRHIRenderAPI::WaitForDeviceIdle()
 		return 0;
 	});
 }
+
+DECLARE_CVAR(nvrhi_cacheFramebuffers, "1", nullptr, CV_CHEAT);
+
+nvrhi::FramebufferHandle CNVRHIRenderAPI::AcquireFramebuffer(uint64 descHash, const nvrhi::FramebufferDesc& framebufferDesc) const
+{
+	if (!nvrhi_cacheFramebuffers.GetBool())
+		return m_rhiDevice->createFramebuffer(framebufferDesc);
+
+	CScopedMutex m(m_rhiFramebuffersMutex);
+
+	auto it = m_rhiFramebuffers.find(descHash);
+	if (!it.atEnd())
+		return *it;
+
+	nvrhi::FramebufferHandle framebuffer = m_rhiDevice->createFramebuffer(framebufferDesc);
+	if (framebuffer)
+		m_rhiFramebuffers.insert(descHash, framebuffer);
+	return framebuffer;
+}
+
+
