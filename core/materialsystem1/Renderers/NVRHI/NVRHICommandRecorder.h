@@ -1,5 +1,6 @@
 #pragma once
 #include "renderers/IGPUCommandRecorder.h"
+#include "NVRHITracy.h"
 #include "ResourcePool.h"
 
 class CNVRHICommandRecorder : public IGPUCommandRecorder
@@ -7,7 +8,7 @@ class CNVRHICommandRecorder : public IGPUCommandRecorder
 public:
 	DECLARE_RENDER_RESOURCE(CNVRHICommandRecorder);
 
-	~CNVRHICommandRecorder() = default;
+	~CNVRHICommandRecorder();
 
 	void*						GetUserData() const { return m_userData; }
 
@@ -33,4 +34,7 @@ public:
 	nvrhi::CommandListHandle	m_rhiCommandList{ nullptr };
 	void*						m_userData{ nullptr };
 	int							m_cmdListIdx{ -1 };
+
+	CNVRHITracyGpuScope*							m_tracyScope{ nullptr };
+	mutable FixedArray<CNVRHITracyGpuScope*, 16>	m_tracyGroupScopes;
 };

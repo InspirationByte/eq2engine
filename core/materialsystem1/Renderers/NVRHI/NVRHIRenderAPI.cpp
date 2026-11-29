@@ -16,6 +16,7 @@
 #include "NVRHIRenderAPI.h"
 #include "NVRHIBackend.h"
 #include "NVRHIRenderDefs.h"
+#include "NVRHITracy.h"
 #include "NVRHIStates.h"
 #include "NVRHICommandRecorder.h"
 #include "NVRHIRenderPassRecorder.h"
@@ -1283,6 +1284,10 @@ IGPUCommandRecorderPtr CNVRHIRenderAPI::CreateCommandRecorder(const char* name, 
 	commandRecorder->m_userData = userData;
 	commandRecorder->m_cmdListIdx = cmdListIdx;
 
+#ifdef NVRHI_TRACY_PROFILER
+	commandRecorder->m_tracyScope = new CNVRHITracyGpuScope(rhiCommandList, name);
+#endif
+
 	return IGPUCommandRecorderPtr(commandRecorder);
 }
 
@@ -1340,6 +1345,11 @@ void CNVRHIRenderAPI::SubmitCommandBuffers(ArrayCRef<IGPUCommandBufferPtr> cmdBu
 		return 0;
 	});
 
+#ifdef NVRHI_TRACY_PROFILER
+	// feed the recorded GPU timestamps to the profiler; only the available ones are read
+	NVRHITracyCollect();
+#endif
+
 	{
 		CScopedMutex m(s_cmdListMutex);
 		for(int cmdListIdx : pendingCmdListIdxs)
@@ -1379,6 +1389,11 @@ Future<bool> CNVRHIRenderAPI::SubmitCommandBuffersAwaitable(ArrayCRef<IGPUComman
 
 		uint64_t lastSubmitInstance = m_rhiDevice->executeCommandLists(rhiCmdLists.ptr(), rhiCmdLists.numElem());
 		m_rhiDevice->queueWaitForCommandList(nvrhi::CommandQueue::Graphics, nvrhi::CommandQueue::Graphics, lastSubmitInstance);
+
+#ifdef NVRHI_TRACY_PROFILER
+		// feed the recorded GPU timestamps to the profiler; only the available ones are read
+		NVRHITracyCollect();
+#endif
 
 		// release command lists after execution
 		{

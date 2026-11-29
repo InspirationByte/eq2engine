@@ -12,6 +12,7 @@ CNVRHIMessageCallback CNVRHIMessageCallback::Instance;
 
 DECLARE_CVAR_G(nvrhi_validation, "0", nullptr, 0);
 DECLARE_CVAR_G(nvrhi_breakOnError, "0", nullptr, 0);
+DECLARE_CVAR_G(nvrhi_profiling, "1", "Report GPU zones to the Tracy profiler", 0);
 
 void CNVRHIMessageCallback::message(nvrhi::MessageSeverity severity, const char* messageText)
 {

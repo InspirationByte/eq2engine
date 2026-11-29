@@ -11,6 +11,11 @@
 #include "NVRHITexture.h"
 #include "NVRHIRenderAPI.h"
 
+CNVRHICommandRecorder::~CNVRHICommandRecorder()
+{
+	NVRHITracyFlushScopes(m_rhiCommandList, m_tracyScope, m_tracyGroupScopes);
+}
+
 void CNVRHICommandRecorder::WriteBuffer(IGPUBuffer* buffer, const void* data, int64 size, int64 offset) const
 {
 	const int64 writeDataSize = ALIGN(size, 4);
@@ -161,12 +166,30 @@ void CNVRHICommandRecorder::DbgPopGroup() const
 #ifdef RENDER_DEBUG_MARKERS
 	m_rhiCommandList->endMarker();
 #endif
+#ifdef NVRHI_TRACY_PROFILER
+	if (!m_tracyGroupScopes.isEmpty())
+	{
+		// the command list may carry a rendering pass state left by a completed pass recorder
+		m_rhiCommandList->clearState();
+
+		delete m_tracyGroupScopes.back();
+		m_tracyGroupScopes.popBack();
+	}
+#endif
 }
 
 void CNVRHICommandRecorder::DbgPushGroup(const char* groupLabel) const
 {
 #ifdef RENDER_DEBUG_MARKERS
 	m_rhiCommandList->beginMarker(groupLabel);
+#endif
+#ifdef NVRHI_TRACY_PROFILER
+	if (!m_tracyGroupScopes.isFull())
+	{
+		// the command list may carry a rendering pass state left by a completed pass recorder
+		m_rhiCommandList->clearState();
+		m_tracyGroupScopes.append(new CNVRHITracyGpuScope(m_rhiCommandList, groupLabel));
+	}
 #endif
 }
 
@@ -185,6 +208,13 @@ IGPUCommandBufferPtr CNVRHICommandRecorder::End()
 		ASSERT_FAIL("Command recorder was already ended");
 		return nullptr;
 	}
+
+#ifdef NVRHI_TRACY_PROFILER
+	// the rendering pass state may still be open (left by a completed pass recorder): end it
+	// before writing the end timestamps
+	NVRHITracyFlushScopes(m_rhiCommandList, m_tracyScope, m_tracyGroupScopes);
+#endif
+
 	m_rhiCommandList->close();
 
 	// simply transfer command list

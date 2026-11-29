@@ -19,10 +19,26 @@ CNVRHIRenderPassRecorder::CNVRHIRenderPassRecorder(nvrhi::ICommandList* cmdList,
 {
 }
 
+CNVRHIRenderPassRecorder::~CNVRHIRenderPassRecorder()
+{
+	NVRHITracyFlushScopes(m_rhiCommandList, m_tracyPassScope, m_tracyGroupScopes);
+}
+
 void CNVRHIRenderPassRecorder::DbgPopGroup() const
 {
 #ifdef RENDER_DEBUG_MARKERS
 	m_rhiCommandList->endMarker();
+#endif
+#ifdef NVRHI_TRACY_PROFILER
+	if (!m_tracyGroupScopes.isEmpty())
+	{
+		// end the rendering pass state before writing the end timestamp
+		m_rhiCommandList->clearState();
+		m_graphicsStateDirty = true;
+
+		delete m_tracyGroupScopes.back();
+		m_tracyGroupScopes.popBack();
+	}
 #endif
 }
 
@@ -30,6 +46,16 @@ void CNVRHIRenderPassRecorder::DbgPushGroup(const char* groupLabel) const
 {
 #ifdef RENDER_DEBUG_MARKERS
 	m_rhiCommandList->beginMarker(groupLabel);
+#endif
+#ifdef NVRHI_TRACY_PROFILER
+	if (!m_tracyGroupScopes.isFull())
+	{
+		// end the rendering pass state before writing the begin timestamp
+		m_rhiCommandList->clearState();
+		m_graphicsStateDirty = true;
+
+		m_tracyGroupScopes.append(new CNVRHITracyGpuScope(m_rhiCommandList, groupLabel));
+	}
 #endif
 }
 
@@ -356,6 +382,13 @@ static void NVRHIBeginRenderPass(const RenderPassDesc& renderPassDesc, nvrhi::Co
 
 void CNVRHIRenderPassRecorder::InternalBeginRenderPass(const RenderPassDesc& renderPassDesc)
 {
+#ifdef NVRHI_TRACY_PROFILER
+	// escape any rendering pass state left on this list by another recorder, then start the
+	// pass zone: the clears below are part of it
+	m_rhiCommandList->clearState();
+	m_tracyPassScope = new CNVRHITracyGpuScope(m_rhiCommandList, renderPassDesc.name);
+#endif
+
 	auto rhiFramebufferDesc = nvrhi::FramebufferDesc();
 	NVRHIBeginRenderPass(renderPassDesc, m_rhiCommandList, rhiFramebufferDesc);
 
@@ -418,6 +451,8 @@ void CNVRHIRenderPassRecorder::Complete()
 		return;
 	}
 
+	NVRHITracyFlushScopes(m_rhiCommandList, m_tracyPassScope, m_tracyGroupScopes);
+
 	m_rhiCommandList = nullptr;
 	m_cmdListIdx = -1;
 }
@@ -429,6 +464,9 @@ IGPUCommandBufferPtr CNVRHIRenderPassRecorder::End()
 		ASSERT_FAIL("Render pass recorder was already ended or is owned by GPUCommandRecorder, use Complete in this case");
 		return nullptr;
 	}
+
+	NVRHITracyFlushScopes(m_rhiCommandList, m_tracyPassScope, m_tracyGroupScopes);
+
 	m_rhiCommandList->close();
 
 	CRefPtr<CNVRHICommandBuffer> commandBuffer = CNVRHICommandBuffer::Create();
