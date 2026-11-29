@@ -7,6 +7,9 @@
 
 #include <nvrhi/nvrhi.h>
 #include <nvrhi/validation.h>
+#ifdef NVRHI_TRACY_PROFILER
+#include <tracy/TracyD3D12.hpp>
+#endif
 #include <dxgi.h>
 #include <dxgi1_6.h>
 #include <dxgidebug.h>
@@ -26,6 +29,7 @@
 #include "NVRHILibraryD3D12.h"
 #include "NVRHISwapChainDXGI.h"
 #include "NVRHIRenderAPI.h"
+#include "NVRHITracy.h"
 
 //extern "C" {
 //__declspec(dllexport) const UINT D3D12SDKVersion = 608;
@@ -36,6 +40,7 @@ DECLARE_CVAR(d3d12_adapter, "", "Adapter to use", CV_UNREGISTERED);
 DECLARE_CVAR(d3d12_validation, "0", nullptr, CV_UNREGISTERED);
 DECLARE_CVAR_F(nvrhi_validation);
 DECLARE_CVAR_F(nvrhi_breakOnError);
+DECLARE_CVAR_F(nvrhi_profiling);
 
 #define HR_RETURN(hr, fmt, ...) if(FAILED(hr)) { MsgError("ERROR: D3D12 failure - " fmt "\n", __VA_ARGS__); return false; }
 #define HR_ASSERT(hr, fmt, ...) if(FAILED(hr)) { ASSERT_FAIL("ERROR: D3D12 failure - " fmt "\n", __VA_ARGS__); return false; }
@@ -186,6 +191,13 @@ bool CNVRHIRenderLibD3D12::InitAPI(const ShaderAPIParams& params)
 	HR_RETURN(hr, "Can't create D3D12 graphics queue");
 
 	m_rhiGraphicsQueue->SetName(L"Graphics Queue");
+
+#ifdef NVRHI_TRACY_PROFILER
+	// the profiler context is created from the device and the graphics queue, the timestamps
+	// are calibrated against the CPU clock (GetClockCalibration)
+	if (nvrhi_profiling.GetBool())
+		g_nvrhiTracyD3D12Ctx = tracy::CreateD3D12Context(m_rhiDevice, m_rhiGraphicsQueue);
+#endif
 
 	// TODO: ShaderAPIParams
 	const bool enableComputeQueue = false;
@@ -385,6 +397,14 @@ void CNVRHIRenderLibD3D12::ExitAPI()
 {
 	g_consoleCommands->UnregisterCommand(&d3d12_adapter);
 	g_consoleCommands->UnregisterCommand(&d3d12_validation);
+
+#ifdef NVRHI_TRACY_PROFILER
+	if (g_nvrhiTracyD3D12Ctx)
+	{
+		tracy::DestroyD3D12Context(g_nvrhiTracyD3D12Ctx);
+		g_nvrhiTracyD3D12Ctx = nullptr;
+	}
+#endif
 
 	CNVRHIRenderLibDXGIBase::ExitAPI();
 

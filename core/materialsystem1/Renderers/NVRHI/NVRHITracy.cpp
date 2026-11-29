@@ -7,6 +7,10 @@
 
 #include <vulkan/vulkan.h>
 #include <tracy/TracyVulkan.hpp>
+#if defined(_WIN32)
+#include <d3d12.h>
+#include <tracy/TracyD3D12.hpp>
+#endif
 
 #include "core/core_common.h"
 #include "core/ConVar.h"
@@ -16,14 +20,22 @@
 #ifdef NVRHI_TRACY_PROFILER
 
 tracy::VkCtx* g_nvrhiTracyGpuCtx = nullptr;
+tracy::D3D12QueueCtx* g_nvrhiTracyD3D12Ctx = nullptr;
 DECLARE_CVAR_F(nvrhi_profiling);
 
 // sends the recorded GPU timestamps to the profiler; only the timestamps available on the
 // GPU are read, the pending ones are collected by a later call
 void NVRHITracyCollect()
 {
-	if (g_nvrhiTracyGpuCtx != nullptr && nvrhi_profiling.GetBool())
-		TracyVkCollectHost(g_nvrhiTracyGpuCtx);
+	if (nvrhi_profiling.GetBool())
+	{
+		if (g_nvrhiTracyGpuCtx != nullptr)
+			TracyVkCollectHost(g_nvrhiTracyGpuCtx);
+#if defined(_WIN32)
+		if (g_nvrhiTracyD3D12Ctx != nullptr)
+			TracyD3D12Collect(g_nvrhiTracyD3D12Ctx);
+#endif
+	}
 }
 
 // interns a dynamic zone name as a source location; the strings live for the process
@@ -69,11 +81,20 @@ CNVRHITracyGpuScope::CNVRHITracyGpuScope(nvrhi::ICommandList* cmdList, const cha
 		if (cmdBuf != VK_NULL_HANDLE)
 			m_vkScope = new tracy::VkCtxScope(g_nvrhiTracyGpuCtx, NVRHITracyInternSrcLoc(name), cmdBuf, true);
 	}
+#if defined(_WIN32)
+	else if (g_nvrhiTracyD3D12Ctx != nullptr && nvrhi_profiling.GetBool())
+	{
+		ID3D12GraphicsCommandList* d3d12CmdList = cmdList->getNativeObject(nvrhi::ObjectTypes::D3D12_GraphicsCommandList);
+		if (d3d12CmdList != nullptr)
+			m_d3d12Scope = new tracy::D3D12ZoneScope(g_nvrhiTracyD3D12Ctx, d3d12CmdList, NVRHITracyInternSrcLoc(name), true);
+	}
+#endif
 }
 
 CNVRHITracyGpuScope::~CNVRHITracyGpuScope()
 {
-	delete m_vkScope;
+	SAFE_DELETE(m_vkScope);
+	SAFE_DELETE(m_d3d12Scope);
 }
 
 #endif // NVRHI_TRACY_PROFILER

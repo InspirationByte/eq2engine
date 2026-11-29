@@ -146,13 +146,11 @@ project "eqNVRHI"
 			--"VK_USE_PLATFORM_XCB_KHR",
 			--"VK_USE_PLATFORM_WAYLAND_KHR"
 		}
-		links { "vulkan" }
 
-    filter "system:Windows"
+	filter "system:Windows"
 		defines {
 			"VK_USE_PLATFORM_WIN32_KHR"
 		}
-		links { "vulkan-1" }
 		files {
 			"materialsystem1/Renderers/NVRHI/**DXGI*.cpp",
 			"materialsystem1/Renderers/NVRHI/**DXGI*.h",
@@ -161,7 +159,12 @@ project "eqNVRHI"
 		}
 
 	filter { "configurations:not Retail", "configurations:not Debug" }
-		defines { "NVRHI_TRACY_PROFILER" }
+		defines {
+			"NVRHI_TRACY_PROFILER",
+			-- the Vulkan symbols of the Tracy profiler are loaded at runtime through the
+			-- dispatcher, no Vulkan SDK linkage is needed
+			"TRACY_VK_USE_SYMBOL_TABLE"
+		}
 	filter {}
 
 -- WebGPU renderer

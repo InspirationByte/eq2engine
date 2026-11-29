@@ -513,10 +513,10 @@ bool CNVRHIRenderLibVK::InitAPI(const ShaderAPIParams& params)
 
 		if (hasDeviceDomain && hasHostDomain)
 		{
-			g_nvrhiTracyGpuCtx = tracy::CreateVkContext(m_vkPhysicalDevice, m_vkDevice,
-				VULKAN_HPP_DEFAULT_DISPATCHER.vkResetQueryPool,
-				VULKAN_HPP_DEFAULT_DISPATCHER.vkGetPhysicalDeviceCalibrateableTimeDomainsEXT,
-				VULKAN_HPP_DEFAULT_DISPATCHER.vkGetCalibratedTimestampsEXT);
+			// the context loads its Vulkan symbols at runtime (TRACY_VK_USE_SYMBOL_TABLE)
+			g_nvrhiTracyGpuCtx = tracy::CreateVkContext(m_vkInstance, m_vkPhysicalDevice, m_vkDevice,
+				VULKAN_HPP_DEFAULT_DISPATCHER.vkGetInstanceProcAddr,
+				VULKAN_HPP_DEFAULT_DISPATCHER.vkGetDeviceProcAddr);
 		}
 		else
 		{
@@ -530,7 +530,8 @@ bool CNVRHIRenderLibVK::InitAPI(const ShaderAPIParams& params)
 			VkCommandBufferAllocateInfo allocInfo = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, nullptr, cmdPool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1 };
 			VkCommandBuffer cmdBuf = VK_NULL_HANDLE;
 			if (cmdPool != VK_NULL_HANDLE && VULKAN_HPP_DEFAULT_DISPATCHER.vkAllocateCommandBuffers(m_vkDevice, &allocInfo, &cmdBuf) == VK_SUCCESS)
-				g_nvrhiTracyGpuCtx = TracyVkContext(m_vkPhysicalDevice, m_vkDevice, m_vkGraphicsQueue, cmdBuf);
+				g_nvrhiTracyGpuCtx = TracyVkContext(m_vkInstance, m_vkPhysicalDevice, m_vkDevice, m_vkGraphicsQueue, cmdBuf,
+					VULKAN_HPP_DEFAULT_DISPATCHER.vkGetInstanceProcAddr, VULKAN_HPP_DEFAULT_DISPATCHER.vkGetDeviceProcAddr);
 
 			if (cmdPool != VK_NULL_HANDLE)
 				VULKAN_HPP_DEFAULT_DISPATCHER.vkDestroyCommandPool(m_vkDevice, cmdPool, nullptr);
