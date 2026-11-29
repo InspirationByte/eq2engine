@@ -18,6 +18,7 @@
 
 // Renderer
 DECLARE_CVAR(sys_sleep, "1", "Sleep time for every frame", CV_ARCHIVE);
+DECLARE_CVAR(sys_pauseOnFocusLoss, "1", "Pause the frame loop when the window loses focus", CV_ARCHIVE);
 DECLARE_CVAR(vid_screen, "0", "Fullscreen mode screen ID", CV_ARCHIVE);
 DECLARE_CVAR(vid_mode, "1024x768", "Screen Resoulution. Resolution string format: WIDTHxHEIGHT", CV_ARCHIVE);
 DECLARE_CVAR(vid_fullscreen, "0", "Enable fullscreen mode on startup", CV_ARCHIVE);
@@ -184,7 +185,7 @@ void sysHostGameLoop()
 			inputProcessingTimer.GetTime(true);
 		}
 
-		if (s_bActive || !g_pHost->IsPauseAllowed())
+		if (s_bActive || !g_pHost->IsPauseAllowed() || !sys_pauseOnFocusLoss.GetBool())
 		{
 			g_pHost->Frame();
 		}
