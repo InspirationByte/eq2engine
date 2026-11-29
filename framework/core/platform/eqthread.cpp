@@ -1005,14 +1005,11 @@ void CEqMutex::Unlock()
 {
 #ifdef TRACY_ENABLE
 	tracy::LockableCtx* tracyCtx = static_cast<tracy::LockableCtx*>(Atomic::Load(m_tracyCtx));
+	if (tracyCtx)
+		tracyCtx->BeforeUnlock();
 #endif
 
 	MutexUnlock(m_nHandle);
-
-#ifdef TRACY_ENABLE
-	if (tracyCtx)
-		tracyCtx->AfterUnlock();
-#endif
 }
 
 CEqSignal::CEqSignal(bool manualReset)
@@ -1089,14 +1086,11 @@ void CEqReadWriteLock::UnlockRead()
 {
 #ifdef TRACY_ENABLE
 	tracy::SharedLockableCtx* tracyCtx = static_cast<tracy::SharedLockableCtx*>(Atomic::Load(m_tracyCtx));
+	if (tracyCtx)
+		tracyCtx->BeforeUnlockShared();
 #endif
 
 	ReadWriteUnlockRead(m_nHandle);
-
-#ifdef TRACY_ENABLE
-	if (tracyCtx)
-		tracyCtx->AfterUnlockShared();
-#endif
 }
 
 bool CEqReadWriteLock::LockWrite(bool blocking)
@@ -1139,14 +1133,11 @@ void CEqReadWriteLock::UnlockWrite()
 {
 #ifdef TRACY_ENABLE
 	tracy::SharedLockableCtx* tracyCtx = static_cast<tracy::SharedLockableCtx*>(Atomic::Load(m_tracyCtx));
+	if (tracyCtx)
+		tracyCtx->BeforeUnlock();
 #endif
 
 	ReadWriteUnlockWrite(_Requires_lock_held_(m_nHandle) m_nHandle);
-
-#ifdef TRACY_ENABLE
-	if (tracyCtx)
-		tracyCtx->AfterUnlock();
-#endif
 }
 
 
