@@ -483,22 +483,27 @@ bool CNVRHIRenderLibVK::InitAPI(const ShaderAPIParams& params)
 		// time domains supported by the device (some drivers only expose the calibrated
 		// timestamps extension at the device level)
 		uint32 numTimeDomains = 0;
-		bool domainsQueried = arrayFindIndex(m_enabledExtensions.device, EqString(VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME)) != -1 &&
-			VULKAN_HPP_DEFAULT_DISPATCHER.vkGetPhysicalDeviceCalibrateableTimeDomainsEXT(m_vkPhysicalDevice, &numTimeDomains, nullptr) == VK_SUCCESS && numTimeDomains > 0;
+		// the calibrateable domains query is a physical-device-level entry point that some
+		// loaders resolve even when the extension is not advertised at the instance level,
+		// so it is resolved directly instead of going through the enabled instance extensions
+		const PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsEXT vkGetCalibrateableTimeDomains =
+			(PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsEXT)VULKAN_HPP_DEFAULT_DISPATCHER.vkGetInstanceProcAddr(m_vkInstance, "vkGetPhysicalDeviceCalibrateableTimeDomainsEXT");
+		bool domainsQueried = vkGetCalibrateableTimeDomains != nullptr &&
+			vkGetCalibrateableTimeDomains(m_vkPhysicalDevice, &numTimeDomains, nullptr) == VK_SUCCESS && numTimeDomains > 0;
 
-		FixedArray<VkTimeDomainEXT, 8> timeDomains;
+		VkTimeDomainEXT timeDomains[8];
 		if (domainsQueried)
 		{
-			timeDomains.resize(min(numTimeDomains, 8));
-			domainsQueried = VULKAN_HPP_DEFAULT_DISPATCHER.vkGetPhysicalDeviceCalibrateableTimeDomainsEXT(m_vkPhysicalDevice, &numTimeDomains, timeDomains.ptr()) == VK_SUCCESS;
+			domainsQueried = vkGetCalibrateableTimeDomains(m_vkPhysicalDevice, &numTimeDomains, timeDomains) == VK_SUCCESS;
 		}
 
 		bool hasDeviceDomain = false;
 		bool hasHostDomain = false;
 		if (domainsQueried)
 		{
-			for (VkTimeDomainEXT domain : timeDomains)
+			for (uint32 i = 0; i < numTimeDomains && i < elementsOf(timeDomains); i++)
 			{
+				const VkTimeDomainEXT domain = timeDomains[i];
 				if (domain == VK_TIME_DOMAIN_DEVICE_EXT)
 					hasDeviceDomain = true;
 #if defined(_WIN32)
@@ -510,6 +515,9 @@ bool CNVRHIRenderLibVK::InitAPI(const ShaderAPIParams& params)
 #endif
 			}
 		}
+
+		Msg( "* NVRHI Tracy GPU profiler: domainsQueried=%d num=%u hasDevice=%d hasHost=%d\n",
+			(int)domainsQueried, numTimeDomains, (int)hasDeviceDomain, (int)hasHostDomain );
 
 		if (hasDeviceDomain && hasHostDomain)
 		{
