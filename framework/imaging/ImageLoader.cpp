@@ -604,6 +604,9 @@ bool CImage::LoadDDS(IFileStreamPtr fileHandle, uint flags)
 	m_nMipMaps = ((flags & SKIP_MIPMAPS) || (header.dwMipMapCount == 0)) ? 1 : header.dwMipMapCount;
 	m_nArraySize = 1;
 
+	// BGR(A) pixel data is converted to RGB(A) after loading
+	bool isBGR = false;
+
 	if (header.ddpfPixelFormat.dwFourCC == MAKECHAR4('D', 'X', '1', '0'))
 	{
 		DDSHeaderDXT10 dxt10Header;
@@ -615,6 +618,9 @@ bool CImage::LoadDDS(IFileStreamPtr fileHandle, uint flags)
 		case DXGI_FORMAT_R8G8_UNORM: m_nFormat = FORMAT_RG8; break;
 		case DXGI_FORMAT_B8G8R8A8_UNORM:
 		case DXGI_FORMAT_B8G8R8X8_UNORM:
+			m_nFormat = FORMAT_RGBA8;
+			isBGR = true;
+			break;
 		case DXGI_FORMAT_R8G8B8A8_UNORM: m_nFormat = FORMAT_RGBA8; break;
 		case DXGI_FORMAT_R16_UNORM: m_nFormat = FORMAT_R16; break;
 		case DXGI_FORMAT_R16G16_UNORM: m_nFormat = FORMAT_RG16; break;
@@ -720,7 +726,7 @@ bool CImage::LoadDDS(IFileStreamPtr fileHandle, uint flags)
 			fileHandle->Read(m_pPixels, 1, size);
 	}
 
-	if ((m_nFormat == FORMAT_RGB8 || m_nFormat == FORMAT_RGBA8) && header.ddpfPixelFormat.dwBBitMask == 0xFF)
+	if ((m_nFormat == FORMAT_RGB8 || m_nFormat == FORMAT_RGBA8) && (isBGR || header.ddpfPixelFormat.dwBBitMask == 0xFF))
 	{
 		int nChannels = GetChannelCount(m_nFormat);
 		_SwapChannels(m_pPixels, size / nChannels, nChannels, 0, 2);
