@@ -36,7 +36,7 @@ DECLARE_CVAR_F(nvrhi_breakOnError);
 DECLARE_CVAR_F(nvrhi_profiling);
 
 // Triple buffering for NVRHI with command queue event query sync method
-static constexpr uint32 SWAP_CHAIN_BUFFERS = 3;
+static constexpr uint32 VULKAN_SWAP_CHAIN_BUFFERS = 3;
 
 VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
 
@@ -433,7 +433,7 @@ bool CNVRHIRenderLibVK::InitAPI(const ShaderAPIParams& params)
 	// init device swapchain capabilities
 	{
 		auto surfaceCaps = m_vkPhysicalDevice.getSurfaceCapabilitiesKHR(m_defaultSwapChain->m_vkWindowSurface);
-		uint32 swapBufferCount = SWAP_CHAIN_BUFFERS;
+		uint32 swapBufferCount = VULKAN_SWAP_CHAIN_BUFFERS;
 		swapBufferCount = max(surfaceCaps.minImageCount, swapBufferCount);
 		swapBufferCount = surfaceCaps.maxImageCount > 0 ? min(swapBufferCount, surfaceCaps.maxImageCount) : swapBufferCount;
 		m_swapChainBufferCount = swapBufferCount;
