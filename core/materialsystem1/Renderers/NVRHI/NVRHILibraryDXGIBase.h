@@ -49,6 +49,10 @@ protected:
 
 	// Find an adapter whose name contains the given string.
 	static RefCountPtr<IDXGIAdapter> FindAdapter(const wchar_t* targetName);
+
+	// Waits until the GPU is idle, including the present work that DXGI submits to the command
+	// queue after the application's last submission
+	void							WaitForGpuIdle();
 	
 	const char*						GetAsyncThreadName() const { return "EqRenderThread"; }
 	void							BeginAsyncOperation(uintptr_t threadId) {}

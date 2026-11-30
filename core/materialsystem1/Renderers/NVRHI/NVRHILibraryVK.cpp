@@ -987,6 +987,8 @@ void CNVRHIRenderLibVK::ExitAPI()
 	if (m_nvrhiDevice)
 	{
 		m_nvrhiDevice->waitForIdle();
+
+		CNVRHIRenderAPI::Instance.ReleaseCachedFramebuffers();
 		m_nvrhiDevice->runGarbageCollection();
 	}
 

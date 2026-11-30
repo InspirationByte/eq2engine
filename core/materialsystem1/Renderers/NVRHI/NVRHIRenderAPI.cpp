@@ -1445,4 +1445,10 @@ nvrhi::FramebufferHandle CNVRHIRenderAPI::AcquireFramebuffer(uint64 descHash, co
 	return framebuffer;
 }
 
+void CNVRHIRenderAPI::ReleaseCachedFramebuffers()
+{
+	CScopedMutex m(m_rhiFramebuffersMutex);
+	m_rhiFramebuffers.clear();
+}
+
 

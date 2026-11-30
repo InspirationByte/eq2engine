@@ -11,6 +11,7 @@
 #include "NVRHIBackend.h"
 #include "NVRHISwapChainVK.h"
 #include "NVRHILibraryVK.h"
+#include "NVRHIRenderAPI.h"
 #include "NVRHIRenderDefs.h"
 
 DECLARE_CVAR_F(vulkan_fastSync);
@@ -146,6 +147,8 @@ bool CNVRHISwapChainVK::UpdateResize()
 	// Make sure all frame is finished
 	nvrhi::DeviceHandle nvrhiDevice = CNVRHIRenderLibVK::Instance->m_nvrhiDevice;
 	nvrhiDevice->waitForIdle();
+
+	CNVRHIRenderAPI::Instance.ReleaseCachedFramebuffers();
 	nvrhiDevice->runGarbageCollection();
 
 	const bool enablePModeMailbox = CNVRHIRenderLibVK::Instance->m_enablePModeMailbox;

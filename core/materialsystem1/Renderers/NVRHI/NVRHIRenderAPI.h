@@ -82,6 +82,10 @@ public:
 	// framebuffer for every pass of every frame
 	nvrhi::FramebufferHandle	AcquireFramebuffer(uint64 descHash, const nvrhi::FramebufferDesc& framebufferDesc) const;
 
+	// cached framebuffers keep their attachment textures alive, so they must be dropped before
+	// the targets are recreated (swap chain resize, device reset)
+	void						ReleaseCachedFramebuffers();
+
 
 //-------------------------------------------------------------
 // Buffer management

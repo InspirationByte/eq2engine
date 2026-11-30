@@ -108,7 +108,9 @@ void CNVRHIRenderLibDXGIBase::ExitAPI()
 		
 	if (m_nvrhiDevice)
 	{
-		m_nvrhiDevice->waitForIdle();
+		WaitForGpuIdle();
+
+		CNVRHIRenderAPI::Instance.ReleaseCachedFramebuffers();
 		m_nvrhiDevice->runGarbageCollection();
 	}
 
@@ -120,6 +122,22 @@ void CNVRHIRenderLibDXGIBase::ExitAPI()
 	m_nvrhiFrameWaitQuery = nullptr;
 	m_dxgiFactory = nullptr;
 	m_dxgiAdapter = nullptr;
+}
+
+void CNVRHIRenderLibDXGIBase::WaitForGpuIdle()
+{
+	if (!m_nvrhiDevice)
+		return;
+
+	// Execute empty command list and wait for idle.
+	// This basically makes us wait for all command lists that are still in 
+	// flight and allows us release resources prior to resizing swapchain or exiting app
+	nvrhi::CommandListHandle cmdList = m_nvrhiDevice->createCommandList();
+	cmdList->open();
+	cmdList->close();
+	m_nvrhiDevice->executeCommandList(cmdList);
+
+	m_nvrhiDevice->waitForIdle();
 }
 
 void CNVRHIRenderLibDXGIBase::BeginFrame(ISwapChain* swapChain, bool enableVSync)
