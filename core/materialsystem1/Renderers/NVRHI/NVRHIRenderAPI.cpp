@@ -1014,7 +1014,7 @@ IGPURenderPipelinePtr CNVRHIRenderAPI::CreateRenderPipeline(const RenderPipeline
 	
 	auto& rhiRasterState = rhiGraphicsPipelineDesc.renderState.rasterState;
 	rhiRasterState.scissorEnable = true;
-	//rhiRasterState.fillMode = nvrhi::RasterFillMode::Solid;	// TODO
+	rhiRasterState.fillMode = pipelineDesc.primitive.wireframe ? nvrhi::RasterFillMode::Wireframe : nvrhi::RasterFillMode::Solid;
 	//rhiRasterState.frontCounterClockwise = false;				// TODO
 	//rhiRasterState.antialiasedLineEnable = true;				// TODO: use this setting, cool feature
 

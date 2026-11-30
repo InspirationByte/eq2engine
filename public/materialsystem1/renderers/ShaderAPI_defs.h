@@ -386,12 +386,14 @@ struct PrimitiveDesc
 	ECullMode				cullMode{ CULL_NONE };
 	EPrimTopology			topology{ PRIM_TRIANGLES };
 	EStripIndexFormat		stripIndex{ STRIPINDEX_NONE };
+	bool					wireframe{ false };		// not supported by WebGPU
 };
 
 FLUENT_BEGIN_TYPE(PrimitiveDesc)
 	FLUENT_SET_VALUE(cullMode, Cull)
 	FLUENT_SET_VALUE(topology, Topology)
 	FLUENT_SET_VALUE(stripIndex, StripIndex)
+	FLUENT_SET_VALUE(wireframe, Wireframe)
 FLUENT_END_TYPE
 
 //-------------------------------------------

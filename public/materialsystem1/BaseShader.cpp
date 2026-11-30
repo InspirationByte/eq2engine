@@ -178,8 +178,9 @@ uint CBaseShader::GetRenderPipelineId(const PipelineInputParams& inputParams) co
 	const bool depthWriteEnable = translucentZWrite && (flags & MATERIAL_FLAG_NO_Z_WRITE) == 0;
 	const bool polyOffsetEnable = (flags & MATERIAL_FLAG_DECAL);
 	const bool withMeshInstProvider = inputParams.meshInstProvider ? true : false;
+	const bool wireframe = (flags & MATERIAL_FLAG_WIREFRAME) || g_matSystem->GetConfiguration().wireframeMode;
 
-	const uint pipelineFlags = 
+	const uint pipelineFlags =
 		  static_cast<uint>(cullMode)
 		| (static_cast<uint>(depthTestEnable) << 2)
 		| (static_cast<uint>(depthWriteEnable) << 3)
@@ -187,7 +188,8 @@ uint CBaseShader::GetRenderPipelineId(const PipelineInputParams& inputParams) co
 		| (static_cast<uint>(onlyZ) << 5)
 		| (static_cast<uint>(withMeshInstProvider) << 6)
 		| (static_cast<uint>(inputParams.primitiveTopology) << 7)
-		| (m_blendMode << 10);
+		| (m_blendMode << 10)
+		| (static_cast<uint>(wireframe) << 12);
 
 	uint hash = m_shaderQueryId;
 	hash *= 31;
@@ -222,6 +224,7 @@ void CBaseShader::FillRenderPipelineDesc(const PipelineInputParams& inputParams,
 	const bool depthTestEnable = (flags & MATERIAL_FLAG_NO_Z_TEST) == 0;
 	const bool depthWriteEnable = translucentZWrite && (flags & MATERIAL_FLAG_NO_Z_WRITE) == 0;
 	const bool polyOffsetEnable = (flags & MATERIAL_FLAG_DECAL);
+	const bool wireframe = (flags & MATERIAL_FLAG_WIREFRAME) || g_matSystem->GetConfiguration().wireframeMode;
 
 	// TODO: variant
 	const bool isStripIdx = inputParams.primitiveTopology == PRIM_TRIANGLE_STRIP || inputParams.primitiveTopology == PRIM_LINE_STRIP;
@@ -233,6 +236,7 @@ void CBaseShader::FillRenderPipelineDesc(const PipelineInputParams& inputParams,
 			.Topology(inputParams.primitiveTopology)
 			.Cull(cullMode)
 			.StripIndex(isStripIdx ? STRIPINDEX_UINT16 : STRIPINDEX_NONE)
+			.Wireframe(wireframe)
 			.End())
 		.End();
 
