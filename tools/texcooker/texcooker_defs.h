@@ -20,4 +20,12 @@ static constexpr EqStringRef s_fontsMaterialFileName = "_fonts.mat";
 void ProcessAtlasFile(const char* atlasSrcFileName, const char* materialsPath);
 bool ProcessFontFile(const char* fontSrcFileName, const char* materialsPath, Array<EqString>& outTextureNames);
 void UpdateFontsMaterial(const char* materialsPath, const Array<EqString>& textureNames);
-void CookTarget(const char* pszTargetName, CEqJobManager& jobMng);
+
+struct CookOptions
+{
+	ArrayCRef<EqString>	materials{ nullptr };	// source material names (relative to SourcePath, extension optional), empty for all
+	bool				atlases{ true };		// build .atl atlases, not with materials
+	bool				fonts{ true };			// build .font atlases, not with materials
+};
+
+void CookTarget(const char* pszTargetName, const CookOptions& options, CEqJobManager& jobMng);

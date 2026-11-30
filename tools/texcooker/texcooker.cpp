@@ -15,7 +15,7 @@
 
 void Usage()
 {
-	MsgWarning("USAGE:\n	texcooker -target <target name>\n");
+	MsgWarning("USAGE:\n	texcooker -target <target name> [-material <source material name>]... [-noatlases] [-nofonts]\n");
 }
 
 int main(int argc, char* argv[])
@@ -41,6 +41,20 @@ int main(int argc, char* argv[])
 		return 0;
 	}
 
+	// options apply to every target
+	Array<EqString> materials(PP_SL);
+	CookOptions options;
+	for (int i = 0; i < args.numElem(); i++)
+	{
+		if (!args[i].CompareCaseIns("-material") && g_cmdLine->GetArgumentsOf(i))
+			materials.append(g_cmdLine->GetArgumentsOf(i));
+		else if (!args[i].CompareCaseIns("-noatlases"))
+			options.atlases = false;
+		else if (!args[i].CompareCaseIns("-nofonts"))
+			options.fonts = false;
+	}
+	options.materials = materials;
+
 	CEqJobManager jobMng("shadersJobs", max(4, g_cpuCaps->GetCPUCount()), 16384);
 	for (int i = 0; i < args.numElem(); i++)
 	{
@@ -49,7 +63,7 @@ int main(int argc, char* argv[])
 			continue;
 
 		if (!argStr.CompareCaseIns("-target"))
-			CookTarget(g_cmdLine->GetArgumentsOf(i), jobMng);
+			CookTarget(g_cmdLine->GetArgumentsOf(i), options, jobMng);
 	}
 
 	g_eqCore->Shutdown();

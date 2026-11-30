@@ -146,8 +146,14 @@ external converter applications on every texture referenced by materials. It als
 atlases.
 
 ```
-texcooker -target <target name>
+texcooker -target <target name> [-material <source material name>]... [-noatlases] [-nofonts]
 ```
+
+- `-material` (repeatable; path relative to the target `SourcePath`, `.mat` optional) converts only
+  the textures of these materials and copies only these material files; texture atlases and font
+  atlases are not built, CRCs of the other textures stay in the CRC list.
+- `-noatlases` / `-nofonts` skip building texture atlases (`.atl`) / font atlases (`.font`) in a
+  full run; the already generated atlas materials are converted as usual.
 
 ### Batch conversion
 
