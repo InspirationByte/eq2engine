@@ -564,10 +564,7 @@ namespace tracy
         D3D12QueueCtx* m_ctx = nullptr;
         ID3D12GraphicsCommandList* m_cmdList = nullptr;
         uint32_t m_queryId = 0;
-        // the scope may be closed on another thread than it was created on (the command list
-        // is recorded on a worker thread and completed on the frame thread), the end event is
-        // sent with the thread of the begin event to keep the zone stacks balanced
-        uint32_t m_thread = GetThreadHandle();
+        uint32_t m_thread = 0;
 
         tracy_force_inline void WriteQueueItem(const SourceLocationData* srcLocation, int32_t callstackDepth, uint32_t sourceLine, const char* sourceFile, size_t sourceFileLen, const char* functionName, size_t functionNameLen, const char* zoneName, size_t zoneNameLen)
         {

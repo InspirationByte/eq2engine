@@ -539,12 +539,11 @@ public:
     tracy_force_inline VkCtxScope( VkCtx* ctx, const SourceLocationData* srcloc, VkCommandBuffer cmdbuf, bool is_active )
 #ifdef TRACY_ON_DEMAND
         : m_active( is_active && GetProfiler().IsConnected() )
-        , m_thread( GetThreadHandle() )
         , m_connectionId( GetProfiler().ConnectionId() )
 #else
         : m_active( is_active )
-        , m_thread( GetThreadHandle() )
 #endif
+        , m_thread( GetThreadHandle() )
     {
         if( !m_active ) return;
         m_cmdbuf = cmdbuf;
@@ -557,7 +556,7 @@ public:
         MemWrite( &item->hdr.type, QueueType::GpuZoneBeginSerial );
         MemWrite( &item->gpuZoneBegin.cpuTime, Profiler::GetTime() );
         MemWrite( &item->gpuZoneBegin.srcloc, (uint64_t)srcloc );
-        MemWrite( &item->gpuZoneBegin.thread, GetThreadHandle() );
+        MemWrite( &item->gpuZoneBegin.thread, m_thread );
         MemWrite( &item->gpuZoneBegin.queryId, uint16_t( queryId ) );
         MemWrite( &item->gpuZoneBegin.context, uint8_t( ctx->GetId() ) );
         Profiler::QueueSerialFinish();
@@ -566,12 +565,11 @@ public:
     tracy_force_inline VkCtxScope( VkCtx* ctx, const SourceLocationData* srcloc, VkCommandBuffer cmdbuf, int32_t depth, bool is_active )
 #ifdef TRACY_ON_DEMAND
         : m_active( is_active && GetProfiler().IsConnected() )
-        , m_thread( GetThreadHandle() )
         , m_connectionId( GetProfiler().ConnectionId() )
 #else
         : m_active( is_active )
-        , m_thread( GetThreadHandle() )
 #endif
+        , m_thread( GetThreadHandle() )
     {
         if( !m_active ) return;
         m_cmdbuf = cmdbuf;
@@ -593,7 +591,7 @@ public:
         }
         MemWrite( &item->gpuZoneBegin.cpuTime, Profiler::GetTime() );
         MemWrite( &item->gpuZoneBegin.srcloc, (uint64_t)srcloc );
-        MemWrite( &item->gpuZoneBegin.thread, GetThreadHandle() );
+        MemWrite( &item->gpuZoneBegin.thread, m_thread );
         MemWrite( &item->gpuZoneBegin.queryId, uint16_t( queryId ) );
         MemWrite( &item->gpuZoneBegin.context, uint8_t( ctx->GetId() ) );
         Profiler::QueueSerialFinish();
@@ -602,12 +600,11 @@ public:
     tracy_force_inline VkCtxScope( VkCtx* ctx, uint32_t line, const char* source, size_t sourceSz, const char* function, size_t functionSz, const char* name, size_t nameSz, VkCommandBuffer cmdbuf, bool is_active )
 #ifdef TRACY_ON_DEMAND
         : m_active( is_active && GetProfiler().IsConnected() )
-        , m_thread( GetThreadHandle() )
         , m_connectionId( GetProfiler().ConnectionId() )
 #else
         : m_active( is_active )
-        , m_thread( GetThreadHandle() )
 #endif
+        , m_thread( GetThreadHandle() )
     {
         if( !m_active ) return;
         m_cmdbuf = cmdbuf;
@@ -621,7 +618,7 @@ public:
         MemWrite( &item->hdr.type, QueueType::GpuZoneBeginAllocSrcLocSerial );
         MemWrite( &item->gpuZoneBegin.cpuTime, Profiler::GetTime() );
         MemWrite( &item->gpuZoneBegin.srcloc, srcloc );
-        MemWrite( &item->gpuZoneBegin.thread, GetThreadHandle() );
+        MemWrite( &item->gpuZoneBegin.thread, m_thread );
         MemWrite( &item->gpuZoneBegin.queryId, uint16_t( queryId ) );
         MemWrite( &item->gpuZoneBegin.context, uint8_t( ctx->GetId() ) );
         Profiler::QueueSerialFinish();
@@ -630,12 +627,11 @@ public:
     tracy_force_inline VkCtxScope( VkCtx* ctx, uint32_t line, const char* source, size_t sourceSz, const char* function, size_t functionSz, const char* name, size_t nameSz, VkCommandBuffer cmdbuf, int32_t depth, bool is_active )
 #ifdef TRACY_ON_DEMAND
         : m_active( is_active && GetProfiler().IsConnected() )
-        , m_thread( GetThreadHandle() )
         , m_connectionId( GetProfiler().ConnectionId() )
 #else
         : m_active( is_active )
-        , m_thread( GetThreadHandle() )
 #endif
+        , m_thread( GetThreadHandle() )
     {
         if( !m_active ) return;
         m_cmdbuf = cmdbuf;
@@ -658,7 +654,7 @@ public:
         }
         MemWrite( &item->gpuZoneBegin.cpuTime, Profiler::GetTime() );
         MemWrite( &item->gpuZoneBegin.srcloc, srcloc );
-        MemWrite( &item->gpuZoneBegin.thread, GetThreadHandle() );
+        MemWrite( &item->gpuZoneBegin.thread, m_thread );
         MemWrite( &item->gpuZoneBegin.queryId, uint16_t( queryId ) );
         MemWrite( &item->gpuZoneBegin.context, uint8_t( ctx->GetId() ) );
         Profiler::QueueSerialFinish();
@@ -677,9 +673,6 @@ public:
         auto item = Profiler::QueueSerial();
         MemWrite( &item->hdr.type, QueueType::GpuZoneEndSerial );
         MemWrite( &item->gpuZoneEnd.cpuTime, Profiler::GetTime() );
-        // The zone is closed on the thread it was created on, not on the thread running the
-        // destructor: the server keeps one zone stack per thread, and an end event with the
-        // destructor's thread would pop a zone of a different stack.
         MemWrite( &item->gpuZoneEnd.thread, m_thread );
         MemWrite( &item->gpuZoneEnd.queryId, uint16_t( queryId ) );
         MemWrite( &item->gpuZoneEnd.context, uint8_t( m_ctx->GetId() ) );
