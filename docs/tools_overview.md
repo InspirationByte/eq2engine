@@ -85,9 +85,19 @@ come from `nfd` (`src_dependency/nfd`).
 - View menu vertex data, drawn over the enabled body groups at the drawn LOD and moved by the current
   pose as the renderer skins them: normals, tangents (tangent red, binormal blue), vertex colors,
   the weights of the selected bone (red full, blue small, gray none).
+- View → Show impostor slices: when the drawn LOD is the impostor, it is drawn once more over the
+  model with a copy of its material with `Wireframe` and without depth test (the `WIREFRAME`
+  variant of the `Impostor` shader: yellow over empty atlas texels, red over covered ones), which
+  shows the slice quads and the wasted fill. Wireframe needs the NVRHI renderer.
 - Model browser on the left (View → Model browser) lists `.egf` files under `models/` of the `SP_MOD`
-  search paths; clicking a file opens it. Directories are scanned when first expanded, Refresh
-  rescans them. The filter field shows a flat list of files whose names contain the text (case
+  search paths in a table; the `Imp` column marks models with a `<model>.imp`. Clicking a file opens
+  it and selects it, clicking a directory label selects it (the arrow or a double click expands it),
+  Ctrl + click adds or removes models and directories from the selection. The right click menu and
+  the line under the table bake impostors of the selection (directories recursively) or add it to
+  `ImpostorPaths.cfg`. The `List` column checkbox adds the model or directory to
+  `ImpostorPaths.cfg` or removes its line (other lines and comments are kept); it is checked and
+  disabled when a parent directory is listed. Directories are scanned when first expanded, Refresh and a finished bake
+  rescan them. The filter field shows a flat list of files whose names contain the text (case
   insensitive); it scans all directories under `models/`.
 - File → Compile scripts... runs `egfca` (`.esc`) or `animca` (`.asc`) for the selected scripts and
   waits for them. Their stdout and stderr go to the engine console through a pipe (no console window
@@ -99,9 +109,33 @@ come from `nfd` (`src_dependency/nfd`).
   surface params of the model fall back to one built-in `default` param. Ragdolls
   (`ragdoll/physics_ragdoll.*`) use point and angular limit constraints with the joint limits
   from the `.pod`; ragdoll parts collide only with the floor.
+- File → Impostor baker... (`egfman2_impostor.cpp`) bakes octahedral impostors
+  ([rendering_egf_overview.md](rendering_egf_overview.md#impostor-lod)) of the models listed in
+  `ImpostorPaths.cfg` (`SP_MOD` root; one `.egf` or directory per line, directories are scanned
+  recursively, `//` comments; Bake all queues every line, Bake selected the checked ones) or
+  selected in the model browser. Settings are archived `egfman_imp*`
+  ConVars: distance, frames per side, texels per meter, max atlas size, slices, hemisphere,
+  TexCooker run and target; they apply to every baked model, `.imp` files are only written. The atlas size is
+  `frames × diameter × texels per meter`, rounded up to a multiple of 64 and limited by the max
+  atlas size. Queued models are precached at once; baking starts when all of them, their materials
+  (with textures) and the bake materials are loaded, render pipelines are created when drawn
+  (`waitForPipelines`). Each model renders all frames with the `ImpostorBake` MRT shader in one frame (lod 0,
+  all body groups, invisible materials skipped) and reads the targets back in the next one.
+  `FluffyTree` materials are baked with their leaf quads facing the frame camera
+  (`E2Base/shadersSRC/common/fluffy_tree_vs.h`, no wind); the bounding sphere grows by
+  `FluffyScale × √2`. The albedo and
+  normal + depth atlases are dilated inside each cell, the slice extents are computed from the
+  alpha, then the baker writes `materialsSRC/<model>_imp_{albedo,normal,slices}.tga`,
+  `materialsSRC/<model>_imp.mat` (`Impostor` shader, usages `diffuse_alphatest`, `impostor_normal`,
+  `gradients`) and `<model>.imp`, optionally runs `texcooker -target <target>`
+  once after the queue, with `-materialList` of the baked materials (written to
+  `egfman2_impostor_materials.txt` in the system temp directory, outside source control), and reloads the model. Changed textures of an already loaded impostor material need a restart.
 - Hotkeys (scene window focused): Ctrl+O open, R reset view, P physics objects, B bones, W wireframe.
 - Writes its ConVars to `cfg/egfman2.cfg` instead of the game `cfg/user.cfg` unless `-user_cfg` is
-  given.
+  given. The View menu toggles (`egfman_draw*`, `egfman_wireframe`, `egfman_showBrowser`,
+  `egfman_showImpostorBaker`), the panel widths and the impostor baker settings are archived there.
+- The model browser and the inspector are resized by dragging the edges of the scene viewport
+  (`egfman_browserWidth`, `egfman_inspectorWidth`); the scene keeps at least 200 pixels.
 
 ## FCompress — package builder (`tools/fcompress`)
 
@@ -146,12 +180,14 @@ external converter applications on every texture referenced by materials. It als
 atlases.
 
 ```
-texcooker -target <target name> [-material <source material name>]... [-noatlases] [-nofonts]
+texcooker -target <target name> [-material <source material name>]... [-materialList <file>]... [-noatlases] [-nofonts]
 ```
 
 - `-material` (repeatable; path relative to the target `SourcePath`, `.mat` optional) converts only
   the textures of these materials and copies only these material files; texture atlases and font
   atlases are not built, CRCs of the other textures stay in the CRC list.
+- `-materialList` (repeatable) adds the materials listed in a text file, one name per line, `//`
+  comments; for lists too long for the command line.
 - `-noatlases` / `-nofonts` skip building texture atlases (`.atl`) / font atlases (`.font`) in a
   full run; the already generated atlas materials are converted as usual.
 

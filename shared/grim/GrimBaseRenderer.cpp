@@ -306,6 +306,24 @@ void GRIMBaseRenderer::InitDrawArchetype(GRIMArchetype slot, const CEqStudioGeom
 	Array<DrawInfo> drawInfos(PP_SL);
 
 	int prevLod = -1;
+	int numLods = 0;
+	auto addLodInfo = [&](const GPULodInfo& drawLodInfo) {
+		const int newLod = m_drawLodInfos.Add(drawLodInfo);
+		if(prevLod != -1)
+		{
+			m_drawLodInfos[prevLod].next = newLod;
+			m_drawLodInfos.SetUpdated(prevLod);
+		}
+		else
+		{
+			CScopedMutex m(s_grimRendererMutex);
+			m_drawLodsList[slot].firstLodInfo = newLod;
+			m_drawLodsList.SetUpdated(slot);
+		}
+		prevLod = newLod;
+		++numLods;
+	};
+
 	for (int i = 0; i < studio.numLodParams; i++)
 	{
 		const studioLodParams_t* lodParam = studio.pLodParams(i);
@@ -370,19 +388,32 @@ void GRIMBaseRenderer::InitDrawArchetype(GRIMArchetype slot, const CEqStudioGeom
 		if (!hasBodyGroups)
 			continue;
 
-		const int newLod = m_drawLodInfos.Add(drawLodInfo);
-		if(prevLod != -1)
-		{
-			m_drawLodInfos[prevLod].next = newLod;
-			m_drawLodInfos.SetUpdated(prevLod);
-		}
-		else
-		{
-			CScopedMutex m(s_grimRendererMutex);
-			m_drawLodsList[slot].firstLodInfo = newLod;
-			m_drawLodsList.SetUpdated(slot);
-		}
-		prevLod = newLod;
+		addLodInfo(drawLodInfo);
+	}
+
+	// impostor is the last LOD of every body group. It has no vertices: the shader builds it from
+	// the index values, which are equal to the vertex id because the indirect draws have base vertex 0
+	const CEqStudioGeom::Impostor& impostor = geom->GetImpostor();
+	if (numLods && geom->GetImpostorLod() != -1 && !(impostor.material->GetFlags() & MATERIAL_FLAG_INVISIBLE))
+	{
+		GPUIndexedBatch drawBatch;
+		drawBatch.firstIndex = impostor.firstIndex;
+		drawBatch.indexCount = impostor.indexCount;
+
+		GPULodInfo drawLodInfo;
+		drawLodInfo.distance = impostor.distance;
+		drawLodInfo.firstBatch = m_drawBatchs.Add(drawBatch);
+
+		DrawInfo drawInfo;
+		drawInfo.archetypeInfo = archetypeInfo;
+		drawInfo.primTopology = PRIM_TRIANGLES;
+		drawInfo.ownerArchetype = slot;
+		drawInfo.material = impostor.material;
+		drawInfo.batchIdx = drawLodInfo.firstBatch;
+		drawInfo.lodNumber = numLods;
+
+		drawInfos.append(drawInfo);
+		addLodInfo(drawLodInfo);
 	}
 
 	AddArchetypeDrawInfos(drawInfos);

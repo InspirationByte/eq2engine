@@ -231,6 +231,12 @@ request decides it. EGF models request their materials with the format set by
 `CEqStudioGeom::SetInstanceFormatId` (`0` by default). Format `0` means "any": the
 `SetupMaterialPipeline` format check is skipped.
 
+The engine `Impostor` shader (EGF impostor LOD, unlit) is meant to be overridden by the application
+for its instanced formats with a lit version that has the same material variables (`ImpostorCenter`,
+`ImpostorRadius`, `ImpostorFrames`, `ImpostorHemi`, `ImpostorSlices`, `BaseTexture`,
+`NormalTexture`, `SliceTexture`) and uses `common/impostor.h`. `ImpostorBake` is used only by the
+egfMan2 baker.
+
 ## Example — `BaseUnlit` and GRIM (`samples/GPUDriven`)
 
 `samples/GPUDriven/shader_baseunlit.cpp` defines `BaseUnlitGame`, a copy of the engine `BaseUnlit`

@@ -129,6 +129,11 @@ GRIMArchetype arch2 = renderer.CreateDrawArchetype(desc);
 - Creation, `UpdateDrawArchetype` and `DestroyDrawArchetype` are thread-safe and deferred: the id
   is returned at once, the data is built in `SyncArchetypes(cmdRecorder)`.
 - Materials with `MATERIAL_FLAG_INVISIBLE` are skipped for EGF archetypes.
+- An EGF model with an impostor (`CEqStudioGeom::GetImpostorLod`, see
+  [rendering_egf_overview.md](rendering_egf_overview.md#impostor-lod)) gets one more LOD after its
+  EGF LODs: one batch of the impostor index range with the impostor material, switch distance
+  `impostor.distance`. It draws without vertex data because indirect draws use base vertex `0`.
+  GRIM LOD distances are not scaled by `r_egf_LodScale`.
 - LOD selection: LOD `i` is used from its `distance` up to the next LOD's distance; the last LOD
   has no far limit. Give the first LOD distance `0`: the compute cull shader drops instances closer
   than the first LOD distance.

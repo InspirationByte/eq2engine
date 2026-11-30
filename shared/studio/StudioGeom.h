@@ -43,6 +43,17 @@ public:
 	struct DrawProps;
 	struct HWGeomRef;
 
+	// octahedral impostor from <model>.imp, see GetImpostorLod. Drawn without vertices:
+	// the shader builds the quads from the index values (4 per slice) of the range in the index buffer
+	struct Impostor
+	{
+		IMaterialPtr	material;
+		float			distance{ 0.0f };
+		int				slices{ 1 };
+		int				firstIndex{ 0 };
+		int				indexCount{ 0 };	// 0 when the model has no impostor
+	};
+
 	static void				SetInstanceFormatId(int instanceFormatId);
 
 	CEqStudioGeom();
@@ -75,6 +86,10 @@ public:
 	int						SelectLod(float distance) const;
 	int						FindManualLod(float value) const;
 
+	// impostor is drawn as the LOD after the last EGF LOD, -1 if the model has no impostor
+	int						GetImpostorLod() const;
+	const Impostor&			GetImpostor() const { return m_impostor; }
+
 	IGPUBufferPtr			GetVertexBuffer(EGFHwVertex::VertexStreamId vertStream) const;
 	IGPUBufferPtr			GetIndexBuffer() const { return m_indexBuffer; }
 	int						GetIndexFormat() const { return m_indexFmt; }
@@ -93,6 +108,7 @@ private:
 
 	bool					LoadSkinDescFile();
 	bool					LoadFromFile();
+	void					LoadImpostorDesc();
 	void					LoadMaterials();
 	void					LoadPhysicsData(); // loads physics object data
 	bool					LoadGenerateVertexBuffer();
@@ -124,6 +140,7 @@ private:
 
 	studioHdr_t*			m_studio{ nullptr };
 	StudioPhysData			m_physModel;
+	Impostor				m_impostor;
 
 	IGPUBufferPtr			m_vertexBuffers[EGFHwVertex::VERT_COUNT];
 	IGPUBufferPtr			m_indexBuffer;

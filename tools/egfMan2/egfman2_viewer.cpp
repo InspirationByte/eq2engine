@@ -12,6 +12,7 @@
 #include "core/core_common.h"
 #include "core/ICommandLine.h"
 #include "core/IFileSystem.h"
+#include "core/ConVar.h"
 #include "utils/KeyValues.h"
 #include "math/Utility.h"
 
@@ -33,11 +34,13 @@
 #include "grid.h"
 #include "egfman2_filedialog.h"
 #include "egfman2_physics.h"
+#include "egfman2_impostor.h"
 
 #include "egfman2_viewer.h"
 
-static constexpr const float s_browserPanelWidth = 260.0f;
-static constexpr const float s_inspectorPanelWidth = 420.0f;
+static constexpr const float s_panelMinWidth = 150.0f;
+static constexpr const float s_sceneMinWidth = 200.0f;
+static constexpr const float s_splitterThickness = 4.0f;
 static constexpr const char* s_browserRootDir = "models";
 
 static constexpr ImGuiWindowFlags s_panelFlags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove
@@ -51,6 +54,19 @@ enum EMouseButtonBits
 	MOUSE_BIT_RIGHT		= (1 << 1),
 	MOUSE_BIT_MIDDLE	= (1 << 2),
 };
+
+// View menu, saved to cfg/egfman2.cfg
+DECLARE_CVAR(egfman_drawPhysics, "0", "Show physics objects of the model", CV_ARCHIVE);
+DECLARE_CVAR(egfman_drawBones, "0", "Show bones of the model", CV_ARCHIVE);
+DECLARE_CVAR(egfman_drawAttachments, "0", "Show attachments of the model", CV_ARCHIVE);
+DECLARE_CVAR(egfman_drawFloor, "0", "Show ground under the model", CV_ARCHIVE);
+DECLARE_CVAR(egfman_drawGrid, "1", "Show grid and axes", CV_ARCHIVE);
+DECLARE_CVAR(egfman_wireframe, "0", "Draw the scene in wireframe", CV_ARCHIVE);
+DECLARE_CVAR(egfman_drawImpostorSlices, "0", "Show slice quads of the drawn impostor LOD", CV_ARCHIVE);
+DECLARE_CVAR(egfman_showBrowser, "1", "Show the model browser", CV_ARCHIVE);
+DECLARE_CVAR(egfman_showImpostorBaker, "0", "Show the impostor baker window", CV_ARCHIVE);
+DECLARE_CVAR(egfman_browserWidth, "260", "Width of the model browser, changed by dragging its edge", CV_ARCHIVE);
+DECLARE_CVAR(egfman_inspectorWidth, "420", "Width of the inspector, changed by dragging its edge", CV_ARCHIVE);
 
 CStaticAutoPtr<CState_EGFViewer> g_stateViewer;
 
@@ -73,6 +89,33 @@ static void FlushCache()
 {
 	g_studioCache->ReleaseCache();
 	g_studioCache->PrecacheModel("models/error.egf");
+}
+
+static void MenuItemConVar(const char* label, const char* shortcut, ConVar& cvar)
+{
+	bool value = cvar.GetBool();
+	if (ImGui::MenuItem(label, shortcut, &value))
+		cvar.SetBool(value);
+}
+
+static void ToggleConVar(ConVar& cvar)
+{
+	cvar.SetBool(!cvar.GetBool());
+}
+
+// strip at the scene viewport edge, dragging it changes the panel width (dragSign 1 for a panel on the left)
+static void PanelSplitter(const char* id, float height, ConVar& widthVar, float width, float dragSign)
+{
+	ImGui::InvisibleButton(id, ImVec2(s_splitterThickness, height));
+	if (ImGui::IsItemActive())
+		widthVar.SetFloat(width + ImGui::GetIO().MouseDelta.x * dragSign);
+
+	if (!ImGui::IsItemActive() && !ImGui::IsItemHovered())
+		return;
+
+	ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+	const ImU32 splitterColor = ImGui::GetColorU32(ImGui::IsItemActive() ? ImGuiCol_SeparatorActive : ImGuiCol_SeparatorHovered);
+	ImGui::GetWindowDrawList()->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), splitterColor);
 }
 
 static int MouseButtonBit(int button)
@@ -124,6 +167,62 @@ void CState_EGFViewer::OnLeave(CAppStateBase* to)
 	g_viewerModel.SetModel(nullptr);
 	PhysicsSceneShutdown();
 	m_viewport.ReleaseTargets();
+	m_impostorWireMaterial = nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+
+// the drawn impostor once more with its material in wireframe: slice quads over the model, without
+// depth test (yellow over the empty atlas texels, red over the covered ones)
+void CState_EGFViewer::RenderImpostorSlices(IGPURenderPassRecorder* rendPassRecorder)
+{
+	const CEqStudioGeom* geom = g_viewerModel.m_model;
+	if (!geom || geom->GetImpostorLod() == -1 || g_viewerModel.GetDrawnLod() != geom->GetImpostorLod())
+		return;
+
+	IMaterial* impostorMaterial = geom->GetImpostor().material;
+	const EqString wireMaterialName = EqString::Format("_impostorWire_%s", impostorMaterial->GetName());
+	if (!m_impostorWireMaterial || CString::CompareCaseIns(wireMaterialName, m_impostorWireMaterial->GetName()))
+	{
+		m_impostorWireMaterial = nullptr;
+
+		// same lookup as the material system: cooked materials, then sources
+		const char* materialPaths[] = { g_matSystem->GetMaterialPath(), g_matSystem->GetMaterialSRCPath() };
+		KVSection materialKvs;
+		for (const char* materialPath : materialPaths)
+		{
+			const EqString fileName = fnmPathApplyExt(fnmPathCombine(materialPath, impostorMaterial->GetName()), "mat");
+			if (KV_LoadFromFile(fileName, SP_DATA | SP_MOD, materialKvs) && materialKvs.KeyCount())
+				break;
+		}
+
+		if (!materialKvs.KeyCount() || !materialKvs.KeyAt(0).IsSection())
+			return;
+
+		KVSection shaderSec;
+		materialKvs.KeyAt(0).CopyTo(shaderSec);
+		shaderSec.SetName(materialKvs.KeyAt(0).GetName());
+		shaderSec.SetKey("Wireframe", true);
+		shaderSec.SetKey("ZTest", false);
+		shaderSec.SetKey("ZWrite", false);
+
+		m_impostorWireMaterial = g_matSystem->CreateMaterial(wireMaterialName, &shaderSec);
+		m_impostorWireMaterial->LoadShaderAndTextures();
+	}
+
+	g_matSystem->SetMatrix(MATRIXMODE_WORLD, g_viewerModel.GetWorldMatrix());
+
+	MeshInstanceData instData;
+	instData.count = 1;
+
+	CEqStudioGeom::DrawProps drawProps;
+	drawProps.lod = geom->GetImpostorLod();
+
+	RenderPassContext passContext(rendPassRecorder, nullptr);
+	passContext.beforeMaterialSetup = [this](IMaterial* material) -> IMaterial* {
+		return m_impostorWireMaterial;
+	};
+	geom->Draw(drawProps, instData, passContext);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -132,6 +231,7 @@ void CState_EGFViewer::LoadModel(const char* modelPath)
 {
 	m_transformGizmo.Cancel();
 	m_dragObj = nullptr;
+	m_impostorWireMaterial = nullptr;
 	FlushCache();
 
 	const int cacheIndex = g_studioCache->PrecacheModel(modelPath);
@@ -388,6 +488,14 @@ bool CState_EGFViewer::UpdateTransformGizmo()
 
 bool CState_EGFViewer::Update(float fDt)
 {
+	// sets its own matrices, before the view ones
+	g_impostorBaker.Update();
+	if (g_impostorBaker.PopBakeFinished())
+	{
+		ReloadModel();
+		m_browserDirs.clear();	// impostor marks
+	}
+
 	const IVector2D screenSize = m_viewport.GetSize();
 
 	Vector3D forward, right;
@@ -443,15 +551,15 @@ bool CState_EGFViewer::Update(float fDt)
 	}
 
 	int renderFlags = 0;
-	if (m_drawPhysModel)
+	if (egfman_drawPhysics.GetBool())
 		renderFlags |= RFLAG_PHYSICS;
-	if (m_drawBones)
+	if (egfman_drawBones.GetBool())
 		renderFlags |= RFLAG_BONES;
-	if (m_drawAttachments)
+	if (egfman_drawAttachments.GetBool())
 		renderFlags |= RFLAG_ATTACHMENTS;
 
 	// host resets wireframe mode from r_wireframe every frame
-	if (m_wireframe)
+	if (egfman_wireframe.GetBool())
 		g_matSystem->GetConfiguration().wireframeMode = true;
 
 	IGPURenderPassRecorderPtr modelDrawRenderPass = g_renderAPI->BeginRenderPass(
@@ -463,15 +571,17 @@ bool CState_EGFViewer::Update(float fDt)
 	);
 
 	g_viewerModel.Render(renderFlags, m_cameraDistance, m_lod, m_lodOverride, fDt, modelDrawRenderPass);
+	if (egfman_drawImpostorSlices.GetBool())
+		RenderImpostorSlices(modelDrawRenderPass);
 	RenderOverlays(modelDrawRenderPass);
 
 	g_matSystem->SetMatrix(MATRIXMODE_WORLD, identity4);
 
 	// floor 1x1 meters
-	if (m_drawFloor)
+	if (egfman_drawFloor.GetBool())
 		RenderFloor(modelDrawRenderPass);
 
-	if (m_drawGrid)
+	if (egfman_drawGrid.GetBool())
 	{
 		DrawGrid(1.0f, 8, vec3_zero, ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f), true, modelDrawRenderPass);
 		DbgLine().Start(vec3_zero).End(vec3_right).Color(MColor(1.0f, 0.0f, 0.0f));
@@ -519,11 +629,11 @@ void CState_EGFViewer::HandleKeyPress(int key, bool down)
 	if (key == KEY_R)
 		ResetView();
 	else if (key == KEY_P)
-		m_drawPhysModel = !m_drawPhysModel;
+		ToggleConVar(egfman_drawPhysics);
 	else if (key == KEY_B)
-		m_drawBones = !m_drawBones;
+		ToggleConVar(egfman_drawBones);
 	else if (key == KEY_W)
-		m_wireframe = !m_wireframe;
+		ToggleConVar(egfman_wireframe);
 }
 
 void CState_EGFViewer::HandleMouseClick(int x, int y, int buttons, bool down)
@@ -687,33 +797,60 @@ void CState_EGFViewer::DrawUI(bool& visible)
 
 	const ImGuiViewport* viewport = ImGui::GetMainViewport();
 	const float panelsHeight = viewport->WorkSize.y;
-	if (m_showBrowser)
-		DrawModelBrowser(viewport->WorkPos.y, panelsHeight);
+	const bool showBrowser = egfman_showBrowser.GetBool();
 
-	const float browserWidth = m_showBrowser ? s_browserPanelWidth : 0.0f;
-	const float inspectorWidth = min(s_inspectorPanelWidth, viewport->WorkSize.x * 0.5f);
-	DrawSceneViewport(ImVec2(viewport->WorkPos.x + browserWidth, viewport->WorkPos.y), ImVec2(viewport->WorkSize.x - browserWidth - inspectorWidth, panelsHeight));
-	DrawInspector(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - inspectorWidth, viewport->WorkPos.y), ImVec2(inspectorWidth, panelsHeight));
+	// panel widths leave room for the scene viewport
+	const float workWidth = viewport->WorkSize.x;
+	const float inspectorWidth = clamp(egfman_inspectorWidth.GetFloat(), s_panelMinWidth, max(workWidth - s_sceneMinWidth - (showBrowser ? s_panelMinWidth : 0.0f), s_panelMinWidth));
+	const float browserWidth = showBrowser ? clamp(egfman_browserWidth.GetFloat(), s_panelMinWidth, max(workWidth - s_sceneMinWidth - inspectorWidth, s_panelMinWidth)) : 0.0f;
+
+	if (showBrowser)
+		DrawModelBrowser(viewport->WorkPos.y, panelsHeight, browserWidth);
+
+	DrawSceneViewport(ImVec2(viewport->WorkPos.x + browserWidth, viewport->WorkPos.y), ImVec2(workWidth - browserWidth - inspectorWidth, panelsHeight), browserWidth, inspectorWidth);
+	DrawInspector(ImVec2(viewport->WorkPos.x + workWidth - inspectorWidth, viewport->WorkPos.y), ImVec2(inspectorWidth, panelsHeight));
+
+	if (egfman_showImpostorBaker.GetBool())
+	{
+		bool open = true;
+		g_impostorBaker.DrawWindow(open, g_viewerModel.m_model ? g_viewerModel.m_model->GetName() : nullptr);
+		if (!open)
+			egfman_showImpostorBaker.SetBool(false);
+	}
 }
 
-void CState_EGFViewer::DrawSceneViewport(const ImVec2& pos, const ImVec2& size)
+void CState_EGFViewer::DrawSceneViewport(const ImVec2& pos, const ImVec2& size, float browserWidth, float inspectorWidth)
 {
 	ImGui::SetNextWindowPos(pos);
 	ImGui::SetNextWindowSize(size);
 
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
 	if (ImGui::Begin("##egfman2Scene", nullptr, s_panelFlags | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
-		m_viewport.DrawImGui();
+	{
+		// splitters are the scene window edges, the panels next to them are resized
+		float viewportWidth = size.x - s_splitterThickness;
+		if (browserWidth > 0.0f)
+		{
+			PanelSplitter("##browserSplitter", size.y, egfman_browserWidth, browserWidth, 1.0f);
+			ImGui::SameLine();
+			viewportWidth -= s_splitterThickness;
+		}
+
+		m_viewport.DrawImGui(Vector2D(max(viewportWidth, 1.0f), size.y));
+		ImGui::SameLine();
+		PanelSplitter("##inspectorSplitter", size.y, egfman_inspectorWidth, inspectorWidth, -1.0f);
+	}
 	ImGui::End();
-	ImGui::PopStyleVar(2);
+	ImGui::PopStyleVar(3);
 }
 
-void CState_EGFViewer::DrawModelBrowser(float panelTop, float panelHeight)
+void CState_EGFViewer::DrawModelBrowser(float panelTop, float panelHeight, float panelWidth)
 {
 	const ImGuiViewport* viewport = ImGui::GetMainViewport();
 	ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x, panelTop));
-	ImGui::SetNextWindowSize(ImVec2(s_browserPanelWidth, panelHeight));
+	ImGui::SetNextWindowSize(ImVec2(panelWidth, panelHeight));
 
 	if (ImGui::Begin("##egfman2Browser", nullptr, s_panelFlags))
 	{
@@ -728,15 +865,41 @@ void CState_EGFViewer::DrawModelBrowser(float panelTop, float panelHeight)
 
 		ImGui::Separator();
 
-		if (ImGui::BeginChild("##browserTree"))
+		// the second column marks the models with impostors, the third one edits ImpostorPaths.cfg
+		const float footerHeight = m_browserSelection.numElem() ? ImGui::GetFrameHeightWithSpacing() : 0.0f;
+		constexpr ImGuiTableFlags tableFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV;
+		if (ImGui::BeginTable("##browserTree", 3, tableFlags, ImVec2(0.0f, -footerHeight)))
 		{
+			ImGui::TableSetupScrollFreeze(0, 1);
+			ImGui::TableSetupColumn("Model", ImGuiTableColumnFlags_WidthStretch);
+			ImGui::TableSetupColumn("Imp", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Imp").x);
+			ImGui::TableSetupColumn("List", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("List").x);
+			ImGui::TableHeadersRow();
+
 			// filter needs all directories, they are scanned once and cached
 			if (m_browserFilter[0])
 				DrawBrowserFiltered(s_browserRootDir);
 			else
 				DrawBrowserDir(s_browserRootDir);
+
+			ImGui::EndTable();
 		}
-		ImGui::EndChild();
+
+		if (m_browserSelection.numElem())
+		{
+			ImGui::Text("%d selected", m_browserSelection.numElem());
+			ImGui::SameLine();
+			if (ImGui::SmallButton("Bake impostors"))
+			{
+				g_impostorBaker.QueuePaths(m_browserSelection);
+				egfman_showImpostorBaker.SetBool(true);
+			}
+			ImGui::SameLine();
+			if (ImGui::SmallButton("Clear"))
+				m_browserSelection.clear();
+		}
+
+		DrawBrowserContextMenu();
 	}
 	ImGui::End();
 }
@@ -748,15 +911,33 @@ void CState_EGFViewer::DrawBrowserDir(const EqString& dirPath)
 
 	for (const EqString& name : dir.dirs)
 	{
-		if (!ImGui::TreeNodeEx(name.ToCString(), ImGuiTreeNodeFlags_SpanAvailWidth))
+		const EqString subDirPath = EqString::Format("%s/%s", dirPath.ToCString(), name.ToCString());
+
+		ImGui::TableNextRow();
+		ImGui::TableSetColumnIndex(0);
+
+		// a click on the label selects the directory, the arrow or a double click opens it
+		ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanFullWidth | ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick;
+		if (IsBrowserSelected(subDirPath))
+			flags |= ImGuiTreeNodeFlags_Selected;
+
+		const bool open = ImGui::TreeNodeEx(name.ToCString(), flags);
+		if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
+			SelectBrowserItem(subDirPath);
+		if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
+			OpenBrowserContextMenu(subDirPath);
+
+		DrawBrowserListCheckbox(subDirPath);
+
+		if (!open)
 			continue;
 
-		DrawBrowserDir(EqString::Format("%s/%s", dirPath.ToCString(), name.ToCString()));
+		DrawBrowserDir(subDirPath);
 		ImGui::TreePop();
 	}
 
-	for (const EqString& name : dir.files)
-		DrawBrowserFile(dirPath, name, name);
+	for (const BrowserFile& file : dir.files)
+		DrawBrowserFile(dirPath, file, file.name);
 }
 
 void CState_EGFViewer::DrawBrowserFiltered(const EqString& dirPath)
@@ -764,45 +945,161 @@ void CState_EGFViewer::DrawBrowserFiltered(const EqString& dirPath)
 	const BrowserDir& dir = GetBrowserDir(dirPath);
 
 	for (const EqString& name : dir.dirs)
-		DrawBrowserFiltered(EqString::Format("%s/%s", dirPath.ToCString(), name.ToCString()));
+	{
+		const EqString subDirPath = EqString::Format("%s/%s", dirPath.ToCString(), name.ToCString());
+		DrawBrowserFiltered(subDirPath);
+	}
 
 	// label is the path relative to the browser root
 	const int rootLength = CString::Length(s_browserRootDir);
 	const char* relativeDir = dirPath.ToCString() + min(rootLength + 1, dirPath.Length());
 
-	for (const EqString& name : dir.files)
+	for (const BrowserFile& file : dir.files)
 	{
-		if (name.Find(m_browserFilter) == -1)
+		if (file.name.Find(m_browserFilter) == -1)
 			continue;
 
-		EqString label(name);
+		EqString label(file.name);
 		if (*relativeDir)
-			label = EqString::Format("%s/%s", relativeDir, name.ToCString());
+			label = EqString::Format("%s/%s", relativeDir, file.name.ToCString());
 
-		DrawBrowserFile(dirPath, name, label);
+		DrawBrowserFile(dirPath, file, label);
 	}
 }
 
-void CState_EGFViewer::DrawBrowserFile(const EqString& dirPath, const EqString& name, const EqString& label)
+void CState_EGFViewer::DrawBrowserFile(const EqString& dirPath, const BrowserFile& file, const EqString& label)
 {
-	const EqString filePath = EqString::Format("%s/%s", dirPath.ToCString(), name.ToCString());
+	const EqString filePath = EqString::Format("%s/%s", dirPath.ToCString(), file.name.ToCString());
 
-	bool selected = false;
+	bool current = false;
 	if (g_viewerModel.m_model)
 	{
 		EqString currentModel = g_viewerModel.m_model->GetName();
 		EqString cmpFilePath = filePath;
 		fnmPathFixSeparators(currentModel);
 		fnmPathFixSeparators(cmpFilePath);
-		selected = !cmpFilePath.CompareCaseIns(currentModel);
+		current = !cmpFilePath.CompareCaseIns(currentModel);
 	}
 
-	if (!ImGui::Selectable(label.ToCString(), selected) || selected)
+	ImGui::TableNextRow();
+	ImGui::TableSetColumnIndex(0);
+
+	const bool clicked = ImGui::Selectable(label.ToCString(), current || IsBrowserSelected(filePath), ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowItemOverlap);
+	if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
+		OpenBrowserContextMenu(filePath);
+
+	DrawBrowserListCheckbox(filePath);
+
+	if (file.impostor)
+	{
+		ImGui::TableSetColumnIndex(1);
+		ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.45f, 1.0f), "imp");
+	}
+
+	if (!clicked)
+		return;
+
+	const bool ctrlDown = ImGui::GetIO().KeyCtrl;
+	SelectBrowserItem(filePath);
+	if (ctrlDown || current)
 		return;
 
 	LoadModel(filePath);
 	SetOptimalCameraDistance();
 	RefreshGUI();
+}
+
+void CState_EGFViewer::DrawBrowserListCheckbox(const EqString& path)
+{
+	const CImpostorBaker::EPathState state = g_impostorBaker.GetPathState(path);
+	const bool inListedDir = state == CImpostorBaker::PATH_IN_LISTED_DIR;
+	bool listed = state != CImpostorBaker::PATH_NOT_LISTED;
+
+	ImGui::TableSetColumnIndex(2);
+	ImGui::PushID(path.ToCString());
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
+
+	// a model of a listed directory is baked with it, only the directory line removes it
+	ImGui::BeginDisabled(inListedDir);
+	if (ImGui::Checkbox("##listed", &listed))
+	{
+		if (listed)
+			g_impostorBaker.AddToPathsFile(ArrayCRef(&path, 1));
+		else
+			g_impostorBaker.RemoveFromPathsFile(path);
+	}
+	ImGui::EndDisabled();
+
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip(inListedDir ? "Parent directory is in ImpostorPaths.cfg" : "Bake with ImpostorPaths.cfg");
+
+	ImGui::PopStyleVar();
+	ImGui::PopID();
+}
+
+bool CState_EGFViewer::IsBrowserSelected(const EqString& path) const
+{
+	return arrayFindIndexF(m_browserSelection, [&](const EqString& selPath) {
+		return !selPath.CompareCaseIns(path);
+	}) != -1;
+}
+
+void CState_EGFViewer::SelectBrowserItem(const EqString& path)
+{
+	if (!ImGui::GetIO().KeyCtrl)
+	{
+		m_browserSelection.clear();
+		m_browserSelection.append(path);
+		return;
+	}
+
+	const int foundIdx = arrayFindIndexF(m_browserSelection, [&](const EqString& selPath) {
+		return !selPath.CompareCaseIns(path);
+	});
+
+	if (foundIdx == -1)
+		m_browserSelection.append(path);
+	else
+		m_browserSelection.removeIndex(foundIdx);
+}
+
+void CState_EGFViewer::OpenBrowserContextMenu(const EqString& path)
+{
+	// right click on an item out of the selection selects only it
+	if (!IsBrowserSelected(path))
+	{
+		m_browserSelection.clear();
+		m_browserSelection.append(path);
+	}
+
+	// opened from the browser window, tree nodes and the table push their own ids
+	m_browserContextPending = true;
+}
+
+void CState_EGFViewer::DrawBrowserContextMenu()
+{
+	if (m_browserContextPending)
+	{
+		ImGui::OpenPopup("##browserContext");
+		m_browserContextPending = false;
+	}
+
+	if (!ImGui::BeginPopup("##browserContext"))
+		return;
+
+	ImGui::TextDisabled("%d selected", m_browserSelection.numElem());
+	ImGui::Separator();
+
+	if (ImGui::MenuItem("Bake impostors"))
+	{
+		g_impostorBaker.QueuePaths(m_browserSelection);
+		egfman_showImpostorBaker.SetBool(true);
+	}
+
+	if (ImGui::MenuItem("Add to ImpostorPaths.cfg"))
+		g_impostorBaker.AddToPathsFile(m_browserSelection);
+
+	ImGui::EndPopup();
 }
 
 const CState_EGFViewer::BrowserDir& CState_EGFViewer::GetBrowserDir(const EqString& dirPath)
@@ -813,6 +1110,7 @@ const CState_EGFViewer::BrowserDir& CState_EGFViewer::GetBrowserDir(const EqStri
 		return *it;
 
 	BrowserDir& dir = m_browserDirs[dirId];
+	Array<EqString> impostorNames(PP_SL);
 
 	// same entries may come from several search paths
 	CFileSystemFind fsFind(EqString::Format("%s/*", dirPath.ToCString()), SP_MOD);
@@ -822,24 +1120,47 @@ const CState_EGFViewer::BrowserDir& CState_EGFViewer::GetBrowserDir(const EqStri
 		if (name[0] == '.')
 			continue;
 
-		const bool isDirectory = fsFind.IsDirectory();
-		if (!isDirectory && fnmPathExtractExt(name) != "egf")
+		if (fsFind.IsDirectory())
+		{
+			const int foundIdx = arrayFindIndexF(dir.dirs, [&](const EqString& entry) {
+				return !entry.CompareCaseIns(name);
+			});
+			if (foundIdx == -1)
+				dir.dirs.append(name);
+			continue;
+		}
+
+		const EqStringRef ext = fnmPathExtractExt(name);
+		if (ext == s_egfImpostorExt)
+		{
+			impostorNames.append(fnmPathStripExt(name));
+			continue;
+		}
+
+		if (ext != "egf")
 			continue;
 
-		Array<EqString>& entries = isDirectory ? dir.dirs : dir.files;
-		const int foundIdx = arrayFindIndexF(entries, [&](const EqString& entry) {
-			return !entry.CompareCaseIns(name);
+		const int foundIdx = arrayFindIndexF(dir.files, [&](const BrowserFile& entry) {
+			return !entry.name.CompareCaseIns(name);
 		});
-
 		if (foundIdx == -1)
-			entries.append(name);
+			dir.files.append().name = name;
 	}
 
-	const auto compareNames = [](const EqString& a, const EqString& b) {
+	for (BrowserFile& file : dir.files)
+	{
+		const EqString stem(fnmPathStripExt(file.name));
+		file.impostor = arrayFindIndexF(impostorNames, [&](const EqString& impName) {
+			return !impName.CompareCaseIns(stem);
+		}) != -1;
+	}
+
+	arraySort(dir.dirs, [](const EqString& a, const EqString& b) {
 		return a.CompareCaseIns(b);
-	};
-	arraySort(dir.dirs, compareNames);
-	arraySort(dir.files, compareNames);
+	});
+	arraySort(dir.files, [](const BrowserFile& a, const BrowserFile& b) {
+		return a.name.CompareCaseIns(b.name);
+	});
 
 	return dir;
 }
@@ -867,6 +1188,8 @@ void CState_EGFViewer::DrawMenuBar()
 		if (ImGui::MenuItem("Compile scripts..."))
 			CompileScriptsDialog();
 
+		MenuItemConVar("Impostor baker...", nullptr, egfman_showImpostorBaker);
+
 		ImGui::EndMenu();
 	}
 
@@ -875,14 +1198,15 @@ void CState_EGFViewer::DrawMenuBar()
 		if (ImGui::MenuItem("Reset View", "R"))
 			ResetView();
 
-		ImGui::MenuItem("Model browser", nullptr, &m_showBrowser);
+		MenuItemConVar("Model browser", nullptr, egfman_showBrowser);
 		ImGui::Separator();
-		ImGui::MenuItem("Show physics objects", "P", &m_drawPhysModel);
-		ImGui::MenuItem("Show bones", "B", &m_drawBones);
-		ImGui::MenuItem("Show attachments", nullptr, &m_drawAttachments);
-		ImGui::MenuItem("Show ground", nullptr, &m_drawFloor);
-		ImGui::MenuItem("Show grid", nullptr, &m_drawGrid);
-		ImGui::MenuItem("Wireframe", "W", &m_wireframe);
+		MenuItemConVar("Show physics objects", "P", egfman_drawPhysics);
+		MenuItemConVar("Show bones", "B", egfman_drawBones);
+		MenuItemConVar("Show attachments", nullptr, egfman_drawAttachments);
+		MenuItemConVar("Show ground", nullptr, egfman_drawFloor);
+		MenuItemConVar("Show grid", nullptr, egfman_drawGrid);
+		MenuItemConVar("Wireframe", "W", egfman_wireframe);
+		MenuItemConVar("Show impostor slices", nullptr, egfman_drawImpostorSlices);
 		ImGui::Separator();
 
 		static const char* s_vertexDisplayNames[] = { "No vertex data", "Normals", "Tangents", "Vertex colors", "Weights of the selected bone" };

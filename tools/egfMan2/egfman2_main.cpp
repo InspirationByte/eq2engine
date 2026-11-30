@@ -17,6 +17,7 @@
 
 #include "egfman2_filedialog.h"
 #include "egfman2_viewer.h"
+#include "egfman2_impostor.h"
 
 #define EGFMAN2_WINDOW_TITLE	"EGFMan2 - Entity Geometry File viewer"
 #define EGFMAN2_USER_CFG		"cfg/egfman2.cfg"
@@ -66,6 +67,8 @@ void ShutdownAppStates()
 
 	g_imGuiHost->RemoveDebugHandler("EGFMan2");
 
+	// render targets and materials, before the material system is gone
+	g_impostorBaker.Shutdown();
 	FileDialogShutdown();
 
 	g_studioCache->Shutdown();

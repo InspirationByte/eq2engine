@@ -28,6 +28,11 @@ DECLARE_CVAR(r_egf_NoTempDecals, "0", "Disables temp decals", CV_CHEAT);
 DECLARE_CVAR(r_egf_LodScale, "1.0", "Studio model LOD scale", CV_ARCHIVE);
 DECLARE_CVAR_CLAMP(r_egf_LodStart, "0", 0, MAX_MODEL_LODS, "Studio LOD start index", CV_ARCHIVE);
 DECLARE_CVAR(r_force_softwareskinning, "0", "Force software skinning", CV_UNREGISTERED);
+DECLARE_CVAR(r_egf_impostors, "1", "Draw octahedral impostors of the models as the last LOD", CV_ARCHIVE);
+
+static constexpr int s_maxImpostorSlices = 32;
+static constexpr int s_impostorSliceVerts = 4;
+static constexpr int s_impostorSliceIndices = 6;
 
 
 // Software vertex transformation, only for compatibility
@@ -187,6 +192,7 @@ void CEqStudioGeom::DestroyModel()
 
 	m_motionData.clear();
 	m_materials.clear(true);
+	m_impostor = {};
 	m_skinNameIds.clear(true);
 	m_materialCount = 0;
 	m_boundingBox.Reset();
@@ -390,7 +396,42 @@ bool CEqStudioGeom::LoadFromFile()
 
 	m_studio = pHdr;
 
+	// before the jobs: the geometry job needs the slice count, the material is loaded with the model ones
+	LoadImpostorDesc();
+
 	return true;
+}
+
+void CEqStudioGeom::LoadImpostorDesc()
+{
+	KVSection kvs;
+	if (!KV_LoadFromFile(fnmPathApplyExt(m_name, s_egfImpostorExt), SP_MOD, kvs))
+		return;
+
+	if (m_studio->numLodParams >= MAX_MODEL_LODS)
+	{
+		MsgWarning("Model '%s' has %d LODs, no room for impostor\n", m_name.ToCString(), m_studio->numLodParams);
+		return;
+	}
+
+	EqStringRef materialName;
+	if (const KVSection* materialSec = kvs.FindSection("material"))
+		materialSec->GetValues(materialName);
+
+	if (!materialName.Length())
+	{
+		MsgError("Impostor of '%s' has no material\n", m_name.ToCString());
+		return;
+	}
+
+	int slices = 1;
+	if (const KVSection* distanceSec = kvs.FindSection("distance"))
+		distanceSec->GetValues(m_impostor.distance);
+	if (const KVSection* slicesSec = kvs.FindSection("slices"))
+		slicesSec->GetValues(slices);
+
+	m_impostor.slices = clamp(slices, 1, s_maxImpostorSlices);
+	m_impostor.material = g_matSystem->GetMaterial(materialName.ToCString(), s_studioInstanceFormatId);
 }
 
 bool CEqStudioGeom::LoadGenerateVertexBuffer()
@@ -417,6 +458,14 @@ bool CEqStudioGeom::LoadGenerateVertexBuffer()
 		}
 	}
 
+	// impostor quads are made from the index values, so vertex fetch of the model streams must stay in range
+	const int numImpostorIndices = m_impostor.material ? m_impostor.slices * s_impostorSliceIndices : 0;
+	if (numImpostorIndices && numVertices < m_impostor.slices * s_impostorSliceVerts)
+	{
+		MsgWarning("Model '%s' has %d vertices, impostor with %d slices needs %d\n", m_name.ToCString(), numVertices, m_impostor.slices, m_impostor.slices * s_impostorSliceVerts);
+		m_impostor = {};
+	}
+
 	const int indexSize = numVertices > int(USHRT_MAX) ? sizeof(int) : sizeof(short);
 
 	// FIXME: separate per each mesh since each mesh has different features?
@@ -437,7 +486,7 @@ bool CEqStudioGeom::LoadGenerateVertexBuffer()
 	if (allVertexFeatureFlags & STUDIO_VERTFLAG_COLOR)
 		allColorList = PPNew EGFHwVertex::Color[numVertices];
 
-	ubyte* allIndices = PPNew ubyte[indexSize * numIndices + 4];
+	ubyte* allIndices = PPNew ubyte[indexSize * (numIndices + numImpostorIndices) + 4];
 
 	numVertices = 0;
 	numIndices = 0;
@@ -479,6 +528,26 @@ bool CEqStudioGeom::LoadGenerateVertexBuffer()
 		}
 
 		m_hwGeomRefs[i].meshRefs = meshRefs;
+	}
+
+	if (m_impostor.material)
+	{
+		// two triangles per slice, corners (0,0) (1,0) (0,1) (1,1) of the slice in the vertex id
+		static const int s_sliceIndices[s_impostorSliceIndices] = { 0, 1, 2, 2, 1, 3 };
+
+		m_impostor.firstIndex = numIndices;
+		m_impostor.indexCount = m_impostor.slices * s_impostorSliceIndices;
+		for (int i = 0; i < m_impostor.slices; ++i)
+		{
+			for (int j = 0; j < s_impostorSliceIndices; ++j)
+			{
+				const int index = i * s_impostorSliceVerts + s_sliceIndices[j];
+				if (indexSize == sizeof(int))
+					reinterpret_cast<uint32*>(allIndices)[numIndices++] = index;
+				else
+					reinterpret_cast<uint16*>(allIndices)[numIndices++] = static_cast<uint16>(index);
+			}
+		}
 	}
 
 	// create hardware buffers
@@ -668,6 +737,9 @@ void CEqStudioGeom::QueueMaterialsLoading() const
 {
 	for(const IMaterialPtr& material : m_materials)
 		g_matSystem->QueueLoading(material);
+
+	if (m_impostor.material)
+		g_matSystem->QueueLoading(m_impostor.material);
 }
 
 const IMaterialPtr& CEqStudioGeom::GetMaterial(int materialIdx, int skinIdx) const
@@ -824,6 +896,10 @@ int CEqStudioGeom::SelectLod(float distance) const
 
 	const int numLods = m_studio->numLodParams;
 
+	const int impostorLod = GetImpostorLod();
+	if (impostorLod != -1 && distance > m_impostor.distance * r_egf_LodScale.GetFloat())
+		return impostorLod;
+
 	if (numLods < 2)
 		return 0;
 
@@ -862,6 +938,13 @@ int CEqStudioGeom::FindManualLod(float value) const
 	return -1;
 }
 
+int CEqStudioGeom::GetImpostorLod() const
+{
+	if (!m_impostor.indexCount || !r_egf_impostors.GetBool())
+		return -1;
+	return m_studio->numLodParams;
+}
+
 IGPUBufferPtr CEqStudioGeom::GetVertexBuffer(EGFHwVertex::VertexStreamId vertStream) const
 {
 	return m_vertexBuffers[vertStream];
@@ -872,13 +955,15 @@ void CEqStudioGeom::Draw(const DrawProps& drawProperties, const MeshInstanceData
 	if (!drawProperties.bodyGroupFlags)
 		return;
 
+	const bool isImpostor = drawProperties.lod == GetImpostorLod();
+
 	RenderDrawCmd drawCmd;
 	drawCmd.SetInstanceFormat(drawProperties.vertexFormat ? drawProperties.vertexFormat : g_studioCache->GetGeomVertexFormat())
 		.SetInstanceData(instData)
 		.SetIndexBuffer(m_indexBuffer, static_cast<EIndexFormat>(m_indexFmt));
 
 	const bool isSkinned = [&]() -> bool{
-		if (!m_vertexBuffers[EGFHwVertex::VERT_BONEWEIGHT])
+		if (isImpostor || !m_vertexBuffers[EGFHwVertex::VERT_BONEWEIGHT])
 			return false;
 
 		if (!drawProperties.boneTransforms)
@@ -917,7 +1002,8 @@ void CEqStudioGeom::Draw(const DrawProps& drawProperties, const MeshInstanceData
 				continue;
 			}
 
-			if (streamLayout.userId & EGFHwVertex::EGF_FLAG)
+			// impostor is made from the vertex ids, the shader has no vertex attributes
+			if (!isImpostor && (streamLayout.userId & EGFHwVertex::EGF_FLAG))
 			{
 				const EGFHwVertex::VertexStreamId vertStreamId = static_cast<EGFHwVertex::VertexStreamId>(streamLayout.userId & EGFHwVertex::EGF_MASK);
 				if (!m_vertexBuffers[vertStreamId])
@@ -932,12 +1018,34 @@ void CEqStudioGeom::Draw(const DrawProps& drawProperties, const MeshInstanceData
 			}
 		}
 
-		meshInstFormat.usedLayoutBits &= ~7;
-		meshInstFormat.usedLayoutBits |= setVertStreams;
+		if (isImpostor)
+		{
+			meshInstFormat.usedLayoutBits = setVertStreams;	// only the instance stream
+		}
+		else
+		{
+			meshInstFormat.usedLayoutBits &= ~7;
+			meshInstFormat.usedLayoutBits |= setVertStreams;
+		}
 	}
 
 	if (drawProperties.setupDrawCmd)
 		drawProperties.setupDrawCmd(drawCmd);
+
+	if (isImpostor)
+	{
+		IMaterial* material = m_impostor.material;
+		const int materialFlagsMask = material->GetFlags() & drawProperties.materialFlags;
+		if (drawProperties.excludeMaterialFlags ? materialFlagsMask > 0 : (material->GetFlags() && !materialFlagsMask))
+			return;
+
+		if (!drawProperties.skipMaterials)
+			drawCmd.SetMaterial(material);
+
+		drawCmd.SetDrawIndexed(PRIM_TRIANGLES, m_impostor.indexCount, m_impostor.firstIndex);
+		g_matSystem->SetupDrawCommand(drawCmd, passContext);
+		return;
+	}
 
 	const studioHdr_t& studio = *m_studio;
 	for (int i = 0; i < studio.numBodyGroups; ++i)

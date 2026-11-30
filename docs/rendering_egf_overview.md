@@ -105,6 +105,35 @@ combine the EGF layouts they need with their own streams (for example an instanc
 - `FindManualLod(value)` — finds a manual LOD by its stored value.
 - A body group without a mesh for the requested LOD falls back to the nearest lower LOD.
 
+### Impostor LOD
+
+A model can have an octahedral impostor, baked by egfMan2 ([tools_overview.md](tools_overview.md#egfman2--model-viewer-toolsegfman2)).
+It is a virtual LOD after the last EGF LOD: `GetImpostorLod()` returns `numLodParams`, or `-1`
+when the model has no impostor, the EGF already has `MAX_MODEL_LODS` LODs or `r_egf_impostors` is
+`0`. `SelectLod` returns it when the distance is above `impostor.distance × r_egf_LodScale`.
+
+`<model>.imp` (KV, next to the model, `s_egfImpostorExt`) is read before the loading jobs:
+
+| Key | Use |
+|---|---|
+| `material` | Impostor material (`Impostor` shader), loaded with the model materials |
+| `distance` | LOD switch distance |
+| `slices` | Horizontal slices of the quad (1..32), fewer transparent pixels |
+| `atlas`, `frames`, `hemi`, `texelsPerMeter` | Bake settings, only read by the baker |
+| `size` | Baked atlas size, informative |
+
+The impostor has no vertices. `LoadGenerateVertexBuffer` appends `6 × slices` indices
+`4s + {0, 1, 2, 2, 1, 3}` to the model index buffer (`GetImpostor()`: `firstIndex`,
+`indexCount`, `slices`, `material`); the shader builds the camera-facing quads from
+`SV_VertexID` (4 per slice) and has no vertex attributes. `Draw` with the impostor LOD binds no
+EGF streams (only the instance stream, if any) and draws this range with the impostor material
+and no skinning. GRIM binds the model streams to all batches of the archetype, so the model must
+have at least `4 × slices` vertices, otherwise the impostor is disabled with a warning.
+
+Shader side: `E2Base/shadersSRC/common/impostor.h` (frame selection, 3-frame blend, depth parallax,
+slice extents). The impostor has no vertices, so a project's shadow pass needs its own override
+shader for the impostor materials (DriverSyndicate: `ImpostorShadowBuild`).
+
 ## Drawing
 
 ```cpp
@@ -134,6 +163,7 @@ through `g_matSystem->SetupDrawCommand`:
   as uniform buffer `'BSKN'` and the format id becomes `<format>Skinned` (e.g. `EGFVertexSkinned`),
   so shaders compile a skinned variant. `ConvertBoneMatricesToQuaternions` converts animated
   bone matrices to bind-pose-relative quaternion + origin pairs (`RenderBoneTransform`).
+- Impostor LOD: one draw of the impostor index range, see [Impostor LOD](#impostor-lod).
 - Material filter: `materialFlags` with `excludeMaterialFlags` draws only (or skips) meshes whose
   material has these flags (e.g. separate passes for transparent materials); `skipMaterials`
   leaves the material to the caller.

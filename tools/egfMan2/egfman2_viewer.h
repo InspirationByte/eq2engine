@@ -57,10 +57,16 @@ private:
 		int			sequenceId{ -1 };
 	};
 
+	struct BrowserFile
+	{
+		EqString	name;
+		bool		impostor{ false };	// <model>.imp exists
+	};
+
 	struct BrowserDir
 	{
-		Array<EqString>	dirs{ PP_SL };
-		Array<EqString>	files{ PP_SL };
+		Array<EqString>		dirs{ PP_SL };
+		Array<BrowserFile>	files{ PP_SL };
 	};
 
 	void		LoadModel(const char* modelPath);
@@ -82,13 +88,20 @@ private:
 	void		ShowFPS(float frameTime);
 
 	void		DrawMenuBar();
-	void		DrawSceneViewport(const ImVec2& pos, const ImVec2& size);
+	void		DrawSceneViewport(const ImVec2& pos, const ImVec2& size, float browserWidth, float inspectorWidth);
 	void		DrawInspector(const ImVec2& pos, const ImVec2& size);
-	void		DrawModelBrowser(float panelTop, float panelHeight);
+	void		DrawModelBrowser(float panelTop, float panelHeight, float panelWidth);
 	void		DrawBrowserDir(const EqString& dirPath);
 	void		DrawBrowserFiltered(const EqString& dirPath);
-	void		DrawBrowserFile(const EqString& dirPath, const EqString& name, const EqString& label);
+	void		DrawBrowserFile(const EqString& dirPath, const BrowserFile& file, const EqString& label);
+	void		DrawBrowserContextMenu();
+	void		DrawBrowserListCheckbox(const EqString& path);
 	const BrowserDir&	GetBrowserDir(const EqString& dirPath);
+
+	// click on a model or directory: Ctrl adds or removes it, otherwise it is the only selected one
+	bool		IsBrowserSelected(const EqString& path) const;
+	void		SelectBrowserItem(const EqString& path);
+	void		OpenBrowserContextMenu(const EqString& path);
 	void		DrawModelTab();
 	void		DrawMeshGroups();
 	void		DrawMaterials();
@@ -100,6 +113,9 @@ private:
 
 	// selection highlights and the vertex display, over the drawn model
 	void		RenderOverlays(IGPURenderPassRecorder* rendPassRecorder);
+
+	// slice quads of the drawn impostor LOD (View menu)
+	void		RenderImpostorSlices(IGPURenderPassRecorder* rendPassRecorder);
 
 	void		OnSequenceSelected();
 	void		OnPoseControllerSelected();
@@ -128,17 +144,13 @@ private:
 	CEditGizmo	m_transformGizmo;
 	Matrix4x4	m_gizmoDragStart{ identity4 };
 
-	// View menu
-	bool		m_drawPhysModel{ false };
-	bool		m_drawBones{ false };
-	bool		m_drawAttachments{ false };
-	bool		m_drawFloor{ false };
-	bool		m_drawGrid{ true };
-	bool		m_wireframe{ false };
-	bool		m_showBrowser{ true };
+	// View menu toggles are archived egfman_* ConVars (cfg/egfman2.cfg)
+	IMaterialPtr	m_impostorWireMaterial;	// the impostor material with Wireframe
 
 	// model browser, directories are scanned when opened
 	Map<uint, BrowserDir>	m_browserDirs{ PP_SL };
+	Array<EqString>	m_browserSelection{ PP_SL };	// models and directories for the impostor baker
+	bool		m_browserContextPending{ false };
 	char		m_browserFilter[64]{};
 
 	int			m_vertexDisplay{ VERTEX_DISPLAY_NONE };
