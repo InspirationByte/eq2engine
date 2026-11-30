@@ -7,6 +7,10 @@
 
 #include <nvrhi/nvrhi.h>
 #include <nvrhi/validation.h>
+#ifdef NVRHI_TRACY_PROFILER
+#include <vulkan/vulkan.h>
+#include <tracy/TracyVulkan.hpp>
+#endif
 
 #include "core/core_common.h"
 #include "core/IConsoleCommands.h"
@@ -21,6 +25,7 @@
 #include "NVRHIBackend.h"
 #include "NVRHILibraryVK.h"
 #include "NVRHISwapChainVK.h"
+#include "NVRHITracy.h"
 #include "NVRHIRenderAPI.h"
 
 DECLARE_CVAR(vulkan_validation, "0", nullptr, CV_UNREGISTERED);
@@ -28,6 +33,7 @@ DECLARE_CVAR(vulkan_break_on_error, "0", nullptr, CV_UNREGISTERED);
 DECLARE_CVAR_G(vulkan_fastSync, "0", nullptr, CV_UNREGISTERED);
 DECLARE_CVAR_F(nvrhi_validation);
 DECLARE_CVAR_F(nvrhi_breakOnError);
+DECLARE_CVAR_F(nvrhi_profiling);
 
 // Triple buffering for NVRHI with command queue event query sync method
 static constexpr uint32 SWAP_CHAIN_BUFFERS = 3;
@@ -164,6 +170,10 @@ bool CNVRHIRenderLibVK::InitAPI(const ShaderAPIParams& params)
 		m_optionalExtensions.instance.append(VK_EXT_DEBUG_REPORT_EXTENSION_NAME);
 		m_optionalExtensions.instance.append(VK_EXT_DEBUG_MARKER_EXTENSION_NAME);
         m_optionalExtensions.instance.append(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+#ifdef NVRHI_TRACY_PROFILER
+		// the GPU profiler GPU context needs calibrated timestamps for CPU-GPU alignment
+		m_optionalExtensions.instance.append(VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME);
+#endif
 
 		m_optionalExtensions.device.append(VK_EXT_DEBUG_MARKER_EXTENSION_NAME);
 		m_optionalExtensions.device.append(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
@@ -228,6 +238,17 @@ bool CNVRHIRenderLibVK::InitAPI(const ShaderAPIParams& params)
 		setenv("VK_LAYER_MESSAGE_ID_FILTER", vkIdsStr.ToCString(), 1);
 #endif
 #undef FMT_ENV_DELIM
+	}
+#endif
+
+#ifdef NVRHI_WITH_VALIDATION
+	// synchronization validation reports buffer/image hazards that the default
+	// validation layer does not catch (write-after-read across submissions etc)
+	if (vulkan_validation.GetBool() && arrayFindIndex(m_optionalExtensions.instance, VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME) != -1)
+	{
+		m_enabledExtensions.instance.append(VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME);
+		m_validationFeatures.setEnabledValidationFeatures({ 1u, &m_syncValidationEnable });
+		m_useSyncValidation = true;
 	}
 #endif
 
@@ -310,6 +331,11 @@ bool CNVRHIRenderLibVK::InitAPI(const ShaderAPIParams& params)
 			.setEnabledExtensionCount(vkInstExtNames.numElem())
 			.setPpEnabledExtensionNames(vkInstExtNames.ptr())
 			.setPApplicationInfo(&applicationInfo);
+
+#ifdef NVRHI_WITH_VALIDATION
+		if (m_useSyncValidation)
+			info.setPNext(&m_validationFeatures);
+#endif
 
 		const vk::Result res = vk::createInstance(&info, nullptr, &m_vkInstance);
 		if (res != vk::Result::eSuccess)
@@ -446,12 +472,93 @@ bool CNVRHIRenderLibVK::InitAPI(const ShaderAPIParams& params)
 	{
 		CNVRHIRenderAPI::Instance.m_rhiDevice = m_nvrhiDevice;
 	}
+
+#ifdef NVRHI_TRACY_PROFILER
+	// create the profiler GPU context when the device supports host-side query reset, which
+	// is needed to reset the timestamp queries from the CPU between the frames
+	if (nvrhi_profiling.GetBool() &&
+		arrayFindIndex(m_enabledExtensions.device, EqString(VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME)) != -1)
+	{
+		// calibrated timestamps provide the CPU-GPU time alignment: query the calibrateable
+		// time domains supported by the device (some drivers only expose the calibrated
+		// timestamps extension at the device level)
+		uint32 numTimeDomains = 0;
+		// the calibrateable domains query is a physical-device-level entry point that some
+		// loaders resolve even when the extension is not advertised at the instance level,
+		// so it is resolved directly instead of going through the enabled instance extensions
+		const PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsEXT vkGetCalibrateableTimeDomains =
+			(PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsEXT)VULKAN_HPP_DEFAULT_DISPATCHER.vkGetInstanceProcAddr(m_vkInstance, "vkGetPhysicalDeviceCalibrateableTimeDomainsEXT");
+		bool domainsQueried = vkGetCalibrateableTimeDomains != nullptr &&
+			vkGetCalibrateableTimeDomains(m_vkPhysicalDevice, &numTimeDomains, nullptr) == VK_SUCCESS && numTimeDomains > 0;
+
+		VkTimeDomainEXT timeDomains[8];
+		if (domainsQueried)
+		{
+			domainsQueried = vkGetCalibrateableTimeDomains(m_vkPhysicalDevice, &numTimeDomains, timeDomains) == VK_SUCCESS;
+		}
+
+		bool hasDeviceDomain = false;
+		bool hasHostDomain = false;
+		if (domainsQueried)
+		{
+			for (uint32 i = 0; i < numTimeDomains && i < elementsOf(timeDomains); i++)
+			{
+				const VkTimeDomainEXT domain = timeDomains[i];
+				if (domain == VK_TIME_DOMAIN_DEVICE_EXT)
+					hasDeviceDomain = true;
+#if defined(_WIN32)
+				if (domain == VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_EXT)
+					hasHostDomain = true;
+#else
+				if (domain == VK_TIME_DOMAIN_CLOCK_MONOTONIC_RAW_EXT || domain == VK_TIME_DOMAIN_CLOCK_MONOTONIC_EXT)
+					hasHostDomain = true;
+#endif
+			}
+		}
+
+		Msg( "* NVRHI Tracy GPU profiler: domainsQueried=%d num=%u hasDevice=%d hasHost=%d\n",
+			(int)domainsQueried, numTimeDomains, (int)hasDeviceDomain, (int)hasHostDomain );
+
+		if (hasDeviceDomain && hasHostDomain)
+		{
+			// the context loads its Vulkan symbols at runtime (TRACY_VK_USE_SYMBOL_TABLE)
+			g_nvrhiTracyGpuCtx = tracy::CreateVkContext(m_vkInstance, m_vkPhysicalDevice, m_vkDevice,
+				VULKAN_HPP_DEFAULT_DISPATCHER.vkGetInstanceProcAddr,
+				VULKAN_HPP_DEFAULT_DISPATCHER.vkGetDeviceProcAddr);
+		}
+		else
+		{
+			// no calibrated timestamps: fall back to the device time domain, the CPU-GPU
+			// alignment is approximate. Tracy initializes through a transient command buffer
+			// submitted on the graphics queue.
+			VkCommandPoolCreateInfo poolInfo = { VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, nullptr, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, m_vkGraphicsQueueFamily };
+			VkCommandPool cmdPool = VK_NULL_HANDLE;
+			VULKAN_HPP_DEFAULT_DISPATCHER.vkCreateCommandPool(m_vkDevice, &poolInfo, nullptr, &cmdPool);
+
+			VkCommandBufferAllocateInfo allocInfo = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, nullptr, cmdPool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1 };
+			VkCommandBuffer cmdBuf = VK_NULL_HANDLE;
+			if (cmdPool != VK_NULL_HANDLE && VULKAN_HPP_DEFAULT_DISPATCHER.vkAllocateCommandBuffers(m_vkDevice, &allocInfo, &cmdBuf) == VK_SUCCESS)
+				g_nvrhiTracyGpuCtx = TracyVkContext(m_vkInstance, m_vkPhysicalDevice, m_vkDevice, m_vkGraphicsQueue, cmdBuf,
+					VULKAN_HPP_DEFAULT_DISPATCHER.vkGetInstanceProcAddr, VULKAN_HPP_DEFAULT_DISPATCHER.vkGetDeviceProcAddr);
+
+			if (cmdPool != VK_NULL_HANDLE)
+				VULKAN_HPP_DEFAULT_DISPATCHER.vkDestroyCommandPool(m_vkDevice, cmdPool, nullptr);
+		}
+	}
+#endif
+
 	constexpr int jobQueueSize = 1024;
 
 	g_renderWorker.Init(this, nullptr, jobQueueSize);
 
 	m_nvrhiFrameWaitQuery = m_nvrhiDevice->createEventQuery();
 	m_nvrhiDevice->setEventQuery(m_nvrhiFrameWaitQuery, nvrhi::CommandQueue::Graphics);
+
+	// the presentation waits these semaphores, which are signaled by an empty
+	// submission at the end of every frame (see EndFrame); one per frame in flight
+	for (VkSemaphore& semaphore : m_framePresentSemaphores)
+		semaphore = m_vkDevice.createSemaphore(vk::SemaphoreCreateInfo());
+	m_nvrhiFramePresentCmdList = m_nvrhiDevice->createCommandList();
 
 	return true;
 }
@@ -584,6 +691,13 @@ bool CNVRHIRenderLibVK::FindQueueFamilies(vk::PhysicalDevice vkPhysicalDevice, v
 	const bool enableComputeQueue = false;
 	const bool enableCopyQueue = false;
 
+	// this may be called multiple times (device probing and the final call for the
+	// picked device), so the families must be rediscovered from scratch
+	m_vkGraphicsQueueFamily = -1;
+	m_vkComputeQueueFamily = -1;
+	m_vkTransferQueueFamily = -1;
+	m_vkPresentQueueFamily = -1;
+
 	auto queueFamiliyProps = vkPhysicalDevice.getQueueFamilyProperties();
 
 	for (int i = 0; i < int(queueFamiliyProps.size()); i++)
@@ -645,6 +759,15 @@ bool CNVRHIRenderLibVK::CreateDevice()
 		const EqStringRef name = ext.extensionName.data();
 		if(arrayFindIndex(m_optionalExtensions.device, name) == -1 )
 			m_optionalExtensions.device.insert( name );
+
+#ifdef NVRHI_TRACY_PROFILER
+		// the GPU profiler GPU context requires host-side query reset and timestamp calibration
+		if ((name == VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME || name == VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME) &&
+			arrayFindIndex(m_enabledExtensions.device, name) == -1)
+		{
+			m_enabledExtensions.device.append(name);
+		}
+#endif
 	}
 
 	bool accelStructSupported = false;
@@ -864,15 +987,36 @@ void CNVRHIRenderLibVK::ExitAPI()
 	if (m_nvrhiDevice)
 	{
 		m_nvrhiDevice->waitForIdle();
+
+		CNVRHIRenderAPI::Instance.ReleaseCachedFramebuffers();
 		m_nvrhiDevice->runGarbageCollection();
 	}
 
 	if (m_vkDevice)
 		m_vkDevice.waitIdle();
 
+#ifdef NVRHI_TRACY_PROFILER
+	if (g_nvrhiTracyGpuCtx)
+	{
+		tracy::DestroyVkContext(g_nvrhiTracyGpuCtx);
+		g_nvrhiTracyGpuCtx = nullptr;
+	}
+#endif
+
 	CNVRHIRenderAPI::Instance.m_rhiDevice = nullptr;
 	m_nvrhiDevice = nullptr;
 	m_nvrhiFrameWaitQuery = nullptr;
+	m_nvrhiFramePresentCmdList = nullptr;
+	m_framePresentSemaphore = nullptr;
+
+	for (VkSemaphore& semaphore : m_framePresentSemaphores)
+	{
+		if (semaphore)
+		{
+			m_vkDevice.destroySemaphore(semaphore);
+			semaphore = nullptr;
+		}
+	}
 
 	if (m_vkDebugReportCallback)
 		m_vkInstance.destroyDebugReportCallbackEXT(m_vkDebugReportCallback);
@@ -923,6 +1067,21 @@ void CNVRHIRenderLibVK::EndFrame()
 	stats.textureUpdateCount = 0;
 
 	g_renderWorker.Execute(__func__, [this]() {
+		// signal the frame-present semaphore from an empty submission: queue submissions
+		// execute in order, so it completes only after every pass of this frame, and the
+		// present (which waits it) cannot show a partially rendered image
+		if (m_nvrhiFramePresentCmdList)
+		{
+			VkSemaphore vkFramePresentSemaphore = m_framePresentSemaphores[m_framePresentSemaphoreIdx];
+			m_framePresentSemaphoreIdx = (m_framePresentSemaphoreIdx + 1) % uint32_t(std::size(m_framePresentSemaphores));
+			m_framePresentSemaphore = vkFramePresentSemaphore;
+			m_nvrhiDevice->queueSignalSemaphore(nvrhi::CommandQueue::Graphics, vkFramePresentSemaphore, 0);
+
+			m_nvrhiFramePresentCmdList->open();
+			m_nvrhiFramePresentCmdList->close();
+			m_nvrhiDevice->executeCommandList(m_nvrhiFramePresentCmdList);
+		}
+
 		m_currentSwapChain->SwapBuffers();
 
 		const int bufferCount = 3;// m_currentSwapChain->m_rhiSwapChainTextures.numElem();

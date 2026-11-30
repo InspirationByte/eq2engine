@@ -118,7 +118,7 @@ project "eqNullRHI"
 	
 -- D3D11/D3D12/Vulkan renderer
 project "eqNVRHI"
-	properties { "sharedlib", "unitybuild" }
+	properties { "sharedlib", "unitybuild", "tracy" }
 	uses {
 		"coreLib", "frameworkLib", "e2Core",
 		"eqRHIBaseLib", "nvrhi", "nvrhi-validation"
@@ -126,6 +126,7 @@ project "eqNVRHI"
 	defines{
 		"EQRHI_NVRHI",
 		"RENDERER_TYPE=1",
+		"TRACY_IMPORTS"
 	}
 	files {
 		"materialsystem1/Renderers/NVRHI/**.cpp",
@@ -146,7 +147,7 @@ project "eqNVRHI"
 			--"VK_USE_PLATFORM_WAYLAND_KHR"
 		}
 
-    filter "system:Windows"
+	filter "system:Windows"
 		defines {
 			"VK_USE_PLATFORM_WIN32_KHR"
 		}
@@ -156,7 +157,16 @@ project "eqNVRHI"
 			"materialsystem1/Renderers/NVRHI/**D3D12.cpp",
 			"materialsystem1/Renderers/NVRHI/**D3D12.h",
 		}
-	
+
+	filter { "configurations:not Retail", "configurations:not Debug" }
+		defines {
+			"NVRHI_TRACY_PROFILER",
+			-- the Vulkan symbols of the Tracy profiler are loaded at runtime through the
+			-- dispatcher, no Vulkan SDK linkage is needed
+			"TRACY_VK_USE_SYMBOL_TABLE"
+		}
+	filter {}
+
 -- WebGPU renderer
 project "eqWGPURHI"
 	properties { "sharedlib", "unitybuild" }

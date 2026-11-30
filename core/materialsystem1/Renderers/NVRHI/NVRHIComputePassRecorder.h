@@ -1,6 +1,7 @@
 #pragma once
 #include "renderers/IShaderAPI.h"
 #include "NVRHIStates.h"
+#include "NVRHITracy.h"
 #include "ResourcePool.h"
 
 class CNVRHIBuffer;
@@ -11,7 +12,7 @@ public:
 	DECLARE_RENDER_RESOURCE(CNVRHIComputePassRecorder);
 
 	CNVRHIComputePassRecorder(nvrhi::ICommandList* cmdList, int cmdListIdx, void* userData, const char* label);
-	~CNVRHIComputePassRecorder() = default;
+	~CNVRHIComputePassRecorder();
 
 	void					DbgPopGroup() const;
 	void					DbgPushGroup(const char* groupLabel) const;
@@ -45,5 +46,8 @@ public:
 	void*						m_userData{ nullptr };
 	int							m_cmdListIdx{ -1 };
 
-	bool						m_computeStateDirty{ true };
+	CNVRHITracyGpuScope*							m_tracyPassScope{ nullptr };
+	mutable FixedArray<CNVRHITracyGpuScope*, 16>	m_tracyGroupScopes;
+
+	mutable bool				m_computeStateDirty{ true };
 };

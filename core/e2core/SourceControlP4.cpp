@@ -245,7 +245,8 @@ static bool P4RunProcess(const char* cmdLine, const char* workDir, EqStringRef i
 	waitpid(pid, &status, 0);
 	exitCode = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 
-	return true;
+	// 127 is the shell's 'command not found' (or a failed chdir), the same as CreateProcess failing
+	return exitCode != 127;
 }
 
 static EqString P4QuoteArg(EqStringRef arg)

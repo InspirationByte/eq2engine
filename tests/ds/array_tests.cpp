@@ -1104,6 +1104,24 @@ TEST(FIXED_ARRAY_TESTS, ResizeShrink)
 	EXPECT_EQ(arr.numElem(), 2);
 }
 
+TEST(FIXED_ARRAY_TESTS, ResizeGrowKeepsElementCount)
+{
+	// like the storages, resize only shrinks the element count and adjusts the storage;
+	// growing the count is setNum's job, resize on an empty array must keep it empty
+	FixedArray<int, 8> arr;
+	FillSequence(arr, 3);
+
+	arr.resize(6);
+	EXPECT_EQ(arr.numElem(), 3);
+	EXPECT_EQ(arr.numAllocated(), 8);
+	for (int i = 0; i < arr.numElem(); ++i)
+		EXPECT_EQ(arr[i], i);
+
+	FixedArray<int, 8> empty;
+	empty.resize(4);
+	EXPECT_EQ(empty.numElem(), 0);
+}
+
 TEST(FIXED_ARRAY_TESTS, ResizeToZero)
 {
 	FixedArray<int, 4> arr;

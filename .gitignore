@@ -36,3 +36,7 @@ src_dependency_android/openal-soft/*
 !src_dependency_android/openal-soft/config.h
 !src_dependency_android/openal-soft/hrtf_default.h
 !src_dependency_android/openal-soft/version.h
+
+## python
+__pycache__/
+*.pyc

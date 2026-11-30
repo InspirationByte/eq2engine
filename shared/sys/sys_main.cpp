@@ -165,7 +165,9 @@ static EqString sysPathGetApplicationName(EqStringRef exePath)
 		if (exePath[i] == '_' || exePath[i] == '.')
 			return exePath.Mid(strStart, i - strStart);
 	}
-	return exePath;
+
+	// POSIX executables have no extension, the name is the whole file name after the last separator
+	return exePath.Right(exePath.Length() - strStart);
 }
 
 #if defined(PLAT_ANDROID)

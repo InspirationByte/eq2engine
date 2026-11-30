@@ -15,6 +15,15 @@
 //
 //////////////////////////////////////////////////////////////////////////////////
 
+// Tracy memory events. Only tracked blocks (allocated with a source line) are reported to the
+// profiler, and every report has a matching free: alloc in PPInitAllocInternal, free in
+// PPBeforeFreeAllocInternal, realloc as free of the old user pointer before it is released plus
+// alloc of the new one after. Blocks are grouped by their source line in the Memory view
+// (see PPTracyReportAlloc). Untracked blocks (plain CRT allocations) are not reported: a
+// headerless block seen by PPFree can come both from untracked PPDAlloc and from plain
+// operator new, so matching frees cannot be told apart and partial reporting breaks the
+// memory map in the profiler (duplicate allocation events).
+#include <tracy/Tracy.hpp>
 #include "core/core_common.h"
 #include "core/ppmem.h"
 
@@ -69,6 +78,7 @@ struct PPSrcCounter
 	uint64 allocatedMem{ 0 };
 	uint64 counter{ 0 };
 	uint64 lastTimeStamp{ 0 };
+	const char* tracyName{ nullptr };	// "file:line" pool name for Tracy, built on demand
 };
 using PPSourceCounterMap = Map<uint64, PPSrcCounter>;
 using PPSourceMap = Map<const char*, const char*>;
@@ -213,6 +223,8 @@ void PPMemShutdown()
 	{
 		for (auto it = st->sourceFileNameMap.begin(); it; ++it)
 			free((void*)*it);
+		for (auto it = st->sourceCounterMap.begin(); it; ++it)
+			free((void*)(*it).tracyName);
 		delete st;
 	}
 	PPGetStateList().clear();
@@ -384,6 +396,58 @@ static void PPMemCheckBlock(const PPAllocInfo* allocInfo)
 // smallest page size of supported platforms, larger pages are aligned to it too
 constexpr const uintptr_t PPMEM_PAGE_SIZE = 4096;
 
+// Pool names of the memory reported to Tracy: "file:line" of the allocation source line. The
+// profiler reads the name string contents through the pointer some time after the event is
+// queued (string transfer query), so the strings must stay valid until then: the names are
+// kept in the source line counters (keyed the same way) and freed in PPMemShutdown.
+//
+// true when the profiler is running and accepts memory events
+static bool PPMemTracyConnected()
+{
+#if defined(TRACY_ENABLE) && defined(TRACY_ON_DEMAND)
+	return tracy::ProfilerAvailable() && tracy::GetProfiler().IsConnected();
+#elif defined(TRACY_ENABLE)
+	return tracy::ProfilerAvailable();
+#else
+	return false;
+#endif
+}
+
+// returns the pool name for the source line, building it on first use; the counters entry for
+// the source line already exists at this point, created by OnAlloc/OnFree
+static const char* PPMemTracyName(PPMemState& st, const PPSourceLine& sl)
+{
+	PPSrcCounter& cnt = st.sourceCounterMap[sl.data];
+
+	if (!cnt.tracyName)
+	{
+		char name[256];
+		snprintf(name, sizeof(name), "%s:%d", sl.GetFileName(), sl.GetLine());
+		cnt.tracyName = strdup(name);
+	}
+
+	return cnt.tracyName;
+}
+
+// reports an allocation/free of a tracked block, grouping blocks by their source line in the
+// Memory view; the state is the one the source line counters live in (the allocating thread's
+// state), so the name lookup never inserts
+static void PPTracyReportAlloc(void* ptr, size_t size, PPMemState& st, const PPSourceLine& sl)
+{
+	if (!PPMemTracyConnected())
+		return;
+
+	TracyAllocN(ptr, size, PPMemTracyName(st, sl));
+}
+
+static void PPTracyReportFree(void* ptr, PPMemState& st, const PPSourceLine& sl)
+{
+	if (!PPMemTracyConnected())
+		return;
+
+	TracyFreeN(ptr, PPMemTracyName(st, sl));
+}
+
 static bool PPMemIsPageReadable(const void* addr)
 {
 #ifdef _WIN32
@@ -428,6 +492,12 @@ static void PPBeforeFreeAllocInternal(PPAllocInfo* allocInfo)
 	if (!PPGetStateList().isEmpty())
 	{
 		PPMemState& st = *allocInfo->state;
+
+		// report the user pointer before the block is actually released: realloc frees the
+		// block inside, so reporting after the call would race with allocations of other
+		// threads reusing the address
+		PPTracyReportFree(allocInfo + 1, st, allocInfo->sl);
+
 		st.OnFree(allocInfo->size, allocInfo->sl);
 	}
 
@@ -484,7 +554,7 @@ static void* PPInitAllocInternal(void* alloc, size_t size, size_t alignment, con
 	if( ppmem_breakOnAlloc.GetInt() != -1 && allocInfo->id == (uint)ppmem_breakOnAlloc.GetInt())
 		ASSERT_FAIL("PPDAlloc: Break on allocation id=%d", allocInfo->id);
 
-	//TracyAlloc(userPtr, size);
+	PPTracyReportAlloc(userPtr, size, st, sl);
 
 	return userPtr;
 }
@@ -496,7 +566,6 @@ void* PPDAlloc(size_t size, const PPSourceLine& sl)
 #ifdef PPMEM_DISABLED
 	void* mem = PPInternalMalloc(size);
 	ASSERT_MSG(mem, "No mem left");
-	//TracyAlloc(mem, size);
 	return mem;
 #else
 
@@ -505,7 +574,6 @@ void* PPDAlloc(size_t size, const PPSourceLine& sl)
 		void* mem = PPInternalMalloc(size);
 		ASSERT_MSG(mem, "alloc: no mem left");
 		
-		//TracyAlloc(mem, size);
 		return mem;
 	}
 
@@ -519,7 +587,6 @@ void* PPDAlignedAlloc(size_t size, size_t alignment, const PPSourceLine& sl)
 #ifdef PPMEM_DISABLED
 	void* mem = PPInternalMalloc(size);
 	ASSERT_MSG(mem, "No mem left");
-	//TracyAlloc(mem, size);
 	return mem;
 #else
 
@@ -528,8 +595,7 @@ void* PPDAlignedAlloc(size_t size, size_t alignment, const PPSourceLine& sl)
 		void* mem = PPInternalAlignedMalloc(size, alignment);
 		ASSERT_MSG(mem, "alloc: no mem left");
 		
-		//TracyAlloc(mem, size);	
-		return mem;
+		return mem;	
 	}
 
 	const size_t alignedAllocInfoSize = max(sizeof(PPAllocInfo), alignment);
@@ -543,12 +609,8 @@ void* PPDAlignedAlloc(size_t size, size_t alignment, const PPSourceLine& sl)
 void* PPDReAlloc( void* ptr, size_t size, const PPSourceLine& sl )
 {
 #ifdef PPMEM_DISABLED
-	//if(ptr) TracyFree(ptr);
-
 	void* mem = realloc(ptr, size);
 	ASSERT_MSG(mem, "alloc: no mem left");
-
-	//TracyAlloc(mem, size);
 
 	return mem;
 #else
@@ -576,10 +638,9 @@ void* PPDReAlloc( void* ptr, size_t size, const PPSourceLine& sl )
 	// keep allocation attributed to its original place if caller has no source line
 	const PPSourceLine newSl = sl.data ? sl : oldAllocInfo->sl;
 
-	//TracyFree(ptr);
-
 	// treat it as like deallocation
 	// as realloc might change the pointer
+	// (the Tracy free event for the old user pointer is reported inside)
 	PPBeforeFreeAllocInternal(oldAllocInfo);
 
 	PPAllocInfo* allocInfo = (PPAllocInfo*)PPInternalReAlloc((void*)oldAllocInfo, sizeof(PPAllocInfo) + size + sizeof(uint) * PPMEM_TAIL_MARKS);
@@ -610,7 +671,7 @@ void* PPDReAlloc( void* ptr, size_t size, const PPSourceLine& sl )
 
 	st.OnAlloc(allocInfo->size, allocInfo->sl);
 
-	//TracyAlloc(newUserPtr, size);
+	PPTracyReportAlloc(newUserPtr, size, st, newSl);
 
 	return newUserPtr;
 #endif // PPMEM_DISABLED
@@ -619,14 +680,11 @@ void* PPDReAlloc( void* ptr, size_t size, const PPSourceLine& sl )
 void PPFree(void* ptr)
 {
 #ifdef PPMEM_DISABLED
-	//TracyFree(ptr);
 	PPInternalFree(ptr);
 #else
 
 	if(ptr == nullptr)
 		return;
-
-	//TracyFree(ptr);
 
 	PPAllocInfo* allocInfo = PPMemGetAllocInfo(ptr);
 	if(!allocInfo)
@@ -645,14 +703,11 @@ void PPFree(void* ptr)
 void PPAlignedFree(void* ptr)
 {
 #ifdef PPMEM_DISABLED
-	//TracyFree(ptr);
 	PPInternalAlignedFree(ptr);
 #else
 
 	if(ptr == nullptr)
 		return;
-
-	//TracyFree(ptr);
 
 	PPAllocInfo* allocInfo = PPMemGetAllocInfo(ptr);
 	if(!allocInfo)

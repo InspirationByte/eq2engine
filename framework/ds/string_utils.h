@@ -86,6 +86,26 @@ uint 		StringId(EqStringRef str, bool caseIns = false);
 #define StringIdConst(x)	force_consteval<CRC32_StringConst(x)>
 
 //------------------------------------------------------
+// Byte hash
+//------------------------------------------------------
+
+// FNV-1a prime offset and multiplier
+constexpr uint64 HashFNV1aOffset		= 0xcbf29ce484222325ull;
+constexpr uint64 HashFNV1aMultiplier	= 0x100000001b3ull;
+
+// FNV-1a over bytes, for hashing binary data like resource descriptors
+constexpr uint64 HashBytes(uint64 hash, const void* data, int64 size)
+{
+	const ubyte* bytes = static_cast<const ubyte*>(data);
+	for (int64 i = 0; i < size; ++i)
+	{
+		hash ^= bytes[i];
+		hash *= HashFNV1aMultiplier;
+	}
+	return hash;
+}
+
+//------------------------------------------------------
 // String split helper
 //------------------------------------------------------
 

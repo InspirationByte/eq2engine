@@ -22,6 +22,12 @@ The file system searches files through layered locations. Search flags (`ESearch
 `searchFlags = -1` (default) means `SP_MOD | SP_DATA | SP_ROOT`, searched in this order; absolute
 paths are always opened directly.
 
+On POSIX every search path is scanned into a lower-case path table when it is added, so files are
+found case-insensitively as on Windows. This includes write paths: game data and `-devAddon` addons
+are content directories even though the application can write there. The table is not refreshed when
+files change: files created after the path was added are found by their exact name, and writing an
+existing file through the table uses the case it was scanned with.
+
 ## Files
 
 ```cpp

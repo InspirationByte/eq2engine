@@ -16,12 +16,15 @@
 #include "NVRHIRenderAPI.h"
 #include "NVRHIBackend.h"
 #include "NVRHIRenderDefs.h"
+#include "NVRHITracy.h"
 #include "NVRHIStates.h"
 #include "NVRHICommandRecorder.h"
 #include "NVRHIRenderPassRecorder.h"
 
 #include "../RenderWorker.h"
 #include "NVRHIComputePassRecorder.h"
+#include "NVRHITexture.h"
+
 
 static void nvrhiFillTransientTextureHeapDesc(nvrhi::HeapDesc& heapDesc)
 {
@@ -1283,6 +1286,10 @@ IGPUCommandRecorderPtr CNVRHIRenderAPI::CreateCommandRecorder(const char* name, 
 	commandRecorder->m_userData = userData;
 	commandRecorder->m_cmdListIdx = cmdListIdx;
 
+#ifdef NVRHI_TRACY_PROFILER
+	commandRecorder->m_tracyScope = new CNVRHITracyGpuScope(rhiCommandList, name);
+#endif
+
 	return IGPUCommandRecorderPtr(commandRecorder);
 }
 
@@ -1340,6 +1347,11 @@ void CNVRHIRenderAPI::SubmitCommandBuffers(ArrayCRef<IGPUCommandBufferPtr> cmdBu
 		return 0;
 	});
 
+#ifdef NVRHI_TRACY_PROFILER
+	// feed the recorded GPU timestamps to the profiler; only the available ones are read
+	NVRHITracyCollect();
+#endif
+
 	{
 		CScopedMutex m(s_cmdListMutex);
 		for(int cmdListIdx : pendingCmdListIdxs)
@@ -1380,6 +1392,11 @@ Future<bool> CNVRHIRenderAPI::SubmitCommandBuffersAwaitable(ArrayCRef<IGPUComman
 		uint64_t lastSubmitInstance = m_rhiDevice->executeCommandLists(rhiCmdLists.ptr(), rhiCmdLists.numElem());
 		m_rhiDevice->queueWaitForCommandList(nvrhi::CommandQueue::Graphics, nvrhi::CommandQueue::Graphics, lastSubmitInstance);
 
+#ifdef NVRHI_TRACY_PROFILER
+		// feed the recorded GPU timestamps to the profiler; only the available ones are read
+		NVRHITracyCollect();
+#endif
+
 		// release command lists after execution
 		{
 			CScopedMutex m(s_cmdListMutex);
@@ -1408,3 +1425,30 @@ void CNVRHIRenderAPI::WaitForDeviceIdle()
 		return 0;
 	});
 }
+
+DECLARE_CVAR(nvrhi_cacheFramebuffers, "1", nullptr, CV_CHEAT);
+
+nvrhi::FramebufferHandle CNVRHIRenderAPI::AcquireFramebuffer(uint64 descHash, const nvrhi::FramebufferDesc& framebufferDesc) const
+{
+	if (!nvrhi_cacheFramebuffers.GetBool())
+		return m_rhiDevice->createFramebuffer(framebufferDesc);
+
+	CScopedMutex m(m_rhiFramebuffersMutex);
+
+	auto it = m_rhiFramebuffers.find(descHash);
+	if (!it.atEnd())
+		return *it;
+
+	nvrhi::FramebufferHandle framebuffer = m_rhiDevice->createFramebuffer(framebufferDesc);
+	if (framebuffer)
+		m_rhiFramebuffers.insert(descHash, framebuffer);
+	return framebuffer;
+}
+
+void CNVRHIRenderAPI::ReleaseCachedFramebuffers()
+{
+	CScopedMutex m(m_rhiFramebuffersMutex);
+	m_rhiFramebuffers.clear();
+}
+
+

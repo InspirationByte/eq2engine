@@ -8,7 +8,6 @@
 #include "NVRHIRenderDefs.h"
 #include "NVRHITexture.h"
 #include "NVRHIRenderAPI.h"
-#include "../RenderWorker.h"
 
 //-------------------------------------------
 
@@ -19,10 +18,26 @@ CNVRHIRenderPassRecorder::CNVRHIRenderPassRecorder(nvrhi::ICommandList* cmdList,
 {
 }
 
+CNVRHIRenderPassRecorder::~CNVRHIRenderPassRecorder()
+{
+	NVRHITracyFlushScopes(m_rhiCommandList, m_tracyPassScope, m_tracyGroupScopes);
+}
+
 void CNVRHIRenderPassRecorder::DbgPopGroup() const
 {
 #ifdef RENDER_DEBUG_MARKERS
 	m_rhiCommandList->endMarker();
+#endif
+#ifdef NVRHI_TRACY_PROFILER
+	if (!m_tracyGroupScopes.isEmpty())
+	{
+		// end the rendering pass state before writing the end timestamp
+		m_rhiCommandList->clearState();
+		m_graphicsStateDirty = true;
+
+		delete m_tracyGroupScopes.back();
+		m_tracyGroupScopes.popBack();
+	}
 #endif
 }
 
@@ -30,6 +45,16 @@ void CNVRHIRenderPassRecorder::DbgPushGroup(const char* groupLabel) const
 {
 #ifdef RENDER_DEBUG_MARKERS
 	m_rhiCommandList->beginMarker(groupLabel);
+#endif
+#ifdef NVRHI_TRACY_PROFILER
+	if (!m_tracyGroupScopes.isFull())
+	{
+		// end the rendering pass state before writing the begin timestamp
+		m_rhiCommandList->clearState();
+		m_graphicsStateDirty = true;
+
+		m_tracyGroupScopes.append(new CNVRHITracyGpuScope(m_rhiCommandList, groupLabel));
+	}
 #endif
 }
 
@@ -342,7 +367,7 @@ static void NVRHIBeginRenderPass(const RenderPassDesc& renderPassDesc, nvrhi::Co
 			.setTexture(depthTexture->GetNVRHITextureHandle())
 			.setReadOnly(renderPassDesc.depthReadOnly);
 
-		rhiFramebufferDesc.setDepthAttachment(depthTexture->GetNVRHITextureHandle());
+		rhiFramebufferDesc.setDepthAttachment(rhiDepthAttachment);
 
 		const bool clearDepth = !renderPassDesc.depthReadOnly && renderPassDesc.depthLoadOp == LOADFUNC_CLEAR;
 		const bool clearStencil = !renderPassDesc.stencilReadOnly && IsStencilFormat(renderPassDesc.depthStencil.texture->GetFormat()) && renderPassDesc.stencilLoadOp == LOADFUNC_CLEAR;
@@ -354,12 +379,52 @@ static void NVRHIBeginRenderPass(const RenderPassDesc& renderPassDesc, nvrhi::Co
 	}
 }
 
+static uint64 nvrhiCalcFramebufferHash(const RenderPassDesc& renderPassDesc)
+{
+	uint64 framebufferHash = HashFNV1aOffset;
+	for (const RenderPassDesc::ColorTargetDesc& colorTarget : renderPassDesc.colorTargets)
+	{
+		uint64 targetId = 0;
+		uint64 resolveId = 0;
+		if (colorTarget.target.texture)
+			targetId = reinterpret_cast<uint64>(static_cast<const CNVRHITexture*>(colorTarget.target.texture.Ptr())->GetNVRHITextureHandle().Get());
+		if (colorTarget.resolveTarget.texture)
+			resolveId = reinterpret_cast<uint64>(static_cast<const CNVRHITexture*>(colorTarget.resolveTarget.texture.Ptr())->GetNVRHITextureHandle().Get());
+		framebufferHash = HashBytes(framebufferHash, &targetId, sizeof(targetId));
+		framebufferHash = HashBytes(framebufferHash, &colorTarget.target.arraySlice, sizeof(colorTarget.target.arraySlice));
+		framebufferHash = HashBytes(framebufferHash, &resolveId, sizeof(resolveId));
+		framebufferHash = HashBytes(framebufferHash, &colorTarget.resolveTarget.arraySlice, sizeof(colorTarget.resolveTarget.arraySlice));
+	}
+	if (renderPassDesc.depthStencil)
+	{
+		uint64 depthId = 0;
+		if (renderPassDesc.depthStencil.texture)
+			depthId = reinterpret_cast<uint64>(static_cast<const CNVRHITexture*>(renderPassDesc.depthStencil.texture.Ptr())->GetNVRHITextureHandle().Get());
+		framebufferHash = HashBytes(framebufferHash, &depthId, sizeof(depthId));
+		framebufferHash = HashBytes(framebufferHash, &renderPassDesc.depthStencil.arraySlice, sizeof(renderPassDesc.depthStencil.arraySlice));
+		framebufferHash = HashBytes(framebufferHash, &renderPassDesc.depthReadOnly, sizeof(renderPassDesc.depthReadOnly));
+	}
+	return framebufferHash;
+}
+
 void CNVRHIRenderPassRecorder::InternalBeginRenderPass(const RenderPassDesc& renderPassDesc)
 {
+#ifdef NVRHI_TRACY_PROFILER
+	// escape any rendering pass state left on this list by another recorder, then start the
+	// pass zone: the clears below are part of it
+	m_rhiCommandList->clearState();
+	m_tracyPassScope = new CNVRHITracyGpuScope(m_rhiCommandList, renderPassDesc.name);
+#endif
+
 	auto rhiFramebufferDesc = nvrhi::FramebufferDesc();
 	NVRHIBeginRenderPass(renderPassDesc, m_rhiCommandList, rhiFramebufferDesc);
 
-	m_rhiFramebuffer = CNVRHIRenderAPI::Instance.GetNVRHIDevice()->createFramebuffer(rhiFramebufferDesc);
+	// framebuffers are created once per unique attachment set: the engine begins the same
+	// passes every frame, and the framebuffer is not a per-pass state. The identity is the
+	// nvrhi texture: transient render targets are reallocated from rotating heaps every
+	// frame while the engine texture pointer stays the same
+	const uint64 framebufferHash = nvrhiCalcFramebufferHash(renderPassDesc);
+	m_rhiFramebuffer = CNVRHIRenderAPI::Instance.AcquireFramebuffer(framebufferHash, rhiFramebufferDesc);
 
 	IVector2D renderTargetDims = 0;
 	for (int i = 0; i < renderPassDesc.colorTargets.numElem(); ++i)
@@ -418,6 +483,8 @@ void CNVRHIRenderPassRecorder::Complete()
 		return;
 	}
 
+	NVRHITracyFlushScopes(m_rhiCommandList, m_tracyPassScope, m_tracyGroupScopes);
+
 	m_rhiCommandList = nullptr;
 	m_cmdListIdx = -1;
 }
@@ -429,6 +496,9 @@ IGPUCommandBufferPtr CNVRHIRenderPassRecorder::End()
 		ASSERT_FAIL("Render pass recorder was already ended or is owned by GPUCommandRecorder, use Complete in this case");
 		return nullptr;
 	}
+
+	NVRHITracyFlushScopes(m_rhiCommandList, m_tracyPassScope, m_tracyGroupScopes);
+
 	m_rhiCommandList->close();
 
 	CRefPtr<CNVRHICommandBuffer> commandBuffer = CNVRHICommandBuffer::Create();

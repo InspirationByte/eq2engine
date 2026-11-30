@@ -9,6 +9,7 @@
 #include "NVRHIBackend.h"
 #include "NVRHISwapChainDXGI.h"
 #include "NVRHILibraryDXGIBase.h"
+#include "NVRHIRenderAPI.h"
 #include "NVRHIRenderDefs.h"
 #include <nvrhi/d3d12.h>
 
@@ -91,15 +92,17 @@ bool CNVRHISwapChainDXGI::UpdateResize()
 
 	// Make sure all frame is finished
 	nvrhi::DeviceHandle nvrhiDevice = CNVRHIRenderLibDXGIBase::Instance->m_nvrhiDevice;
-	nvrhiDevice->waitForIdle();
-	nvrhiDevice->runGarbageCollection();
+	CNVRHIRenderLibDXGIBase::Instance->WaitForGpuIdle();
+
+	CNVRHIRenderAPI::Instance.ReleaseCachedFramebuffers();
 
 	// release render targets
 	m_d3d12SwapChainBuffers.clear();
 	m_rhiSwapChainTextures.clear();
 	m_textureRef->m_rhiTexture = nullptr;
 
-	m_textureRef->SetDimensions(m_dxgiSwapChainDesc.Width, m_dxgiSwapChainDesc.Height);
+	// release the remaining nvrhi references before the buffers are recreated
+	nvrhiDevice->runGarbageCollection();
 
 	const HRESULT hr = m_dxgiSwapChain->ResizeBuffers(
 		m_dxgiSwapChainDesc.BufferCount,
@@ -110,9 +113,11 @@ bool CNVRHISwapChainDXGI::UpdateResize()
 
 	if (FAILED(hr))
 	{
-		MsgError("CNVRHISwapChainDXGI UpdateResize failed\n");
+		MsgError("CNVRHISwapChainDXGI UpdateResize failed (hr=0x%08x)\n", hr);
 		return false;
 	}
+
+	m_textureRef->SetDimensions(m_dxgiSwapChainDesc.Width, m_dxgiSwapChainDesc.Height);
 
 	CNVRHIRenderLibDXGIBase::Instance->CreateSwapchainTargets(this);
 	m_textureRef->m_rhiTexture = nullptr;
