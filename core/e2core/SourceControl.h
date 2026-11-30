@@ -8,6 +8,8 @@
 #pragma once
 #include "core/IFileSystem.h"
 
+#ifdef ENABLE_SOURCE_CONTROL
+
 struct KVSection;
 
 class ISourceControl;
@@ -99,3 +101,5 @@ private:
 	SourceControlStatusFunc	m_statusCallback;
 	volatile int			m_status{ SC_STATUS_NOT_CONNECTED };
 };
+
+#endif // ENABLE_SOURCE_CONTROL

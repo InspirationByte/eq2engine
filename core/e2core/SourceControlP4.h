@@ -8,6 +8,8 @@
 #pragma once
 #include "SourceControl.h"
 
+#ifdef ENABLE_SOURCE_CONTROL
+
 enum EP4FileState : int
 {
 	P4_FILE_UNKNOWN = 0,
@@ -140,3 +142,5 @@ private:
 	bool			m_offline{ false };
 	bool			m_addNewFiles{ true };
 };
+
+#endif // ENABLE_SOURCE_CONTROL

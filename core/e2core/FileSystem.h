@@ -8,7 +8,9 @@
 #pragma once
 #include "core/IFileSystem.h"
 #include "core/platform/OSFile.h"
+#ifdef ENABLE_SOURCE_CONTROL
 #include "SourceControl.h"
+#endif
 
 class CBasePackageReader;
 struct FSSearchPathInfo;
@@ -139,7 +141,9 @@ public:
 	void						CheckoutSourceControlFiles(const char* fileOrDirName, ESearchPath search, ESourceControlFileType fileType);
 	void						AddSourceControlFile(const char* fileName, ESearchPath search, ESourceControlFileType fileType);
 
+#ifdef ENABLE_SOURCE_CONTROL
 	ISourceControl*				GetSourceControl() const { return m_sourceControl.Ptr(); }
+#endif // ENABLE_SOURCE_CONTROL
 
 	//-------------------------
 	bool						IsInitialized() const { return m_isInit; }
@@ -164,7 +168,9 @@ protected:
 	
 	Array<FSFindData*>			m_findDatas{ PP_SL };
 
+#ifdef ENABLE_SOURCE_CONTROL
 	ISourceControlPtr			m_sourceControl;
+#endif
 
 	bool						m_isInit{ false };
 };

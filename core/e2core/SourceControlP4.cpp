@@ -19,6 +19,8 @@
 #include "core/core_common.h"
 #include "SourceControlP4.h"
 
+#ifdef ENABLE_SOURCE_CONTROL
+
 using namespace Threading;
 
 // global options of every p4 call: script output, tagged fields; RunCommand adds the network wait limit
@@ -1556,3 +1558,5 @@ void CSourceControlP4::PrintStatus() const
 	for (const P4KnownDir& dir : m_knownDirs)
 		Msg("    %s\n", dir.path.ToCString());
 }
+
+#endif // ENABLE_SOURCE_CONTROL

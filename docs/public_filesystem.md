@@ -81,9 +81,17 @@ from.
 
 In tools and the editor the file system can keep written files under source control. Only
 Perforce (`p4`) is supported; it runs the `p4` command line client found in `PATH`, in the
-Perforce installation directory (`P4INSTROOT`, Windows) or set by `Executable`. Profile and Retail
-builds do not create the provider.
+Perforce installation directory (`P4INSTROOT`, Windows) or set by `Executable`.
 The implementation is in `core/e2core/SourceControl.cpp` and `core/e2core/SourceControlP4.cpp`.
+
+Source control exists only when `ENABLE_SOURCE_CONTROL` is defined (`core/IFileSystem.h`, not in
+Profile and Retail builds). Without it the provider and the source control code of `CFileSystem`
+are compiled out; the `IFileSystem` source control methods and `SourceControlScope` stay and do
+nothing (`SC_STATUS_NONE`, `IsSourceControlEnabled` is false).
+
+Source control commands use many temp strings (`EqStringRef::GetTempString`) while parsing `p4`
+output; a temp string held across a source control call can be overwritten, keep such paths in
+an `EqString`.
 
 Configuration in `E2.CONFIG`:
 

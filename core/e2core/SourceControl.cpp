@@ -14,6 +14,8 @@
 #include "SourceControlP4.h"
 #include "SourceControl.h"
 
+#ifdef ENABLE_SOURCE_CONTROL
+
 DECLARE_CMD(fs_sc_status, "Prints file system source control status", CV_UNREGISTERED)
 {
 	CFileSystem* fileSystem = static_cast<CFileSystem*>(g_fileSystem.GetInstancePtr());
@@ -286,3 +288,5 @@ ISourceControlPtr ISourceControl::Create(const KVSection& coreConfig, const KVSe
 
 	return sourceControl;
 }
+
+#endif // ENABLE_SOURCE_CONTROL

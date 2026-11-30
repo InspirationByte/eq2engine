@@ -22,6 +22,11 @@ enum ESearchPath : int
 	SP_IGNORE_PACKAGE	= (1 << 4),	// ignore files from packages
 };
 
+// source control is for development builds only, CFileSystem does nothing for it without the define
+#if !defined(_RETAIL) && !defined(_PROFILE)
+#define ENABLE_SOURCE_CONTROL
+#endif
+
 // file type a file is added or checked out with by the source control
 enum ESourceControlFileType : int
 {
