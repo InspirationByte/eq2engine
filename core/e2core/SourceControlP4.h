@@ -26,6 +26,7 @@ struct P4FileInfo
 	EP4FileState	state{ P4_FILE_UNKNOWN };
 	int				change{ -1 };	// changelist the file is opened in, 0 is the default changelist
 	int				generation{ 0 };	// cache generation the state was stored in
+	bool			prepared{ false };	// stored by PrepareFilesWrite, trusted when the file is created
 };
 
 // directory checked out by CheckoutDir, its depot files are cached
@@ -73,6 +74,7 @@ public:
 	ESourceControlStatus SetOnline(bool online) override;
 
 	void			CheckoutDir(EqStringRef fullPath) override;
+	void			PrepareFilesWrite(ArrayCRef<EqString> fullPaths, ESourceControlFileType fileType) override;
 	void			PrepareFileWrite(EqStringRef fullPath, ESourceControlFileType fileType) override;
 	void			FinishFileWrite(EqStringRef fullPath, ESourceControlFileType fileType) override;
 	bool			RemoveFile(EqStringRef fullPath) override;
@@ -99,7 +101,7 @@ private:
 
 	const P4KnownDir*	FindKnownDir(EqStringRef fullPath) const;
 	P4FileInfo		GetCachedFileInfo(EqStringRef fullPath) const;
-	void			SetFileInfo(EqStringRef fullPath, EP4FileState state, int change);
+	void			SetFileInfo(EqStringRef fullPath, EP4FileState state, int change, bool prepared = false);
 	P4FileInfo		QueryFileInfo(EqStringRef fullPath);
 	P4FileInfo		GetFileInfo(EqStringRef fullPath);
 

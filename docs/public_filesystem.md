@@ -133,6 +133,7 @@ SourceControl p4
 | `Rename`, file in depot | `p4 edit` + `p4 move`; other files are renamed and added, directories are renamed without source control |
 | `CheckoutSourceControlFiles`, file | `p4 edit`, for writers that do not use `Open` (`CDPKFileWriter::Begin`) |
 | `CheckoutSourceControlFiles`, directory | `p4 fstat`, `p4 edit` and `p4 reopen` of `<dir>/...`: all depot files of the directory |
+| `PrepareSourceControlFiles`, file list | `p4 -x - fstat`, `p4 -x - edit` of the synced files, `p4 -x - reopen` of the files opened in another changelist (inside a scope) |
 | `AddSourceControlFile` | `p4 add` of a file created without `Open` (`p4 edit` if it is in depot) |
 
 `CheckoutSourceControlFiles` (for a file) and `AddSourceControlFile` take an
@@ -148,6 +149,13 @@ by its contents, so it can take a binary file for text and convert its line endi
 A directory checked out with `CheckoutSourceControlFiles` keeps the states of all its depot files
 in the cache, so writing files there does not query the server per file; a file missing in its
 listing is treated as not in depot. Checking out the directory again refreshes the listing.
+
+`PrepareSourceControlFiles` does the same for a list of files a batch is going to write (tools that
+bake or convert many files: the egfMan2 impostor baker, TexCooker with material lists): the states
+of all listed files are cached, files missing in the `fstat` output as not in depot, so creating or
+writing them runs no per-file queries. Inside a scope the checked out files are reverted when the
+scope ends if they did not change, and new files are added by the scope's `p4 -x - add`. Preparing
+the files again refreshes their states.
 
 Files are opened in a pending changelist with the `DefaultChangelistDesc` description
 (`$APP_NAME$` is replaced with the application name). An existing pending changelist of the client

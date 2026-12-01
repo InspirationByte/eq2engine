@@ -137,6 +137,10 @@ come from `nfd` (`src_dependency/nfd`).
   `gradients`) and `<model>.imp`, optionally runs `texcooker -target <target>`
   once after the queue, with `-materialList` of the baked materials (written to
   `egfman2_impostor_materials.txt` in the system temp directory, outside source control), and reloads the model. Changed textures of an already loaded impostor material need a restart.
+  Source control: the queue is baked inside the `+auto bake impostors` changelist scope, and when
+  its models are loaded the output files of the whole queue are prepared with
+  `PrepareSourceControlFiles` (one `p4 fstat` and one `p4 edit`); new files are added and unchanged
+  ones reverted by one command each when the queue is finished, before TexCooker runs.
 - Hotkeys (scene window focused): Ctrl+O open, R reset view, P physics objects, B bones, W wireframe.
 - Writes its ConVars to `cfg/egfman2.cfg` instead of the game `cfg/user.cfg` unless `-user_cfg` is
   given. The View menu toggles (`egfman_draw*`, `egfman_wireframe`, `egfman_showBrowser`,
@@ -197,6 +201,11 @@ texcooker -target <target name> [-material <source material name>]... [-material
   comments; for lists too long for the command line.
 - `-noatlases` / `-nofonts` skip building texture atlases (`.atl`) / font atlases (`.font`) in a
   full run; the already generated atlas materials are converted as usual.
+- Source control: a run is one `+auto $APP_NAME$` changelist scope. With material lists the target
+  material files and the CRC list are prepared with `PrepareSourceControlFiles` before the
+  materials are processed; a full run checks out the output directory with one listing. New files
+  are added and unchanged ones reverted when the run ends. The `.dds` files written by the external
+  converters are not handled by source control.
 
 ### Batch conversion
 

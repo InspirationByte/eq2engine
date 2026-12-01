@@ -828,20 +828,22 @@ P4FileInfo CSourceControlP4::GetCachedFileInfo(EqStringRef fullPath) const
 	return *it;
 }
 
-void CSourceControlP4::SetFileInfo(EqStringRef fullPath, EP4FileState state, int change)
+void CSourceControlP4::SetFileInfo(EqStringRef fullPath, EP4FileState state, int change, bool prepared)
 {
 	P4FileInfo info;
 	info.state = state;
 	info.change = change;
 	info.generation = m_cacheGeneration;
+	info.prepared = prepared;
 	m_fileInfos[P4PathHash(fullPath)] = info;
 }
 
-// cached state of a file in a checked out directory, otherwise asks the server
+// cached state of a file in a checked out directory or of a prepared file, otherwise asks the server
 P4FileInfo CSourceControlP4::GetFileInfo(EqStringRef fullPath)
 {
-	if (FindKnownDir(fullPath))
-		return GetCachedFileInfo(fullPath);
+	const P4FileInfo cachedInfo = GetCachedFileInfo(fullPath);
+	if (cachedInfo.prepared || FindKnownDir(fullPath))
+		return cachedInfo;
 	return QueryFileInfo(fullPath);
 }
 
@@ -1130,6 +1132,141 @@ void CSourceControlP4::CheckoutDir(EqStringRef fullPath)
 	knownDir->generation = m_cacheGeneration;
 
 	DevMsg(DEVMSG_FS, "p4: checked out %d of %d depot files in '%s'\n", numCheckedOut, dirFiles.numElem(), dirPath.ToCString());
+}
+
+// one fstat, edit and reopen for the file list instead of the queries per written file
+void CSourceControlP4::PrepareFilesWrite(ArrayCRef<EqString> fullPaths, ESourceControlFileType fileType)
+{
+	CScopedMutex m(m_mutex);
+
+	// offline writes are handled per file
+	if (!EnsureConnected())
+		return;
+
+	Array<EqString> clientPaths(PP_SL);
+	EqString fileList;
+	for (const EqString& fullPath : fullPaths)
+	{
+		if (!IsUnderClientRoot(fullPath))
+			continue;
+
+		clientPaths.append(fullPath);
+		fileList.Append(fullPath);
+		fileList.Append('\n');
+	}
+
+	if (!clientPaths.numElem())
+		return;
+
+	// file names are read from stdin, missing files are reported as messages
+	P4Result fstatResult;
+	RunCommand("-x - fstat", fstatResult, fileList);
+	if (CheckConnectionError(fstatResult))
+		return;
+
+	const int change = EnsureChangelist(GetCurrentChangelistDesc());
+	if (change <= 0)
+		return;
+
+	// files without a record are not in the depot
+	for (const EqString& fullPath : clientPaths)
+		SetFileInfo(fullPath, P4_FILE_NOT_IN_DEPOT, -1, true);
+
+	EqString editList;
+	EqString reopenList;
+	Array<EqString> reopenPaths(PP_SL);
+
+	// records start with 'depotFile'
+	const P4Field* clientFile = nullptr;
+	const P4Field* action = nullptr;
+	const P4Field* actionChange = nullptr;
+	const P4Field* headAction = nullptr;
+	auto flushRecord = [&]() {
+		if (clientFile)
+		{
+			const P4FileInfo info = P4FileInfoFromRecord(action, actionChange, headAction);
+			const EqString& path = clientFile->value;
+			switch (info.state)
+			{
+				case P4_FILE_SYNCED:
+					editList.Append(path);
+					editList.Append('\n');
+					SetFileInfo(path, info.state, info.change, true);
+					break;
+				case P4_FILE_OPENED_EDIT:
+				case P4_FILE_OPENED_ADD:
+					SetFileInfo(path, info.state, info.change, true);
+					if (GetScopeChangelistDesc().Length() && info.change != change)
+					{
+						reopenList.Append(path);
+						reopenList.Append('\n');
+						reopenPaths.append(path);
+					}
+					break;
+				default:
+					// deleted files are handled when they are written
+					m_fileInfos.remove(P4PathHash(path));
+					break;
+			}
+		}
+		clientFile = action = actionChange = headAction = nullptr;
+	};
+
+	for (const P4Field& field : fstatResult.fields)
+	{
+		if (!field.key.Compare("depotFile"))
+			flushRecord();
+		else if (!field.key.Compare("clientFile"))
+			clientFile = &field;
+		else if (!field.key.Compare("action"))
+			action = &field;
+		else if (!field.key.Compare("change"))
+			actionChange = &field;
+		else if (!field.key.Compare("headAction"))
+			headAction = &field;
+	}
+	flushRecord();
+
+	// files failed to check out stay read-only and are asked again when they are written
+	int numCheckedOut = 0;
+	if (editList.Length())
+	{
+		P4Result editResult;
+		if (!RunChangelistCommand(P4TypedCommand("-x - edit", fileType), "", editResult, editList))
+			P4PrintMessages(editResult);
+
+		for (const P4Field& field : editResult.fields)
+		{
+			if (field.key.Compare("clientFile"))
+				continue;
+
+			SetFileInfo(field.value, P4_FILE_OPENED_EDIT, change, true);
+			++numCheckedOut;
+		}
+	}
+
+	if (reopenList.Length())
+	{
+		P4Result reopenResult;
+		if (RunChangelistCommand(P4TypedCommand("-x - reopen", fileType), "", reopenResult, reopenList))
+		{
+			for (const EqString& path : reopenPaths)
+				SetFileInfo(path, GetCachedFileInfo(path).state, change, true);
+		}
+		else
+		{
+			P4PrintMessages(reopenResult);
+		}
+	}
+
+	// the files are written before the scope is popped, unchanged ones leave the changelist
+	for (const EqString& fullPath : clientPaths)
+	{
+		if (GetCachedFileInfo(fullPath).state == P4_FILE_OPENED_EDIT)
+			DeferScopeRevertUnchanged(fullPath);
+	}
+
+	DevMsg(DEVMSG_FS, "p4: prepared %d files, checked out %d\n", clientPaths.numElem(), numCheckedOut);
 }
 
 // adds files queued by a changelist scope with one command

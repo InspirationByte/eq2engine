@@ -86,6 +86,8 @@ private:
 	void		DrawGroupPopups();
 
 	bool		PreloadQueue();
+	void		PrepareOutputFiles();
+	void		FinishSourceControl();
 	bool		RenderModel(const EqString& modelPath);
 	bool		ReadbackModel(const EqString& modelPath);
 	void		RunTexCooker();
@@ -105,6 +107,8 @@ private:
 	EBakeStep					m_step{ BAKE_RENDER };
 	int							m_loadingModels{ 0 };		// of the queue, rendering waits for them
 	int							m_loadingMaterials{ 0 };
+	bool						m_sourceControlScope{ false };	// changelist scope of the whole queue
+	bool						m_outputsPrepared{ false };		// output files of the queue are checked out
 	ImpostorBakeSettings		m_bakeSettings;		// of the model being baked
 	int							m_bakeAtlasSize{ 0 };
 	Vector4D					m_bakeSphere{ 0.0f };	// center, radius

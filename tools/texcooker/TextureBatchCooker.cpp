@@ -670,10 +670,20 @@ void CTextureCooker::Execute(const CookOptions& options, CEqJobManager& jobMng)
 	Msg("Material source path: '%s'\n", m_targetProps.sourceMaterialPath.ToCString());
 
 	m_options = options;
+
+	// source control asks the server per written file: the files are checked out with a few
+	// commands, new ones are added and unchanged ones reverted when the scope ends
+	SourceControlScope scScope("+auto $APP_NAME$");
+
+	const EqString crcFileName(EqString::Format("%s/cook_%s_crc.txt", m_targetProps.sourceMaterialPath.ToCString(), m_targetProps.targetCompression.ToCString()));
+
 	ArrayCRef<EqString> materials = options.materials;
 	if (materials.numElem())
 	{
 		// only the given materials, atlases and fonts are not rebuilt
+		Array<EqString> materialFileNames(PP_SL);
+		Array<EqString> writtenFileNames(PP_SL);
+		writtenFileNames.append(crcFileName);
 		for (const EqString& materialName : materials)
 		{
 			EqString materialFileName = fnmPathCombine(m_targetProps.sourceMaterialPath, materialName);
@@ -686,11 +696,26 @@ void CTextureCooker::Execute(const CookOptions& options, CEqJobManager& jobMng)
 				MsgError("Material '%s' does not exist\n", materialFileName.ToCString());
 				continue;
 			}
-			ProcessMaterial(materialFileName);
+
+			// target material written by ProcessMaterial
+			EqString localMaterialFileName = materialFileName + m_targetProps.sourceMaterialPath.Length();
+			localMaterialFileName = localMaterialFileName.TrimChar(CORRECT_PATH_SEPARATOR).TrimChar(INCORRECT_PATH_SEPARATOR);
+			writtenFileNames.append(fnmPathCombine(m_targetProps.targetFolder, localMaterialFileName));
+
+			materialFileNames.append(materialFileName);
 		}
+
+		g_fileSystem->PrepareSourceControlFiles(writtenFileNames, SP_ROOT);
+
+		for (const EqString& materialFileName : materialFileNames)
+			ProcessMaterial(materialFileName);
 	}
 	else
 	{
+		// all materials are written again, the output directory is checked out with one listing
+		g_fileSystem->CheckoutSourceControlFiles(m_targetProps.targetFolder, SP_ROOT);
+		g_fileSystem->CheckoutSourceControlFiles(crcFileName, SP_ROOT);
+
 		const EqString searchTemplate = fnmPathCombine(m_targetProps.sourceMaterialPath, "*");
 
 		// convert atlas and font sources first
@@ -706,8 +731,6 @@ void CTextureCooker::Execute(const CookOptions& options, CEqJobManager& jobMng)
 	}
 
 	Msg("Got %d textures\n", m_textureList.numElem());
-
-	EqString crcFileName(EqString::Format("%s/cook_%s_crc.txt", m_targetProps.sourceMaterialPath.ToCString(), m_targetProps.targetCompression.ToCString()));
 
 	// load CRC list, check for existing DDS files, and skip if necessary
 	KV_LoadFromFile(crcFileName, SP_ROOT, m_batchConfig.crcSec);

@@ -49,6 +49,11 @@ public:
 	// so that writing many files there does not query the server per file
 	virtual void		CheckoutDir(EqStringRef fullPath) = 0;
 
+	// checks out the depot files of the list and caches the states of all of them, missing files as
+	// not in depot, so that writing them does not query the server per file. Inside a changelist
+	// scope the checked out files are reverted when the scope is popped if they did not change.
+	virtual void		PrepareFilesWrite(ArrayCRef<EqString> fullPaths, ESourceControlFileType fileType) = 0;
+
 	// called before a file is opened for writing: checks out the file if it is in the depot.
 	// The file type is changed unless it is SC_FILETYPE_AUTO.
 	virtual void		PrepareFileWrite(EqStringRef fullPath, ESourceControlFileType fileType) = 0;

@@ -889,6 +889,19 @@ void CFileSystem::CheckoutSourceControlFiles(const char* fileOrDirName, ESearchP
 		m_sourceControl->PrepareFileWrite(fullPath, fileType);
 }
 
+void CFileSystem::PrepareSourceControlFiles(ArrayCRef<EqString> fileNames, ESearchPath search, ESourceControlFileType fileType)
+{
+	if (!m_sourceControl || !fileNames.numElem())
+		return;
+
+	Array<EqString> fullPaths(PP_SL);
+	fullPaths.reserve(fileNames.numElem());
+	for (const EqString& fileName : fileNames)
+		fullPaths.append(GetAbsoluteFullPath(SP_DIRECT, GetAbsolutePath(search, fileName)));
+
+	m_sourceControl->PrepareFilesWrite(fullPaths, fileType);
+}
+
 void CFileSystem::AddSourceControlFile(const char* fileName, ESearchPath search, ESourceControlFileType fileType)
 {
 	if (!m_sourceControl)
@@ -906,6 +919,7 @@ ESourceControlStatus CFileSystem::GetSourceControlStatus() const { return SC_STA
 ESourceControlStatus CFileSystem::SetSourceControlOnline(bool online) { return SC_STATUS_NONE; }
 void CFileSystem::SetSourceControlStatusCallback(const SourceControlStatusFunc& func) {}
 void CFileSystem::CheckoutSourceControlFiles(const char* fileOrDirName, ESearchPath search, ESourceControlFileType fileType) {}
+void CFileSystem::PrepareSourceControlFiles(ArrayCRef<EqString> fileNames, ESearchPath search, ESourceControlFileType fileType) {}
 void CFileSystem::AddSourceControlFile(const char* fileName, ESearchPath search, ESourceControlFileType fileType) {}
 #endif // ENABLE_SOURCE_CONTROL
 

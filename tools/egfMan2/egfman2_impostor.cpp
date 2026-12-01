@@ -21,6 +21,7 @@
 
 static constexpr const char* s_impostorPathsFile = "ImpostorPaths.cfg";
 static constexpr const char* s_impostorMaterialsDir = "materialsSRC";
+static constexpr const char* s_impostorChangelistDesc = "+auto bake impostors";
 static constexpr const int s_impostorDilatePasses = 16;
 static constexpr const int s_impostorAlphaThreshold = 128;
 static constexpr const int s_impostorMaxAtlasSizes[] = { 1024, 2048, 4096, 8192 };
@@ -269,6 +270,12 @@ static float ImpostorFluffyScale(IMaterial* material)
 	return scaleVar.IsValid() ? scaleVar.Get() : s_impostorDefaultFluffyScale;
 }
 
+// models/trees/tree.egf -> models/trees/tree_imp
+static EqString ImpostorMaterialName(const EqString& modelPath)
+{
+	return EqString(fnmPathStripExt(modelPath)) + "_imp";
+}
+
 // the model or all models in the directory and its subdirectories
 static void ImpostorCollectModels(const EqString& path, Array<EqString>& models)
 {
@@ -304,6 +311,8 @@ static void ImpostorCollectModels(const EqString& path, Array<EqString>& models)
 
 void CImpostorBaker::Shutdown()
 {
+	FinishSourceControl();
+
 	m_queue.clear(true);
 	m_groups.clear(true);
 	m_bakedMaterials.clear(true);
@@ -322,6 +331,36 @@ void CImpostorBaker::QueuePaths(ArrayCRef<EqString> paths)
 	// all models are loaded at once by the loader jobs, PreloadQueue waits for them
 	for (const EqString& modelPath : m_queue)
 		g_studioCache->PrecacheModel(modelPath);
+}
+
+// source control asks the server per written file, the files of the whole queue are checked out
+// with a few commands and new ones are added when the changelist scope is popped
+void CImpostorBaker::PrepareOutputFiles()
+{
+	m_outputsPrepared = true;
+
+	Array<EqString> fileNames(PP_SL);
+	for (const EqString& modelPath : m_queue)
+	{
+		const EqString srcPath = fnmPathCombine(s_impostorMaterialsDir, ImpostorMaterialName(modelPath));
+		fileNames.append(srcPath + "_albedo.tga");
+		fileNames.append(srcPath + "_normal.tga");
+		fileNames.append(srcPath + "_slices.tga");
+		fileNames.append(srcPath + ".mat");
+		fileNames.append(EqString(fnmPathApplyExt(modelPath, s_egfImpostorExt)));
+	}
+
+	g_fileSystem->PrepareSourceControlFiles(fileNames, SP_MOD);
+}
+
+void CImpostorBaker::FinishSourceControl()
+{
+	m_outputsPrepared = false;
+	if (!m_sourceControlScope)
+		return;
+
+	m_sourceControlScope = false;
+	g_fileSystem->PopSourceControlChangelist();
 }
 
 // returns true when the queued models, their materials and bake materials are loaded
@@ -784,8 +823,7 @@ bool CImpostorBaker::ReadbackModel(const EqString& modelPath)
 	ImpostorMakeSlices(albedo, settings.frames, settings.slices, slices);
 	ImpostorDilate(albedo, normal, settings.frames);
 
-	// models/trees/tree.egf -> models/trees/tree_imp
-	const EqString materialName = EqString(fnmPathStripExt(modelPath)) + "_imp";
+	const EqString materialName = ImpostorMaterialName(modelPath);
 	const EqString srcPath = fnmPathCombine(s_impostorMaterialsDir, materialName);
 
 	bool saved = ImpostorSaveImage(albedo, srcPath + "_albedo.tga");
@@ -874,6 +912,16 @@ void CImpostorBaker::Update()
 		if (!PreloadQueue())
 			return;
 
+		// the scope is popped on this thread when the queue is finished
+		if (!m_sourceControlScope)
+		{
+			m_sourceControlScope = true;
+			g_fileSystem->PushSourceControlChangelist(s_impostorChangelistDesc);
+		}
+
+		if (!m_outputsPrepared)
+			PrepareOutputFiles();
+
 		if (RenderModel(modelPath))
 		{
 			// command buffers are submitted at the end of the frame
@@ -890,6 +938,9 @@ void CImpostorBaker::Update()
 	m_queue.removeIndex(0);
 	if (m_queue.numElem())
 		return;
+
+	// adds the new files and reverts the unchanged ones
+	FinishSourceControl();
 
 	if (m_bakedMaterials.numElem() && egfman_impTexCooker.GetBool())
 		RunTexCooker();

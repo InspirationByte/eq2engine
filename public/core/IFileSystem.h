@@ -158,6 +158,10 @@ public:
 	// A checked out file gets the file type unless it is SC_FILETYPE_AUTO, directories ignore it.
 	virtual void			CheckoutSourceControlFiles(const char* fileOrDirName, ESearchPath search, ESourceControlFileType fileType = SC_FILETYPE_AUTO) = 0;
 
+	// prepares files a batch is going to write: depot files are checked out and the states of all
+	// files are cached, with a few commands for the whole list instead of queries per written file
+	virtual void			PrepareSourceControlFiles(ArrayCRef<EqString> fileNames, ESearchPath search, ESourceControlFileType fileType = SC_FILETYPE_AUTO) = 0;
+
 	// adds a file created without Open with the file type, or checks it out when it is in the depot
 	virtual void			AddSourceControlFile(const char* fileName, ESearchPath search, ESourceControlFileType fileType = SC_FILETYPE_AUTO) = 0;
 
