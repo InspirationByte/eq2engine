@@ -891,6 +891,7 @@ IGPURenderPipelinePtr CNVRHIRenderAPI::CreateRenderPipeline(const RenderPipeline
 		ASSERT_FAIL("Render pipeline %s has unknown vertex layout specified", pipelineDesc.shaderName.ToCString());
 		return nullptr;
 	}
+	const int requestedVertexLayoutIdx = vertexLayoutIdx;
 	if (shaderInfo.vertexLayouts[vertexLayoutIdx].aliasOf != -1)
 		vertexLayoutIdx = shaderInfo.vertexLayouts[vertexLayoutIdx].aliasOf;
 
@@ -955,9 +956,11 @@ IGPURenderPipelinePtr CNVRHIRenderAPI::CreateRenderPipeline(const RenderPipeline
 		BitArray usedVertexAttribs(PP_SL, vertexAttribIds.numElem());
 
 		FixedArray<nvrhi::VertexAttributeDesc, 48> rhiVertexAttribList;
+		FixedArray<int, MAX_VERTEXSTREAM> numBufferAttribs;	// attributes the vertex shader reads from each buffer
 		int bufferIndex = 0;
 		for (const VertexLayoutDesc& vertexLayout : pipelineDesc.vertex.vertexLayout)
 		{
+			numBufferAttribs.append(0);
 			for (const VertexLayoutDesc::AttribDesc& attrib : vertexLayout.attributes)
 			{
 				if (attrib.format == ATTRIBUTEFORMAT_NONE)
@@ -973,6 +976,7 @@ IGPURenderPipelinePtr CNVRHIRenderAPI::CreateRenderPipeline(const RenderPipeline
 
 				const ShaderInfo::VertexAttrib& shaderAttrib = shaderInfo.vertexAttribs[vertexAttribIds[attribIdIdx]];
 				usedVertexAttribs.setTrue(attribIdIdx);
+				++numBufferAttribs[bufferIndex];
 
 				ASSERT_MSG(!rhiVertexAttribList.isFull(), "Too many vertex attributes");
 
@@ -986,6 +990,41 @@ IGPURenderPipelinePtr CNVRHIRenderAPI::CreateRenderPipeline(const RenderPipeline
 			}
 			++bufferIndex;
 		}
+		// A buffer without attributes gets no input binding, it is read with stride 0. When the vertex
+		// shader also has attributes no buffer provides, the pipeline was created for another vertex layout.
+		EqString missingAttribs;
+		if (usedVertexAttribs.numTrue() < vertexAttribIds.numElem() && arrayFindIndex(numBufferAttribs, 0) != -1)
+		{
+			for (int i = 0; i < vertexAttribIds.numElem(); ++i)
+			{
+				// system values (SV_VertexID) are not read from the buffers
+				const EqString& semantic = shaderInfo.vertexAttribs[vertexAttribIds[i]].semantic;
+				if (usedVertexAttribs[i] || strncmp(semantic.ToCString(), "SV_", 3) == 0)
+					continue;
+				if (missingAttribs.Length())
+					missingAttribs.Append(", ");
+				missingAttribs.Append(semantic);
+			}
+		}
+
+		if (missingAttribs.Length())
+		{
+			EqString buffers;
+			for (int i = 0; i < pipelineDesc.vertex.vertexLayout.numElem(); ++i)
+			{
+				const VertexLayoutDesc& vertexLayout = pipelineDesc.vertex.vertexLayout[i];
+				buffers.Append(EqString::Format(" [%d: userId %x stride %d attribs %d/%d%s]", i,
+					vertexLayout.userId, vertexLayout.stride, numBufferAttribs[i], vertexLayout.attributes.numElem(),
+					vertexLayout.stepMode == VERTEX_STEPMODE_INSTANCE ? " instance" : ""));
+			}
+
+			MsgError("Pipeline %s (%s) vertex layout %s: vertex shader attributes %s are not in the buffers, buffers:%s\n",
+				pipelineDesc.shaderName.ToCString(),
+				shaderInfo.GetShaderQueryStr(pipelineDesc.shaderQuery).ToCString(),
+				shaderInfo.vertexLayouts[requestedVertexLayoutIdx].name.ToCString(),
+				missingAttribs.ToCString(), buffers.ToCString());
+		}
+
 #ifdef DEBUG_SHADER_BINDINGS
 		if (usedVertexAttribs.numTrue() < vertexAttribIds.numElem())
 		{
@@ -1170,6 +1209,17 @@ IGPURenderPipelinePtr CNVRHIRenderAPI::CreateRenderPipeline(const RenderPipeline
 	renderPipeline->m_vertexShaderModuleIdx = vertexShaderModuleIdx;
 	renderPipeline->m_fragmentShaderModuleIdx = fragmentShaderModuleIdx;
 	renderPipeline->m_pipelineId = ShaderInfo::PackShaderModuleId(queryStrHash, vertexLayoutIdx, 0, StringId24(pipelineDesc.vertex.shaderEntryPoint));
+
+	if (rhiInputLayout)
+	{
+		renderPipeline->m_vertexStridesInState = m_rhiDevice->getGraphicsAPI() != nvrhi::GraphicsAPI::VULKAN;
+		for (uint i = 0; i < rhiInputLayout->getNumAttributes(); ++i)
+		{
+			const nvrhi::VertexAttributeDesc* attribDesc = rhiInputLayout->getAttributeDesc(i);
+			if (attribDesc->bufferIndex < MAX_VERTEXSTREAM)
+				renderPipeline->m_vertexStrides[attribDesc->bufferIndex] = static_cast<uint16>(attribDesc->elementStride);
+		}
+	}
 
 	return IGPURenderPipelinePtr(renderPipeline);
 }

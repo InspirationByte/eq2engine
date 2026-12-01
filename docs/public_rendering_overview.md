@@ -60,6 +60,16 @@ Main responsibilities:
   Call it only at a point where no render job uses materials; it is also the `mat_releaseUnused`
   console command.
 - **Shaders:** `LoadShaderLibrary`, `RegisterShader`, `RegisterShaderOverride`, `ReloadShader`.
+- **Pipeline vertex input:** a render pipeline takes the vertex attributes of its vertex layouts
+  that the vertex shader reads; a buffer with no such attributes gets no input binding and is read
+  with stride 0. When the vertex shader also reads attributes no buffer provides (system values like
+  `SV_VertexID` excluded), the NVRHI renderer reports the pipeline (shader, query, vertex layout, the
+  buffers with their user ids, strides and read attributes) with `MsgError` when it is created: the
+  pipeline was created for another vertex layout than the draws use.
+  On D3D11 and D3D12 the strides are set with the vertex buffers, and NVRHI sets the buffers only
+  when they change. The render pass recorder resets the command list state when a pipeline has other
+  strides than the buffers were set with, so pipelines with different strides can draw with the same
+  buffers (the GRIM impostor, which reads no EGF stream, and the model LODs of its archetype).
 - **Proxies:** `RegisterProxy(factory, name)`, `CreateProxyByName`, `SetProxyDeltaTime`.
 - **Global material variables:** `GetGlobalMaterialVarByName(name, default)` — variables shared by
   all materials (`$name` references in material files).

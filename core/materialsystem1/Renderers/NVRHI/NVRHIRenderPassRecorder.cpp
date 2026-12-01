@@ -133,6 +133,22 @@ void CNVRHIRenderPassRecorder::CommitGraphicsState(nvrhi::IBuffer* indirectBuffe
 	auto bindingLayouts = ArrayCRef(rhiPipelineDesc.bindingLayouts.data(), rhiPipelineDesc.bindingLayouts.size());
 	nvrhiFillBindingSets(*pipelineImpl->m_shaderInfo, shaderModuleIdxs, m_bindings, pipelineImpl->m_pipelineId, bindingLayouts, rhiGraphicsState.bindings);
 
+	// D3D11 and D3D12 take the vertex buffer strides from the input layout of the pipeline, but NVRHI sets
+	// the vertex buffers only when the buffers change. A pipeline drawn with the buffers of a pipeline
+	// with other strides would read them with the old strides (0 for a buffer the old one did not read,
+	// like the GRIM impostor drawn before the model LODs of its archetype): reset the state to set them.
+	if (pipelineImpl->m_vertexStridesInState)
+	{
+		const bool stridesChanged = !m_committedVertexStridesValid
+			|| memcmp(m_committedVertexStrides, pipelineImpl->m_vertexStrides, sizeof(m_committedVertexStrides)) != 0;
+		if (stridesChanged)
+		{
+			m_rhiCommandList->clearState();
+			memcpy(m_committedVertexStrides, pipelineImpl->m_vertexStrides, sizeof(m_committedVertexStrides));
+			m_committedVertexStridesValid = true;
+		}
+	}
+
 	m_rhiCommandList->setGraphicsState(rhiGraphicsState);
 }
 

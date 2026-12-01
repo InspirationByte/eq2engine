@@ -91,4 +91,8 @@ public:
 	mutable FixedArray<CNVRHITracyGpuScope*, 16>	m_tracyGroupScopes;
 
 	mutable bool				m_graphicsStateDirty{ true };
+
+	// strides the vertex buffers were set with (D3D11, D3D12), unknown until the first draw
+	uint16						m_committedVertexStrides[MAX_VERTEXSTREAM]{ 0 };
+	bool						m_committedVertexStridesValid{ false };
 };
