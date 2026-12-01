@@ -93,10 +93,10 @@ come from `nfd` (`src_dependency/nfd`).
   search paths in a table; the `Imp` column marks models with a `<model>.imp`. Clicking a file opens
   it and selects it, clicking a directory label selects it (the arrow or a double click expands it),
   Ctrl + click adds or removes models and directories from the selection. The right click menu and
-  the line under the table bake impostors of the selection (directories recursively) or add it to
-  `ImpostorPaths.cfg`. The `List` column checkbox adds the model or directory to
-  `ImpostorPaths.cfg` or removes its line (other lines and comments are kept); it is checked and
-  disabled when a parent directory is listed. Directories are scanned when first expanded, Refresh and a finished bake
+  the line under the table bake impostors of the selection (directories recursively) or move it to
+  an impostor group of `ImpostorPaths.cfg` (Impostor group: the groups and `(none)`, the group of
+  all selected paths is checked). The `Group` column shows the group of the model or directory line,
+  dimmed when it comes from a listed parent directory. Directories are scanned when first expanded, Refresh and a finished bake
   rescan them. The filter field shows a flat list of files whose names contain the text (case
   insensitive); it scans all directories under `models/`.
 - File → Compile scripts... runs `egfca` (`.esc`) or `animca` (`.asc`) for the selected scripts and
@@ -111,11 +111,18 @@ come from `nfd` (`src_dependency/nfd`).
   from the `.pod`; ragdoll parts collide only with the floor.
 - File → Impostor baker... (`egfman2_impostor.cpp`) bakes octahedral impostors
   ([rendering_egf_overview.md](rendering_egf_overview.md#impostor-lod)) of the models listed in
-  `ImpostorPaths.cfg` (`SP_MOD` root; one `.egf` or directory per line, directories are scanned
-  recursively, `//` comments; Bake all queues every line, Bake selected the checked ones) or
-  selected in the model browser. Settings are archived `egfman_imp*`
-  ConVars: distance, frames per side, texels per meter, max atlas size, slices, hemisphere,
-  TexCooker run and target; they apply to every baked model, `.imp` files are only written. The atlas size is
+  `ImpostorPaths.cfg` or
+  selected in the model browser. `ImpostorPaths.cfg` (`SP_MOD` root, KeyValues, rewritten by the
+  baker, so comments are not kept) is a list of groups:
+  `group <name> { distance; texelsPerMeter; frames; slices; hemi; path "<model or directory>"; ... }`.
+  A path is a line of one group; directories are scanned recursively. A model takes the settings
+  of the group of its own line, else of the closest listed parent directory, else the archived
+  `egfman_imp*` ConVars (defaults, also the settings of a new group). The window has three
+  columns: the groups (Add / Rename / Remove; the checkbox selects the group for Bake selected
+  groups, the name selects the group; the first entry `(defaults)` edits the ConVars and has no
+  paths), the settings of the selected entry with the common options, and the group paths (case insensitive filter, checkboxes, Move selection -> to another
+  group or removal, Bake selection); Bake all queues every group. Group settings are saved when an edit ends. Max atlas size, TexCooker run and target
+  are archived ConVars for every model; `.imp` files are only written. The atlas size is
   `frames × diameter × texels per meter`, rounded up to a multiple of 64 and limited by the max
   atlas size. Queued models are precached at once; baking starts when all of them, their materials
   (with textures) and the bake materials are loaded, render pipelines are created when drawn

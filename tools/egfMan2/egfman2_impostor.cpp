@@ -236,7 +236,10 @@ static bool ImpostorSaveImage(const CImage& image, const EqString& fileName)
 
 static bool ImpostorSaveKV(const KVSection& kvs, const EqString& fileName)
 {
-	g_fileSystem->MakeDir(fnmPathStripName(fileName), SP_MOD);
+	const EqString dirName = fnmPathStripName(fileName);
+	if (dirName.Length())
+		g_fileSystem->MakeDir(dirName, SP_MOD);
+
 	IFileStreamPtr stream = g_fileSystem->Open(fileName, FS_OPEN_WRITE, SP_MOD);
 	if (!stream)
 	{
@@ -302,13 +305,13 @@ static void ImpostorCollectModels(const EqString& path, Array<EqString>& models)
 void CImpostorBaker::Shutdown()
 {
 	m_queue.clear(true);
-	m_paths.clear(true);
+	m_groups.clear(true);
 	m_bakedMaterials.clear(true);
 	m_bakeMaterials.clear(true);
 	m_albedoTarget = nullptr;
 	m_normalTarget = nullptr;
 	m_depthTarget = nullptr;
-	m_pathsLoaded = false;
+	m_groupsLoaded = false;
 }
 
 void CImpostorBaker::QueuePaths(ArrayCRef<EqString> paths)
@@ -364,159 +367,240 @@ bool CImpostorBaker::PreloadQueue()
 	return !m_loadingModels && !m_loadingMaterials;
 }
 
-// model or directory of a ImpostorPaths.cfg line, empty for comments
-static EqString ImpostorParsePathLine(EqStringRef lineRef)
+// paths of ImpostorPaths.cfg and of the browser are compared with '/' separators and without the last one
+static EqString ImpostorFixPath(EqStringRef pathRef)
 {
-	const int commentIdx = lineRef.Find("//");
-	if (commentIdx != -1)
-		lineRef = lineRef.Left(commentIdx);
-
-	EqString line(lineRef.TrimSpaces());
-	fnmPathFixSeparators(line);
-
-	// directories may be written with the separator at the end
-	while (line.Length() && line[line.Length() - 1] == CORRECT_PATH_SEPARATOR)
-		line = line.Left(line.Length() - 1);
-
-	return line;
+	EqString path(pathRef.TrimSpaces());
+	path.ReplaceChar('\\', '/');
+	while (path.Length() && path[path.Length() - 1] == '/')
+		path = path.Left(path.Length() - 1);
+	return path;
 }
 
-CImpostorBaker::EPathState CImpostorBaker::GetPathState(const EqString& path)
+static void ImpostorGetDefaultSettings(ImpostorBakeSettings& settings)
 {
-	if (!m_pathsLoaded)
-		LoadPaths();
+	settings.distance = egfman_impDistance.GetFloat();
+	settings.texelsPerMeter = egfman_impTexelsPerMeter.GetFloat();
+	settings.frames = egfman_impFrames.GetInt();
+	settings.slices = egfman_impSlices.GetInt();
+	settings.hemi = egfman_impHemi.GetBool();
+}
 
-	EqString fixedPath(path);
-	fnmPathFixSeparators(fixedPath);
+static void ImpostorSetDefaultSettings(const ImpostorBakeSettings& settings)
+{
+	egfman_impDistance.SetFloat(settings.distance);
+	egfman_impTexelsPerMeter.SetFloat(settings.texelsPerMeter);
+	egfman_impFrames.SetInt(settings.frames);
+	egfman_impSlices.SetInt(settings.slices);
+	egfman_impHemi.SetBool(settings.hemi);
+}
 
-	EPathState state = PATH_NOT_LISTED;
-	for (const PathEntry& entry : m_paths)
+// keys missing in the section keep the values of settings
+static void ImpostorReadSettings(const KVSection& section, ImpostorBakeSettings& settings)
+{
+	settings.distance = KV_GetValueFloat(section.FindSection("distance"), 0, settings.distance);
+	settings.texelsPerMeter = KV_GetValueFloat(section.FindSection("texelsPerMeter"), 0, settings.texelsPerMeter);
+	settings.frames = KV_GetValueInt(section.FindSection("frames"), 0, settings.frames);
+	settings.slices = KV_GetValueInt(section.FindSection("slices"), 0, settings.slices);
+	settings.hemi = KV_GetValueBool(section.FindSection("hemi"), 0, settings.hemi);
+}
+
+static void ImpostorWriteSettings(KVSection& section, const ImpostorBakeSettings& settings)
+{
+	section.SetKey("distance", settings.distance);
+	section.SetKey("texelsPerMeter", settings.texelsPerMeter);
+	section.SetKey("frames", settings.frames);
+	section.SetKey("slices", settings.slices);
+	section.SetKey("hemi", settings.hemi);
+}
+
+static void ImpostorClampSettings(ImpostorBakeSettings& settings)
+{
+	settings.distance = max(settings.distance, 1.0f);
+	settings.texelsPerMeter = max(settings.texelsPerMeter, 0.5f);
+	settings.frames = clamp(settings.frames, 2, 32);
+	settings.slices = clamp(settings.slices, 1, 32);
+}
+
+// returns true when a value is changed
+static bool ImpostorSettingsWidgets(ImpostorBakeSettings& settings)
+{
+	bool changed = false;
+	changed |= ImGui::InputFloat("Switch distance", &settings.distance, 10.0f, 50.0f, "%.0f");
+	changed |= ImGui::SliderInt("Frames per side", &settings.frames, 2, 32);
+	changed |= ImGui::Checkbox("Upper hemisphere only", &settings.hemi);
+	changed |= ImGui::InputFloat("Texels per meter", &settings.texelsPerMeter, 1.0f, 4.0f, "%.1f");
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("Atlas size is frames * model diameter * texels per meter, rounded up to 64");
+	changed |= ImGui::SliderInt("Slices", &settings.slices, 1, 32);
+
+	if (changed)
+		ImpostorClampSettings(settings);
+	return changed;
+}
+
+int CImpostorBaker::GetGroupCount()
+{
+	if (!m_groupsLoaded)
+		LoadGroups();
+	return m_groups.numElem();
+}
+
+const char* CImpostorBaker::GetGroupName(int groupIdx) const
+{
+	return m_groups.inRange(groupIdx) ? m_groups[groupIdx].name.ToCString() : "";
+}
+
+int CImpostorBaker::GetPathGroup(const EqString& path, bool* inherited)
+{
+	if (!m_groupsLoaded)
+		LoadGroups();
+
+	const EqString fixedPath = ImpostorFixPath(path);
+
+	// a path line wins over directories, the closest directory over its parents
+	int dirGroup = -1;
+	int dirLength = 0;
+	for (int i = 0; i < m_groups.numElem(); ++i)
 	{
-		if (!entry.path.CompareCaseIns(fixedPath))
-			return PATH_LISTED;
-
-		const int entryLength = entry.path.Length();
-		if (fixedPath.Length() > entryLength && fixedPath[entryLength] == CORRECT_PATH_SEPARATOR
-			&& !fixedPath.Left(entryLength).CompareCaseIns(entry.path))
+		for (const PathEntry& entry : m_groups[i].paths)
 		{
-			state = PATH_IN_LISTED_DIR;
+			if (!entry.path.CompareCaseIns(fixedPath))
+			{
+				if (inherited)
+					*inherited = false;
+				return i;
+			}
+
+			const int entryLength = entry.path.Length();
+			if (entryLength > dirLength && fixedPath.Length() > entryLength && fixedPath[entryLength] == '/'
+				&& !fixedPath.Left(entryLength).CompareCaseIns(entry.path))
+			{
+				dirGroup = i;
+				dirLength = entryLength;
+			}
 		}
 	}
-	return state;
+
+	if (inherited)
+		*inherited = dirGroup != -1;
+	return dirGroup;
 }
 
-bool CImpostorBaker::ReadPathsFile(EqString& content) const
+void CImpostorBaker::SetPathsGroup(ArrayCRef<EqString> paths, int groupIdx)
 {
-	VSSize fileSize = 0;
-	ubyte* fileData = g_fileSystem->GetFileBuffer(s_impostorPathsFile, &fileSize, SP_MOD);
-	if (!fileData)
-		return false;
+	if (!m_groupsLoaded)
+		LoadGroups();
 
-	content.Assign(reinterpret_cast<const char*>(fileData), static_cast<int>(fileSize));
-	PPFree(fileData);
-	return true;
-}
-
-bool CImpostorBaker::WritePathsFile(const EqString& content) const
-{
-	IFileStreamPtr stream = g_fileSystem->Open(s_impostorPathsFile, FS_OPEN_WRITE, SP_MOD);
-	if (!stream)
-	{
-		MsgError("Can't write '%s' (read-only file under version control?)\n", s_impostorPathsFile);
-		return false;
-	}
-
-	stream->Write(content.ToCString(), 1, content.Length());
-	return true;
-}
-
-void CImpostorBaker::AddToPathsFile(ArrayCRef<EqString> paths)
-{
-	EqString text;
 	for (const EqString& path : paths)
 	{
-		if (GetPathState(path) != PATH_LISTED)
-			text.Append(EqString::Format("%s\n", path.ToCString()));
-	}
-
-	if (!text.Length())
-		return;
-
-	EqString content;
-	ReadPathsFile(content);
-
-	// the last line of the file may have no line end
-	if (content.Length() && content[content.Length() - 1] != '\n')
-		content.Append("\n");
-	content.Append(text);
-
-	if (WritePathsFile(content))
-		LoadPaths();
-}
-
-void CImpostorBaker::RemoveFromPathsFile(const EqString& path)
-{
-	EqString content;
-	if (!ReadPathsFile(content))
-		return;
-
-	EqString fixedPath(path);
-	fnmPathFixSeparators(fixedPath);
-
-	// other lines and comments are kept as they are
-	EqString newContent;
-	int lineStart = 0;
-	while (lineStart < content.Length())
-	{
-		int lineEnd = content.Find("\n", false, lineStart);
-		lineEnd = (lineEnd == -1) ? content.Length() : lineEnd + 1;
-
-		const EqString line(content.Mid(lineStart, lineEnd - lineStart));
-		lineStart = lineEnd;
-
-		if (!ImpostorParsePathLine(line).CompareCaseIns(fixedPath))
+		const EqString fixedPath = ImpostorFixPath(path);
+		if (!fixedPath.Length())
 			continue;
 
-		newContent.Append(line);
+		// a path is a line of one group
+		for (Group& group : m_groups)
+		{
+			const int entryIdx = arrayFindIndexF(group.paths, [&](const PathEntry& entry) {
+				return !entry.path.CompareCaseIns(fixedPath);
+			});
+			if (entryIdx != -1)
+				group.paths.removeIndex(entryIdx);
+		}
+
+		if (!m_groups.inRange(groupIdx))
+			continue;
+
+		PathEntry& entry = m_groups[groupIdx].paths.append();
+		entry.path = fixedPath;
+		ImpostorCollectModels(fixedPath, entry.models);
 	}
 
-	if (newContent.Length() == content.Length())
-		return;
-
-	if (WritePathsFile(newContent))
-		LoadPaths();
+	SaveGroups();
 }
 
-void CImpostorBaker::LoadPaths()
+void CImpostorBaker::GetModelSettings(const EqString& modelPath, ImpostorBakeSettings& settings)
 {
-	m_paths.clear();
-	m_pathsLoaded = true;
+	const int groupIdx = GetPathGroup(modelPath);
+	if (groupIdx != -1)
+		settings = m_groups[groupIdx].settings;
+	else
+		ImpostorGetDefaultSettings(settings);
 
-	EqString text;
-	if (!ReadPathsFile(text))
+	ImpostorClampSettings(settings);
+}
+
+EqString CImpostorBaker::MakeGroupName(const char* name, int ignoreIdx) const
+{
+	const EqString baseName = EqStringRef(name).TrimSpaces().Length() ? EqString(EqStringRef(name).TrimSpaces()) : EqString("group");
+
+	EqString groupName = baseName;
+	for (int n = 2; ; ++n)
+	{
+		const int foundIdx = arrayFindIndexF(m_groups, [&](const Group& group) {
+			return !group.name.CompareCaseIns(groupName);
+		});
+		if (foundIdx == -1 || foundIdx == ignoreIdx)
+			return groupName;
+
+		groupName = EqString::Format("%s%d", baseName.ToCString(), n);
+	}
+}
+
+void CImpostorBaker::LoadGroups()
+{
+	m_groups.clear();
+	m_groupsLoaded = true;
+	m_groupsChanged = false;
+
+	KVSection kvs;
+	if (!KV_LoadFromFile(s_impostorPathsFile, SP_MOD, kvs))
 	{
 		MsgWarning("%s is not found in the game directory\n", s_impostorPathsFile);
+		m_currentGroup = -1;
 		return;
 	}
 
-	// one model or directory per line, '//' comments
-	int lineStart = 0;
-	while (lineStart < text.Length())
+	// group <name> { <settings>; path <model or directory>; ... }
+	for (const KVSection& groupSec : kvs.Keys("group"))
 	{
-		int lineEnd = text.Find("\n", false, lineStart);
-		if (lineEnd == -1)
-			lineEnd = text.Length();
+		Group& group = m_groups.append();
+		group.name = MakeGroupName(KV_GetValueString(&groupSec), m_groups.numElem() - 1);
 
-		const EqString line = ImpostorParsePathLine(text.Mid(lineStart, lineEnd - lineStart));
-		lineStart = lineEnd + 1;
+		ImpostorGetDefaultSettings(group.settings);
+		ImpostorReadSettings(groupSec, group.settings);
+		ImpostorClampSettings(group.settings);
 
-		if (!line.Length())
-			continue;
+		for (const KVSection& pathSec : groupSec.Keys("path"))
+		{
+			const EqString path = ImpostorFixPath(KV_GetValueString(&pathSec));
+			if (!path.Length())
+				continue;
 
-		PathEntry& entry = m_paths.append();
-		entry.path = line;
-		ImpostorCollectModels(line, entry.models);
+			PathEntry& entry = group.paths.append();
+			entry.path = path;
+			ImpostorCollectModels(path, entry.models);
+		}
 	}
+
+	// -1 is the Defaults entry of the list
+	m_currentGroup = clamp(m_currentGroup, -1, m_groups.numElem() - 1);
+}
+
+void CImpostorBaker::SaveGroups()
+{
+	m_groupsChanged = false;
+
+	KVSection kvs;
+	for (const Group& group : m_groups)
+	{
+		KVSection& groupSec = kvs.CreateSection("group", group.name.ToCString());
+		ImpostorWriteSettings(groupSec, group.settings);
+		for (const PathEntry& entry : group.paths)
+			groupSec.AddKey("path", entry.path.ToCString());
+	}
+
+	ImpostorSaveKV(kvs, s_impostorPathsFile);
 }
 
 bool CImpostorBaker::PopBakeFinished()
@@ -573,15 +657,7 @@ bool CImpostorBaker::RenderModel(const EqString& modelPath)
 	if (geom->GetLoadingState() != MODEL_LOAD_OK)
 		return false;
 
-	m_bakeSettings.distance = egfman_impDistance.GetFloat();
-	m_bakeSettings.texelsPerMeter = egfman_impTexelsPerMeter.GetFloat();
-	m_bakeSettings.frames = egfman_impFrames.GetInt();
-	m_bakeSettings.slices = egfman_impSlices.GetInt();
-	m_bakeSettings.hemi = egfman_impHemi.GetBool();
-
-	m_bakeSettings.texelsPerMeter = max(m_bakeSettings.texelsPerMeter, 0.5f);
-	m_bakeSettings.frames = clamp(m_bakeSettings.frames, 2, 32);
-	m_bakeSettings.slices = clamp(m_bakeSettings.slices, 1, 32);
+	GetModelSettings(modelPath, m_bakeSettings);
 
 	// loads the model materials, fluffy leaf quads are moved by up to FluffyScale along both frame axes
 	float fluffyExtent = 0.0f;
@@ -824,10 +900,10 @@ void CImpostorBaker::Update()
 
 void CImpostorBaker::DrawWindow(bool& open, const char* currentModel)
 {
-	if (!m_pathsLoaded)
-		LoadPaths();
+	if (!m_groupsLoaded)
+		LoadGroups();
 
-	ImGui::SetNextWindowSize(ImVec2(460, 520), ImGuiCond_FirstUseEver);
+	ImGui::SetNextWindowSize(ImVec2(1000, 560), ImGuiCond_FirstUseEver);
 	if (!ImGui::Begin("Impostor baker", &open))
 	{
 		ImGui::End();
@@ -836,85 +912,62 @@ void CImpostorBaker::DrawWindow(bool& open, const char* currentModel)
 
 	ImGui::BeginDisabled(IsBaking());
 
-	// settings of new impostors are archived ConVars (cfg/egfman2.cfg)
-	float distance = egfman_impDistance.GetFloat();
-	if (ImGui::InputFloat("Switch distance", &distance, 10.0f, 50.0f, "%.0f"))
-		egfman_impDistance.SetFloat(distance);
-
-	int frames = egfman_impFrames.GetInt();
-	if (ImGui::SliderInt("Frames per side", &frames, 2, 32))
-		egfman_impFrames.SetInt(frames);
-
-	bool hemi = egfman_impHemi.GetBool();
-	if (ImGui::Checkbox("Upper hemisphere only", &hemi))
-		egfman_impHemi.SetBool(hemi);
-
-	float texelsPerMeter = egfman_impTexelsPerMeter.GetFloat();
-	if (ImGui::InputFloat("Texels per meter", &texelsPerMeter, 1.0f, 4.0f, "%.1f"))
-		egfman_impTexelsPerMeter.SetFloat(texelsPerMeter);
-	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("Atlas size is frames * model diameter * texels per meter, rounded up to 64");
-
-	int maxSizeIdx = 0;
-	for (int i = 0; i < elementsOf(s_impostorMaxAtlasSizes); ++i)
+	// groups | settings of the selected group | its paths.
+	// Child windows of the columns fill this child: in a table without scrolling they would take
+	// the rest of the window and push the bake buttons out
+	const float footerHeight = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y + 1.0f;	// separator and the buttons
+	ImGui::BeginChild("##impostorColumns", ImVec2(0.0f, -footerHeight));
+	constexpr ImGuiTableFlags tableFlags = ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV;
+	if (ImGui::BeginTable("##impostorLayout", 3, tableFlags))
 	{
-		if (s_impostorMaxAtlasSizes[i] <= egfman_impMaxAtlasSize.GetInt())
-			maxSizeIdx = i;
-	}
-	if (ImGui::Combo("Max atlas size", &maxSizeIdx, "1024\0" "2048\0" "4096\0" "8192\0"))
-		egfman_impMaxAtlasSize.SetInt(s_impostorMaxAtlasSizes[maxSizeIdx]);
+		ImGui::TableSetupColumn("Groups", ImGuiTableColumnFlags_WidthStretch, 0.25f);
+		ImGui::TableSetupColumn("Settings", ImGuiTableColumnFlags_WidthStretch, 0.35f);
+		ImGui::TableSetupColumn("Models", ImGuiTableColumnFlags_WidthStretch, 0.4f);
+		ImGui::TableNextRow();
 
-	int slices = egfman_impSlices.GetInt();
-	if (ImGui::SliderInt("Slices", &slices, 1, 32))
-		egfman_impSlices.SetInt(slices);
+		ImGui::TableSetColumnIndex(0);
+		DrawGroups();
 
-	bool runTexCooker = egfman_impTexCooker.GetBool();
-	if (ImGui::Checkbox("Run TexCooker after baking", &runTexCooker))
-		egfman_impTexCooker.SetBool(runTexCooker);
-	ImGui::SameLine();
-	ImGui::SetNextItemWidth(80.0f);
+		ImGui::TableSetColumnIndex(1);
+		DrawSettings();
 
-	char texCookerTarget[32]{};
-	strncpy(texCookerTarget, egfman_impTexCookerTarget.GetString(), sizeof(texCookerTarget) - 1);
-	if (ImGui::InputText("target", texCookerTarget, sizeof(texCookerTarget)))
-		egfman_impTexCookerTarget.SetValue(texCookerTarget);
+		ImGui::TableSetColumnIndex(2);
+		if (m_groups.inRange(m_currentGroup))
+			DrawGroupPaths(m_groups[m_currentGroup]);
+		else
+			ImGui::TextDisabled("Models out of the groups use the default settings");
 
-	ImGui::Separator();
-	ImGui::TextUnformatted(s_impostorPathsFile);
-	ImGui::SameLine();
-	if (ImGui::SmallButton("Reload"))
-		LoadPaths();
-
-	if (ImGui::BeginChild("##impostorPaths", ImVec2(0, -ImGui::GetFrameHeightWithSpacing() * 2), true))
-	{
-		for (PathEntry& entry : m_paths)
-		{
-			ImGui::PushID(&entry);
-			ImGui::Checkbox(entry.path.ToCString(), &entry.selected);
-			ImGui::SameLine();
-			ImGui::TextDisabled("(%d models)", entry.models.numElem());
-			ImGui::PopID();
-		}
+		ImGui::EndTable();
 	}
 	ImGui::EndChild();
 
-	ImGui::BeginDisabled(!m_paths.numElem());
+	ImGui::Separator();
+
+	ImGui::BeginDisabled(!m_groups.numElem());
 	if (ImGui::Button("Bake all"))
 	{
-		for (const PathEntry& entry : m_paths)
-			QueuePaths(entry.models);
-	}
-	ImGui::EndDisabled();
-
-	ImGui::SameLine();
-	if (ImGui::Button("Bake selected"))
-	{
-		for (const PathEntry& entry : m_paths)
+		for (const Group& group : m_groups)
 		{
-			if (entry.selected)
+			for (const PathEntry& entry : group.paths)
 				QueuePaths(entry.models);
 		}
 	}
+	ImGui::EndDisabled();
+
+	const bool anyGroupChecked = arrayFindIndexF(m_groups, [](const Group& group) { return group.bake; }) != -1;
+	ImGui::SameLine();
+	ImGui::BeginDisabled(!anyGroupChecked);
+	if (ImGui::Button("Bake selected groups"))
+	{
+		for (const Group& group : m_groups)
+		{
+			if (!group.bake)
+				continue;
+			for (const PathEntry& entry : group.paths)
+				QueuePaths(entry.models);
+		}
+	}
+	ImGui::EndDisabled();
 
 	ImGui::SameLine();
 	ImGui::BeginDisabled(!currentModel);
@@ -927,8 +980,13 @@ void CImpostorBaker::DrawWindow(bool& open, const char* currentModel)
 
 	ImGui::EndDisabled();
 
+	// the file is not written on every step of a drag
+	if (m_groupsChanged && !ImGui::IsAnyItemActive())
+		SaveGroups();
+
 	if (IsBaking())
 	{
+		ImGui::SameLine();
 		if (m_loadingModels || m_loadingMaterials)
 			ImGui::Text("Loading %d models, %d materials", m_loadingModels, m_loadingMaterials);
 		else
@@ -936,4 +994,239 @@ void CImpostorBaker::DrawWindow(bool& open, const char* currentModel)
 	}
 
 	ImGui::End();
+}
+
+void CImpostorBaker::DrawGroups()
+{
+	ImGui::TextUnformatted(s_impostorPathsFile);
+	ImGui::SameLine();
+	if (ImGui::SmallButton("Reload"))
+		LoadGroups();
+
+	if (ImGui::SmallButton("Add"))
+	{
+		m_nameGroup = -1;
+		m_groupName[0] = 0;
+		ImGui::OpenPopup("##groupName");
+	}
+
+	ImGui::BeginDisabled(!m_groups.inRange(m_currentGroup));
+	ImGui::SameLine();
+	if (ImGui::SmallButton("Rename"))
+	{
+		m_nameGroup = m_currentGroup;
+		strncpy(m_groupName, m_groups[m_currentGroup].name.ToCString(), sizeof(m_groupName) - 1);
+		m_groupName[sizeof(m_groupName) - 1] = 0;
+		ImGui::OpenPopup("##groupName");
+	}
+	ImGui::SameLine();
+	if (ImGui::SmallButton("Remove"))
+		ImGui::OpenPopup("##groupRemove");
+	ImGui::EndDisabled();
+
+	// the checkbox selects the group for Bake selected groups, the name shows its settings and paths.
+	// Defaults are the settings of models out of the groups, they have no paths and are not baked
+	if (ImGui::BeginChild("##impostorGroups", ImVec2(0, 0), true))
+	{
+		ImGui::Dummy(ImVec2(ImGui::GetFrameHeight(), ImGui::GetFrameHeight()));
+		ImGui::SameLine();
+		if (ImGui::Selectable("(defaults)", m_currentGroup == -1))
+			m_currentGroup = -1;
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("Settings of models out of the groups and of new groups");
+
+		for (int i = 0; i < m_groups.numElem(); ++i)
+		{
+			Group& group = m_groups[i];
+			int numModels = 0;
+			for (const PathEntry& entry : group.paths)
+				numModels += entry.models.numElem();
+
+			ImGui::PushID(i);
+			ImGui::Checkbox("##bake", &group.bake);
+			ImGui::SameLine();
+			if (ImGui::Selectable(group.name.ToCString(), i == m_currentGroup))
+				m_currentGroup = i;
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("%d paths, %d models", group.paths.numElem(), numModels);
+			ImGui::PopID();
+		}
+	}
+	ImGui::EndChild();
+
+	// popups are opened by the buttons above, in the same id scope
+	DrawGroupPopups();
+}
+
+void CImpostorBaker::DrawSettings()
+{
+	if (!ImGui::BeginChild("##impostorSettings", ImVec2(0, 0), false))
+	{
+		ImGui::EndChild();
+		return;
+	}
+
+	ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x * 0.55f);
+
+	if (m_groups.inRange(m_currentGroup))
+	{
+		Group& group = m_groups[m_currentGroup];
+		ImGui::Text("Group '%s'", group.name.ToCString());
+
+		ImGui::PushID("group");
+		m_groupsChanged |= ImpostorSettingsWidgets(group.settings);
+		ImGui::PopID();
+	}
+	else
+	{
+		// archived ConVars (cfg/egfman2.cfg)
+		ImGui::TextUnformatted("Defaults (models out of groups, new groups)");
+
+		ImGui::PushID("defaults");
+		ImpostorBakeSettings defaults;
+		ImpostorGetDefaultSettings(defaults);
+		if (ImpostorSettingsWidgets(defaults))
+			ImpostorSetDefaultSettings(defaults);
+		ImGui::PopID();
+	}
+
+	ImGui::Separator();
+
+	int maxSizeIdx = 0;
+	for (int i = 0; i < elementsOf(s_impostorMaxAtlasSizes); ++i)
+	{
+		if (s_impostorMaxAtlasSizes[i] <= egfman_impMaxAtlasSize.GetInt())
+			maxSizeIdx = i;
+	}
+	if (ImGui::Combo("Max atlas size", &maxSizeIdx, "1024\0" "2048\0" "4096\0" "8192\0"))
+		egfman_impMaxAtlasSize.SetInt(s_impostorMaxAtlasSizes[maxSizeIdx]);
+
+	bool runTexCooker = egfman_impTexCooker.GetBool();
+	if (ImGui::Checkbox("Run TexCooker", &runTexCooker))
+		egfman_impTexCooker.SetBool(runTexCooker);
+
+	char texCookerTarget[32]{};
+	strncpy(texCookerTarget, egfman_impTexCookerTarget.GetString(), sizeof(texCookerTarget) - 1);
+	if (ImGui::InputText("TexCooker target", texCookerTarget, sizeof(texCookerTarget)))
+		egfman_impTexCookerTarget.SetValue(texCookerTarget);
+
+	ImGui::PopItemWidth();
+	ImGui::EndChild();
+}
+
+void CImpostorBaker::DrawGroupPaths(Group& group)
+{
+	// Move selection also moves the selected entries hidden by the filter
+	ImGui::SetNextItemWidth(-1.0f);
+	ImGui::InputTextWithHint("##impostorPathsFilter", "Filter", m_pathsFilter, sizeof(m_pathsFilter));
+
+	if (ImGui::BeginChild("##impostorPaths", ImVec2(0, -ImGui::GetFrameHeightWithSpacing()), true))
+	{
+		for (PathEntry& entry : group.paths)
+		{
+			if (m_pathsFilter[0] && entry.path.Find(m_pathsFilter) == -1)
+				continue;
+
+			ImGui::PushID(&entry);
+			ImGui::Checkbox(entry.path.ToCString(), &entry.selected);
+			ImGui::SameLine();
+			ImGui::TextDisabled("(%d models)", entry.models.numElem());
+			ImGui::PopID();
+		}
+	}
+	ImGui::EndChild();
+
+	Array<EqString> selection(PP_SL);
+	for (const PathEntry& entry : group.paths)
+	{
+		if (entry.selected)
+			selection.append(entry.path);
+	}
+
+	ImGui::BeginDisabled(!selection.numElem());
+	if (ImGui::Button("Move selection ->"))
+		ImGui::OpenPopup("##movePaths");
+	ImGui::SameLine();
+	if (ImGui::Button("Bake selection"))
+	{
+		for (const PathEntry& entry : group.paths)
+		{
+			if (entry.selected)
+				QueuePaths(entry.models);
+		}
+	}
+	ImGui::EndDisabled();
+
+	if (!ImGui::BeginPopup("##movePaths"))
+		return;
+
+	// group paths change after the move, the popup is closed by the menu item
+	int targetGroup = -2;
+	for (int i = 0; i < m_groups.numElem(); ++i)
+	{
+		if (i == m_currentGroup)
+			continue;
+		if (ImGui::MenuItem(m_groups[i].name.ToCString()))
+			targetGroup = i;
+	}
+	if (m_groups.numElem() > 1)
+		ImGui::Separator();
+	if (ImGui::MenuItem("Remove from ImpostorPaths.cfg"))
+		targetGroup = -1;
+	ImGui::EndPopup();
+
+	if (targetGroup != -2)
+		SetPathsGroup(selection, targetGroup);
+}
+
+void CImpostorBaker::DrawGroupPopups()
+{
+	if (ImGui::BeginPopup("##groupName"))
+	{
+		ImGui::TextUnformatted(m_nameGroup == -1 ? "New group" : "Rename group");
+		if (ImGui::IsWindowAppearing())
+			ImGui::SetKeyboardFocusHere();
+
+		const bool entered = ImGui::InputText("##name", m_groupName, sizeof(m_groupName), ImGuiInputTextFlags_EnterReturnsTrue);
+		if (ImGui::Button("OK") || entered)
+		{
+			const EqString groupName = MakeGroupName(m_groupName, m_nameGroup);
+			if (m_groups.inRange(m_nameGroup))
+			{
+				m_groups[m_nameGroup].name = groupName;
+			}
+			else
+			{
+				Group& group = m_groups.append();
+				group.name = groupName;
+				ImpostorGetDefaultSettings(group.settings);
+				ImpostorClampSettings(group.settings);
+				m_currentGroup = m_groups.numElem() - 1;
+			}
+
+			SaveGroups();
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::EndPopup();
+	}
+
+	if (ImGui::BeginPopup("##groupRemove"))
+	{
+		if (m_groups.inRange(m_currentGroup))
+		{
+			const Group& group = m_groups[m_currentGroup];
+			ImGui::Text("Remove group '%s' and its %d paths?", group.name.ToCString(), group.paths.numElem());
+			if (ImGui::Button("Remove"))
+			{
+				m_groups.removeIndex(m_currentGroup);
+				m_currentGroup = m_groups.numElem() ? min(m_currentGroup, m_groups.numElem() - 1) : -1;
+				SaveGroups();
+				ImGui::CloseCurrentPopup();
+			}
+			ImGui::SameLine();
+		}
+		if (ImGui::Button("Cancel"))
+			ImGui::CloseCurrentPopup();
+		ImGui::EndPopup();
+	}
 }

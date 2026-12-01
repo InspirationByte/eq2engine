@@ -12,7 +12,8 @@ using IMaterialPtr = CRefPtr<IMaterial>;
 class ITexture;
 using ITexturePtr = CRefPtr<ITexture>;
 
-// bake parameters, stored in <model>.imp, defaults are egfman_imp* ConVars
+// bake parameters, stored in <model>.imp. Groups of ImpostorPaths.cfg have their own, models out of
+// the groups use egfman_imp* ConVars
 struct ImpostorBakeSettings
 {
 	float	distance{ 100.0f };		// LOD switch distance
@@ -25,6 +26,7 @@ struct ImpostorBakeSettings
 // Bakes octahedral impostors (CEqStudioGeom::Impostor) of the models listed in ImpostorPaths.cfg
 // or picked in the model browser: atlas textures and material to materialsSRC, <model>.imp next
 // to the model. The frames are rendered in one frame and read back in the next one.
+// ImpostorPaths.cfg is a list of groups, each has bake settings and model or directory paths.
 class CImpostorBaker
 {
 public:
@@ -42,20 +44,14 @@ public:
 	// models or directories (all models in them, recursively), paths relative to the game dir
 	void		QueuePaths(ArrayCRef<EqString> paths);
 
-	enum EPathState
-	{
-		PATH_NOT_LISTED = 0,
-		PATH_LISTED,			// the path is a line of ImpostorPaths.cfg
-		PATH_IN_LISTED_DIR,		// a parent directory is listed
-	};
+	int			GetGroupCount();
+	const char*	GetGroupName(int groupIdx) const;
 
-	EPathState	GetPathState(const EqString& path);
+	// group of the path line or of the closest listed parent directory (inherited), -1 if not listed
+	int			GetPathGroup(const EqString& path, bool* inherited = nullptr);
 
-	// appends the paths missing in ImpostorPaths.cfg
-	void		AddToPathsFile(ArrayCRef<EqString> paths);
-
-	// removes the lines of the path from ImpostorPaths.cfg
-	void		RemoveFromPathsFile(const EqString& path);
+	// moves the path lines to the group, -1 removes them from ImpostorPaths.cfg
+	void		SetPathsGroup(ArrayCRef<EqString> paths, int groupIdx);
 
 private:
 	struct PathEntry
@@ -65,15 +61,30 @@ private:
 		bool			selected{ false };
 	};
 
+	struct Group
+	{
+		EqString				name;
+		ImpostorBakeSettings	settings;
+		Array<PathEntry>		paths{ PP_SL };
+		bool					bake{ false };	// Bake selected groups
+	};
+
 	enum EBakeStep
 	{
 		BAKE_RENDER = 0,
 		BAKE_READBACK,
 	};
 
-	void		LoadPaths();
-	bool		ReadPathsFile(EqString& content) const;
-	bool		WritePathsFile(const EqString& content) const;
+	void		LoadGroups();
+	void		SaveGroups();
+	EqString	MakeGroupName(const char* name, int ignoreIdx) const;
+	void		GetModelSettings(const EqString& modelPath, ImpostorBakeSettings& settings);
+
+	void		DrawGroups();
+	void		DrawSettings();
+	void		DrawGroupPaths(Group& group);
+	void		DrawGroupPopups();
+
 	bool		PreloadQueue();
 	bool		RenderModel(const EqString& modelPath);
 	bool		ReadbackModel(const EqString& modelPath);
@@ -81,7 +92,13 @@ private:
 
 	IMaterialPtr	GetBakeMaterial(IMaterial* material);
 
-	Array<PathEntry>			m_paths{ PP_SL };
+	Array<Group>				m_groups{ PP_SL };
+	int							m_currentGroup{ -1 };
+	bool						m_groupsLoaded{ false };
+	bool						m_groupsChanged{ false };	// saved when no widget is edited
+	int							m_nameGroup{ -1 };			// group of the name popup, -1 adds a new one
+	char						m_groupName[64]{ 0 };
+	char						m_pathsFilter[128]{ 0 };	// list filter by the path, case insensitive
 	Map<int, IMaterialPtr>		m_bakeMaterials{ PP_SL };
 
 	Array<EqString>				m_queue{ PP_SL };
@@ -96,7 +113,6 @@ private:
 	ITexturePtr					m_normalTarget;
 	ITexturePtr					m_depthTarget;
 
-	bool						m_pathsLoaded{ false };
 	bool						m_bakeFinished{ false };
 	Array<EqString>				m_bakedMaterials{ PP_SL };	// source material names, converted by TexCooker
 };

@@ -865,7 +865,7 @@ void CState_EGFViewer::DrawModelBrowser(float panelTop, float panelHeight, float
 
 		ImGui::Separator();
 
-		// the second column marks the models with impostors, the third one edits ImpostorPaths.cfg
+		// the second column marks the models with impostors, the third one shows the impostor group
 		const float footerHeight = m_browserSelection.numElem() ? ImGui::GetFrameHeightWithSpacing() : 0.0f;
 		constexpr ImGuiTableFlags tableFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV;
 		if (ImGui::BeginTable("##browserTree", 3, tableFlags, ImVec2(0.0f, -footerHeight)))
@@ -873,7 +873,7 @@ void CState_EGFViewer::DrawModelBrowser(float panelTop, float panelHeight, float
 			ImGui::TableSetupScrollFreeze(0, 1);
 			ImGui::TableSetupColumn("Model", ImGuiTableColumnFlags_WidthStretch);
 			ImGui::TableSetupColumn("Imp", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Imp").x);
-			ImGui::TableSetupColumn("List", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("List").x);
+			ImGui::TableSetupColumn("Group", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Group_name").x);
 			ImGui::TableHeadersRow();
 
 			// filter needs all directories, they are scanned once and cached
@@ -895,8 +895,17 @@ void CState_EGFViewer::DrawModelBrowser(float panelTop, float panelHeight, float
 				egfman_showImpostorBaker.SetBool(true);
 			}
 			ImGui::SameLine();
+			if (ImGui::SmallButton("Impostor group ->"))
+				ImGui::OpenPopup("##browserGroups");
+			ImGui::SameLine();
 			if (ImGui::SmallButton("Clear"))
 				m_browserSelection.clear();
+
+			if (ImGui::BeginPopup("##browserGroups"))
+			{
+				DrawBrowserGroupItems();
+				ImGui::EndPopup();
+			}
 		}
 
 		DrawBrowserContextMenu();
@@ -927,7 +936,7 @@ void CState_EGFViewer::DrawBrowserDir(const EqString& dirPath)
 		if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
 			OpenBrowserContextMenu(subDirPath);
 
-		DrawBrowserListCheckbox(subDirPath);
+		DrawBrowserGroupCell(subDirPath);
 
 		if (!open)
 			continue;
@@ -988,7 +997,7 @@ void CState_EGFViewer::DrawBrowserFile(const EqString& dirPath, const BrowserFil
 	if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
 		OpenBrowserContextMenu(filePath);
 
-	DrawBrowserListCheckbox(filePath);
+	DrawBrowserGroupCell(filePath);
 
 	if (file.impostor)
 	{
@@ -1009,32 +1018,60 @@ void CState_EGFViewer::DrawBrowserFile(const EqString& dirPath, const BrowserFil
 	RefreshGUI();
 }
 
-void CState_EGFViewer::DrawBrowserListCheckbox(const EqString& path)
+void CState_EGFViewer::DrawBrowserGroupCell(const EqString& path)
 {
-	const CImpostorBaker::EPathState state = g_impostorBaker.GetPathState(path);
-	const bool inListedDir = state == CImpostorBaker::PATH_IN_LISTED_DIR;
-	bool listed = state != CImpostorBaker::PATH_NOT_LISTED;
+	bool inherited = false;
+	const int groupIdx = g_impostorBaker.GetPathGroup(path, &inherited);
+	if (groupIdx == -1)
+		return;
 
+	// models of a listed directory are baked with its group
 	ImGui::TableSetColumnIndex(2);
-	ImGui::PushID(path.ToCString());
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
+	if (inherited)
+		ImGui::TextDisabled("%s", g_impostorBaker.GetGroupName(groupIdx));
+	else
+		ImGui::TextUnformatted(g_impostorBaker.GetGroupName(groupIdx));
 
-	// a model of a listed directory is baked with it, only the directory line removes it
-	ImGui::BeginDisabled(inListedDir);
-	if (ImGui::Checkbox("##listed", &listed))
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip(inherited ? "Parent directory is in impostor group '%s'" : "In impostor group '%s'", g_impostorBaker.GetGroupName(groupIdx));
+}
+
+void CState_EGFViewer::DrawBrowserGroupItems()
+{
+	// checked group is the group of all selected paths
+	int selectionGroup = -2;
+	for (const EqString& path : m_browserSelection)
 	{
-		if (listed)
-			g_impostorBaker.AddToPathsFile(ArrayCRef(&path, 1));
-		else
-			g_impostorBaker.RemoveFromPathsFile(path);
+		bool inherited = false;
+		int groupIdx = g_impostorBaker.GetPathGroup(path, &inherited);
+		if (inherited)
+			groupIdx = -1;
+
+		if (selectionGroup == -2)
+			selectionGroup = groupIdx;
+		else if (selectionGroup != groupIdx)
+			selectionGroup = -3;
 	}
-	ImGui::EndDisabled();
 
-	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-		ImGui::SetTooltip(inListedDir ? "Parent directory is in ImpostorPaths.cfg" : "Bake with ImpostorPaths.cfg");
+	const int numGroups = g_impostorBaker.GetGroupCount();
+	for (int i = 0; i < numGroups; ++i)
+	{
+		ImGui::PushID(i);
+		if (ImGui::MenuItem(g_impostorBaker.GetGroupName(i), nullptr, selectionGroup == i))
+			g_impostorBaker.SetPathsGroup(m_browserSelection, i);
+		ImGui::PopID();
+	}
 
-	ImGui::PopStyleVar();
-	ImGui::PopID();
+	if (!numGroups)
+	{
+		ImGui::TextDisabled("No groups");
+		if (ImGui::MenuItem("Open Impostor baker"))
+			egfman_showImpostorBaker.SetBool(true);
+	}
+
+	ImGui::Separator();
+	if (ImGui::MenuItem("(none)", nullptr, selectionGroup == -1))
+		g_impostorBaker.SetPathsGroup(m_browserSelection, -1);
 }
 
 bool CState_EGFViewer::IsBrowserSelected(const EqString& path) const
@@ -1096,8 +1133,11 @@ void CState_EGFViewer::DrawBrowserContextMenu()
 		egfman_showImpostorBaker.SetBool(true);
 	}
 
-	if (ImGui::MenuItem("Add to ImpostorPaths.cfg"))
-		g_impostorBaker.AddToPathsFile(m_browserSelection);
+	if (ImGui::BeginMenu("Impostor group"))
+	{
+		DrawBrowserGroupItems();
+		ImGui::EndMenu();
+	}
 
 	ImGui::EndPopup();
 }

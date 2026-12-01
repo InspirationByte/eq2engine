@@ -95,7 +95,8 @@ private:
 	void		DrawBrowserFiltered(const EqString& dirPath);
 	void		DrawBrowserFile(const EqString& dirPath, const BrowserFile& file, const EqString& label);
 	void		DrawBrowserContextMenu();
-	void		DrawBrowserListCheckbox(const EqString& path);
+	void		DrawBrowserGroupCell(const EqString& path);
+	void		DrawBrowserGroupItems();
 	const BrowserDir&	GetBrowserDir(const EqString& dirPath);
 
 	// click on a model or directory: Ctrl adds or removes it, otherwise it is the only selected one
