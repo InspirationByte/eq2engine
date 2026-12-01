@@ -506,6 +506,17 @@ Vector4D		KV_GetVector4D(const KVSection* pBase, int nIndex = 0, const Vector4D&
 #define KV_DESC_CUSTOM(name, parseFunc, writeFunc) \
 	kvdetail::DescFieldCustom<decltype(DescType::name), parseFunc, writeFunc>{offsetOf(DescType, name), #name},
 
+// Array<T> field, one element per key "name" (or keyName) at this level
+#define KV_DESC_REPEATED(name) \
+	KV_DESC_REPEATED_NAMED(name, #name)
+
+#define KV_DESC_REPEATED_NAMED(name, keyName) \
+	kvdetail::DescFieldRepeated<decltype(DescType::name)>{offsetOf(DescType, name), keyName},
+
+// field read from the values of the section itself, starting at value index
+#define KV_DESC_VALUE(name, index) \
+	kvdetail::DescFieldValue<decltype(DescType::name), index>{offsetOf(DescType, name), #name},
+
 //------------------
 
 #define BEGIN_KEYVALUES_FLAGS_DESC(enumType) \

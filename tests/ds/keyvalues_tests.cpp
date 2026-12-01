@@ -457,6 +457,158 @@ TEST(KEYVALUES_TESTS, DescWriter)
 
 //-----------------------------------------------
 
+// attachment (name) (bone) (position x y z) (rotation x y z)
+struct TestAttachmentDef
+{
+	DEFINE_KEYVALUES_DESC();
+	EqString	name;
+	EqString	bone;
+	Vector3D	position{ vec3_zero };
+	Vector3D	rotation{ vec3_zero };
+};
+
+BEGIN_KEYVALUES_DESC(TestAttachmentDef)
+	KV_DESC_VALUE(name, 0)
+	KV_DESC_VALUE(bone, 1)
+	KV_DESC_VALUE(position, 2)
+	KV_DESC_VALUE(rotation, 5)
+END_KEYVALUES_DESC
+
+// lod (distance) { model (name); }
+struct TestLodDef
+{
+	DEFINE_KEYVALUES_DESC();
+	float		distance{ 0.0f };
+	EqString	model;
+};
+
+BEGIN_KEYVALUES_DESC(TestLodDef)
+	KV_DESC_VALUE(distance, 0)
+	KV_DESC_FIELD(model)
+END_KEYVALUES_DESC
+
+// bodygroup (name) (reference) or bodygroup (name) { model (reference); ... }
+struct TestBodyGroupDef
+{
+	DEFINE_KEYVALUES_DESC();
+	EqString		name;
+	EqString		reference;
+	Array<EqString>	models{ PP_SL };
+};
+
+BEGIN_KEYVALUES_DESC(TestBodyGroupDef)
+	KV_DESC_VALUE(name, 0)
+	KV_DESC_VALUE(reference, 1)
+	KV_DESC_REPEATED_NAMED(models, "model")
+END_KEYVALUES_DESC
+
+struct TestModelScriptDef
+{
+	DEFINE_KEYVALUES_DESC();
+	EqString					name;
+	Array<EqString>				motionPackages{ PP_SL };
+	Array<TestAttachmentDef>	attachments{ PP_SL };
+	Array<TestLodDef>			lod{ PP_SL };
+	Array<TestBodyGroupDef>		bodyGroups{ PP_SL };
+};
+
+BEGIN_KEYVALUES_DESC(TestModelScriptDef)
+	KV_DESC_FIELD(name)
+	KV_DESC_REPEATED_NAMED(motionPackages, "addMotionPackage")
+	KV_DESC_REPEATED_NAMED(attachments, "attachment")
+	KV_DESC_REPEATED(lod)
+	KV_DESC_REPEATED_NAMED(bodyGroups, "bodygroup")
+END_KEYVALUES_DESC
+
+static void ExpectTestModelScriptDef(const TestModelScriptDef& def)
+{
+	EXPECT_EQ(def.name, "test");
+
+	ASSERT_EQ(def.motionPackages.numElem(), 2);
+	EXPECT_EQ(def.motionPackages[0], "anims/a.mop");
+	EXPECT_EQ(def.motionPackages[1], "anims/b.mop");
+
+	ASSERT_EQ(def.attachments.numElem(), 2);
+	EXPECT_EQ(def.attachments[0].name, "muzzle");
+	EXPECT_EQ(def.attachments[0].bone, "gun");
+	EXPECT_EQ(def.attachments[0].position.x, 1.0f);
+	EXPECT_EQ(def.attachments[0].position.y, 2.0f);
+	EXPECT_EQ(def.attachments[0].position.z, 3.0f);
+	EXPECT_EQ(def.attachments[0].rotation.y, 90.0f);
+	EXPECT_EQ(def.attachments[1].name, "eject");
+	EXPECT_EQ(def.attachments[1].bone, "none");
+	EXPECT_EQ(def.attachments[1].position.x, -1.0f);
+	EXPECT_EQ(def.attachments[1].position.z, 0.5f);
+	EXPECT_EQ(def.attachments[1].rotation.z, 180.0f);
+
+	ASSERT_EQ(def.lod.numElem(), 2);
+	EXPECT_EQ(def.lod[0].distance, 10.0f);
+	EXPECT_EQ(def.lod[0].model, "lod1");
+	EXPECT_EQ(def.lod[1].distance, 25.5f);
+	EXPECT_EQ(def.lod[1].model, "lod2");
+
+	ASSERT_EQ(def.bodyGroups.numElem(), 2);
+	EXPECT_EQ(def.bodyGroups[0].name, "body");
+	EXPECT_EQ(def.bodyGroups[0].reference, "ref_body");
+	EXPECT_EQ(def.bodyGroups[0].models.numElem(), 0);
+	EXPECT_EQ(def.bodyGroups[1].name, "hats");
+	EXPECT_EQ(def.bodyGroups[1].reference, "");
+	ASSERT_EQ(def.bodyGroups[1].models.numElem(), 2);
+	EXPECT_EQ(def.bodyGroups[1].models[0], "hat1");
+	EXPECT_EQ(def.bodyGroups[1].models[1], "hat2");
+}
+
+TEST(KEYVALUES_TESTS, DescRepeatedKeys)
+{
+	// different keys are interleaved, keys of one name keep their order
+	// (writable buffer: the tokenizer terminates tokens in place)
+	char scriptText[] =
+		"name \"test\";\n"
+		"addMotionPackage \"anims/a.mop\";\n"
+		"attachment \"muzzle\" \"gun\" 1 2 3 0 90 0;\n"
+		"lod 10 { model \"lod1\"; }\n"
+		"addMotionPackage \"anims/b.mop\";\n"
+		"attachment \"eject\" \"none\" -1 0 0.5 0 0 180;\n"
+		"bodygroup \"body\" \"ref_body\";\n"
+		"bodygroup \"hats\" { model \"hat1\"; model \"hat2\"; }\n"
+		"lod 25.5 { model \"lod2\"; }\n";
+
+	KVSection section;
+	ASSERT_TRUE(KeyValues::ParseText(scriptText, static_cast<VSSize>(strlen(scriptText)), section));
+
+	TestModelScriptDef def;
+	KeyValues::ParseDesc(def, section);
+	ExpectTestModelScriptDef(def);
+
+	// TEST: written keys
+	KVSection writtenSection;
+	KeyValues::WriteDesc(def, writtenSection);
+
+	int attachmentCount = 0;
+	for (const KVSection& key : writtenSection.Keys("attachment"))
+	{
+		EXPECT_EQ(key.ValueCount(), 8);
+		++attachmentCount;
+	}
+	EXPECT_EQ(attachmentCount, 2);
+
+	// TEST: text round trip
+	{
+		CMemoryStream memStreamText(PP_SL);
+		memStreamText.Open(FS_OPEN_WRITE);
+		KeyValues::WriteText(&memStreamText, writtenSection);
+
+		KVSection deserSection;
+		ASSERT_TRUE(KeyValues::Parse(&memStreamText, deserSection));
+
+		TestModelScriptDef parsed;
+		KeyValues::ParseDesc(parsed, deserSection);
+		ExpectTestModelScriptDef(parsed);
+	}
+}
+
+//-----------------------------------------------
+
 static void FillBinaryTestSection(KVSection& section)
 {
 	section.SetKey("name", "value with spaces");

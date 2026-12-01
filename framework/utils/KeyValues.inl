@@ -277,6 +277,12 @@ inline constexpr bool HasValuesSetter = false;
 template<typename T>
 inline constexpr bool HasValuesSetter<T, std::void_t<decltype(&KVPairValuesSetter<T>::Set)>> = true;
 
+template<typename T, typename = void>
+inline constexpr bool HasDesc = false;
+
+template<typename T>
+inline constexpr bool HasDesc<T, std::void_t<typename T::Desc>> = true;
+
 template<typename T>
 struct DescArrayItem { using Type = typename T::ITEM; };
 
@@ -462,6 +468,76 @@ struct DescFieldFlags : public KVDescFieldInfo
 			if (flagInfo.value && (flagsValue & flagInfo.value) == flagInfo.value)
 				sec.AddValue(flagInfo.name.ToCString());
 		}
+	}
+};
+
+// Repeated key: every key "name" of the section is one Array<ITEM> element in file order.
+// An ITEM with Desc is parsed from / written into the key section, other ITEM types from / into the key values.
+template<typename T>
+struct DescFieldRepeated : public KVDescFieldInfo
+{
+	static_assert(!std::is_array_v<T>, "KV_DESC_REPEATED needs Array<T>");
+	using ITEM = typename T::ITEM;
+
+	DescFieldRepeated(int offset, const char* name) : KVDescFieldInfo(offset, name, &Parse, GetWriteFunc()) {}
+	static bool Parse(const KVSection& section, const char* name, void* outPtr)
+	{
+		Array<ITEM>& arrayRef = *reinterpret_cast<T*>(outPtr);
+		for (const KVSection& key : section.Keys(name))
+		{
+			if constexpr (HasDesc<ITEM>)
+				KeyValues::ParseDesc(arrayRef.append(), key);
+			else
+				KV_GetValues(key, arrayRef.append());
+		}
+		return true;
+	}
+
+	static WriteFunc GetWriteFunc()
+	{
+		if constexpr (HasDesc<ITEM> || HasValuesSetter<ITEM>)
+			return &Write;
+		else
+			return nullptr;
+	}
+
+	static void Write(KVSection& section, const char* name, const void* inPtr)
+	{
+		const Array<ITEM>& arrayRef = *reinterpret_cast<const T*>(inPtr);
+		for (int i = 0; i < arrayRef.numElem(); ++i)
+		{
+			KVSection& key = section.CreateSection(name);
+			if constexpr (HasDesc<ITEM>)
+				KeyValues::WriteDesc(arrayRef[i], key);
+			else if constexpr (HasValuesSetter<ITEM>)
+				KVPairValuesSetter<ITEM>::Set(key, arrayRef[i]);
+		}
+	}
+};
+
+// Positional value: the field is read from the values of the section itself starting at INDEX.
+// Positional fields are written in the description order, so they must be described with increasing INDEX.
+template<typename T, int INDEX>
+struct DescFieldValue : public KVDescFieldInfo
+{
+	DescFieldValue(int offset, const char* name) : KVDescFieldInfo(offset, name, &Parse, GetWriteFunc()) {}
+	static bool Parse(const KVSection& section, const char* name, void* outPtr)
+	{
+		return KV_GetValuesAt(section, INDEX, *reinterpret_cast<T*>(outPtr)) > 0;
+	}
+
+	static WriteFunc GetWriteFunc()
+	{
+		if constexpr (HasValuesSetter<T>)
+			return &Write;
+		else
+			return nullptr;
+	}
+
+	static void Write(KVSection& section, const char* name, const void* inPtr)
+	{
+		ASSERT_MSG(section.ValueCount() == INDEX, "KV_DESC_VALUE(%s, %d) is written at value %d, describe positional values in index order", name, INDEX, section.ValueCount());
+		KVPairValuesSetter<T>::Set(section, *reinterpret_cast<const T*>(inPtr));
 	}
 };
 

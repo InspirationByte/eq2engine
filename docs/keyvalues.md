@@ -311,6 +311,8 @@ arrayOfEmbedded
 | `KV_DESC_ARRAY_EMBEDDED(name)` | `Array<T>` or C array of structures, one per nested key of `name` |
 | `KV_DESC_FLAGS(name, enumType)` | Bit flags combined from value names, matched case-insensitively |
 | `KV_DESC_CUSTOM(name, parseFunc, writeFunc)` | Any type, read by `parseFunc` from the key section `name` |
+| `KV_DESC_REPEATED(name)` / `KV_DESC_REPEATED_NAMED(name, "key")` | `Array<T>`, one element per key `name` (or `key`) at this level, in file order |
+| `KV_DESC_VALUE(name, index)` | Value(s) of the section itself starting at value `index` |
 
 Each field description holds a parse and a write function. `KeyValues::WriteDesc(def, section)`
 is the inverse of `ParseDesc`: `ParseDesc` of the written section, directly or after a
@@ -325,6 +327,8 @@ description order and does not replace keys already in the section, so write int
 | `KV_DESC_ARRAY_EMBEDDED(name)` | Section `name` with one nested section `item` per element |
 | `KV_DESC_FLAGS(name, enumType)` | Key `name` with the names of the described flags whose bits are all set; no key if the value is zero. Bits without a flag description are not written |
 | `KV_DESC_CUSTOM(name, parseFunc, writeFunc)` | Key section `name` filled by `writeFunc`; not written if `writeFunc` is `nullptr` |
+| `KV_DESC_REPEATED(name)` / `KV_DESC_REPEATED_NAMED(name, "key")` | One key per element |
+| `KV_DESC_VALUE(name, index)` | Values appended to the section itself; positional fields must be described in increasing `index` order (asserted) |
 
 Values are written by `KVPairValuesSetter<T>`, the counterpart of `KVPairValuesGetter<T>`, with
 specializations for strings (`const char*`, `EqString`, `EqStringRef`), `bool`, integer types,
@@ -333,6 +337,75 @@ specializations for strings (`const char*`, `EqString`, `EqStringRef`), `bool`, 
 `shared/imgui_backend/imgui_host.cpp`, gets no write function and `WriteDesc` skips it. Floats are
 written as text with `%g` (six significant digits), so the text round trip is exact only for
 values representable in that form.
+
+### Repeated keys and positional values
+
+Script formats such as the egfCa model scripts repeat a key at one level and put the element data
+on the key line, with an optional section body:
+
+```
+addMotionPackage "anims/a.mop";
+attachment "muzzle" "gun" 1 2 3 0 90 0;
+lod 10 { model "lod1"; }
+bodygroup "body" "ref_body";
+bodygroup "hats" { model "hat1"; model "hat2"; }
+```
+
+`KV_DESC_REPEATED` describes an `Array<T>` field filled from every key of that name at the current
+level, in file order. An element type with its own `Desc` is parsed from the key section (its
+values and nested keys); any other element type is read from the key values, like `KV_DESC_FIELD`.
+`KV_DESC_REPEATED_NAMED` sets the key name when it differs from the field name. Unlike
+`KV_DESC_ARRAY_EMBEDDED`, there is no container section around the elements.
+
+`KV_DESC_VALUE(field, index)` reads a field from the values of the section being parsed, starting
+at value `index`; a vector takes as many values as it has components. Together with ordinary fields
+in the same description it covers keys that have both values and a section body:
+
+```cpp
+struct AttachmentDef
+{
+	DEFINE_KEYVALUES_DESC();
+	EqString	name;
+	EqString	bone;
+	Vector3D	position{ vec3_zero };
+	Vector3D	rotation{ vec3_zero };
+};
+
+BEGIN_KEYVALUES_DESC(AttachmentDef)
+	KV_DESC_VALUE(name, 0)
+	KV_DESC_VALUE(bone, 1)
+	KV_DESC_VALUE(position, 2)	// values 2..4
+	KV_DESC_VALUE(rotation, 5)
+END_KEYVALUES_DESC
+
+struct BodyGroupDef
+{
+	DEFINE_KEYVALUES_DESC();
+	EqString		name;
+	EqString		reference;		// bodygroup "body" "ref_body";
+	Array<EqString>	models{ PP_SL };	// bodygroup "hats" { model "hat1"; model "hat2"; }
+};
+
+BEGIN_KEYVALUES_DESC(BodyGroupDef)
+	KV_DESC_VALUE(name, 0)
+	KV_DESC_VALUE(reference, 1)
+	KV_DESC_REPEATED_NAMED(models, "model")
+END_KEYVALUES_DESC
+
+// in the model script description
+	KV_DESC_REPEATED_NAMED(motionPackages, "addMotionPackage")	// Array<EqString>
+	KV_DESC_REPEATED_NAMED(attachments, "attachment")			// Array<AttachmentDef>
+	KV_DESC_REPEATED_NAMED(bodyGroups, "bodygroup")			// Array<BodyGroupDef>
+```
+
+Limitations:
+
+- `ParseDesc` walks the description, not the file: the order of keys with one name is kept, the
+  relative order of keys with different names is lost, and `WriteDesc` writes the fields in the
+  description order.
+- Key names are matched case-insensitively; `WriteDesc` writes the name from the description.
+- A missing positional value keeps the field default; a field that occupies a value index must be
+  written for the following positional fields to keep their indices.
 
 ### Custom fields
 
