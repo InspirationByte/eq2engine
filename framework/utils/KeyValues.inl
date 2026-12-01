@@ -330,22 +330,25 @@ struct DescFieldArray : public KVDescFieldInfo
 	static bool Parse(const KVSection& section, const char* name, void* outPtr)
 	{
 		const KVSection& sec = section.Get(name);
-		const int valueCount = sec.ValueCount();
+
+		// an element takes vcount values (3 for Vector3D); trailing values of an incomplete element are ignored
+		constexpr int itemValueCount = KVPairValuesGetter<ITEM>::vcount;
+		const int itemCount = sec.ValueCount() / itemValueCount;
 
 		if constexpr (std::is_array_v<T>)
 		{
 			T& arrayRef = *reinterpret_cast<T*>(outPtr);
 
-			for (int i = 0; i < min(static_cast<int>(CArrayLenGetter<T>::len), valueCount); ++i)
-				KV_GetValuesAt(sec, i, arrayRef[i]);
+			for (int i = 0; i < min(static_cast<int>(CArrayLenGetter<T>::len), itemCount); ++i)
+				KV_GetValuesAt(sec, i * itemValueCount, arrayRef[i]);
 		}
 		else
 		{
 			Array<ITEM>& arrayRef = *reinterpret_cast<T*>(outPtr);
 
-			arrayRef.reserve(arrayRef.numElem() + valueCount);
-			for (int i = 0; i < valueCount; ++i)
-				KV_GetValuesAt(sec, i, arrayRef.append());
+			arrayRef.reserve(arrayRef.numElem() + itemCount);
+			for (int i = 0; i < itemCount; ++i)
+				KV_GetValuesAt(sec, i * itemValueCount, arrayRef.append());
 		}
 		return true;
 	}

@@ -234,6 +234,8 @@ struct WriteDescTestDef
 	Array<EqString>		names{ PP_SL };
 	Array<float>		weights{ PP_SL };
 	Array<int>			emptyList{ PP_SL };
+	Array<Vector3D>		points{ PP_SL };
+	Vector2D			fixedPoints[2];
 	int					fixedList[3]{ 0 };
 	Array<EmbeddedDef>	embeddedList{ PP_SL };
 	EmbeddedDef			fixedEmbeddedList[2];
@@ -256,6 +258,8 @@ BEGIN_KEYVALUES_DESC(WriteDescTestDef)
 	KV_DESC_ARRAY_FIELD(names)
 	KV_DESC_ARRAY_FIELD(weights)
 	KV_DESC_ARRAY_FIELD(emptyList)
+	KV_DESC_ARRAY_FIELD(points)
+	KV_DESC_ARRAY_FIELD(fixedPoints)
 	KV_DESC_ARRAY_FIELD(fixedList)
 	KV_DESC_ARRAY_EMBEDDED(embeddedList)
 	KV_DESC_ARRAY_EMBEDDED(fixedEmbeddedList)
@@ -280,6 +284,10 @@ static void FillWriteDescTestDef(WriteDescTestDef& def)
 	def.names.append("case");
 	def.weights.append(0.5f);
 	def.weights.append(2.0f);
+	def.points.append(Vector3D(1.0f, 2.0f, 3.0f));
+	def.points.append(Vector3D(-4.5f, 5.0f, 0.25f));
+	def.fixedPoints[0] = Vector2D(0.5f, -1.0f);
+	def.fixedPoints[1] = Vector2D(8.0f, 16.0f);
 	def.fixedList[0] = 10;
 	def.fixedList[1] = 20;
 	def.fixedList[2] = 30;
@@ -325,6 +333,20 @@ static void ExpectWriteDescTestDefEqual(const WriteDescTestDef& a, const WriteDe
 
 	EXPECT_EQ(a.emptyList.numElem(), b.emptyList.numElem());
 
+	ASSERT_EQ(a.points.numElem(), b.points.numElem());
+	for (int i = 0; i < a.points.numElem(); ++i)
+	{
+		EXPECT_EQ(a.points[i].x, b.points[i].x);
+		EXPECT_EQ(a.points[i].y, b.points[i].y);
+		EXPECT_EQ(a.points[i].z, b.points[i].z);
+	}
+
+	for (int i = 0; i < 2; ++i)
+	{
+		EXPECT_EQ(a.fixedPoints[i].x, b.fixedPoints[i].x);
+		EXPECT_EQ(a.fixedPoints[i].y, b.fixedPoints[i].y);
+	}
+
 	for (int i = 0; i < 3; ++i)
 		EXPECT_EQ(a.fixedList[i], b.fixedList[i]);
 
@@ -350,6 +372,8 @@ TEST(KEYVALUES_TESTS, DescWriter)
 	EXPECT_EQ(section.Get("color").ValueCount(), 4);
 	EXPECT_EQ(section.Get("names").ValueCount(), 3);
 	EXPECT_EQ(section.Get("fixedList").ValueCount(), 3);
+	EXPECT_EQ(section.Get("points").ValueCount(), 6);
+	EXPECT_EQ(section.Get("fixedPoints").ValueCount(), 4);
 	EXPECT_NE(section.FindSection("emptyList"), nullptr);
 	EXPECT_EQ(section.Get("emptyList").ValueCount(), 0);
 	EXPECT_EQ(section.FindSection("noFlags"), nullptr);
@@ -386,6 +410,20 @@ TEST(KEYVALUES_TESTS, DescWriter)
 		WriteDescTestDef parsed;
 		KeyValues::ParseDesc(parsed, readSection);
 		EXPECT_EQ(parsed.valueCount, 3);
+	}
+
+	// TEST: trailing values of an incomplete array element are ignored
+	{
+		KVSection readSection;
+		KVSection& pointsSec = readSection.CreateSection("points");
+		pointsSec.AddValue(Vector3D(1.0f, 2.0f, 3.0f));
+		pointsSec.AddValue(4.0f);
+		pointsSec.AddValue(5.0f);
+
+		WriteDescTestDef parsed;
+		KeyValues::ParseDesc(parsed, readSection);
+		ASSERT_EQ(parsed.points.numElem(), 1);
+		EXPECT_EQ(parsed.points[0].z, 3.0f);
 	}
 
 	// TEST: text round trip

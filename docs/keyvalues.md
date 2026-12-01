@@ -307,7 +307,7 @@ arrayOfEmbedded
 |---|---|
 | `KV_DESC_FIELD(name)` | Value(s) of key `name` read with `GetValues` |
 | `KV_DESC_EMBEDDED(name)` | Nested structure with its own `Desc`, read from section `name` |
-| `KV_DESC_ARRAY_FIELD(name)` | `Array<T>` or C array filled from the values of key `name` |
+| `KV_DESC_ARRAY_FIELD(name)` | `Array<T>` or C array filled from the values of key `name`; an element takes as many values as its type (3 for `Vector3D`), trailing values of an incomplete element are ignored |
 | `KV_DESC_ARRAY_EMBEDDED(name)` | `Array<T>` or C array of structures, one per nested key of `name` |
 | `KV_DESC_FLAGS(name, enumType)` | Bit flags combined from value names, matched case-insensitively |
 | `KV_DESC_CUSTOM(name, parseFunc, writeFunc)` | Any type, read by `parseFunc` from the key section `name` |
