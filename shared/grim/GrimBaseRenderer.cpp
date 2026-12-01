@@ -1392,6 +1392,73 @@ void GRIMBaseRenderer::DbgValidate() const
 		}
 	}
 
+	// Check draw commands
+	// every batch owns its indirect command: a command shared with another archetype is overwritten
+	// by that archetype while it is visible, so the batch disappears depending on the view
+	{
+		auto archetypeName = [this](GRIMArchetype archetypeId) {
+			const EqStringRef name = DbgGetArchetypeName(archetypeId);
+			return name.Length() ? name.ToCString() : "?";
+		};
+
+		Map<int, int> cmdOwners(PP_SL);		// command index -> batch index
+		int numErrors = 0;
+		auto reportError = [&numErrors](const EqString& text) {
+			if (numErrors++ < 16)
+				MsgError("GRIM validate: %s\n", text.ToCString());
+		};
+
+		for (int i = 0; i < m_drawLodsList.NumSlots(); ++i)
+		{
+			if (!m_drawLodsList(i))
+				continue;
+
+			int lodNumber = 0;
+			for (int lodIdx = m_drawLodsList[i].firstLodInfo; lodIdx != -1 && lodNumber < GRIM_MAX_INSTANCE_LODS; lodIdx = m_drawLodInfos[lodIdx].next, ++lodNumber)
+			{
+				int numBatches = 0;
+				for (int batchIdx = m_drawLodInfos[lodIdx].firstBatch; batchIdx != -1 && numBatches < m_drawBatchs.NumSlots(); batchIdx = m_drawBatchs[batchIdx].next, ++numBatches)
+				{
+					const int cmdIdx = m_drawBatchs[batchIdx].cmdIdx;
+					if (!m_drawInfos.inRange(cmdIdx))
+					{
+						reportError(EqString::Format("archetype %d (%s) lod %d batch %d has invalid command %d", i, archetypeName(i), lodNumber, batchIdx, cmdIdx));
+						continue;
+					}
+
+					const DrawInfo& drawInfo = m_drawInfos[cmdIdx];
+					if (drawInfo.ownerArchetype != i || drawInfo.batchIdx != batchIdx)
+					{
+						reportError(EqString::Format("archetype %d (%s) lod %d batch %d: command %d belongs to archetype %d (%s) batch %d, material %s",
+							i, archetypeName(i), lodNumber, batchIdx, cmdIdx,
+							drawInfo.ownerArchetype, archetypeName(drawInfo.ownerArchetype), drawInfo.batchIdx,
+							drawInfo.material ? drawInfo.material->GetName() : "none"));
+					}
+
+					auto it = cmdOwners.find(cmdIdx);
+					if (it.atEnd())
+					{
+						cmdOwners.insert(cmdIdx, batchIdx);
+						continue;
+					}
+
+					reportError(EqString::Format("command %d is shared by batch %d and archetype %d (%s) lod %d batch %d",
+						cmdIdx, *it, i, archetypeName(i), lodNumber, batchIdx));
+				}
+
+				if (numBatches >= m_drawBatchs.NumSlots())
+					reportError(EqString::Format("archetype %d (%s) lod %d: batch list has a cycle", i, archetypeName(i), lodNumber));
+			}
+		}
+
+		// the check runs every frame, the first report is enough
+		if (numErrors)
+		{
+			MsgError("GRIM validate: %d draw command errors, grim_dbgValidate is turned off\n", numErrors);
+			grim_dbgValidate.SetBool(false);
+		}
+	}
+
 	// Check instances
 	// this insures that instances are in sync with archetypes
 	for (int i = 0; i < m_instAllocator.GetInstanceSlotsCount(); ++i)

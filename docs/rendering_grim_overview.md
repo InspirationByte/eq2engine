@@ -315,6 +315,11 @@ Debug UI: "ENGINE/RENDER/INSTANCE MANAGER DEBUG UI" menu (`DemoInstManagerDebugD
   buffers). Available when `GRIM_INSTANCES_DEBUG_ENABLED` (not in `Profile` / `Retail`).
 - Cheat ConVars: `grim_dbgSoftwareMode`, `grim_dbgOnlyMaterial <name>` (draw only one material),
   `grim_dbgLogArchetypes`, `grim_dbgValidate`, `grim_dbgMultiDrawOff`.
+- `grim_dbgValidate` checks every `PrepareDraw` that archetypes have batches and commands, that
+  instances reference live archetypes, and that every batch of every LOD owns its indirect command
+  (the draw info of `cmdIdx` has this archetype and batch, no command is used twice). A shared
+  command is overwritten by the other archetype while that one is visible, so a part of a model
+  disappears depending on the view. Command errors are printed (up to 16) and turn the check off.
 - With device validation enabled, every indirect draw gets a debug marker with the archetype,
   material, first LOD, number of commands and instance count.
 
