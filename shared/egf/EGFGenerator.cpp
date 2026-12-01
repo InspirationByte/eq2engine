@@ -9,6 +9,7 @@
 //			and it needs to be sanitized ASAP.
 
 #include "core/core_common.h"
+#include "core/IFileSystem.h"
 #include "utils/KeyValues.h"
 #include "EGFGenerator.h"
 
@@ -1097,8 +1098,9 @@ bool CEGFGenerator::GeneratePOD()
 
 	MsgWarning("\nWriting physics objects...\n");
 
-	const EqString physDataFilename = fnmPathApplyExt(m_outputFilename, s_egfPhysicsObjectExt);
-	m_physModels.SaveToFile(physDataFilename);
+	int searchFlags;
+	const EqString physDataFilename = GetOutputPath(fnmPathApplyExt(m_outputFilename, s_egfPhysicsObjectExt), searchFlags);
+	m_physModels.SaveToFile(physDataFilename, searchFlags);
 
 	return true;
 }
@@ -1135,6 +1137,23 @@ void CEGFGenerator::SetOutputFilename(const char* filename)
 	m_outputFilename = filename;
 }
 
+void CEGFGenerator::SetOutputDir(const char* dir)
+{
+	m_outputDir = dir;
+}
+
+EqString CEGFGenerator::GetOutputPath(const char* gamePath, int& searchFlags) const
+{
+	searchFlags = -1;
+	if (m_outputDir.Length() == 0)
+		return gamePath;
+
+	EqString outputPath = fnmPathCombine(m_outputDir, gamePath);
+	fnmPathFixSeparators(outputPath);
+	searchFlags = SP_DIRECT;
+	return outputPath;
+}
+
 bool CEGFGenerator::InitFromKeyValues(const char* filename)
 {
 	KVSection scriptFile;
@@ -1163,20 +1182,21 @@ void CEGFGenerator::ParsePhysModels(const KVSection& mainsection)
 			continue;
 		}
 
-		DSModel* physModel = nullptr;
+		PhysObjectDesc physDesc;
+		KeyValues::ParseDesc(physDesc, physObjectSec);
 
-		const KVSection* modelNamePair = physObjectSec.FindSection("model");
-		if(modelNamePair)
+		DSModel* physModel = nullptr;
+		if(physDesc.model.Length())
 		{
-			GenModel* foundRef = FindModelByName( KV_GetValueString(modelNamePair) );
+			GenModel* foundRef = FindModelByName(physDesc.model);
 
 			if(!foundRef)
 			{
 				// scaling already performed here
 				GenModel model;
-				if(!LoadModel(KV_GetValueString(modelNamePair), model))
+				if(!LoadModel(physDesc.model, model))
 				{
-					MsgError("*ERROR* Cannot find model reference '%s'\n", KV_GetValueString(modelNamePair));
+					MsgError("*ERROR* Cannot find model reference '%s'\n", physDesc.model.ToCString());
 					continue;
 				}
 
@@ -1190,21 +1210,21 @@ void CEGFGenerator::ParsePhysModels(const KVSection& mainsection)
 
 				if(!physModel)
 				{
-					MsgError("*ERROR* no such model '%s' for physics\n", KV_GetValueString(modelNamePair));
+					MsgError("*ERROR* no such model '%s' for physics\n", physDesc.model.ToCString());
 					continue;
 				}
 			}
 		}
 		else
 		{
-			MsgError("*ERROR* no model for physics object '%s' defined\n", KV_GetValueString(&physObjectSec, 0, "unnamed"));
+			MsgError("*ERROR* no model for physics object '%s' defined\n", physDesc.name.Length() ? physDesc.name.ToCString() : "unnamed");
 			continue;
 		}
 
-		MsgWarning("\nAdding physics object %s...\n", KV_GetValueString(&physObjectSec, 0, ""));
+		MsgWarning("\nAdding physics object %s...\n", physDesc.name.ToCString());
 
 		// append object
-		m_physModels.GenerateGeometry(physModel, physObjectSec, false);
+		m_physModels.GenerateGeometry(physModel, physDesc, false);
 	}
 }
 

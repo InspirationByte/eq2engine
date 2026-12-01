@@ -26,21 +26,28 @@ Compiles models into EGF (Entity Geometry Format, see [public_egf_overview.md](p
 and POD (Physics Object Data).
 
 ```
-egfca <script1.esc> [<script2.esc> ...]
+egfca <script.esc | directory> [<...>] [-outputDir <dir>]
 ```
 
 - Each `.esc` script (KeyValues) describes the model: source geometry (ESM, FBX, OBJ), LODs,
   body groups, materials and skins, bones, attachments, IK chains, motion packages and physics
   objects.
-- Built on `egfLib` (`shared/egf`: `CEGFGenerator`, `CEGFPhysicsGenerator`, source loaders).
-- On error the tool waits for a key press before exiting.
+- `-outputDir <dir>` writes the models under `dir` (the `modelfilename` path appended) instead of
+  the game directory; the model name stored in the EGF stays the game path.
+- Built on `egfLib` (`shared/egf`: `CEGFGenerator`, `CEGFPhysicsGenerator`, source loaders). Each
+  `physics` section is read into `PhysObjectDesc` (`shared/egf/EGFPhysicsGenerator.h`) with
+  `KeyValues::ParseDesc`; the keys the generator defaults from the model (`massCenter`,
+  `groupdivision`, `compound`, the bone masses) are `KVOptional`.
+- The written EGF has zeroed padding and unused fields, so the same script and sources give the
+  same bytes.
+- Batch, source control, errors: see [Script batches](#script-batches-egfca-and-animca).
 
 ## animCA — motion package compiler (`tools/animca`)
 
 Compiles animations into motion packages (`.mop`).
 
 ```
-animca <script1.asc> [<script2.asc> ...]
+animca <script.asc | directory> [<...>] [-outputDir <dir>]
 ```
 
 - Each `.asc` script (KeyValues) lists source animations (ESA, FBX), sequences, events and pose
@@ -52,6 +59,25 @@ animca <script1.asc> [<script2.asc> ...]
   [keyvalues.md](keyvalues.md); `CMotionPackageGenerator::Generate` builds the package from the
   description, so a tool can make or edit the description and write it back with
   `KeyValues::WriteDesc`.
+
+## Script batches (egfCA and animCA)
+
+Both compilers run the command line through `EGFCompileScriptBatch` (`shared/egf/ScriptBatch.h`):
+
+- Arguments are script files with the tool extension and directories, searched with their
+  subdirectories for such scripts. A directory right after an option (`-devAddon <dir>`) is the
+  option value.
+- A failed script does not stop the batch. At the end the tool prints the number of compiled scripts
+  and the failed ones, waits for a key press if any failed and exits with code 1.
+- Source control (`egfCa` and `animCa` in `Applications`, see
+  [public_filesystem.md](public_filesystem.md#source-control)): the batch is one `+auto $APP_NAME$`
+  changelist scope. Before compiling, the outputs of all scripts (`modelfilename` and its `.pod` when
+  the script has `physics`; the `Package` of an animation script) are prepared with
+  `PrepareSourceControlFiles`: one `p4 fstat` and one `p4 edit`. New files are added and files
+  written without changes reverted by one command each when the batch ends; compiling unchanged
+  sources leaves nothing in the changelist, since the output bytes are the same.
+- `-outputDir <dir>` writes the outputs under `dir` with the game paths appended, without source
+  control; used to compare the outputs of two compiler builds.
 
 ## EGFMan2 — model viewer (`tools/egfMan2`)
 
@@ -105,8 +131,8 @@ come from `nfd` (`src_dependency/nfd`).
   dimmed when it comes from a listed parent directory. Directories are scanned when first expanded, Refresh and a finished bake
   rescan them. The filter field shows a flat list of files whose names contain the text (case
   insensitive); it scans all directories under `models/`.
-- File → Compile scripts... runs `egfca` (`.esc`) or `animca` (`.asc`) for the selected scripts and
-  waits for them. Their stdout and stderr go to the engine console through a pipe (no console window
+- File → Compile scripts... runs `animca` once with the selected `.asc` scripts and `egfca` once with
+  the `.esc` scripts (one source control changelist per tool) and waits for them. Their stdout and stderr go to the engine console through a pipe (no console window
   is opened); a single compiled model is opened afterwards.
 - Camera: Shift + left / right / middle mouse button drag rotates, zooms and pans; the cursor wraps
   around the scene viewport edges while the camera moves. Left button drag pulls physics objects while

@@ -35,6 +35,83 @@ struct PhyNamedObject
 };
 
 //---------------------------------------------------------------------------------------------------
+// physics section description
+
+// x_axis limit <first> <second> limitOffset <offset>
+static void ParsePhysJointAxis(const KVSection& axisKey, PhysJointAxisDesc& axis)
+{
+	for (int i = 0; i < axisKey.ValueCount(); ++i)
+	{
+		if (!CString::CompareCaseIns(KV_GetValueString(&axisKey, i), "limit"))
+			axis.limit = Vector2D(KV_GetValueFloat(&axisKey, i + 1), KV_GetValueFloat(&axisKey, i + 2));
+		else if (!CString::CompareCaseIns(KV_GetValueString(&axisKey, i), "limitOffset"))
+			axis.limitOffset = KV_GetValueFloat(&axisKey, i + 1);
+	}
+}
+
+static const char* s_physAxisKeys[] = { "x_axis", "y_axis", "z_axis" };
+
+// bone sections are named by the bones
+static bool ParsePhysBones(const KVSection& key, PhysBonesDesc& out)
+{
+	out.set = *key.GetName() != 0;
+	for (const KVSection& boneSec : key.Keys())
+	{
+		PhysBoneDesc& bone = out.bones.append();
+		bone.name = boneSec.GetName();
+		if (boneSec.Get("mass").GetValues(bone.mass.value) > 0)
+			bone.mass.set = true;
+		boneSec.Get("bodyPart").GetValues(bone.bodyPart);
+
+		for (int i = 0; i < elementsOf(s_physAxisKeys); ++i)
+		{
+			for (const KVSection& axisKey : boneSec.Keys(s_physAxisKeys[i]))
+				ParsePhysJointAxis(axisKey, bone.axes[i]);
+		}
+	}
+	return true;
+}
+
+static void WritePhysBones(KVSection& key, const PhysBonesDesc& in)
+{
+	for (const PhysBoneDesc& bone : in.bones)
+	{
+		KVSection& boneSec = key.CreateSection(bone.name);
+		if (bone.mass.set)
+			boneSec.SetKey("mass", bone.mass.value);
+		boneSec.SetKey("bodyPart", bone.bodyPart);
+
+		for (int i = 0; i < elementsOf(s_physAxisKeys); ++i)
+		{
+			const PhysJointAxisDesc& axis = bone.axes[i];
+			KVSection& axisKey = boneSec.CreateSection(s_physAxisKeys[i]);
+			axisKey.AddValue("limit");
+			axisKey.AddValue(axis.limit.x);
+			axisKey.AddValue(axis.limit.y);
+			axisKey.AddValue("limitOffset");
+			axisKey.AddValue(axis.limitOffset);
+		}
+	}
+}
+
+BEGIN_KEYVALUES_DESC(PhysObjectDesc)
+	KV_DESC_VALUE(name, 0)
+	KV_DESC_FIELD(model)
+	KV_DESC_FIELD(comments)
+	KV_DESC_FIELD(surfaceProps)
+	KV_DESC_CUSTOM(bones, ParsePhysBones, WritePhysBones)
+	KV_DESC_OPTIONAL(massCenter)
+	KV_DESC_OPTIONAL(groupDivision)
+	KV_DESC_OPTIONAL(compound)
+	KV_DESC_FIELD(mass)
+	KV_DESC_FIELD(margin)
+	KV_DESC_FIELD(isDynamic)
+	KV_DESC_FIELD_NAMED(dontSimplify, "dont_simplify")
+	KV_DESC_FIELD_NAMED(isStatic, "static")
+	KV_DESC_FIELD(concave)
+END_KEYVALUES_DESC
+
+//---------------------------------------------------------------------------------------------------
 
 CEGFPhysicsGenerator::CEGFPhysicsGenerator()
 	: m_srcModel(nullptr)
@@ -261,18 +338,16 @@ void CEGFPhysicsGenerator::SubdivideModelParts( Array<DSVertex>& vertices, Array
 	MsgInfo("Detected %d groups out of %d triangles\n", indexGroups.numElem(), triangles.numElem());
 }
 
-void CEGFPhysicsGenerator::CreateRagdollObjects(const KVSection* bonesSect, ArrayRef<DSVertex> vertices, ArrayCRef<int> indices, ArrayCRef<IdxIsland> indexGroups )
+void CEGFPhysicsGenerator::CreateRagdollObjects(ArrayRef<DSVertex> vertices, ArrayCRef<int> indices, ArrayCRef<IdxIsland> indexGroups )
 {
 	// setup pose bones
 	Array<RagdollJoint> ragJoints(PP_SL);
 	ragJoints.setNum(m_srcModel->bones.numElem());
 	SetupRagdollJoints(ragJoints);
 
-	float defaultMass = PHYS_DEFAULT_MASS;
-	m_physicsParams->Get("Mass").GetValues(defaultMass);
+	const float defaultMass = m_physicsParams->mass;
 
-	const KVSection* isDynamicProp = m_physicsParams->FindSection("IsDynamic");
-	if(KV_GetValueBool(isDynamicProp))
+	if(m_physicsParams->isDynamic)
 	{
 		m_props.usageType = PHYSMODEL_USAGE_DYNAMIC;
 		Msg("  Model is dynamic\n");
@@ -317,8 +392,7 @@ void CEGFPhysicsGenerator::CreateRagdollObjects(const KVSection* bonesSect, Arra
 	}
 
 	Array<int> boneGeomIndices(PP_SL);
-	EqStringRef defaultSurfaceProps;
-	m_physicsParams->Get("SurfaceProps").GetValues(defaultSurfaceProps);
+	const EqStringRef defaultSurfaceProps = m_physicsParams->surfaceProps;
 
 	for(int i = 0; i < m_srcModel->bones.numElem(); i++)
 	{
@@ -379,11 +453,21 @@ void CEGFPhysicsGenerator::CreateRagdollObjects(const KVSection* bonesSect, Arra
 
 		EqStringRef surfaceProps = defaultSurfaceProps;
 
-		const KVSection* thisBoneSec = bonesSect->FindSection(bone.name, KV_FLAG_SECTION);
-		if( thisBoneSec )
+		const PhysBoneDesc* thisBoneDesc = nullptr;
+		for (const PhysBoneDesc& boneDesc : m_physicsParams->bones.bones)
 		{
-			thisBoneSec->Get("Mass").GetValues(object.mass);
-			thisBoneSec->Get("BodyPart").GetValues(object.bodyPartId);
+			if (!boneDesc.name.CompareCaseIns(bone.name))
+			{
+				thisBoneDesc = &boneDesc;
+				break;
+			}
+		}
+
+		if( thisBoneDesc )
+		{
+			if (thisBoneDesc->mass.set)
+				object.mass = thisBoneDesc->mass.value;
+			object.bodyPartId = thisBoneDesc->bodyPart;
 		}
 
 		strcpy(object.surfaceprops, surfaceProps);
@@ -425,42 +509,13 @@ void CEGFPhysicsGenerator::CreateRagdollObjects(const KVSection* bonesSect, Arra
 				joint.objB = physParentId;
 		}
 
-		if(thisBoneSec)
+		if(thisBoneDesc)
 		{
-			// get axis and check limits
-			for(const KVSection& pKey : thisBoneSec->Keys())
+			for (int axisIdx = 0; axisIdx < 3; ++axisIdx)
 			{
-				int axisIdx = -1;
-				if( !CString::CompareCaseIns(pKey.GetName(), "x_axis"))
-					axisIdx = 0;
-				else if( !CString::CompareCaseIns(pKey.GetName(), "y_axis") )
-					axisIdx = 1;
-				else if( !CString::CompareCaseIns(pKey.GetName(), "z_axis") )
-					axisIdx = 2;
-
-				if (axisIdx == -1)
-					continue;
-
-				// check the value for arguments
-				for(int j = 0; j < pKey.ValueCount(); j++)
-				{
-					if( !CString::CompareCaseIns(KV_GetValueString(&pKey, j), "limit" ))
-					{
-						// read limits
-						const float highLimit = KV_GetValueFloat(&pKey, j+1);
-						const float lowLimit = KV_GetValueFloat(&pKey, j+2);
-
-						joint.minLimit[axisIdx] = DEG2RAD(highLimit);
-						joint.maxLimit[axisIdx] = DEG2RAD(lowLimit);
-					}
-					else if( !CString::CompareCaseIns(KV_GetValueString(&pKey, j), "limitOffset" ))
-					{
-						const float offs = KV_GetValueFloat(&pKey, j+1);
-
-						joint.minLimit[axisIdx] += DEG2RAD(offs);
-						joint.maxLimit[axisIdx] += DEG2RAD(offs);
-					}
-				}
+				const PhysJointAxisDesc& axis = thisBoneDesc->axes[axisIdx];
+				joint.minLimit[axisIdx] = DEG2RAD(axis.limit.x) + DEG2RAD(axis.limitOffset);
+				joint.maxLimit[axisIdx] = DEG2RAD(axis.limit.y) + DEG2RAD(axis.limitOffset);
 			}
 		}
 
@@ -469,10 +524,28 @@ void CEGFPhysicsGenerator::CreateRagdollObjects(const KVSection* bonesSect, Arra
 	}
 }
 
+EqString CEGFPhysicsGenerator::GetObjectName() const
+{
+	if (m_physicsParams->name.Length())
+		return m_physicsParams->name;
+	return EqString::Format("obj_%d", m_objects.numElem());
+}
+
+EPhysShapeType CEGFPhysicsGenerator::GetShapeType() const
+{
+	if (!m_physicsParams->concave)
+		return PHYSSHAPE_TYPE_CONVEX;
+	return m_physicsParams->isStatic ? PHYSSHAPE_TYPE_CONCAVE : PHYSSHAPE_TYPE_MOVABLECONCAVE;
+}
+
+const char* CEGFPhysicsGenerator::GetSurfaceProps() const
+{
+	return m_physicsParams->surfaceProps.Length() ? m_physicsParams->surfaceProps.ToCString() : "default";
+}
+
 void CEGFPhysicsGenerator::CreateCompoundObject(ArrayCRef<DSVertex> vertices, ArrayCRef<int> indices, ArrayCRef<IdxIsland> indexGroups)
 {
-	EqString objName = EqString::Format("obj_%d", m_objects.numElem());
-	m_physicsParams->GetValues(objName);
+	const EqString objName = GetObjectName();
 
 	PhyNamedObject& obj = m_objects.append();
 	strncpy(obj.name, objName, sizeof(obj.name));
@@ -483,14 +556,10 @@ void CEGFPhysicsGenerator::CreateCompoundObject(ArrayCRef<DSVertex> vertices, Ar
 	object.bodyPartId = 0;
 	object.numShapes = 0;
 	object.offset = vec3_zero;
-	object.massCenter = m_bbox.GetCenter();
+	object.massCenter = m_physicsParams->massCenter.set ? m_physicsParams->massCenter.value : m_bbox.GetCenter();
+	object.mass = m_physicsParams->mass;
 
-	m_physicsParams->Get("MassCenter").GetValues(object.massCenter);
-	m_physicsParams->Get("Mass").GetValues(object.mass);
-
-	EqStringRef surfaceProps = "default";
-	m_physicsParams->Get("SurfaceProps").GetValues(surfaceProps);
-	strcpy(object.surfaceprops, surfaceProps);
+	strcpy(object.surfaceprops, GetSurfaceProps());
 
 	for (const IdxIsland& tris : indexGroups)
 	{
@@ -512,33 +581,18 @@ void CEGFPhysicsGenerator::CreateMultipleObjects(ArrayCRef<DSVertex> vertices, A
 	else
 		Msg("  Model is compound\n");
 
-	bool isAssumedAsConvex = false;
-	m_physicsParams->Get("dont_simplify").GetValues(isAssumedAsConvex);
-
-	bool isConcave = false;
-	bool isStatic = false;
-	m_physicsParams->Get("static").GetValues(isStatic);
-	m_physicsParams->Get("concave").GetValues(isConcave);
-
-	EPhysShapeType shapeType = isConcave ? PHYSSHAPE_TYPE_MOVABLECONCAVE : PHYSSHAPE_TYPE_CONVEX;
-	if (isStatic && isConcave)
-		shapeType = PHYSSHAPE_TYPE_CONCAVE;
-
-	EqStringRef surfaceProps = "default";
-	m_physicsParams->Get("SurfaceProps").GetValues(surfaceProps);
-
-	float objectMass = PHYS_DEFAULT_MASS;
-	m_physicsParams->Get("Mass").GetValues(objectMass);
-
-	float margin = 0.0f;
-	m_physicsParams->Get("Margin").GetValues(margin);
+	const bool isAssumedAsConvex = m_physicsParams->dontSimplify;
+	const EPhysShapeType shapeType = GetShapeType();
+	const EqStringRef surfaceProps = GetSurfaceProps();
+	const float objectMass = m_physicsParams->mass;
+	const float margin = m_physicsParams->margin;
 
 	int islandIdx = 0;
 	for (const IdxIsland& tris : indexGroups)
 	{
 		EqString objName;
-		if (m_physicsParams->ValueCount() > 0)
-			objName = EqString::Format("%s_part%d", KV_GetValueString(m_physicsParams), islandIdx);
+		if (m_physicsParams->name.Length())
+			objName = EqString::Format("%s_part%d", m_physicsParams->name.ToCString(), islandIdx);
 		else
 			objName = EqString::Format("obj_%d", m_objects.numElem());
 
@@ -564,26 +618,11 @@ void CEGFPhysicsGenerator::CreateMultipleObjects(ArrayCRef<DSVertex> vertices, A
 
 void CEGFPhysicsGenerator::CreateSingleObject(ArrayCRef<DSVertex> vertices, ArrayCRef<int> indices )
 {
-	EqString objName = EqString::Format("obj_%d", m_objects.numElem());
-	m_physicsParams->GetValues(objName);
-
-	bool isAssumedAsConvex = false;
-	m_physicsParams->Get("dont_simplify").GetValues(isAssumedAsConvex);
-
-	bool isConcave = false;
-	bool isStatic = false;
-	m_physicsParams->Get("static").GetValues(isStatic);
-	m_physicsParams->Get("concave").GetValues(isConcave);
-
-	float margin = 0.0f;
-	m_physicsParams->Get("Margin").GetValues(margin);
-
-	EPhysShapeType shapeType = isConcave ? PHYSSHAPE_TYPE_MOVABLECONCAVE : PHYSSHAPE_TYPE_CONVEX;
-	if (isStatic && isConcave)
-		shapeType = PHYSSHAPE_TYPE_CONCAVE;
-
-	EqStringRef surfaceProps = "default";
-	m_physicsParams->Get("SurfaceProps").GetValues(surfaceProps);
+	const EqString objName = GetObjectName();
+	const bool isAssumedAsConvex = m_physicsParams->dontSimplify;
+	const float margin = m_physicsParams->margin;
+	const EPhysShapeType shapeType = GetShapeType();
+	const EqStringRef surfaceProps = GetSurfaceProps();
 
 	PhyNamedObject& obj = m_objects.append();
 	strncpy(obj.name, objName, sizeof(obj.name));
@@ -594,35 +633,36 @@ void CEGFPhysicsGenerator::CreateSingleObject(ArrayCRef<DSVertex> vertices, Arra
 	object.shapeIndex[0] = AddShape(vertices, indices, margin, shapeType, isAssumedAsConvex);
 	object.numShapes = 1;
 	object.offset = vec3_zero;
-	object.mass = KV_GetValueFloat(m_physicsParams->FindSection("Mass"), 0, PHYS_DEFAULT_MASS);
-	object.massCenter = KV_GetVector3D(m_physicsParams->FindSection("MassCenter"), 0, m_bbox.GetCenter());
+	object.mass = m_physicsParams->mass;
+	object.massCenter = m_physicsParams->massCenter.set ? m_physicsParams->massCenter.value : m_bbox.GetCenter();
 	object.bodyPartId = 0;
 
 	strncpy(object.surfaceprops, surfaceProps, sizeof(object.surfaceprops));
 	object.surfaceprops[sizeof(object.surfaceprops) - 1] = 0;
 }
 
-bool CEGFPhysicsGenerator::GenerateGeometry(DSModel* srcModel, const KVSection& physInfo, bool forceGroupSubdivision)
+bool CEGFPhysicsGenerator::GenerateGeometry(DSModel* srcModel, const PhysObjectDesc& physInfo, bool forceGroupSubdivision)
 {
 	m_srcModel = srcModel;
 	m_physicsParams = &physInfo;
 	m_forceGroupSubdivision = forceGroupSubdivision;
 
-	if(!m_srcModel || !m_physicsParams)
+	if(!m_srcModel)
 		return false;
 
 	MsgInfo("Generating physics geometry...\n");
 
 	if(m_srcModel->bones.numElem() > 0)
 		m_forceGroupSubdivision = true;
-	m_physicsParams->Get("groupdivision").GetValues(m_forceGroupSubdivision);
+	if (physInfo.groupDivision.set)
+		m_forceGroupSubdivision = physInfo.groupDivision.value;
 
-	bool bCompound = false;
-	if(m_physicsParams->Get("compound").GetValues(bCompound))
+	const bool bCompound = physInfo.compound.set && physInfo.compound.value;
+	if(physInfo.compound.set)
 		m_forceGroupSubdivision = bCompound;
 
 	memset(m_props.commentStr, 0, sizeof(m_props.commentStr));
-	strcpy(m_props.commentStr, KV_GetValueString(m_physicsParams->FindSection("comments"), 0, ""));
+	strcpy(m_props.commentStr, physInfo.comments);
 
 	Array<DSVertex> vertices(PP_SL);
 	Array<int> indices(PP_SL);
@@ -638,14 +678,14 @@ bool CEGFPhysicsGenerator::GenerateGeometry(DSModel* srcModel, const KVSection& 
 
 		Msg("Processed %d verts and %d indices\n", vertices.numElem(), indices.numElem());
 
-		const KVSection* bonesSect = m_physicsParams->FindSection("bones");
+		const bool hasBones = physInfo.bones.set;
 
-		if (!bonesSect && m_srcModel->bones.numElem() > 1)
+		if (!hasBones && m_srcModel->bones.numElem() > 1)
 			MsgError("No physics.bones section found, compiling as regular physics model\n");
 
 		// generate ragdoll
-		if(bonesSect && m_srcModel->bones.numElem() > 1)
-			CreateRagdollObjects(bonesSect, vertices, indices, indexGroups);
+		if(hasBones && m_srcModel->bones.numElem() > 1)
+			CreateRagdollObjects(vertices, indices, indexGroups);
 		else if(bCompound)
 			CreateCompoundObject(vertices, indices, indexGroups);
 		else
@@ -669,6 +709,9 @@ bool CEGFPhysicsGenerator::GenerateGeometry(DSModel* srcModel, const KVSection& 
 		CreateSingleObject( vertices, indices );
 	}
 
+	// the description is used only while generating
+	m_physicsParams = nullptr;
+
 	return true;
 }
 
@@ -691,7 +734,7 @@ void WriteLumpToStream(IFileStream* stream, int lump_type, ubyte* data, uint dat
 	stream->Write(data, 1, dataSize);
 }
 
-void CEGFPhysicsGenerator::SaveToFile(const char* filename)
+void CEGFPhysicsGenerator::SaveToFile(const char* filename, int searchFlags)
 {
 	CMemoryStream lumpsStream(PP_SL);
 	lumpsStream.Open(FS_OPEN_WRITE, nullptr, MAX_PHYSICSFILE_SIZE);
@@ -739,7 +782,7 @@ void CEGFPhysicsGenerator::SaveToFile(const char* filename)
 	Msg("  Object count: %d\n", m_objects.numElem());
 	Msg("  Joints count: %d\n", m_joints.numElem());
 	
-	IFileStreamPtr outputFile = g_fileSystem->Open(filename, FS_OPEN_WRITE);
+	IFileStreamPtr outputFile = g_fileSystem->Open(filename, FS_OPEN_WRITE, searchFlags);
 	if(!outputFile)
 	{
 		MsgError("Failed to create file '%s' for writing!\n", filename);

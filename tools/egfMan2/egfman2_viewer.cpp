@@ -271,46 +271,45 @@ void CState_EGFViewer::CompileScriptsDialog()
 
 	const char* devAddonDir = g_fileSystem->GetCurrentGameDirectory();
 
+	// one compiler run per tool, the batch is one source control changelist
+	EqString animScripts;
+	EqString modelScripts;
 	for (const EqString& fileName : paths)
 	{
-		const EqString ext(fnmPathExtractExt(fileName));
+		EqString& scripts = fnmPathExtractExt(fileName) == "asc" ? animScripts : modelScripts;
+		scripts.Append(EqString::Format(" \"%s\"", fileName.ToCString()));
+	}
 
-		if (ext == "asc")
-		{
-			const EqString cmdLine(EqString::Format("animca.exe -devAddon \"%s\" \"%s\"", devAddonDir, fileName.ToCString()));
+	if (animScripts.Length())
+	{
+		const EqString cmdLine(EqString::Format("animca.exe -devAddon \"%s\"%s", devAddonDir, animScripts.ToCString()));
 
-			Msg("***Starting animCa: %s\n", cmdLine.ToCString());
-			RunCompilerTool(cmdLine);
+		Msg("***Starting animCa: %s\n", cmdLine.ToCString());
+		RunCompilerTool(cmdLine);
+	}
 
-			continue;
-		}
+	if (modelScripts.Length())
+	{
+		const EqString cmdLine(EqString::Format("egfca.exe -devAddon \"%s\"%s", devAddonDir, modelScripts.ToCString()));
 
-		EqString modelPath;
+		Msg("***Starting egfCa: '%s'\n", cmdLine.ToCString());
+		RunCompilerTool(cmdLine);
+	}
 
+	// show the compiled model only when a single script was selected
+	if (paths.numElem() == 1 && modelScripts.Length())
+	{
 		KVSection scriptSec;
-		if (KV_LoadFromFile(fileName, -1, scriptSec))
+		const char* modelPath = KV_LoadFromFile(paths[0], -1, scriptSec) ? KV_GetValueString(scriptSec.FindSection("modelfilename"), 0, nullptr) : nullptr;
+		if (modelPath)
 		{
-			const KVSection* modelFileNameKey = scriptSec.FindSection("modelfilename");
-			if (modelFileNameKey)
-			{
-				modelPath = KV_GetValueString(modelFileNameKey);
-				const EqString cmdLine(EqString::Format("egfca.exe -devAddon \"%s\" \"%s\"", devAddonDir, fileName.ToCString()));
-
-				Msg("***Starting egfCa: '%s'\n", cmdLine.ToCString());
-				RunCompilerTool(cmdLine);
-			}
-			else
-			{
-				ErrorMsg("ERROR! 'modelfilename' is not specified in the script!");
-			}
-		}
-
-		// show the compiled model only when a single script was selected
-		if (paths.numElem() == 1 && modelPath.Length())
-		{
-			LoadModel(modelPath.ToCString());
+			LoadModel(modelPath);
 			SetOptimalCameraDistance();
 			g_matSystem->PreloadNewMaterials();
+		}
+		else
+		{
+			ErrorMsg("ERROR! 'modelfilename' is not specified in the script!");
 		}
 	}
 

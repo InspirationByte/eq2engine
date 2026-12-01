@@ -12,10 +12,26 @@
 #include "core/ConVar.h"
 
 #include "egf/MotionPackageGenerator.h"
+#include "egf/ScriptBatch.h"
+#include "utils/KeyValues.h"
 #include "egf/model.h"
 
 
 DECLARE_CVAR(__cheats, "1", "Enable cheats", CV_PROTECTED | CV_INVISIBLE);
+
+static void AnimCaScriptOutputs(const KVSection& script, Array<EqString>& outputFiles)
+{
+	MotionScriptDesc scriptDesc;
+	KeyValues::ParseDesc(scriptDesc, script);
+	if (scriptDesc.package.Length())
+		outputFiles.append(scriptDesc.package);
+}
+
+static bool AnimCaCompileScript(const char* scriptFileName, const char* outputDir)
+{
+	CMotionPackageGenerator generator;
+	return generator.CompileScript(scriptFileName, outputDir);
+}
 
 int main(int argc, char **argv)
 {
@@ -40,33 +56,15 @@ int main(int argc, char **argv)
 	ArrayCRef<EqString> args = g_cmdLine->GetParameters();
 	if (args.numElem() <= 1)
 	{
-		MsgError("example: animca <asc_script.asc> <asc_script2.asc> [<...>]\n");
+		MsgError("example: animca <script.asc | directory> [<...>] [-outputDir <dir>]\n");
 		getchar();
 		return 0;
 	}
 
-	// -outputDir <dir> writes the packages under dir instead of the game directory
-	const int outputDirArg = g_cmdLine->Find("-outputDir");
-	const char* outputDir = nullptr;
-	if (outputDirArg != -1)
-		g_cmdLine->GetArgumentsOf(outputDirArg, &outputDir, 1);
+	const int numFailed = EGFCompileScriptBatch("asc", AnimCaScriptOutputs, AnimCaCompileScript);
+	if (numFailed)
+		getchar();
 
-	for (EqStringRef argStr : args)
-	{
-		if(argStr[0] == '+')
-			continue;
-
-		if (fnmPathExtractExt(argStr) != "asc")
-			continue;
-
-		CMotionPackageGenerator generator;
-		if(!generator.CompileScript(argStr, outputDir))
-		{
-			getchar();
-			break;
-		}
-	}
-	
 	g_eqCore->Shutdown();
-	return 0;
+	return numFailed ? 1 : 0;
 }

@@ -71,7 +71,9 @@ static bool CompareVertex(const StudioVertexData& v0, const StudioVertexData&v1)
 
 static StudioVertexData MakeStudioVertex(const DSVertex& vert)
 {
+	// zeroed: unused fields and padding are written to the file
 	StudioVertexData vertex;
+	memset(&vertex, 0, sizeof(vertex));
 
 	vertex.posUvs.point = vert.position;
 	vertex.posUvs.texCoord = vert.texcoord;
@@ -785,20 +787,22 @@ bool CEGFGenerator::GenerateEGF()
 	Msg(" search paths: %d\n", header->numMaterialSearchPaths);
 	Msg("   Wrote %d bytes:\n", header->length);
 
-	g_fileSystem->MakeDir(fnmPathExtractPath(m_outputFilename), SP_MOD);
+	int searchFlags;
+	const EqString outputPath = GetOutputPath(m_outputFilename, searchFlags);
+	g_fileSystem->MakeDir(fnmPathExtractPath(outputPath), searchFlags == SP_DIRECT ? SP_DIRECT : SP_MOD);
 
 	// open output model file
-	IFileStreamPtr file = g_fileSystem->Open(m_outputFilename, FS_OPEN_WRITE, -1);
+	IFileStreamPtr file = g_fileSystem->Open(outputPath, FS_OPEN_WRITE, searchFlags);
 	if(file)
 	{
-		MsgWarning("\nWriting EGF '%s'\n", m_outputFilename.ToCString());
+		MsgWarning("\nWriting EGF '%s'\n", outputPath.ToCString());
 
 		// write model
 		egfStream.WriteToStream(file);
 	}
 	else
 	{
-		MsgError("\nFailed to create file '%s' for writing\n", m_outputFilename.ToCString());
+		MsgError("\nFailed to create file '%s' for writing\n", outputPath.ToCString());
 		return false;
 	}
 

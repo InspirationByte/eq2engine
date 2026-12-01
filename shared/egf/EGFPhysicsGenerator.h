@@ -7,8 +7,51 @@
 
 #pragma once
 #include "egf/model.h"
+#include "utils/KeyValuesDesc.h"
 
 struct KVSection;
+
+// x_axis / y_axis / z_axis limit <first> <second> limitOffset <offset>, degrees
+struct PhysJointAxisDesc
+{
+	Vector2D	limit{ vec2_zero };		// joint min and max limits
+	float		limitOffset{ 0.0f };	// added to both limits
+};
+
+// bones { <bone name> { mass ...; bodyPart ...; x_axis limit -30 30; } }
+struct PhysBoneDesc
+{
+	EqString				name;
+	KVOptional<float>		mass;		// object mass by default
+	int						bodyPart{ 0 };
+	PhysJointAxisDesc		axes[3];
+};
+
+struct PhysBonesDesc
+{
+	Array<PhysBoneDesc>		bones{ PP_SL };
+	bool					set{ false };	// the bones section makes a ragdoll of a model with bones
+};
+
+// physics [name] { model <model name>; ... } section of the egfCa script
+struct PhysObjectDesc
+{
+	DEFINE_KEYVALUES_DESC();
+	EqString					name;
+	EqString					model;
+	EqString					comments;
+	EqString					surfaceProps;		// "default" when empty, except for the ragdoll bones
+	PhysBonesDesc				bones;
+	KVOptional<Vector3D>		massCenter;			// bounding box center by default
+	KVOptional<bool>			groupDivision;		// object per mesh island, on for models with bones
+	KVOptional<bool>			compound;			// one object of the mesh islands, replaces groupDivision
+	float						mass{ PHYS_DEFAULT_MASS };
+	float						margin{ 0.0f };
+	bool						isDynamic{ false };	// ragdoll model is dynamic
+	bool						dontSimplify{ false };
+	bool						isStatic{ false };
+	bool						concave{ false };
+};
 
 struct PhyNamedObject;
 struct RagdollJoint;
@@ -31,12 +74,16 @@ public:
 
 	void		Cleanup();
 
-	bool		GenerateGeometry(SharedModel::DSModel* srcModel, const KVSection& physInfo, bool forceGroupSubdivision);
-	void		SaveToFile(const char* filename);
+	bool		GenerateGeometry(SharedModel::DSModel* srcModel, const PhysObjectDesc& physInfo, bool forceGroupSubdivision);
+	void		SaveToFile(const char* filename, int searchFlags = -1);
 	bool		HasObjects() const {return m_objects.numElem() > 0;}
 
 protected:
 	void		SetupRagdollJoints(Array<RagdollJoint>& boneArray);
+
+	EqString		GetObjectName() const;
+	EPhysShapeType	GetShapeType() const;
+	const char*		GetSurfaceProps() const;
 
 	int			FindJointIdx(const char* name);
 	int			MakeBoneValidParent(int boneId);
@@ -45,14 +92,14 @@ protected:
 
 	void		SubdivideModelParts( Array<SharedModel::DSVertex>& vertices, Array<int>& indices, Array<IdxIsland>& indexGroups);
 
-	void		CreateRagdollObjects(const KVSection* bonesSect, ArrayRef<SharedModel::DSVertex> vertices, ArrayCRef<int> indices, ArrayCRef<IdxIsland> indexGroups );
+	void		CreateRagdollObjects(ArrayRef<SharedModel::DSVertex> vertices, ArrayCRef<int> indices, ArrayCRef<IdxIsland> indexGroups );
 	void		CreateCompoundObject(ArrayCRef<SharedModel::DSVertex> vertices, ArrayCRef<int> indices, ArrayCRef<IdxIsland> indexGroups);
 	void		CreateMultipleObjects(ArrayCRef<SharedModel::DSVertex> vertices, ArrayCRef<int> indices, ArrayCRef<IdxIsland> indexGroups);
 	void		CreateSingleObject(ArrayCRef<SharedModel::DSVertex> vertices, ArrayCRef<int> indices );
 
 	// data
 	SharedModel::DSModel*	m_srcModel;
-	const KVSection*			m_physicsParams;
+	const PhysObjectDesc*	m_physicsParams;
 
 	Array<Vector3D>				m_vertices{ PP_SL };		// generated verts
 	Array<int>					m_indices{ PP_SL };			// generated indices
