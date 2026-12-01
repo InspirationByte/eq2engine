@@ -377,7 +377,7 @@ MatVarProxyUnk CMaterial::FindMaterialVar(const char* pszVarName) const
 
 const ITexturePtr& CMaterial::GetBaseTexture(int stage)
 {
-	// shader is dropped when the material is flushed by ReleaseUnusedMaterials
+	// shader is dropped when the material is flushed by the release of unused materials
 	if (!m_shader && m_state == MATERIAL_LOAD_NEED_LOAD)
 		DoLoadShaderAndTextures();
 

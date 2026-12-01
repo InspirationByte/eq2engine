@@ -152,10 +152,13 @@ public:
 
 	virtual void					ReloadAllMaterials() = 0;
 	virtual void					ReloadShader(const char* name) = 0;
-	// unloads shaders and textures of materials not drawn for MaterialsInitSettings::materialFlushThresh frames
-	// (they are loaded again on next use) and drops pipeline caches of shader classes nobody uses.
-	// Call it only when no rendering job uses materials.
-	virtual void					ReleaseUnusedMaterials() = 0;
+	// Applies the changes that free shaders and textures, so they wait for a point where no rendering
+	// job uses materials: the reloads requested by mat_reload and mat_reloadShader and, with releaseUnused
+	// or after mat_releaseUnused, the release of unused materials (shaders and textures of materials not
+	// drawn for MaterialsInitSettings::materialFlushThresh frames are unloaded and loaded again on next
+	// use, pipeline caches of shader classes nobody uses are dropped).
+	// Until an application calls it, BeginFrame applies the requested changes.
+	virtual void					ApplyDeferredChanges(bool releaseUnused) = 0;
 	virtual void					FreeMaterial(IMaterial* pMaterial) = 0;
 
 	virtual void					PrintLoadedMaterials() const = 0;

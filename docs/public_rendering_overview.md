@@ -51,15 +51,25 @@ Main responsibilities:
 
 - **Materials:** `GetMaterial(name)` (loads or returns cached), `CreateMaterial(name, params)` (from
   a `KVSection`), `IsMaterialExist`, `GetDefaultMaterial`, `QueueLoading`, `PreloadNewMaterials`,
-  `WaitAllMaterialsLoaded`, `ReloadAllMaterials`, `ReleaseUnusedMaterials`.
-- **Unused material release:** `ReleaseUnusedMaterials` flushes loaded materials not drawn for
+  `WaitAllMaterialsLoaded`, `ReloadAllMaterials`, `ApplyDeferredChanges`.
+- **Deferred changes:** releasing unused materials and reloading free shaders and textures that render
+  jobs may be using, so they are applied by `ApplyDeferredChanges(releaseUnused)` at a point where no
+  render job uses materials (the game calls it every frame in `CGameWorldRenderer::Draw` after the
+  render of the previous frame completed). Until an application calls it, `BeginFrame` applies the
+  requested changes.
+- **Unused material release:** `ApplyDeferredChanges(true)`, or the next call after the
+  `mat_releaseUnused` console command, flushes loaded materials not drawn for
   `MaterialsInitSettings::materialFlushThresh` frames (`CMaterial::Flush`: the shader and its
   textures are freed, vars and proxies are kept; a newly queued material counts as drawn) and drops
   the pipeline caches of shader classes no shader object uses. A flushed material is queued for
   loading again by its next `SetupMaterialPipeline` (that draw is skipped) or `GetBaseTexture`.
-  Call it only at a point where no render job uses materials; it is also the `mat_releaseUnused`
-  console command.
 - **Shaders:** `LoadShaderLibrary`, `RegisterShader`, `RegisterShaderOverride`, `ReloadShader`.
+- **Reload:** `mat_reload` reloads shader packages and all materials (`ReloadAllMaterials`);
+  `mat_reload <material>...` reloads only the given loaded materials with their textures
+  (`ReloadMaterial`), `mat_reloadShader <shader>` the materials of one shader. Material objects stay
+  the same, so renderers that hold them (GRIM draw infos) use the reloaded data; the pipeline cache
+  of the old shader is dropped. Materials drawn before are queued for loading at once.
+  The commands only queue requests, `ApplyDeferredChanges` applies them and waits for the loading.
 - **Pipeline vertex input:** a render pipeline takes the vertex attributes of its vertex layouts
   that the vertex shader reads; a buffer with no such attributes gets no input binding and is read
   with stride 0. When the vertex shader also reads attributes no buffer provides (system values like

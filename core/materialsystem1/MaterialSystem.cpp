@@ -75,19 +75,23 @@ DECLARE_CVAR_CLAMP(r_renderScale, "1", 0.25, 2.0, "Render framebuffer scale", CV
 DECLARE_CVAR(r_depthBias, "-0.000001", nullptr, CV_CHEAT);
 DECLARE_CVAR(r_slopeDepthBias, "-1.5", nullptr, CV_CHEAT);
 
-DECLARE_CMD(mat_reloadAll, "Reloads all materials", CV_CHEAT)
+// the commands run while render jobs may use the materials, the changes are applied by ApplyDeferredChanges
+DECLARE_CMD(mat_reload, "Reloads all materials and shaders, or only the materials given by name", CV_CHEAT)
 {
-	s_matsystem.ReloadAllMaterials();
-	s_matsystem.WaitAllMaterialsLoaded();
+	if (CMD_ARGC == 0)
+	{
+		s_matsystem.RequestDeferredChange(CMaterialSystem::RELOAD_ALL, nullptr);
+		return;
+	}
+
+	for (int i = 0; i < CMD_ARGC; ++i)
+		s_matsystem.RequestDeferredChange(CMaterialSystem::RELOAD_MATERIAL, EqString(CMD_ARGV(i)));
 }
 
 DECLARE_CMD(mat_reloadShader, "Reloads specific shader", CV_CHEAT)
 {
 	if(CMD_ARGC > 0)
-	{
-		s_matsystem.ReloadShader(CMD_ARGV(0));
-		s_matsystem.WaitAllMaterialsLoaded();
-	}
+		s_matsystem.RequestDeferredChange(CMaterialSystem::RELOAD_SHADER, EqString(CMD_ARGV(0)));
 }
 
 DECLARE_CMD(mat_print, "Print MatSystem info and loaded material list", 0)
@@ -97,7 +101,7 @@ DECLARE_CMD(mat_print, "Print MatSystem info and loaded material list", 0)
 
 DECLARE_CMD(mat_releaseUnused, "Releases unused materials", 0)
 {
-	s_matsystem.ReleaseUnusedMaterials();
+	s_matsystem.RequestDeferredChange(CMaterialSystem::RELEASE_UNUSED, nullptr);
 }
 
 //
@@ -815,6 +819,118 @@ void CMaterialSystem::ReloadAllMaterials()
 	m_shaderAPI->SetProgressiveTextureFrequency(oldFreq);
 }
 
+void CMaterialSystem::RequestDeferredChange(EDeferredChange change, const char* name)
+{
+	CScopedMutex m(s_matSystemMutex);
+	switch (change)
+	{
+		case RELOAD_ALL:
+			m_reloadAllRequested = true;
+			break;
+		case RELOAD_SHADER:
+			m_reloadShaderRequests.addUnique(EqString(name));
+			break;
+		case RELOAD_MATERIAL:
+			m_reloadMaterialRequests.addUnique(EqString(name));
+			break;
+		case RELEASE_UNUSED:
+			m_releaseUnusedRequested = true;
+			break;
+	}
+}
+
+void CMaterialSystem::ApplyDeferredChanges(bool releaseUnused)
+{
+	// the application has a point without render jobs, BeginFrame no longer applies the changes
+	m_appAppliesChanges = true;
+	ApplyDeferredChangesInternal(releaseUnused);
+}
+
+void CMaterialSystem::ApplyDeferredChangesInternal(bool releaseUnused)
+{
+	bool reloadAll = false;
+	Array<EqString> shaderNames(PP_SL);
+	Array<EqString> materialNames(PP_SL);
+	{
+		CScopedMutex m(s_matSystemMutex);
+		releaseUnused = releaseUnused || m_releaseUnusedRequested;
+		m_releaseUnusedRequested = false;
+
+		reloadAll = m_reloadAllRequested;
+		m_reloadAllRequested = false;
+		shaderNames.swap(m_reloadShaderRequests);
+		materialNames.swap(m_reloadMaterialRequests);
+	}
+
+	if (reloadAll || shaderNames.numElem() || materialNames.numElem())
+	{
+		if (reloadAll)
+		{
+			ReloadAllMaterials();
+		}
+		else
+		{
+			for (const EqString& shaderName : shaderNames)
+				ReloadShader(shaderName);
+
+			for (const EqString& materialName : materialNames)
+				ReloadMaterial(materialName);
+		}
+
+		WaitAllMaterialsLoaded();
+	}
+
+	if (releaseUnused)
+		ReleaseUnusedMaterials();
+}
+
+void CMaterialSystem::ReloadMaterial(const char* name)
+{
+	EqString materialName(name);
+	fnmPathFixSeparators(materialName);
+	materialName.TrimChar(_CORRECT_PATH_SEPARATOR_STR, true, false);
+
+	const int nameHash = StringId24(materialName, true);
+
+	CScopedMutex m(s_matSystemMutex);
+
+	auto it = m_loadedMaterials.find(nameHash);
+	if (it.atEnd())
+	{
+		MsgWarning("[MatSys] Material '%s' is not loaded\n", materialName.ToCString());
+		return;
+	}
+
+	CMaterial* material = static_cast<CMaterial*>(*it);
+	MsgInfo("Reloading material %s\n", material->GetName());
+
+	const int oldFreq = m_shaderAPI->GetProgressiveTextureFrequency();
+	m_shaderAPI->SetProgressiveTextureFrequency(0);
+
+	// pipelines of the old shader may depend on the material flags, they are created again on use
+	const int shaderNameHash = material->m_shader ? StringId24(material->m_shader->GetName()) : 0;
+	material->Cleanup(material->m_loadFromDisk, true);
+
+	if (shaderNameHash)
+	{
+		CScopedMutex pm(s_matSystemPipelineMutex);
+		m_renderPipelineCache.remove(shaderNameHash);
+	}
+
+	// the material object stays, so renderers holding it (GRIM draw infos) get the new data
+	if (!material->m_loadFromDisk)
+		material->Init(m_shaderAPI, nullptr);
+	else
+		material->Init(m_shaderAPI);
+
+	material->m_needUpdateGPUProxies = true;
+
+	if (material->m_frameBound > 0)
+		QueueLoading(IMaterialPtr(material));
+
+	m_shaderAPI->SetProgressiveTextureFrequency(oldFreq);
+}
+
 void CMaterialSystem::ReloadShader(const char* name)
 {
 	CScopedMutex m(s_matSystemMutex);
@@ -1058,7 +1174,7 @@ void CMaterialSystem::QueueLoading(const IMaterialPtr& pMaterial)
 	if(Atomic::CompareExchange(material->m_state, MATERIAL_LOAD_NEED_LOAD, MATERIAL_LOAD_INQUEUE) != MATERIAL_LOAD_NEED_LOAD)
 		return;
 
-	// loaded material is not flushed by ReleaseUnusedMaterials until it was unused for materialFlushThresh frames
+	// loaded material is not flushed by the release of unused materials until it was unused for materialFlushThresh frames
 	material->m_frameBound = m_frame;
 
 	if( m_config.threadedloader )
@@ -1240,6 +1356,10 @@ bool CMaterialSystem::BeginFrame(ISwapChain* swapChain)
 
 	if (m_frameBegun)
 		return false;
+
+	// applications without render jobs overlapping the next frame
+	if (!m_appAppliesChanges)
+		ApplyDeferredChangesInternal(false);
 
 	const bool prevDeviceState = m_shaderAPI->IsDeviceActive();
 	if(!prevDeviceState)
@@ -1740,7 +1860,7 @@ bool CMaterialSystem::SetupMaterialPipeline(IMaterial* material, ArrayCRef<Rende
 	const EMaterialLoadingState matState = material->GetState();
 	if (matState != MATERIAL_LOAD_OK && matState != MATERIAL_LOAD_ERROR)
 	{
-		// material was flushed by ReleaseUnusedMaterials (or never queued), load it again
+		// material was flushed by the release of unused materials (or never queued), load it again
 		if (matState == MATERIAL_LOAD_NEED_LOAD)
 			QueueLoading(IMaterialPtr(material));
 		return false;

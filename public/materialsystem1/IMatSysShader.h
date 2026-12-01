@@ -78,7 +78,7 @@ struct MatSysShaderPipelineCache
 	PipelineMap						pipelines{ PP_SL };
 	SharedBindGroup					sharedBindGroups[BINDGROUP_COUNT];
 	Threading::CEqReadWriteLock		rwLock;
-	int								users{ 0 };	// shader objects using the cache; unused caches are dropped by ReleaseUnusedMaterials
+	int								users{ 0 };	// shader objects using the cache; unused caches are dropped by ApplyDeferredChanges
 };
 
 class IShaderMeshInstanceProvider

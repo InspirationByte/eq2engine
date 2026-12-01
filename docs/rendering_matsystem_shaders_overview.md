@@ -121,7 +121,7 @@ the presence of an instance provider, the render target formats and MSAA. The pi
 in the shader object, then in the material-system-wide cache for this shader name
 (`AcquireRenderPipelineCache`), and created otherwise. Each shader object holds one user of the
 cache from the first lookup until `Unload` (`ReleaseRenderPipelineCache`);
-`ReleaseUnusedMaterials` drops caches without users, `ReloadAllMaterials` / `ReloadShader` drop
+the release of unused materials (`ApplyDeferredChanges`) drops caches without users, `ReloadAllMaterials` / `ReloadShader` drop
 them after freeing the shaders.
 
 - `FillRenderPipelineDesc` builds the description: shader name and query, vertex layouts from the
@@ -137,7 +137,7 @@ them after freeing the shaders.
 - The job owns its inputs (description, binding layout) and only resolves a future. The shader
   object and the cache entry keep that future, and `EnsureRenderPipeline` polls it on the next
   lookup. Nothing points back into the shader or material, so they may be freed (level unload,
-  `ReleaseUnusedMaterials`, material reload) while pipelines are still being created.
+  release of unused materials, material reload) while pipelines are still being created.
 
 ## Bind groups
 

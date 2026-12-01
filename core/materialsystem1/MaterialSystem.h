@@ -110,6 +110,20 @@ public:
 								
 	void						ReloadAllMaterials();
 	void						ReloadShader(const char* name);
+	void						ReloadMaterial(const char* name);	// a loaded material with its textures
+
+	enum EDeferredChange
+	{
+		RELOAD_ALL = 0,
+		RELOAD_SHADER,
+		RELOAD_MATERIAL,
+		RELEASE_UNUSED,
+	};
+
+	// mat_reload, mat_reloadShader and mat_releaseUnused requests, applied by ApplyDeferredChanges
+	void						RequestDeferredChange(EDeferredChange change, const char* name);
+	void						ApplyDeferredChanges(bool releaseUnused);
+	void						ApplyDeferredChangesInternal(bool releaseUnused);
 	void						ReleaseUnusedMaterials();
 								
 	void						FreeMaterial(IMaterial *pMaterial);
@@ -208,6 +222,12 @@ private:
 	Map<int, MatSysShaderPipelineCache> m_renderPipelineCache{ PP_SL };
 	uint						m_renderPassVersion{ 0 };
 	Map<int, IMaterial*>		m_loadedMaterials{ PP_SL };			// loaded material list
+
+	Array<EqString>				m_reloadShaderRequests{ PP_SL };
+	Array<EqString>				m_reloadMaterialRequests{ PP_SL };
+	bool						m_reloadAllRequested{ false };
+	bool						m_releaseUnusedRequested{ false };
+	bool						m_appAppliesChanges{ false };		// ApplyDeferredChanges was called, BeginFrame does not apply them
 
 	Array<CDynamicMesh>			m_dynamicMeshes{ PP_SL };
 	Array<int>					m_freeDynamicMeshes{ PP_SL };
