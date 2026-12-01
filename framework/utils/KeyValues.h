@@ -514,7 +514,10 @@ Vector4D		KV_GetVector4D(const KVSection* pBase, int nIndex = 0, const Vector4D&
 
 // parseFunc: bool (const KVSection& key, T& out); writeFunc: void (KVSection& key, const T& in) or nullptr
 #define KV_DESC_CUSTOM(name, parseFunc, writeFunc) \
-	kvdetail::DescFieldCustom<decltype(DescType::name), parseFunc, writeFunc>{offsetOf(DescType, name), #name},
+	KV_DESC_CUSTOM_NAMED(name, #name, parseFunc, writeFunc)
+
+#define KV_DESC_CUSTOM_NAMED(name, keyName, parseFunc, writeFunc) \
+	kvdetail::DescFieldCustom<decltype(DescType::name), parseFunc, writeFunc>{offsetOf(DescType, name), keyName},
 
 // Array<T> field, one element per key "name" (or keyName) at this level
 #define KV_DESC_REPEATED(name) \
@@ -522,6 +525,11 @@ Vector4D		KV_GetVector4D(const KVSection* pBase, int nIndex = 0, const Vector4D&
 
 #define KV_DESC_REPEATED_NAMED(name, keyName) \
 	kvdetail::DescFieldRepeated<decltype(DescType::name)>{offsetOf(DescType, name), keyName},
+
+// Array<T> field, one element per key keyName at this level read and written by user functions
+// parseFunc: bool (const KVSection& key, T& out), false drops the element; writeFunc: void (KVSection& key, const T& in) or nullptr
+#define KV_DESC_REPEATED_CUSTOM(name, keyName, parseFunc, writeFunc) \
+	kvdetail::DescFieldRepeatedCustom<decltype(DescType::name), parseFunc, writeFunc>{offsetOf(DescType, name), keyName},
 
 // field read from the values of the section itself, starting at value index
 #define KV_DESC_VALUE(name, index) \

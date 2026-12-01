@@ -546,6 +546,45 @@ struct DescFieldRepeated : public KVDescFieldInfo
 	}
 };
 
+// Repeated key with user functions: PARSE reads each key into a new element, an element it refuses
+// (returns false) is dropped; WRITE fills one new key per element
+template<typename T, bool (*PARSE)(const KVSection& key, typename T::ITEM& out), void (*WRITE)(KVSection& key, const typename T::ITEM& in)>
+struct DescFieldRepeatedCustom : public KVDescFieldInfo
+{
+	static_assert(!std::is_array_v<T>, "KV_DESC_REPEATED_CUSTOM needs Array<T>");
+	using ITEM = typename T::ITEM;
+
+	DescFieldRepeatedCustom(int offset, const char* name) : KVDescFieldInfo(offset, name, &Parse, GetWriteFunc()) {}
+	static bool Parse(const KVSection& section, const char* name, void* outPtr)
+	{
+		Array<ITEM>& arrayRef = *reinterpret_cast<T*>(outPtr);
+		for (const KVSection& key : section.Keys(name))
+		{
+			if (!PARSE(key, arrayRef.append()))
+				arrayRef.removeIndex(arrayRef.numElem() - 1);
+		}
+		return true;
+	}
+
+	static WriteFunc GetWriteFunc()
+	{
+		if constexpr (WRITE != nullptr)
+			return &Write;
+		else
+			return nullptr;
+	}
+
+	static void Write(KVSection& section, const char* name, const void* inPtr)
+	{
+		if constexpr (WRITE != nullptr)
+		{
+			const Array<ITEM>& arrayRef = *reinterpret_cast<const T*>(inPtr);
+			for (const ITEM& item : arrayRef)
+				WRITE(section.CreateSection(name), item);
+		}
+	}
+};
+
 // Positional value: the field is read from the values of the section itself starting at INDEX.
 // Positional fields are written in the description order, so they must be described with increasing INDEX.
 template<typename T, int INDEX>

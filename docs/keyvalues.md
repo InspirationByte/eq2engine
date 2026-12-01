@@ -312,8 +312,9 @@ arrayOfEmbedded
 | `KV_DESC_ARRAY_FIELD(name)` | `Array<T>` or C array filled from the values of key `name`; an element takes as many values as its type (3 for `Vector3D`), trailing values of an incomplete element are ignored |
 | `KV_DESC_ARRAY_EMBEDDED(name)` | `Array<T>` or C array of structures, one per nested key of `name` |
 | `KV_DESC_FLAGS(name, enumType)` | Bit flags combined from value names, matched case-insensitively |
-| `KV_DESC_CUSTOM(name, parseFunc, writeFunc)` | Any type, read by `parseFunc` from the key section `name` |
+| `KV_DESC_CUSTOM(name, parseFunc, writeFunc)` / `KV_DESC_CUSTOM_NAMED(name, "key", parseFunc, writeFunc)` | Any type, read by `parseFunc` from the key section `name` (or `key`) |
 | `KV_DESC_REPEATED(name)` / `KV_DESC_REPEATED_NAMED(name, "key")` | `Array<T>`, one element per key `name` (or `key`) at this level, in file order |
+| `KV_DESC_REPEATED_CUSTOM(name, "key", parseFunc, writeFunc)` | `Array<T>`, one element per key `key`, read by `parseFunc`; an element it refuses is dropped |
 | `KV_DESC_VALUE(name, index)` | Value(s) of the section itself starting at value `index` |
 
 Each field description holds a parse and a write function. `KeyValues::WriteDesc(def, section)`
@@ -331,6 +332,7 @@ description order and does not replace keys already in the section, so write int
 | `KV_DESC_FLAGS(name, enumType)` | Key `name` with the names of the described flags whose bits are all set; no key if the value is zero. Bits without a flag description are not written |
 | `KV_DESC_CUSTOM(name, parseFunc, writeFunc)` | Key section `name` filled by `writeFunc`; not written if `writeFunc` is `nullptr` |
 | `KV_DESC_REPEATED(name)` / `KV_DESC_REPEATED_NAMED(name, "key")` | One key per element |
+| `KV_DESC_REPEATED_CUSTOM(name, "key", parseFunc, writeFunc)` | One key per element filled by `writeFunc`; not written if `writeFunc` is `nullptr` |
 | `KV_DESC_VALUE(name, index)` | Values appended to the section itself; positional fields must be described in increasing `index` order (asserted) |
 
 Values are written by `KVPairValuesSetter<T>`, the counterpart of `KVPairValuesGetter<T>`, with
@@ -446,6 +448,13 @@ END_KEYVALUES_DESC
 
 `parseFunc` is called even if the key is missing; it then gets an empty section and should keep
 the default value. `writeFunc` gets a new empty key section `name` appended by `WriteDesc`.
+`KV_DESC_CUSTOM_NAMED` sets the key name when it differs from the field name.
+
+`KV_DESC_REPEATED_CUSTOM` is the repeated form: `parseFunc(const KVSection& key, ITEM& out)` is
+called for every key `key` at this level with a new element and returns false to drop it (an
+invalid key line), `writeFunc(KVSection& key, const ITEM& in)` fills one new key per element. The
+egfCa model script description in `shared/egf/EGFGenerator.cpp` uses it for keys whose form depends
+on the value count (`model <name> <file>` or `model <name> { <files> }`).
 A type whose form is only a fixed number of values can instead specialize `KVPairValuesGetter` /
 `KVPairValuesSetter` and use `KV_DESC_FIELD`.
 

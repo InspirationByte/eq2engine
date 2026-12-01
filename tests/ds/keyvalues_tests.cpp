@@ -609,6 +609,92 @@ TEST(KEYVALUES_TESTS, DescRepeatedKeys)
 
 //-----------------------------------------------
 
+struct TestModelRefDef
+{
+	EqString		name;
+	Array<EqString>	files{ PP_SL };
+};
+
+// model (name) (file); or model (name) { (file); (file); }; a key without a name is dropped
+static bool ParseTestModelRef(const KVSection& key, TestModelRefDef& out)
+{
+	if (!key.ValueCount())
+		return false;
+
+	out.name = KV_GetValueString(&key);
+	if (key.ValueCount() > 1)
+		out.files.append(KV_GetValueString(&key, 1));
+	for (const KVSection& fileKey : key.Keys())
+		out.files.append(fileKey.GetName());
+	return true;
+}
+
+static void WriteTestModelRef(KVSection& key, const TestModelRefDef& in)
+{
+	key.AddValue(in.name);
+	if (in.files.numElem() == 1)
+	{
+		key.AddValue(in.files[0]);
+		return;
+	}
+	for (const EqString& fileName : in.files)
+		key.CreateSection(fileName);
+}
+
+struct TestModelRefsDef
+{
+	DEFINE_KEYVALUES_DESC();
+	Array<TestModelRefDef>	models{ PP_SL };
+};
+
+BEGIN_KEYVALUES_DESC(TestModelRefsDef)
+	KV_DESC_REPEATED_CUSTOM(models, "model", ParseTestModelRef, WriteTestModelRef)
+END_KEYVALUES_DESC
+
+static void ExpectTestModelRefsDef(const TestModelRefsDef& def)
+{
+	ASSERT_EQ(def.models.numElem(), 2);
+	EXPECT_EQ(def.models[0].name, "body");
+	ASSERT_EQ(def.models[0].files.numElem(), 1);
+	EXPECT_EQ(def.models[0].files[0], "body.fbx");
+	EXPECT_EQ(def.models[1].name, "parts");
+	ASSERT_EQ(def.models[1].files.numElem(), 2);
+	EXPECT_EQ(def.models[1].files[0], "a.fbx");
+	EXPECT_EQ(def.models[1].files[1], "b.fbx");
+}
+
+TEST(KEYVALUES_TESTS, DescRepeatedCustom)
+{
+	char scriptText[] =
+		"model \"body\" \"body.fbx\";\n"
+		"model { \"x.fbx\"; }\n"
+		"model \"parts\" { \"a.fbx\"; \"b.fbx\"; }\n";
+
+	KVSection section;
+	ASSERT_TRUE(KeyValues::ParseText(scriptText, static_cast<VSSize>(strlen(scriptText)), section));
+
+	TestModelRefsDef def;
+	KeyValues::ParseDesc(def, section);
+	ExpectTestModelRefsDef(def);
+
+	// TEST: text round trip
+	KVSection writtenSection;
+	KeyValues::WriteDesc(def, writtenSection);
+
+	CMemoryStream memStreamText(PP_SL);
+	memStreamText.Open(FS_OPEN_WRITE);
+	KeyValues::WriteText(&memStreamText, writtenSection);
+
+	KVSection deserSection;
+	ASSERT_TRUE(KeyValues::Parse(&memStreamText, deserSection));
+
+	TestModelRefsDef parsed;
+	KeyValues::ParseDesc(parsed, deserSection);
+	ExpectTestModelRefsDef(parsed);
+}
+
+//-----------------------------------------------
+
 struct OptionalTestDef
 {
 	DEFINE_KEYVALUES_DESC();
