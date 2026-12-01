@@ -8,16 +8,112 @@
 #pragma once
 #include "dsm_loader.h"
 #include "egf/model.h"
+#include "egf/motionpackage.h"
+#include "utils/KeyValuesDesc.h"
 
 struct KVSection;
+enum ESearchPath : int;
 struct animCaBoneFrames_t;
+
+// animCa script (.asc) description: a motion package of an EGF model
+
+// moveVelocity <x y z> [rate]: the root moves back by velocity / rate per frame
+struct MotionVelocityDesc
+{
+	DEFINE_KEYVALUES_DESC();
+	Vector3D	velocity{ vec3_zero };
+	float		rate{ 1.0f };
+};
+
+// animation <name> { path ...; }
+struct MotionAnimationDesc
+{
+	DEFINE_KEYVALUES_DESC();
+	EqString			name;
+	EqString			path;				// animation of the FBX source or ESA file name
+	EqString			externalFile;		// replaces path
+	EqString			subtract;			// animation subtracted by its first frame
+	MotionVelocityDesc	moveVelocity;
+	Vector3D			offset{ vec3_zero };
+	int					crop[2]{ -1, -1 };	// first and last frame
+	int					customLength{ -1 };
+	bool				reverse{ false };
+};
+
+// events { <frame> { command ...; options ...; } }
+struct MotionEventDesc
+{
+	float		frame{ 0.0f };
+	EqString	command;
+	EqString	options;
+};
+
+// weights { animation <name>; ... }
+struct MotionWeightsDesc
+{
+	DEFINE_KEYVALUES_DESC();
+	Array<EqString>		animations{ PP_SL };
+};
+
+// sequence <name> { animation <name>; or weights { ... } }
+struct MotionSequenceDesc
+{
+	DEFINE_KEYVALUES_DESC();
+	EqString				name{ "unnamed_seq" };
+	EqString				animation;
+	MotionWeightsDesc		weights;		// replaces animation, blended by poseParameter
+	Array<EqString>			layers{ PP_SL };	// sequenceLayer <sequence name>
+	Array<MotionEventDesc>	events{ PP_SL };
+	EqString				activity{ "ACT_INVALID" };
+	EqString				poseParameter;
+	EqString				timeParameter;
+	float					frameRate{ 30.0f };
+	float					transitionTime{ SEQ_DEFAULT_TRANSITION_TIME };
+	int						activitySlot{ 0 };
+	bool					loop{ false };
+	bool					slotBlend{ false };
+	bool					alignLengths{ false };
+};
+
+// poseParameter <name> <min> <max>
+struct MotionPoseParamDesc
+{
+	DEFINE_KEYVALUES_DESC();
+	EqString	name;
+	Vector2D	range{ vec2_zero };
+};
+
+// FBXSource <file> { meshFilter <mesh name>; }
+struct MotionFBXSourceDesc
+{
+	DEFINE_KEYVALUES_DESC();
+	EqString	file;
+	EqString	meshFilter;
+};
+
+struct MotionScriptDesc
+{
+	DEFINE_KEYVALUES_DESC();
+	EqString					package;	// output .mop
+	EqString					model;		// .egf the animations are made for
+	MotionFBXSourceDesc			fbxSource;
+	Array<MotionAnimationDesc>	animations{ PP_SL };
+	Array<MotionPoseParamDesc>	poseParameters{ PP_SL };
+	Array<MotionSequenceDesc>	sequences{ PP_SL };
+};
 
 class CMotionPackageGenerator
 {
 public:
 	~CMotionPackageGenerator();
-	bool CompileScript(const char* filename);
-	void WriteAnimationPackage(const char* packageOutputFilename);
+
+	// loads the script, generates and writes the package; outputDir replaces the game directory
+	// as the root of the package path of the script
+	bool CompileScript(const char* filename, const char* outputDir = nullptr);
+
+	// generates the package of the script, the sources are looked up in sourcePath
+	bool Generate(const MotionScriptDesc& script, const char* sourcePath);
+	void WriteAnimationPackage(const char* packageOutputFilename, ESearchPath searchPath);
 
 	// Setups ESA bones for conversion
 	void SetupESABones(SharedModel::DSModel& model, ArrayRef<animCaBoneFrames_t> bones);
@@ -36,7 +132,7 @@ private:
 	int	GetPoseControllerIndex(const char* name);
 
 	// Loads all animations from FBX
-	void LoadFBXAnimations(const KVSection& section);
+	void LoadFBXAnimations(const MotionFBXSourceDesc& fbxSource);
 
 	// Loads animation from file
 	int LoadAnimationFromESA(const char* filename);
@@ -44,20 +140,11 @@ private:
 	// duplicates the animation for further processing. Returns new index
 	int DuplicateAnimationByIndex(int animIndex, const char* newName);
 
-	// Loads animation from key-values parameters and applies.
-	void LoadAnimation(const KVSection& section);
+	// Loads animation and applies its parameters
+	void LoadAnimation(const MotionAnimationDesc& animDesc);
 
-	// Parses animation list from script
-	bool ParseAnimations(const KVSection& section);
-
-	// Parses pose parameters from script
-	void ParsePoseparameters(const KVSection& section);
-
-	// Loads sequence parameters
-	void LoadSequence(const KVSection& section, const char* seq_name);
-
-	// Parses sequence list
-	void ParseSequences(const KVSection& section);
+	// Adds sequence
+	void LoadSequence(const MotionSequenceDesc& seqDesc);
 
 	// Converts animations to writible format
 	void ConvertAnimationsToWrite();

@@ -30,6 +30,91 @@ namespace SharedModel {
 
 using namespace SharedModel;
 
+//-------------------------------------------------------
+// animCa script description
+
+BEGIN_KEYVALUES_DESC(MotionVelocityDesc)
+	KV_DESC_VALUE(velocity, 0)
+	KV_DESC_VALUE(rate, 3)
+END_KEYVALUES_DESC
+
+BEGIN_KEYVALUES_DESC(MotionAnimationDesc)
+	KV_DESC_VALUE(name, 0)
+	KV_DESC_FIELD(path)
+	KV_DESC_FIELD(externalFile)
+	KV_DESC_FIELD(subtract)
+	KV_DESC_EMBEDDED(moveVelocity)
+	KV_DESC_FIELD(offset)
+	KV_DESC_ARRAY_FIELD(crop)
+	KV_DESC_FIELD(customLength)
+	KV_DESC_FIELD(reverse)
+END_KEYVALUES_DESC
+
+// event keys are named by the frame
+static bool ParseMotionEvents(const KVSection& key, Array<MotionEventDesc>& events)
+{
+	for (const KVSection& eventSec : key.Keys())
+	{
+		MotionEventDesc& eventDesc = events.append();
+		eventDesc.frame = static_cast<float>(atof(eventSec.GetName()));
+		eventSec.Get("command").GetValues(eventDesc.command);
+		eventSec.Get("options").GetValues(eventDesc.options);
+	}
+	return true;
+}
+
+static void WriteMotionEvents(KVSection& key, const Array<MotionEventDesc>& events)
+{
+	for (const MotionEventDesc& eventDesc : events)
+	{
+		KVSection& eventSec = key.CreateSection(EqString::Format("%g", eventDesc.frame));
+		eventSec.SetKey("command", eventDesc.command.ToCString());
+		eventSec.SetKey("options", eventDesc.options.ToCString());
+	}
+}
+
+BEGIN_KEYVALUES_DESC(MotionWeightsDesc)
+	KV_DESC_REPEATED_NAMED(animations, "animation")
+END_KEYVALUES_DESC
+
+BEGIN_KEYVALUES_DESC(MotionSequenceDesc)
+	KV_DESC_VALUE(name, 0)
+	KV_DESC_FIELD(animation)
+	KV_DESC_EMBEDDED(weights)
+	KV_DESC_REPEATED_NAMED(layers, "sequenceLayer")
+	KV_DESC_CUSTOM(events, ParseMotionEvents, WriteMotionEvents)
+	KV_DESC_FIELD(activity)
+	KV_DESC_FIELD(poseParameter)
+	KV_DESC_FIELD(timeParameter)
+	KV_DESC_FIELD(frameRate)
+	KV_DESC_FIELD(transitionTime)
+	KV_DESC_FIELD(activitySlot)
+	KV_DESC_FIELD(loop)
+	KV_DESC_FIELD(slotBlend)
+	KV_DESC_FIELD(alignLengths)
+END_KEYVALUES_DESC
+
+BEGIN_KEYVALUES_DESC(MotionPoseParamDesc)
+	KV_DESC_VALUE(name, 0)
+	KV_DESC_VALUE(range, 1)
+END_KEYVALUES_DESC
+
+BEGIN_KEYVALUES_DESC(MotionFBXSourceDesc)
+	KV_DESC_VALUE(file, 0)
+	KV_DESC_FIELD(meshFilter)
+END_KEYVALUES_DESC
+
+BEGIN_KEYVALUES_DESC(MotionScriptDesc)
+	KV_DESC_FIELD(package)
+	KV_DESC_FIELD(model)
+	KV_DESC_EMBEDDED(fbxSource)
+	KV_DESC_REPEATED_NAMED(animations, "animation")
+	KV_DESC_REPEATED_NAMED(poseParameters, "poseParameter")
+	KV_DESC_REPEATED_NAMED(sequences, "sequence")
+END_KEYVALUES_DESC
+
+//-------------------------------------------------------
+
 static void FreeAnimationData(DSAnimData* anim, int numBones)
 {
 	if (anim->bones)
@@ -527,18 +612,15 @@ static bool ReadFrames(CMotionPackageGenerator& generator, Tokenizer& tok, DSMod
 }
 
 
-void CMotionPackageGenerator::LoadFBXAnimations(const KVSection& section)
+void CMotionPackageGenerator::LoadFBXAnimations(const MotionFBXSourceDesc& fbxSource)
 {
-	EqStringRef fbxFileName;
-	section.GetValues(fbxFileName);
-
-	EqString finalFileName = fnmPathCombine(m_animPath, "anims", fbxFileName);
+	EqString finalFileName = fnmPathCombine(m_animPath, "anims", fbxSource.file);
 
 	// load from exporter-supported path
 	if (!g_fileSystem->FileExist(finalFileName))
-		finalFileName = fnmPathCombine(m_animPath, fbxFileName);
+		finalFileName = fnmPathCombine(m_animPath, fbxSource.file);
 
-	SharedModel::LoadFBXAnimations(m_animations, finalFileName, KV_GetValueString(section.FindSection("meshFilter"), 0, nullptr));
+	SharedModel::LoadFBXAnimations(m_animations, finalFileName, fbxSource.meshFilter);
 }
 
 //************************************
@@ -647,29 +729,23 @@ int CMotionPackageGenerator::DuplicateAnimationByIndex(int animIndex, const char
 }
 
 //************************************
-// Loads animation from key-values parameters and applies.
+// Loads animation and applies its parameters
 //************************************
-void CMotionPackageGenerator::LoadAnimation(const KVSection& section)
+void CMotionPackageGenerator::LoadAnimation(const MotionAnimationDesc& animDesc)
 {
-	KVSection* pPathKey = section.FindSection("path");
-
-	if(!pPathKey)
+	if(animDesc.path.Length() == 0)
 	{
 		MsgError("Animation script error! Parameter 'path' in section 'animation' is missing\n");
 		return;
 	}
 
-	const char* animName = KV_GetValueString(pPathKey);
+	const char* animName = animDesc.externalFile.Length() ? animDesc.externalFile.ToCString() : animDesc.path.ToCString();
 
-	const KVSection* externalpath = section.FindSection("externalFile");
-	if(externalpath)
-		animName = KV_GetValueString(externalpath);
-
-	Msg("LoadAnimation '%s' as '%s'\n", animName, KV_GetValueString(&section));
+	Msg("LoadAnimation '%s' as '%s'\n", animName, animDesc.name.ToCString());
 
 	int animIdx = GetAnimationIndex(animName);
 	if(animIdx != -1)
-		animIdx = DuplicateAnimationByIndex(animIdx, KV_GetValueString(&section));
+		animIdx = DuplicateAnimationByIndex(animIdx, animDesc.name);
 
 	if (animIdx == -1) // try to load new one if not found
 		animIdx = LoadAnimationFromESA(animName);
@@ -682,16 +758,11 @@ void CMotionPackageGenerator::LoadAnimation(const KVSection& section)
 
 	// TODO: validate animation bone count
 
-	Vector3D animRootOffset = vec3_zero;
-	Vector3D animRootVelocity = vec3_zero;
-	float velocityRate = 1.0f;
-
-	section.Get("offset").GetValues(animRootOffset);
+	const Vector3D animRootOffset = animDesc.offset;
 	if (length(animRootOffset) > 0)
 		Msg("...animation offset: %f %f %f\n", animRootOffset.x, animRootOffset.y, animRootOffset.z);
 
-	if (section.Get("moveVelocity").GetValues(animRootVelocity, velocityRate) == 2)
-		animRootVelocity /= velocityRate;
+	const Vector3D animRootVelocity = animDesc.moveVelocity.velocity / animDesc.moveVelocity.rate;
 
 	DSAnimData& currentAnim = m_animations[ animIdx ];
 	for(int i = 0; i < m_model->numBones; i++)
@@ -703,10 +774,9 @@ void CMotionPackageGenerator::LoadAnimation(const KVSection& section)
 		VelocityBackTransform(currentAnim.bones[i], animRootVelocity);
 	}
 
-	const KVSection* subtractKey = section.FindSection("subtract");
-	if(subtractKey)
+	if(animDesc.subtract.Length())
 	{
-		const int subtractByAnimIdx = GetAnimationIndex( KV_GetValueString(subtractKey) );
+		const int subtractByAnimIdx = GetAnimationIndex(animDesc.subtract);
 		if(subtractByAnimIdx != -1)
 		{
 			for(int i = 0; i < m_model->numBones; i++)
@@ -714,46 +784,32 @@ void CMotionPackageGenerator::LoadAnimation(const KVSection& section)
 		}
 		else
 		{
-			MsgError("Subtract: animation %s not found\n", KV_GetValueString(subtractKey));
+			MsgError("Subtract: animation %s not found\n", animDesc.subtract.ToCString());
 		}
 	}
 
-	int cropFrom = -1;
-	int cropTo = -1;
-	if (section.Get("crop").GetValues(cropFrom, cropTo))
+	const int cropFrom = animDesc.crop[0];
+	const int cropTo = animDesc.crop[1];
+	if (cropFrom >= 0)
 	{
-		if (cropFrom >= 0)
-		{
-			Msg("...cropping from [0 %d] to [%d %d]\n", currentAnim.bones[0].numFrames, cropFrom, cropTo);
-			CropAnimationDimensions(currentAnim, cropFrom, cropTo);
+		Msg("...cropping from [0 %d] to [%d %d]\n", currentAnim.bones[0].numFrames, cropFrom, cropTo);
+		CropAnimationDimensions(currentAnim, cropFrom, cropTo);
 
-			if (cropFrom == cropTo)
-				RemapAnimationLength(currentAnim, 2);
-		}
-		else
-		{
-			MsgError("Key error: crop must have at least one value (min)\n");
-			MsgWarning("Usage: crop (min frame) (max frame)\n");
-		}
+		if (cropFrom == cropTo)
+			RemapAnimationLength(currentAnim, 2);
 	}
 
-	int customLength = -1;
-	if(section.Get("customLength").GetValues(customLength))
+	if (animDesc.customLength > 0)
 	{
-		if (customLength > 0)
-		{
-			Msg("...change length to %d\n", customLength);
-			RemapAnimationLength(currentAnim, customLength);
-		}
-		else
-		{
-			MsgError("Custom length should be >= 0");
-		}
+		Msg("...change length to %d\n", animDesc.customLength);
+		RemapAnimationLength(currentAnim, animDesc.customLength);
+	}
+	else if (animDesc.customLength != -1)
+	{
+		MsgError("Custom length should be >= 0");
 	}
 
-	bool reverse = false;
-	section.Get("reverse").GetValues(reverse);
-	if(reverse)
+	if(animDesc.reverse)
 	{
 		Msg("...reverse\n");
 		ReverseAnimation( currentAnim );
@@ -761,56 +817,24 @@ void CMotionPackageGenerator::LoadAnimation(const KVSection& section)
 }
 
 //************************************
-// Parses animation list from script
+// Adds sequence
 //************************************
-bool CMotionPackageGenerator::ParseAnimations(const KVSection& section)
+void CMotionPackageGenerator::LoadSequence(const MotionSequenceDesc& seqDesc)
 {
-	Msg("Processing animations\n");
-	for(const KVSection& sec : section.Keys("animation"))
-		LoadAnimation(sec);
+	const char* seqName = seqDesc.name;
 
-	return m_animations.numElem() > 0;
-}
-
-//************************************
-// Parses pose parameters from script
-//************************************
-void CMotionPackageGenerator::ParsePoseparameters(const KVSection& section)
-{
-	Msg("Processing pose parameters\n");
-	for (const KVSection& poseParamKey : section.Keys("poseParameter"))
-	{
-		if(poseParamKey.ValueCount() < 3)
-		{
-			MsgError("Incorrect usage. Example: poseparameter <poseparam name> <min range> <max range>");
-			continue;
-		}
-
-		posecontroller_t& controller = m_posecontrollers.append();
-
-		strcpy(controller.name, KV_GetValueString(&poseParamKey, 0));
-		controller.blendRange[0] = KV_GetValueFloat(&poseParamKey, 1);
-		controller.blendRange[1] = KV_GetValueFloat(&poseParamKey, 2);
-	}
-}
-
-//************************************
-// Loads sequence parameters
-//************************************
-void CMotionPackageGenerator::LoadSequence(const KVSection& section, const char* seqName)
-{
 	sequencedesc_t desc;
 	memset(&desc,0,sizeof(sequencedesc_t));
 	strcpy(desc.name, seqName);
 
 	// UNDONE: duplicate animation and translate if the key "translate" found.
 
-	for (const KVSection& layerSec : section.Keys("sequenceLayer"))
+	for (const EqString& layerName : seqDesc.layers)
 	{
-		const int seqIndex = GetSequenceIndex(KV_GetValueString(&layerSec));
+		const int seqIndex = GetSequenceIndex(layerName);
 		if(seqIndex == -1)
 		{
-			MsgError("No such sequence '%s' for making layer in sequence '%s'\n", KV_GetValueString(&layerSec), seqName);
+			MsgError("No such sequence '%s' for making layer in sequence '%s'\n", layerName.ToCString(), seqName);
 			return;
 		}
 
@@ -824,49 +848,35 @@ void CMotionPackageGenerator::LoadSequence(const KVSection& section, const char*
 	}
 
 	// length alignment, for differrent animation lengths, takes the first animation as etalon
-	bool alignAnimationLengths = KV_GetValueBool(section.FindSection("alignLengths"));
+	bool alignAnimationLengths = seqDesc.alignLengths;
 
 	if(g_cmdLine->Find("-forceAlign") != -1)
 		alignAnimationLengths = true;
 
-	// parse default parameters
-	const KVSection* frameRateKey = section.FindSection("frameRate");
-	if(!frameRateKey)
-		desc.framerate = 30;
-	else
-		desc.framerate = KV_GetValueFloat(frameRateKey);
+	desc.framerate = seqDesc.frameRate;
 
-	const KVSection* animListKvs = section.FindSection("weights");
-	if(animListKvs)
+	if(seqDesc.weights.animations.numElem())
 	{
 		desc.numAnimations = 0;
-		for(const KVSection& animSec : animListKvs->Keys("animation"))
+		for(const EqString& animName : seqDesc.weights.animations)
 		{
-			const char* animName = KV_GetValueString(&animSec);
-
 			int animIdx = GetAnimationIndex(animName);
 			if(animIdx == -1) // try to load new one if not found
 				animIdx = LoadAnimationFromESA(animName);
 
 			if(animIdx == -1)
 			{
-				MsgError("No such animation '%s'\n", animName);
+				MsgError("No such animation '%s'\n", animName.ToCString());
 				return;
 			}
 
 			if (desc.numAnimations >= MAX_BLEND_WIDTH)
 			{
-				MsgError("Too many weights in animation '%s' (max %d)\n", animName, MAX_BLEND_WIDTH);
+				MsgError("Too many weights in animation '%s' (max %d)\n", animName.ToCString(), MAX_BLEND_WIDTH);
 				return;
 			}
 
 			desc.animations[desc.numAnimations++] = animIdx;
-		}
-
-		if (desc.numAnimations == 0)
-		{
-			MsgError("No values in 'weights' section.\n");
-			return;
 		}
 
 		// check for validness
@@ -909,118 +919,82 @@ void CMotionPackageGenerator::LoadSequence(const KVSection& section, const char*
 	{
 		desc.numAnimations = 1;
 
-		KVSection* pKey = section.FindSection("animation");
-		if(!pKey)
+		if(seqDesc.animation.Length() == 0)
 		{
 			MsgError("No 'animation' key.\n");
 			return;
 		}
 
-		int animIdx = GetAnimationIndex(KV_GetValueString(pKey));
+		int animIdx = GetAnimationIndex(seqDesc.animation);
 		if(animIdx == -1) // try to load new one if not found
-			animIdx = LoadAnimationFromESA(KV_GetValueString(pKey));
+			animIdx = LoadAnimationFromESA(seqDesc.animation);
 
 		if(animIdx == -1)
 		{
-			MsgError("No such animation %s\n", KV_GetValueString(pKey));
+			MsgError("No such animation %s\n", seqDesc.animation.ToCString());
 			return;
 		}
 
 		desc.animations[0] = animIdx;
 	}
 
-	if(desc.numAnimations == 0)
-	{
-		MsgError("No animations for sequence '%s'\n", desc.name);
-		return;
-	}
-
-	// parse default parameters
-	strcpy(desc.activity, KV_GetValueString(section.FindSection("activity"), 0, "ACT_INVALID"));
+	strcpy(desc.activity, seqDesc.activity);
 
 	Msg("  Adding sequence '%s' with activity '%s'\n", desc.name, desc.activity);
 	{
-		desc.flags |= KV_GetValueBool(section.FindSection("loop")) ? SEQFLAG_LOOP : 0;
-		desc.flags |= KV_GetValueBool(section.FindSection("slotBlend")) ? SEQFLAG_SLOTBLEND : 0;
+		desc.flags |= seqDesc.loop ? SEQFLAG_LOOP : 0;
+		desc.flags |= seqDesc.slotBlend ? SEQFLAG_SLOTBLEND : 0;
 	}
 
-	// parse transitiontime value
-	desc.transitiontime = KV_GetValueFloat(section.FindSection("transitionTime"), 0, SEQ_DEFAULT_TRANSITION_TIME);
+	desc.transitiontime = seqDesc.transitionTime;
 
-	// parse events
-	const KVSection* eventList = section.FindSection("events");
-	if(eventList)
+	for (int i = 0; i < seqDesc.events.numElem(); ++i)
 	{
-		int kvSecCount = 0;
-		for(const KVSection& sec : eventList->Keys())
+		const MotionEventDesc& eventDesc = seqDesc.events[i];
+		if (eventDesc.command.Length() == 0 || eventDesc.options.Length() == 0)
 		{
-			const float eventTime = (float)atof(sec.GetName());
-			const KVSection* pEventCommand = sec.FindSection("command");
-			const KVSection* pEventOptions = sec.FindSection("options");
-
-			if(pEventCommand && pEventOptions)
-			{
-				if (desc.numEvents >= MAX_EVENTS_PER_SEQ)
-				{
-					MsgError("Too many events in sequence %s (max %d)\n", seqName, MAX_EVENTS_PER_SEQ);
-					return;
-				}
-
-				// create event
-				sequenceevent_t seqEvent;
-				memset(&seqEvent, 0, sizeof(sequenceevent_t));
-
-				seqEvent.frame = eventTime;
-				strcpy(seqEvent.command, KV_GetValueString(pEventCommand));
-				strcpy(seqEvent.parameter, KV_GetValueString(pEventOptions));
-
-				// add event to list.
-				desc.events[desc.numEvents++] = m_events.append(seqEvent);
-			}
-			else
-			{
-				MsgWarning("Event %d for sequence %s missing command and options\n", kvSecCount, desc.name);
-			}
-			++kvSecCount;
+			MsgWarning("Event %d for sequence %s missing command and options\n", i, desc.name);
+			continue;
 		}
+
+		if (desc.numEvents >= MAX_EVENTS_PER_SEQ)
+		{
+			MsgError("Too many events in sequence %s (max %d)\n", seqName, MAX_EVENTS_PER_SEQ);
+			return;
+		}
+
+		// create event
+		sequenceevent_t seqEvent;
+		memset(&seqEvent, 0, sizeof(sequenceevent_t));
+
+		seqEvent.frame = eventDesc.frame;
+		strcpy(seqEvent.command, eventDesc.command);
+		strcpy(seqEvent.parameter, eventDesc.options);
+
+		// add event to list.
+		desc.events[desc.numEvents++] = m_events.append(seqEvent);
 	}
 
-	const char* poseParameterName = KV_GetValueString(section.FindSection("poseParameter"), 0, nullptr);
-	if (poseParameterName)
+	desc.posecontroller = -1;
+	if (seqDesc.poseParameter.Length())
 	{
-		desc.posecontroller = GetPoseControllerIndex(poseParameterName);
+		desc.posecontroller = GetPoseControllerIndex(seqDesc.poseParameter);
 		if (desc.posecontroller == -1)
-			MsgWarning("Pose parameter '%s' for sequence '%s' not found (poseParameter)\n", poseParameterName, seqName);
+			MsgWarning("Pose parameter '%s' for sequence '%s' not found (poseParameter)\n", seqDesc.poseParameter.ToCString(), seqName);
 	}
-	else
-		desc.posecontroller = -1;
 
-	const char* timeParameterName = KV_GetValueString(section.FindSection("timeParameter"), 0, nullptr);
-	if (timeParameterName)
+	desc.timecontroller = -1;
+	if (seqDesc.timeParameter.Length())
 	{
-		desc.timecontroller = GetPoseControllerIndex(timeParameterName);
+		desc.timecontroller = GetPoseControllerIndex(seqDesc.timeParameter);
 		if (desc.timecontroller == -1)
-			MsgWarning("Pose parameter '%s' for sequence '%s' not found (timeParameter)\n", timeParameterName, seqName);
+			MsgWarning("Pose parameter '%s' for sequence '%s' not found (timeParameter)\n", seqDesc.timeParameter.ToCString(), seqName);
 	}
-	else
-		desc.timecontroller = -1;
 
-	desc.activityslot = KV_GetValueInt(section.FindSection("activitySlot"), 0, 0);
+	desc.activityslot = seqDesc.activitySlot;
 
 	// add sequence
 	m_sequences.append(desc);
-}
-
-//************************************
-// Parses sequence list
-//************************************
-void CMotionPackageGenerator::ParseSequences(const KVSection& section)
-{
-	Msg("Processing sequences\n");
-	for (const KVSection& seqSec : section.Keys("sequence"))
-	{
-		LoadSequence(seqSec, KV_GetValueString(&seqSec, 0, "unnamed_seq"));
-	}
 }
 
 //************************************
@@ -1079,7 +1053,7 @@ void CMotionPackageGenerator::MakeDefaultPoseAnimation()
 //************************************
 // Compiles animation script
 //************************************
-bool CMotionPackageGenerator::CompileScript(const char* filename)
+bool CMotionPackageGenerator::CompileScript(const char* filename, const char* outputDir)
 {
 	KVSection kvs;
 	if (!KV_LoadFromFile(filename, -1, kvs))
@@ -1088,53 +1062,86 @@ bool CMotionPackageGenerator::CompileScript(const char* filename)
 		return false;
 	}
 
-	const KVSection* outPackageKey = kvs.FindSection("Package");
-	if(!outPackageKey)
+	MotionScriptDesc script;
+	KeyValues::ParseDesc(script, kvs);
+
+	if (!Generate(script, fnmPathStripName(filename)))
+	{
+		Cleanup();
+		return false;
+	}
+
+	EqString mopFilename = script.package;
+	if (outputDir)
+	{
+		mopFilename = fnmPathCombine(outputDir, mopFilename);
+		fnmPathFixSeparators(mopFilename);
+		g_fileSystem->MakeDir(fnmPathStripName(mopFilename), SP_DIRECT);
+	}
+
+	// write made package
+	WriteAnimationPackage(mopFilename, outputDir ? SP_DIRECT : SP_MOD);
+
+	// master cleanup
+	Cleanup();
+
+	return true;
+}
+
+//************************************
+// Generates the package of the script
+//************************************
+bool CMotionPackageGenerator::Generate(const MotionScriptDesc& script, const char* sourcePath)
+{
+	if(script.package.Length() == 0)
 	{
 		MsgError("No 'Package' key specified - must be output package file name\n");
 		return false;
 	}
 
-	const KVSection* egfModelKey = kvs.FindSection("Model");
-	if (!egfModelKey)
+	if (script.model.Length() == 0)
 	{
 		MsgError("No 'Model' key specified - must be EGF file name\n");
 		return false;
 	}
 
-	EqString egfFilename = KV_GetValueString(egfModelKey);
-	EqString mopFilename = KV_GetValueString(outPackageKey);
-			
-	m_model = Studio_LoadModel(egfFilename);
+	m_model = Studio_LoadModel(script.model);
 	if (m_model == nullptr)
 	{
-		MsgError("Failed to load studio model '%s'\n", egfFilename.ToCString());
+		MsgError("Failed to load studio model '%s'\n", script.model.ToCString());
 		return false;
 	}
 
-	m_animPath = fnmPathStripName(filename);
+	m_animPath = sourcePath;
 
-	const KVSection* animSourceKey = kvs.FindSection("FBXSource");
-	if (animSourceKey)
-		LoadFBXAnimations(*animSourceKey);
-	
+	if (script.fbxSource.file.Length())
+		LoadFBXAnimations(script.fbxSource);
+
 	// begin script compilation
 	MakeDefaultPoseAnimation();
 
-	// parse all animations in this script.
-	ParseAnimations(kvs);
+	Msg("Processing animations\n");
+	for (const MotionAnimationDesc& animDesc : script.animations)
+		LoadAnimation(animDesc);
 
-	// parse all pose parameters
-	ParsePoseparameters(kvs);
+	Msg("Processing pose parameters\n");
+	for (const MotionPoseParamDesc& poseParamDesc : script.poseParameters)
+	{
+		if (poseParamDesc.name.Length() == 0)
+		{
+			MsgError("Incorrect usage. Example: poseparameter <poseparam name> <min range> <max range>");
+			continue;
+		}
 
-	// parse sequences
-	ParseSequences(kvs);
+		posecontroller_t& controller = m_posecontrollers.append();
+		strcpy(controller.name, poseParamDesc.name);
+		controller.blendRange[0] = poseParamDesc.range.x;
+		controller.blendRange[1] = poseParamDesc.range.y;
+	}
 
-	// write made package
-	WriteAnimationPackage(mopFilename);
-
-	// master cleanup
-	Cleanup();
+	Msg("Processing sequences\n");
+	for (const MotionSequenceDesc& seqDesc : script.sequences)
+		LoadSequence(seqDesc);
 
 	return true;
 }
@@ -1149,7 +1156,7 @@ void CopyLumpToFile(IFileStream* data, int lump_type, ubyte* toCopy, int toCopyS
 	data->Write(toCopy, toCopySize, 1);
 }
 
-void CMotionPackageGenerator::WriteAnimationPackage(const char* packageOutputFilename)
+void CMotionPackageGenerator::WriteAnimationPackage(const char* packageOutputFilename, ESearchPath searchPath)
 {
 	CMemoryStream lumpDataStream(PP_SL);
 	lumpDataStream.Open(FS_OPEN_WRITE, nullptr, MIN_MOTIONPACKAGE_SIZE);
@@ -1204,10 +1211,10 @@ void CMotionPackageGenerator::WriteAnimationPackage(const char* packageOutputFil
 	CopyLumpToFile(&lumpDataStream, ANIMFILE_POSECONTROLLERS, (ubyte*)m_posecontrollers.ptr(), m_posecontrollers.numElem() * sizeof(posecontroller_t));
 	header.numLumps += 3;
 
-	IFileStreamPtr file = g_fileSystem->Open(packageOutputFilename, FS_OPEN_WRITE, SP_MOD);
+	IFileStreamPtr file = g_fileSystem->Open(packageOutputFilename, FS_OPEN_WRITE, searchPath);
 	if(!file)
 	{
-		MsgError("Can't create file for writing!\n");
+		MsgError("Can't create file '%s' for writing!\n", packageOutputFilename);
 		return;
 	}
 

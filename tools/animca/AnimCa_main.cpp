@@ -45,6 +45,12 @@ int main(int argc, char **argv)
 		return 0;
 	}
 
+	// -outputDir <dir> writes the packages under dir instead of the game directory
+	const int outputDirArg = g_cmdLine->Find("-outputDir");
+	const char* outputDir = nullptr;
+	if (outputDirArg != -1)
+		g_cmdLine->GetArgumentsOf(outputDirArg, &outputDir, 1);
+
 	for (EqStringRef argStr : args)
 	{
 		if(argStr[0] == '+')
@@ -54,7 +60,7 @@ int main(int argc, char **argv)
 			continue;
 
 		CMotionPackageGenerator generator;
-		if(!generator.CompileScript(argStr))
+		if(!generator.CompileScript(argStr, outputDir))
 		{
 			getchar();
 			break;

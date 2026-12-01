@@ -45,7 +45,13 @@ animca <script1.asc> [<script2.asc> ...]
 
 - Each `.asc` script (KeyValues) lists source animations (ESA, FBX), sequences, events and pose
   controllers for a model.
-- Built on `egfLib` (`CMotionPackageGenerator`) and `studioLib`.
+- `-outputDir <dir>` writes the packages under `dir` (the `Package` path of the script appended)
+  instead of the game directory.
+- Built on `egfLib` (`CMotionPackageGenerator`) and `studioLib`. The script is read into
+  `MotionScriptDesc` (`shared/egf/MotionPackageGenerator.h`) with `KeyValues::ParseDesc`, see
+  [keyvalues.md](keyvalues.md); `CMotionPackageGenerator::Generate` builds the package from the
+  description, so a tool can make or edit the description and write it back with
+  `KeyValues::WriteDesc`.
 
 ## EGFMan2 — model viewer (`tools/egfMan2`)
 
