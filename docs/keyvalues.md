@@ -8,6 +8,10 @@ most other text data. The file is part of `frameworkLib` and is not included by 
 #include "utils/KeyValues.h"
 ```
 
+The template implementation (value iterators, value getters and setters, `ParseDesc` /
+`WriteDesc`) lives in `KeyValues.inl`, included at the end of `KeyValues.h`; the description
+structures are in `KeyValuesDesc.h` and the `KV_DESC_*` macros in `KeyValues.h`.
+
 ## Data model
 
 Everything is a `KVSection`:
@@ -215,11 +219,12 @@ langs.AddValue("Russian");
 - `RemoveSectionByName(name, removeAll)`, `RemoveSection(sec)`, `Clear()`, `ClearValues()`.
 - `Clone()` (new section outside the pool), `CopyTo(dest)`, `MergeFrom(base, recursive)`.
 
-## Description-based parsing (`KeyValuesDesc.h`)
+## Description-based parsing and writing (`KeyValuesDesc.h`)
 
-Plain structures can be filled from a section with field descriptions. Field names in the
-description are the key names in the file; fields whose keys are missing keep their default values.
-Reference usage: `tests/ds/keyvalues_tests.cpp`.
+Plain structures can be filled from a section with field descriptions, and written back into a
+section with the same descriptions. Field names in the description are the key names in the file;
+fields whose keys are missing keep their default values. Reference usage:
+`tests/ds/keyvalues_tests.cpp` (`DescParser`, `DescWriter`).
 
 ```cpp
 enum ETestFlags : int
@@ -269,6 +274,10 @@ END_KEYVALUES_DESC
 // usage
 GeomInstanceDef def;
 KeyValues::ParseDesc(def, section);
+
+// writing back: appends one key per field to the section
+KVSection outSection;
+KeyValues::WriteDesc(def, outSection);
 ```
 
 Matching file contents:
@@ -301,6 +310,68 @@ arrayOfEmbedded
 | `KV_DESC_ARRAY_FIELD(name)` | `Array<T>` or C array filled from the values of key `name` |
 | `KV_DESC_ARRAY_EMBEDDED(name)` | `Array<T>` or C array of structures, one per nested key of `name` |
 | `KV_DESC_FLAGS(name, enumType)` | Bit flags combined from value names, matched case-insensitively |
+| `KV_DESC_CUSTOM(name, parseFunc, writeFunc)` | Any type, read by `parseFunc` from the key section `name` |
+
+Each field description holds a parse and a write function. `KeyValues::WriteDesc(def, section)`
+is the inverse of `ParseDesc`: `ParseDesc` of the written section, directly or after a
+`WriteText` / `WriteBinary` round trip, gives back the same values. It appends keys in the
+description order and does not replace keys already in the section, so write into an empty section.
+
+| Macro | Written as |
+|---|---|
+| `KV_DESC_FIELD(name)` | Key `name` with the field values (a vector or `MColor` writes one value per component) |
+| `KV_DESC_EMBEDDED(name)` | Section `name` with the nested description written into it |
+| `KV_DESC_ARRAY_FIELD(name)` | Key `name` with one value per element: all `N` elements of a C array, the `Array<T>` elements in order; the key is written even if the array is empty |
+| `KV_DESC_ARRAY_EMBEDDED(name)` | Section `name` with one nested section `item` per element |
+| `KV_DESC_FLAGS(name, enumType)` | Key `name` with the names of the described flags whose bits are all set; no key if the value is zero. Bits without a flag description are not written |
+| `KV_DESC_CUSTOM(name, parseFunc, writeFunc)` | Key section `name` filled by `writeFunc`; not written if `writeFunc` is `nullptr` |
+
+Values are written by `KVPairValuesSetter<T>`, the counterpart of `KVPairValuesGetter<T>`, with
+specializations for strings (`const char*`, `EqString`, `EqStringRef`), `bool`, integer types,
+`float`, `FReal`, `TVec2D` / `TVec3D` / `TVec4D` and `MColor`. A `KV_DESC_FIELD` or
+`KV_DESC_ARRAY_FIELD` whose (element) type has only a getter, such as the ImGui style values in
+`shared/imgui_backend/imgui_host.cpp`, gets no write function and `WriteDesc` skips it. Floats are
+written as text with `%g` (six significant digits), so the text round trip is exact only for
+values representable in that form.
+
+### Custom fields
+
+`KV_DESC_CUSTOM` gives one key its own parse and write code: values in a special form, nested keys
+of a type without a `Desc`, conversions. The functions get the key section `name` and the field
+with its type, and are passed as template arguments, so they are named functions (not lambdas)
+declared before the description block:
+
+```cpp
+struct TestRange
+{
+	int from{ 0 };
+	int to{ 0 };
+};
+
+// range { from 1; to 5; }
+static bool ParseTestRange(const KVSection& key, TestRange& out)
+{
+	key.Get("from").GetValues(out.from);
+	key.Get("to").GetValues(out.to);
+	return true;
+}
+
+static void WriteTestRange(KVSection& key, const TestRange& in)
+{
+	key.SetKey("from", in.from);
+	key.SetKey("to", in.to);
+}
+
+BEGIN_KEYVALUES_DESC(SomeDef)
+	KV_DESC_CUSTOM(range, ParseTestRange, WriteTestRange)
+	KV_DESC_CUSTOM(valueCount, ParseValueCount, nullptr)	// read-only
+END_KEYVALUES_DESC
+```
+
+`parseFunc` is called even if the key is missing; it then gets an empty section and should keep
+the default value. `writeFunc` gets a new empty key section `name` appended by `WriteDesc`.
+A type whose form is only a fixed number of values can instead specialize `KVPairValuesGetter` /
+`KVPairValuesSetter` and use `KV_DESC_FIELD`.
 
 `DEFINE_KEYVALUES_DESC_TYPE(descName)` / `BEGIN_KEYVALUES_DESC_TYPE(classname, descName)` define a
 description outside the structure.

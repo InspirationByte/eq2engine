@@ -190,6 +190,235 @@ TEST(KEYVALUES_TESTS, SerializeDeserialize)
 }
 //-----------------------------------------------
 
+struct TestRange
+{
+	int from{ 0 };
+	int to{ 0 };
+};
+
+// custom field written as a section with nested keys: range { from 1; to 5; }
+static bool ParseTestRange(const KVSection& key, TestRange& out)
+{
+	key.Get("from").GetValues(out.from);
+	key.Get("to").GetValues(out.to);
+	return true;
+}
+
+static void WriteTestRange(KVSection& key, const TestRange& in)
+{
+	key.SetKey("from", in.from);
+	key.SetKey("to", in.to);
+}
+
+// read-only custom field: the number of values of the key
+static bool ParseValueCount(const KVSection& key, int& out)
+{
+	out = key.ValueCount();
+	return true;
+}
+
+struct WriteDescTestDef
+{
+	DEFINE_KEYVALUES_DESC();
+	EqString			name;
+	bool				enabled{ false };
+	int					count{ 0 };
+	float				scale{ 0.0f };
+	uint8				small{ 0 };
+	Vector3D			position{ vec3_zero };
+	IVector2D			cell{ 0 };
+	MColor				color{ 0.0f, 0.0f, 0.0f, 0.0f };
+	int					flags{ TEST_FLAGS_NONE };
+	int					noFlags{ TEST_FLAGS_NONE };
+	EmbeddedDef			embedded;
+	Array<EqString>		names{ PP_SL };
+	Array<float>		weights{ PP_SL };
+	Array<int>			emptyList{ PP_SL };
+	int					fixedList[3]{ 0 };
+	Array<EmbeddedDef>	embeddedList{ PP_SL };
+	EmbeddedDef			fixedEmbeddedList[2];
+	TestRange			range;
+	int					valueCount{ 0 };
+};
+
+BEGIN_KEYVALUES_DESC(WriteDescTestDef)
+	KV_DESC_FIELD(name)
+	KV_DESC_FIELD(enabled)
+	KV_DESC_FIELD(count)
+	KV_DESC_FIELD(scale)
+	KV_DESC_FIELD(small)
+	KV_DESC_FIELD(position)
+	KV_DESC_FIELD(cell)
+	KV_DESC_FIELD(color)
+	KV_DESC_FLAGS(flags, ETestFlags)
+	KV_DESC_FLAGS(noFlags, ETestFlags)
+	KV_DESC_EMBEDDED(embedded)
+	KV_DESC_ARRAY_FIELD(names)
+	KV_DESC_ARRAY_FIELD(weights)
+	KV_DESC_ARRAY_FIELD(emptyList)
+	KV_DESC_ARRAY_FIELD(fixedList)
+	KV_DESC_ARRAY_EMBEDDED(embeddedList)
+	KV_DESC_ARRAY_EMBEDDED(fixedEmbeddedList)
+	KV_DESC_CUSTOM(range, ParseTestRange, WriteTestRange)
+	KV_DESC_CUSTOM(valueCount, ParseValueCount, nullptr)
+END_KEYVALUES_DESC
+
+static void FillWriteDescTestDef(WriteDescTestDef& def)
+{
+	def.name = "model with spaces";
+	def.enabled = true;
+	def.count = -42;
+	def.scale = 0.25f;
+	def.small = 200;
+	def.position = Vector3D(1.5f, -2.0f, 3.25f);
+	def.cell = IVector2D(7, -8);
+	def.color = MColor(0.5f, 0.25f, 1.0f, 0.75f);
+	def.flags = TEST_FLAG1 | TEST_FLAG3;
+	def.embedded.embeddedFlags = TEST_FLAG2 | TEST_FLAG4;
+	def.names.append("body1");
+	def.names.append("hat");
+	def.names.append("case");
+	def.weights.append(0.5f);
+	def.weights.append(2.0f);
+	def.fixedList[0] = 10;
+	def.fixedList[1] = 20;
+	def.fixedList[2] = 30;
+	def.embeddedList.append().embeddedFlags = TEST_FLAG1 | TEST_FLAG4;
+	def.embeddedList.append().embeddedFlags = TEST_FLAGS_NONE;
+	def.embeddedList.append().embeddedFlags = TEST_FLAG3;
+	def.fixedEmbeddedList[0].embeddedFlags = TEST_FLAG4;
+	def.fixedEmbeddedList[1].embeddedFlags = TEST_FLAG1 | TEST_FLAG2;
+	def.range.from = 1;
+	def.range.to = -5;
+	def.valueCount = 7;		// read-only, not written
+}
+
+static void ExpectWriteDescTestDefEqual(const WriteDescTestDef& a, const WriteDescTestDef& b)
+{
+	EXPECT_EQ(a.name, b.name);
+	EXPECT_EQ(a.enabled, b.enabled);
+	EXPECT_EQ(a.count, b.count);
+	EXPECT_EQ(a.scale, b.scale);
+	EXPECT_EQ(a.small, b.small);
+	EXPECT_EQ(a.position.x, b.position.x);
+	EXPECT_EQ(a.position.y, b.position.y);
+	EXPECT_EQ(a.position.z, b.position.z);
+	EXPECT_EQ(a.cell.x, b.cell.x);
+	EXPECT_EQ(a.cell.y, b.cell.y);
+	EXPECT_EQ(a.color.r, b.color.r);
+	EXPECT_EQ(a.color.g, b.color.g);
+	EXPECT_EQ(a.color.b, b.color.b);
+	EXPECT_EQ(a.color.a, b.color.a);
+	EXPECT_EQ(a.flags, b.flags);
+	EXPECT_EQ(a.noFlags, b.noFlags);
+	EXPECT_EQ(a.embedded.embeddedFlags, b.embedded.embeddedFlags);
+	EXPECT_EQ(a.range.from, b.range.from);
+	EXPECT_EQ(a.range.to, b.range.to);
+
+	ASSERT_EQ(a.names.numElem(), b.names.numElem());
+	for (int i = 0; i < a.names.numElem(); ++i)
+		EXPECT_EQ(a.names[i], b.names[i]);
+
+	ASSERT_EQ(a.weights.numElem(), b.weights.numElem());
+	for (int i = 0; i < a.weights.numElem(); ++i)
+		EXPECT_EQ(a.weights[i], b.weights[i]);
+
+	EXPECT_EQ(a.emptyList.numElem(), b.emptyList.numElem());
+
+	for (int i = 0; i < 3; ++i)
+		EXPECT_EQ(a.fixedList[i], b.fixedList[i]);
+
+	ASSERT_EQ(a.embeddedList.numElem(), b.embeddedList.numElem());
+	for (int i = 0; i < a.embeddedList.numElem(); ++i)
+		EXPECT_EQ(a.embeddedList[i].embeddedFlags, b.embeddedList[i].embeddedFlags);
+
+	for (int i = 0; i < 2; ++i)
+		EXPECT_EQ(a.fixedEmbeddedList[i].embeddedFlags, b.fixedEmbeddedList[i].embeddedFlags);
+}
+
+TEST(KEYVALUES_TESTS, DescWriter)
+{
+	WriteDescTestDef def;
+	FillWriteDescTestDef(def);
+
+	KVSection section;
+	KeyValues::WriteDesc(def, section);
+
+	// layout written for each field kind
+	EXPECT_STREQ(KV_GetValueString(section.FindSection("name")), "model with spaces");
+	EXPECT_EQ(section.Get("position").ValueCount(), 3);
+	EXPECT_EQ(section.Get("color").ValueCount(), 4);
+	EXPECT_EQ(section.Get("names").ValueCount(), 3);
+	EXPECT_EQ(section.Get("fixedList").ValueCount(), 3);
+	EXPECT_NE(section.FindSection("emptyList"), nullptr);
+	EXPECT_EQ(section.Get("emptyList").ValueCount(), 0);
+	EXPECT_EQ(section.FindSection("noFlags"), nullptr);
+	EXPECT_EQ(section.FindSection("valueCount"), nullptr);
+	EXPECT_EQ(section.Get("range").ValueCount(), 0);
+	EXPECT_EQ(section.Get("range").KeyCount(), 2);
+
+	const KVSection& flagsSec = section.Get("flags");
+	ASSERT_EQ(flagsSec.ValueCount(), 2);
+	EXPECT_STREQ(flagsSec.ValueAt(0).GetString(), "flag1");
+	EXPECT_STREQ(flagsSec.ValueAt(1).GetString(), "flag3");
+
+	const KVSection& embeddedListSec = section.Get("embeddedList");
+	ASSERT_EQ(embeddedListSec.KeyCount(), 3);
+	for (int i = 0; i < embeddedListSec.KeyCount(); ++i)
+		EXPECT_STREQ(embeddedListSec.KeyAt(i).GetName(), "item");
+
+	// TEST: section round trip
+	{
+		WriteDescTestDef parsed;
+		KeyValues::ParseDesc(parsed, section);
+		ExpectWriteDescTestDefEqual(def, parsed);
+		EXPECT_EQ(parsed.valueCount, 0);
+	}
+
+	// TEST: read-only custom field is parsed
+	{
+		KVSection readSection;
+		KVSection& countSec = readSection.CreateSection("valueCount");
+		countSec.AddValue("a");
+		countSec.AddValue("b");
+		countSec.AddValue("c");
+
+		WriteDescTestDef parsed;
+		KeyValues::ParseDesc(parsed, readSection);
+		EXPECT_EQ(parsed.valueCount, 3);
+	}
+
+	// TEST: text round trip
+	{
+		CMemoryStream memStreamText(PP_SL);
+		memStreamText.Open(FS_OPEN_WRITE);
+		KeyValues::WriteText(&memStreamText, section);
+
+		KVSection deserSection;
+		ASSERT_TRUE(KeyValues::Parse(&memStreamText, deserSection));
+
+		WriteDescTestDef parsed;
+		KeyValues::ParseDesc(parsed, deserSection);
+		ExpectWriteDescTestDefEqual(def, parsed);
+	}
+
+	// TEST: binary round trip
+	{
+		CMemoryStream memStreamBin(PP_SL);
+		memStreamBin.Open(FS_OPEN_WRITE);
+		KeyValues::WriteBinary(&memStreamBin, section);
+
+		KVSection deserSection;
+		ASSERT_TRUE(KeyValues::Parse(&memStreamBin, deserSection));
+
+		WriteDescTestDef parsed;
+		KeyValues::ParseDesc(parsed, deserSection);
+		ExpectWriteDescTestDefEqual(def, parsed);
+	}
+}
+
+//-----------------------------------------------
+
 static void FillBinaryTestSection(KVSection& section)
 {
 	section.SetKey("name", "value with spaces");

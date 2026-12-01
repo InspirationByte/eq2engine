@@ -1,0 +1,510 @@
+//////////////////////////////////////////////////////////////////////////////////
+// Copyright (C) Inspiration Byte
+// 2009-2026
+//////////////////////////////////////////////////////////////////////////////////
+// Description: Key-Values template implementation: value iterators, value getters
+//				and setters, description-based parsing and writing (ParseDesc, WriteDesc)
+//////////////////////////////////////////////////////////////////////////////////
+
+// For KV Value iterator
+
+template<typename T>
+KVValueIterator<T>::KVValueIterator(const KVSection& key, int index)
+	: key(key)
+	, index(min(index, key.ValueCount())) // limit to end()
+{
+}
+
+template<typename T>
+KVValueIterator<T>::operator KVPairValue& () const
+{
+	return const_cast<KVPairValue&>(key.ValueAt(index));
+}
+
+template<typename T>
+T KVValueIterator<T>::operator*() const
+{
+	return KVPairValuesGetter<T>::Get(key, index);
+}
+
+template<typename T>
+void KVValueIterator<T>::operator++()
+{
+	index += KVPairValuesGetter<T>::vcount;
+}
+
+template<typename T>
+bool KVValueIterator<T>::atEnd() const
+{
+	return index >= key.ValueCount();
+}
+
+template<typename T>
+void KVValueIterator<T>::Rewind()
+{
+	index = 0;
+}
+
+template<typename T>
+KVValueIterator<T> KVValueIterator<T>::Init::end() const
+{
+	return KVValueIterator<T>(_initial.key, _initial.key.ValueCount());
+}
+
+template<> struct KVPairValuesGetter<const char*>
+{
+	static const char* Get(const KVSection& section, int index) { return section.ValueAt(index).GetString(); }
+	static const int vcount = 1;
+};
+
+template<> struct KVPairValuesGetter<float>
+{
+	static float Get(const KVSection& section, int index) { return section.ValueAt(index).GetFloat(); }
+	static const int vcount = 1;
+};
+
+template<> struct KVPairValuesGetter<int>
+{
+	static int Get(const KVSection& section, int index) { return section.ValueAt(index).GetInt(); }
+	static const int vcount = 1;
+};
+
+template<> struct KVPairValuesGetter<bool>
+{
+	static bool Get(const KVSection& section, int index) { return section.ValueAt(index).GetBool(); }
+	static const int vcount = 1;
+};
+
+// define aliases that use same code
+template<> struct KVPairValuesGetter<EqStringRef> : KVPairValuesGetter<const char*> {};
+template<> struct KVPairValuesGetter<EqString> : KVPairValuesGetter<const char*> {};
+template<> struct KVPairValuesGetter<FReal> : KVPairValuesGetter<float> {};
+template<> struct KVPairValuesGetter<uint> : KVPairValuesGetter<int> {};
+template<> struct KVPairValuesGetter<int16> : KVPairValuesGetter<int> {};
+template<> struct KVPairValuesGetter<uint16> : KVPairValuesGetter<int> {};
+template<> struct KVPairValuesGetter<int8> : KVPairValuesGetter<int> {};
+template<> struct KVPairValuesGetter<uint8> : KVPairValuesGetter<int> {};
+
+template <typename T>
+struct KVPairValuesGetter<TVec2D<T>>
+{
+	using CompGetter = KVPairValuesGetter<T>;
+	static TVec2D<T> Get(const KVSection& section, int index)
+	{
+		return TVec2D<T>(CompGetter::Get(section, index), CompGetter::Get(section, index+1));
+	}
+	static const int vcount = 2;
+};
+
+template <typename T>
+struct KVPairValuesGetter<TVec3D<T>>
+{
+	using CompGetter = KVPairValuesGetter<T>;
+	static TVec3D<T> Get(const KVSection& section, int index)
+	{
+		return TVec3D<T>(CompGetter::Get(section, index), CompGetter::Get(section, index + 1), CompGetter::Get(section, index + 2));
+	}
+	static const int vcount = 3;
+};
+
+template <typename T>
+struct KVPairValuesGetter<TVec4D<T>>
+{
+	using CompGetter = KVPairValuesGetter<T>;
+	static TVec4D<T> Get(const KVSection& section, int index)
+	{
+		return TVec4D<T>(CompGetter::Get(section, index), CompGetter::Get(section, index + 1), CompGetter::Get(section, index + 2), CompGetter::Get(section, index + 3));
+	}
+	static const int vcount = 4;
+};
+
+template <>
+struct KVPairValuesGetter<MColor>
+{
+	using CompGetter = KVPairValuesGetter<float>;
+	static MColor Get(const KVSection& section, int index)
+	{
+		return MColor(CompGetter::Get(section, index), CompGetter::Get(section, index + 1), CompGetter::Get(section, index + 2), CompGetter::Get(section, index + 3));
+	}
+	static const int vcount = 4;
+};
+
+//-----------------------------------------------------------------------------------------------------
+// Value setters: append the values of T to the key, the inverse of KVPairValuesGetter.
+// The primary template has no Set; types without a specialization cannot be written.
+
+template<typename T>
+struct KVPairValuesSetter {};
+
+template<> struct KVPairValuesSetter<const char*>
+{
+	static void Set(KVSection& key, const char* value) { key.AddValue(value); }
+};
+
+template<> struct KVPairValuesSetter<float>
+{
+	static void Set(KVSection& key, float value) { key.AddValue(value); }
+};
+
+template<> struct KVPairValuesSetter<int>
+{
+	static void Set(KVSection& key, int value) { key.AddValue(value); }
+};
+
+template<> struct KVPairValuesSetter<bool>
+{
+	static void Set(KVSection& key, bool value) { key.AddValue(value); }
+};
+
+// define aliases that use same code
+template<> struct KVPairValuesSetter<EqStringRef> : KVPairValuesSetter<const char*> {};
+template<> struct KVPairValuesSetter<EqString> : KVPairValuesSetter<const char*> {};
+template<> struct KVPairValuesSetter<FReal> : KVPairValuesSetter<float> {};
+template<> struct KVPairValuesSetter<uint> : KVPairValuesSetter<int> {};
+template<> struct KVPairValuesSetter<int16> : KVPairValuesSetter<int> {};
+template<> struct KVPairValuesSetter<uint16> : KVPairValuesSetter<int> {};
+template<> struct KVPairValuesSetter<int8> : KVPairValuesSetter<int> {};
+template<> struct KVPairValuesSetter<uint8> : KVPairValuesSetter<int> {};
+
+template <typename T>
+struct KVPairValuesSetter<TVec2D<T>>
+{
+	using CompSetter = KVPairValuesSetter<T>;
+	static void Set(KVSection& key, const TVec2D<T>& value)
+	{
+		CompSetter::Set(key, value.x);
+		CompSetter::Set(key, value.y);
+	}
+};
+
+template <typename T>
+struct KVPairValuesSetter<TVec3D<T>>
+{
+	using CompSetter = KVPairValuesSetter<T>;
+	static void Set(KVSection& key, const TVec3D<T>& value)
+	{
+		CompSetter::Set(key, value.x);
+		CompSetter::Set(key, value.y);
+		CompSetter::Set(key, value.z);
+	}
+};
+
+template <typename T>
+struct KVPairValuesSetter<TVec4D<T>>
+{
+	using CompSetter = KVPairValuesSetter<T>;
+	static void Set(KVSection& key, const TVec4D<T>& value)
+	{
+		CompSetter::Set(key, value.x);
+		CompSetter::Set(key, value.y);
+		CompSetter::Set(key, value.z);
+		CompSetter::Set(key, value.w);
+	}
+};
+
+template <>
+struct KVPairValuesSetter<MColor>
+{
+	using CompSetter = KVPairValuesSetter<float>;
+	static void Set(KVSection& key, const MColor& value)
+	{
+		CompSetter::Set(key, value.r);
+		CompSetter::Set(key, value.g);
+		CompSetter::Set(key, value.b);
+		CompSetter::Set(key, value.a);
+	}
+};
+
+namespace kvdetail
+{
+inline int GetValuesR(const KVSection& key, int idx, int cntIdx)
+{
+	return cntIdx; // end of recursion
+}
+
+template<typename T, typename ...Rest>
+inline int GetValuesR(const KVSection& key, int idx, int cntIdx, T& out, Rest&... outArgs)
+{
+	if (idx + KVPairValuesGetter<T>::vcount > key.ValueCount())
+		return cntIdx;
+	out = KVPairValuesGetter<T>::Get(key, idx);
+
+	return GetValuesR(key, idx + KVPairValuesGetter<T>::vcount, cntIdx + 1, outArgs...);
+}
+
+template<typename ...Args, std::size_t... Is>
+int GetValuesImpl(const KVSection& key, int idx, std::index_sequence<Is...>, std::tuple<Args...>& newValues)
+{
+	return GetValuesR(key, idx, 0, std::get<Is>(newValues)...);
+}
+}
+
+template<typename ...Args>
+int KV_GetValuesAt(const KVSection& key, int idx, Args&... outArgs)
+{
+	return kvdetail::GetValuesR(key, idx, 0, outArgs...);
+}
+
+template<typename ...Args>
+int KV_GetValues(const KVSection& key, Args&... outArgs)
+{
+	return kvdetail::GetValuesR(key, 0, 0, outArgs...);
+}
+
+template<typename ...Args>
+KVValues<Args...> KV_TryGetValuesAt(const KVSection& key, int idx, Args&... outArgs)
+{
+	KVValues<Args...> values(outArgs...);
+	values.count = kvdetail::GetValuesImpl(key, idx, std::index_sequence_for<Args...>{}, values.newValues);
+	return values;
+}
+
+template<typename ...Args>
+KVValues<Args...> KV_TryGetValues(const KVSection& key, Args&... outArgs)
+{
+	KVValues<Args...> values(outArgs...);
+	values.count = kvdetail::GetValuesImpl(key, 0, std::index_sequence_for<Args...>{}, values.newValues);
+	return values;
+}
+
+// KeyValues parser desc detail impl
+
+namespace kvdetail
+{
+template<typename T, typename = void>
+inline constexpr bool HasValuesSetter = false;
+
+template<typename T>
+inline constexpr bool HasValuesSetter<T, std::void_t<decltype(&KVPairValuesSetter<T>::Set)>> = true;
+
+template<typename T>
+struct DescArrayItem { using Type = typename T::ITEM; };
+
+template<typename T, std::size_t N>
+struct DescArrayItem<T[N]> { using Type = T; };
+
+template<typename T>
+struct DescField : public KVDescFieldInfo
+{
+	DescField(int offset, const char* name) : KVDescFieldInfo(offset, name, &Parse, GetWriteFunc()) {}
+	static bool Parse(const KVSection& section, const char* name, void* outPtr)
+	{
+		return section.Get(name).GetValues(*reinterpret_cast<T*>(outPtr));
+	}
+
+	static WriteFunc GetWriteFunc()
+	{
+		if constexpr (HasValuesSetter<T>)
+			return &Write;
+		else
+			return nullptr;
+	}
+
+	static void Write(KVSection& section, const char* name, const void* inPtr)
+	{
+		KVPairValuesSetter<T>::Set(section.CreateSection(name), *reinterpret_cast<const T*>(inPtr));
+	}
+};
+
+template<typename T>
+struct DescFieldEmbedded : public KVDescFieldInfo
+{
+	DescFieldEmbedded(int offset, const char* name) : KVDescFieldInfo(offset, name, &Parse, &Write) {}
+	static bool Parse(const KVSection& section, const char* name, void* outPtr)
+	{
+		return KeyValues::ParseDesc<T>(*reinterpret_cast<T*>(outPtr), section.Get(name));
+	}
+
+	static void Write(KVSection& section, const char* name, const void* inPtr)
+	{
+		KeyValues::WriteDesc<T>(*reinterpret_cast<const T*>(inPtr), section.CreateSection(name));
+	}
+};
+
+template<typename T>
+struct DescFieldArray : public KVDescFieldInfo
+{
+	using ITEM = typename DescArrayItem<T>::Type;
+
+	DescFieldArray(int offset, const char* name) : KVDescFieldInfo(offset, name, &Parse, GetWriteFunc()) {}
+	static bool Parse(const KVSection& section, const char* name, void* outPtr)
+	{
+		const KVSection& sec = section.Get(name);
+		const int valueCount = sec.ValueCount();
+
+		if constexpr (std::is_array_v<T>)
+		{
+			T& arrayRef = *reinterpret_cast<T*>(outPtr);
+
+			for (int i = 0; i < min(static_cast<int>(CArrayLenGetter<T>::len), valueCount); ++i)
+				KV_GetValuesAt(sec, i, arrayRef[i]);
+		}
+		else
+		{
+			Array<ITEM>& arrayRef = *reinterpret_cast<T*>(outPtr);
+
+			arrayRef.reserve(arrayRef.numElem() + valueCount);
+			for (int i = 0; i < valueCount; ++i)
+				KV_GetValuesAt(sec, i, arrayRef.append());
+		}
+		return true;
+	}
+
+	static WriteFunc GetWriteFunc()
+	{
+		if constexpr (HasValuesSetter<ITEM>)
+			return &Write;
+		else
+			return nullptr;
+	}
+
+	static void Write(KVSection& section, const char* name, const void* inPtr)
+	{
+		KVSection& sec = section.CreateSection(name);
+		if constexpr (std::is_array_v<T>)
+		{
+			const T& arrayRef = *reinterpret_cast<const T*>(inPtr);
+			for (int i = 0; i < static_cast<int>(CArrayLenGetter<T>::len); ++i)
+				KVPairValuesSetter<ITEM>::Set(sec, arrayRef[i]);
+		}
+		else
+		{
+			const Array<ITEM>& arrayRef = *reinterpret_cast<const T*>(inPtr);
+			for (int i = 0; i < arrayRef.numElem(); ++i)
+				KVPairValuesSetter<ITEM>::Set(sec, arrayRef[i]);
+		}
+	}
+};
+
+// WriteDesc names every nested section of an embedded array "item"; ParseDesc ignores the names
+template<typename T>
+struct DescFieldEmbeddedArray : public KVDescFieldInfo
+{
+	using ITEM = typename DescArrayItem<T>::Type;
+
+	DescFieldEmbeddedArray(int offset, const char* name) : KVDescFieldInfo(offset, name, &Parse, &Write) {}
+	static bool Parse(const KVSection& section, const char* name, void* outPtr)
+	{
+		const KVSection& sec = section.Get(name);
+		if constexpr (std::is_array_v<T>)
+		{
+			T& arrayRef = *reinterpret_cast<T*>(outPtr);
+			for (int i = 0; i < min(static_cast<int>(CArrayLenGetter<T>::len), sec.KeyCount()); ++i)
+				KeyValues::ParseDesc(arrayRef[i], sec.KeyAt(i));
+		}
+		else
+		{
+			Array<ITEM>& arrayRef = *reinterpret_cast<T*>(outPtr);
+
+			arrayRef.reserve(arrayRef.numElem() + sec.KeyCount());
+			for (const KVSection& embSec : sec.Keys())
+				KeyValues::ParseDesc(arrayRef.append(), embSec);
+		}
+		return true;
+	}
+
+	static void Write(KVSection& section, const char* name, const void* inPtr)
+	{
+		KVSection& sec = section.CreateSection(name);
+		if constexpr (std::is_array_v<T>)
+		{
+			const T& arrayRef = *reinterpret_cast<const T*>(inPtr);
+			for (int i = 0; i < static_cast<int>(CArrayLenGetter<T>::len); ++i)
+				KeyValues::WriteDesc(arrayRef[i], sec.CreateSection("item"));
+		}
+		else
+		{
+			const Array<ITEM>& arrayRef = *reinterpret_cast<const T*>(inPtr);
+			for (int i = 0; i < arrayRef.numElem(); ++i)
+				KeyValues::WriteDesc(arrayRef[i], sec.CreateSection("item"));
+		}
+	}
+};
+
+// WriteDesc writes the names of the described flags set in the value; no key if the value is zero
+template<typename T, typename FLAGS_DESC>
+struct DescFieldFlags : public KVDescFieldInfo
+{
+	DescFieldFlags(int offset, const char* name) : KVDescFieldInfo(offset, name, &Parse, &Write) {}
+	static bool Parse(const KVSection& section, const char* name, void* outPtr)
+	{
+		T& flagsValue = *reinterpret_cast<T*>(outPtr);
+		flagsValue = 0;
+
+		for (EqStringRef flagName : section.Get(name).Values<EqStringRef>())
+		{
+			const int flagNameHash = StringId24(flagName, true);
+			for (const KVDescFlagInfo& flagInfo : FLAGS_DESC::GetFlags())
+			{
+				if (flagInfo.nameHash == flagNameHash)
+				{
+					flagsValue |= flagInfo.value;
+					break;
+				}
+			}
+		}
+
+		return true;
+	}
+
+	static void Write(KVSection& section, const char* name, const void* inPtr)
+	{
+		const int flagsValue = static_cast<int>(*reinterpret_cast<const T*>(inPtr));
+		if (!flagsValue)
+			return;
+
+		KVSection& sec = section.CreateSection(name);
+		for (const KVDescFlagInfo& flagInfo : FLAGS_DESC::GetFlags())
+		{
+			if (flagInfo.value && (flagsValue & flagInfo.value) == flagInfo.value)
+				sec.AddValue(flagInfo.name.ToCString());
+		}
+	}
+};
+
+// Custom field: PARSE reads the field from the key section "name", WRITE writes it into a new key
+// section "name" (nullptr WRITE makes the field read-only)
+template<typename T, bool (*PARSE)(const KVSection& key, T& out), void (*WRITE)(KVSection& key, const T& in)>
+struct DescFieldCustom : public KVDescFieldInfo
+{
+	DescFieldCustom(int offset, const char* name) : KVDescFieldInfo(offset, name, &Parse, GetWriteFunc()) {}
+	static bool Parse(const KVSection& section, const char* name, void* outPtr)
+	{
+		return PARSE(section.Get(name), *reinterpret_cast<T*>(outPtr));
+	}
+
+	static WriteFunc GetWriteFunc()
+	{
+		if constexpr (WRITE != nullptr)
+			return &Write;
+		else
+			return nullptr;
+	}
+
+	static void Write(KVSection& section, const char* name, const void* inPtr)
+	{
+		if constexpr (WRITE != nullptr)
+			WRITE(section.CreateSection(name), *reinterpret_cast<const T*>(inPtr));
+	}
+};
+} // namespace kvdetail
+
+template<typename T>
+inline bool KeyValues::ParseDesc(T& descData, const KVSection& section)
+{
+	using Desc = typename T::Desc;
+	for (const KVDescFieldInfo& info : Desc::GetFields())
+		info.parseFunc(section, info.name, reinterpret_cast<ubyte*>(&descData) + info.offset);
+	return true;
+}
+
+template<typename T>
+inline void KeyValues::WriteDesc(const T& descData, KVSection& section)
+{
+	using Desc = typename T::Desc;
+	for (const KVDescFieldInfo& info : Desc::GetFields())
+	{
+		if (info.writeFunc)
+			info.writeFunc(section, info.name, reinterpret_cast<const ubyte*>(&descData) + info.offset);
+	}
+}

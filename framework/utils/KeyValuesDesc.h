@@ -13,16 +13,19 @@ struct KVDescFieldInfo
 	struct CArrayLenGetter<T[N]> { inline static int len = N; };
 
 	using ParseFunc = bool (*)(const KVSection& section, const char* name, void* outPtr);
+	using WriteFunc = void (*)(KVSection& section, const char* name, const void* inPtr);
 
-	KVDescFieldInfo(int offset, const char* name, ParseFunc parseFunc)
+	KVDescFieldInfo(int offset, const char* name, ParseFunc parseFunc, WriteFunc writeFunc)
 		: name(name)
-		, offset(offset)
 		, parseFunc(parseFunc)
+		, writeFunc(writeFunc)
+		, offset(offset)
 	{
 	}
 
 	EqStringRef		name;
 	ParseFunc		parseFunc;
+	WriteFunc		writeFunc;		// nullptr if the field type has no KVPairValuesSetter (read-only field)
 	int				offset;
 };
 
