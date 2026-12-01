@@ -34,10 +34,14 @@ egfca <script.esc | directory> [<...>] [-outputDir <dir>]
   objects.
 - `-outputDir <dir>` writes the models under `dir` (the `modelfilename` path appended) instead of
   the game directory; the model name stored in the EGF stays the game path.
-- Built on `egfLib` (`shared/egf`: `CEGFGenerator`, `CEGFPhysicsGenerator`, source loaders). Each
-  `physics` section is read into `PhysObjectDesc` (`shared/egf/EGFPhysicsGenerator.h`) with
-  `KeyValues::ParseDesc`; the keys the generator defaults from the model (`massCenter`,
-  `groupdivision`, `compound`, the bone masses) are `KVOptional`.
+- Built on `egfLib` (`shared/egf`: `CEGFGenerator`, `CEGFPhysicsGenerator`, source loaders). The
+  script is read into `ModelScriptDesc` (`shared/egf/EGFGenerator.h`) with `KeyValues::ParseDesc`,
+  see [keyvalues.md](keyvalues.md); `CEGFGenerator::InitFromDesc` loads the sources from the
+  description (FBX sources before the `model` references, `global_scale` / `global_offset` apply to
+  all of them), so a tool can make or edit the description and write it back with
+  `KeyValues::WriteDesc`. Each `physics` section is a `PhysObjectDesc`
+  (`shared/egf/EGFPhysicsGenerator.h`); the keys the generator defaults from the model
+  (`massCenter`, `groupdivision`, `compound`, the bone masses) are `KVOptional`.
 - The written EGF has zeroed padding and unused fields, so the same script and sources give the
   same bytes.
 - Batch, source control, errors: see [Script batches](#script-batches-egfca-and-animca).

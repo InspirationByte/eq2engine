@@ -19,6 +19,182 @@
 
 using namespace SharedModel;
 
+//-------------------------------------------------------
+// egfCa script description
+
+// global_scale and global_offset take missing components from the default, as KV_GetVector3D
+static bool ParseEGFScriptVector(const KVSection& key, Vector3D& out)
+{
+	out = KV_GetVector3D(&key, 0, out);
+	return true;
+}
+
+static void WriteEGFScriptVector(KVSection& key, const Vector3D& in)
+{
+	KVPairValuesSetter<Vector3D>::Set(key, in);
+}
+
+static bool ParseEGFModelRef(const KVSection& key, EGFModelRefDesc& out)
+{
+	EqStringRef refName, modelName, cmdName, shapeName;
+	const int argCount = key.GetValues(refName, modelName, cmdName, shapeName);
+	if (argCount == 0)
+	{
+		MsgError("Error - model ref name was not specified in %s\n", key.GetName());
+		return false;
+	}
+
+	out.name = refName;
+	if (argCount >= 2)
+	{
+		out.files.append(modelName);
+		if (!cmdName.CompareCaseIns("shapeBy"))
+			out.shapeBy = shapeName;
+	}
+	else
+	{
+		// the files are the keys of the model section
+		for (const KVSection& fileKey : key.Keys())
+			out.files.append(fileKey.GetName());
+	}
+	return true;
+}
+
+static void WriteEGFModelRef(KVSection& key, const EGFModelRefDesc& in)
+{
+	key.AddValue(in.name);
+	if (in.files.numElem() == 1)
+	{
+		key.AddValue(in.files[0]);
+		if (in.shapeBy.Length())
+		{
+			key.AddValue("shapeBy");
+			key.AddValue(in.shapeBy);
+		}
+		return;
+	}
+
+	for (const EqString& fileName : in.files)
+		key.CreateSection(fileName);
+}
+
+static bool ParseEGFFBXSource(const KVSection& key, EGFFBXSourceDesc& out)
+{
+	out.file = KV_GetValueString(&key);
+	for (const KVSection& modelKey : key.Keys())
+	{
+		EGFFBXModelDesc& model = out.models.append();
+		model.name = modelKey.GetName();
+		model.fbxModel = KV_GetValueString(&modelKey);
+
+		// DRVSYN: vertex order for damaged model
+		if (modelKey.ValueCount() > 1 && !CString::CompareCaseIns(KV_GetValueString(&modelKey, 1), "shapeBy"))
+		{
+			model.shapeBy = KV_GetValueString(&modelKey, 2, "");
+			if (model.shapeBy.Length() == 0)
+				MsgError("Error: shapeBy - no shape key specified for ref %s\n", model.fbxModel.ToCString());
+		}
+	}
+	return true;
+}
+
+static void WriteEGFFBXSource(KVSection& key, const EGFFBXSourceDesc& in)
+{
+	key.AddValue(in.file);
+	for (const EGFFBXModelDesc& model : in.models)
+	{
+		KVSection& modelKey = key.CreateSection(model.name);
+		modelKey.AddValue(model.fbxModel);
+		if (model.shapeBy.Length())
+		{
+			modelKey.AddValue("shapeBy");
+			modelKey.AddValue(model.shapeBy);
+		}
+	}
+}
+
+// materialGroup <material1> <material2> ...
+static bool ParseEGFMaterialGroup(const KVSection& key, Array<EqString>& out)
+{
+	for (EqStringRef materialName : key.Values<EqStringRef>())
+		out.append(materialName);
+	return true;
+}
+
+static void WriteEGFMaterialGroup(KVSection& key, const Array<EqString>& in)
+{
+	for (const EqString& materialName : in)
+		key.AddValue(materialName);
+}
+
+BEGIN_KEYVALUES_DESC(EGFLodReplaceDesc)
+	KV_DESC_VALUE(target, 0)
+	KV_DESC_VALUE(replaceBy, 1)
+END_KEYVALUES_DESC
+
+BEGIN_KEYVALUES_DESC(EGFLodSimplifyDesc)
+	KV_DESC_VALUE(target, 0)
+	KV_DESC_VALUE(threshold, 1)
+END_KEYVALUES_DESC
+
+BEGIN_KEYVALUES_DESC(EGFLodDesc)
+	KV_DESC_VALUE(distance, 0)
+	KV_DESC_VALUE(flag, 1)
+	KV_DESC_REPEATED(replace)
+	KV_DESC_REPEATED(simplify)
+END_KEYVALUES_DESC
+
+BEGIN_KEYVALUES_DESC(EGFBodyGroupDesc)
+	KV_DESC_VALUE(name, 0)
+	KV_DESC_VALUE(model, 1)
+	KV_DESC_REPEATED_NAMED(models, "model")
+END_KEYVALUES_DESC
+
+BEGIN_KEYVALUES_DESC(EGFAttachmentDesc)
+	KV_DESC_VALUE(name, 0)
+	KV_DESC_VALUE(bone, 1)
+	KV_DESC_VALUE(rotation, 2)
+	KV_DESC_VALUE(position, 5)
+END_KEYVALUES_DESC
+
+BEGIN_KEYVALUES_DESC(EGFIKDampingDesc)
+	KV_DESC_VALUE(bone, 0)
+	KV_DESC_VALUE(damping, 1)
+END_KEYVALUES_DESC
+
+BEGIN_KEYVALUES_DESC(EGFIKLimitsDesc)
+	KV_DESC_VALUE(bone, 0)
+	KV_DESC_VALUE(mins, 1)
+	KV_DESC_VALUE(maxs, 4)
+END_KEYVALUES_DESC
+
+BEGIN_KEYVALUES_DESC(EGFIKChainDesc)
+	KV_DESC_VALUE(name, 0)
+	KV_DESC_VALUE(effector, 1)
+	KV_DESC_REPEATED(damping)
+	KV_DESC_REPEATED_NAMED(linkLimits, "link_limits")
+END_KEYVALUES_DESC
+
+BEGIN_KEYVALUES_DESC(ModelScriptDesc)
+	KV_DESC_FIELD_NAMED(modelFileName, "modelfilename")
+	KV_DESC_FIELD_NAMED(sourcePath, "source_path")
+	KV_DESC_CUSTOM_NAMED(globalScale, "global_scale", ParseEGFScriptVector, WriteEGFScriptVector)
+	KV_DESC_CUSTOM_NAMED(globalOffset, "global_offset", ParseEGFScriptVector, WriteEGFScriptVector)
+	KV_DESC_REPEATED_CUSTOM(fbxSources, "FBXSource", ParseEGFFBXSource, WriteEGFFBXSource)
+	KV_DESC_REPEATED_CUSTOM(models, "model", ParseEGFModelRef, WriteEGFModelRef)
+	KV_DESC_REPEATED_NAMED(lods, "lod")
+	KV_DESC_REPEATED_NAMED(bodyGroups, "bodygroup")
+	KV_DESC_REPEATED_CUSTOM(materialGroups, "materialGroup", ParseEGFMaterialGroup, WriteEGFMaterialGroup)
+	KV_DESC_REPEATED_NAMED(materialPaths, "materialPath")
+	KV_DESC_REPEATED_NAMED(motionPackages, "addMotionPackage")
+	KV_DESC_REPEATED_NAMED(attachments, "attachment")
+	KV_DESC_REPEATED_NAMED(ikChains, "ikchain")
+	KV_DESC_REPEATED_NAMED(physics, "physics")
+	KV_DESC_OPTIONAL(noTextures)
+	KV_DESC_OPTIONAL(noMaterials)
+END_KEYVALUES_DESC
+
+
 //------------------------------------------------------------
 
 CEGFGenerator::CEGFGenerator()
@@ -248,23 +424,20 @@ void CEGFGenerator::FreeModel(GenModel& mod )
 	mod.shapeData = nullptr;
 }
 
-void CEGFGenerator::LoadModelsFromFBX(const KVSection& section)
+void CEGFGenerator::LoadModelsFromFBX(const EGFFBXSourceDesc& fbxSource)
 {
-	const EqString modelPath = fnmPathCombine(m_refsPath, KV_GetValueString(&section));
+	const EqString modelPath = fnmPathCombine(m_refsPath, fbxSource.file);
 
-	Msg("Using FBX Source '%s'\n", KV_GetValueString(&section));
+	Msg("Using FBX Source '%s'\n", fbxSource.file.ToCString());
 
 	Array<DSModelContainer> fbxModels(PP_SL);
 	if (!LoadFBX(fbxModels, modelPath))
 		return;
 
-	for (const KVSection& modelSec : section.Keys())
+	for (const EGFFBXModelDesc& modelDesc : fbxSource.models)
 	{
-		const char* modelName = modelSec.GetName();
-		const char* refName = KV_GetValueString(&modelSec);
-
-		const int foundIdx = arrayFindIndexF(fbxModels, [refName](const DSModelContainer& cont) {
-			return !cont.model->name.CompareCaseIns(refName);
+		const int foundIdx = arrayFindIndexF(fbxModels, [&modelDesc](const DSModelContainer& cont) {
+			return !cont.model->name.CompareCaseIns(modelDesc.fbxModel);
 		});
 
 		if (foundIdx == -1)
@@ -273,24 +446,17 @@ void CEGFGenerator::LoadModelsFromFBX(const KVSection& section)
 		const DSModelContainer& cont = fbxModels[foundIdx];
 
 		GenModel mod;
-		mod.name = modelName;
+		mod.name = modelDesc.name;
 		mod.model = cont.model;
 		mod.shapeData = cont.shapeData;
 		mod.transform = cont.transform;
 
 		// DRVSYN: vertex order for damaged model
-		if (modelSec.ValueCount() > 1 && !CString::CompareCaseIns(KV_GetValueString(&modelSec, 1), "shapeBy"))
+		if (modelDesc.shapeBy.Length())
 		{
-			const char* shapeKeyName = KV_GetValueString(&modelSec, 2, nullptr);
-
-			if (shapeKeyName)
-			{
-				mod.shapeIndex = FindShapeKeyIndex(*mod.shapeData, shapeKeyName);
-				if (mod.shapeIndex == -1)
-					MsgError("Error: shapeBy - Can't find shape key %s in model %s (ref %s)\n", shapeKeyName, mod.model->name.ToCString(), mod.name.ToCString());
-			}
-			else
-				MsgError("Error: shapeBy - no shape key specified for ref %s\n", mod.model->name.ToCString());
+			mod.shapeIndex = FindShapeKeyIndex(*mod.shapeData, modelDesc.shapeBy);
+			if (mod.shapeIndex == -1)
+				MsgError("Error: shapeBy - Can't find shape key %s in model %s (ref %s)\n", modelDesc.shapeBy.ToCString(), mod.model->name.ToCString(), mod.name.ToCString());
 		}
 
 		if (!PostProcessDSM(mod))
@@ -301,13 +467,13 @@ void CEGFGenerator::LoadModelsFromFBX(const KVSection& section)
 		// Start a new LOD. LOD has a name of reference
 		GenLODList& lodModel = m_modelLodLists.append();
 		lodModel.lodmodels.append(newModelIndex);
-		lodModel.name = modelName;
+		lodModel.name = modelDesc.name;
 
 		const int nVerts = GetTotalVertsOfDSM(*mod.model);
 
 		Msg("Adding reference %s as '%s' with %d triangles (in %d meshes), %d bones\n",
 			mod.model->name.ToCString(),
-			modelName,
+			modelDesc.name.ToCString(),
 			nVerts / 3,
 			mod.model->meshes.numElem(),
 			mod.model->bones.numElem());
@@ -315,85 +481,57 @@ void CEGFGenerator::LoadModelsFromFBX(const KVSection& section)
 }
 
 //************************************
-// Loads reference ESM files
+// Loads reference model files, several files are merged into one model
 //************************************
-int CEGFGenerator::ParseAndLoadModels(const KVSection& section)
+int CEGFGenerator::LoadModelRef(const EGFModelRefDesc& modelRef)
 {
-	Array<EqStringRef> modelNames(PP_SL);
-	Array<EqStringRef> shapeByModels(PP_SL);
-
-	EqStringRef refName, modelName, cmdName, shapeName;
-	const int argCount = section.GetValues(refName, modelName, cmdName, shapeName);
-
-	if (argCount == 0)
-	{
-		MsgError("Error - model ref name was not specified in %s\n", section.GetName());
-		return -1;
-	}
-
-	if (argCount >= 2)
-	{
-		modelNames.append(modelName);
-
-		if(!cmdName.CompareCaseIns("shapeBy"))
-		{
-			Msg("Model shape key is '%s'\n", shapeName.ToCString());
-			shapeByModels.append(shapeName);
-		}
-		else
-			shapeByModels.append(nullptr);
-	}
-	else
-	{
-		// go through all keys inside model section
-		for (const KVSection& sec : section.Keys())
-		{
-			modelNames.append(sec.GetName());
-			shapeByModels.append(nullptr);
-
-			Msg("Adding model '%s'\n", sec.GetName());
-		}
-	}
+	if (modelRef.shapeBy.Length())
+		Msg("Model shape key is '%s'\n", modelRef.shapeBy.ToCString());
 
 	// load the models
 	Array<GenModel> models(PP_SL);
-	for(int i = 0; i < modelNames.numElem(); i++)
+	for (const EqString& fileName : modelRef.files)
 	{
-		Msg("Loading model '%s'\n", modelNames[i].ToCString());
+		Msg("Loading model '%s'\n", fileName.ToCString());
 
 		GenModel mod;
-		if(!LoadModel(modelNames[i], mod))
+		if (!LoadModel(fileName, mod))
 			continue;
 
 		// set model to as part name
-		mod.name = refName;
+		mod.name = modelRef.name;
 
-		if (shapeByModels[i])
+		if (modelRef.shapeBy.Length())
 		{
-			mod.shapeIndex = FindShapeKeyIndex(*mod.shapeData, shapeByModels[i]);
+			mod.shapeIndex = FindShapeKeyIndex(*mod.shapeData, modelRef.shapeBy);
 			if (mod.shapeIndex == -1)
-				MsgError("Error: shapeBy - Can't find shape key %s in model %s (ref %s)\n", shapeByModels[i].ToCString(), mod.model->name.ToCString(), mod.name.ToCString());
+				MsgError("Error: shapeBy - Can't find shape key %s in model %s (ref %s)\n", modelRef.shapeBy.ToCString(), mod.model->name.ToCString(), mod.name.ToCString());
 		}
 
 		// add finally
 		models.append(mod);
 	}
 
-	int retModelIdx = -1;
-
-	// merge the models
-	if(models.numElem() > 1)
+	if (models.isEmpty())
 	{
+		MsgError("got model definition '%s', but nothing added\n", modelRef.name.ToCString());
+		return -1;
+	}
+
+	GenModel mref;
+	if (models.numElem() > 1)
+	{
+		// merge the models
 		DSModelPtr merged = CRefPtr_new(DSModel);
 
 		// set model to as part name
-		merged->name = refName;
+		merged->name = modelRef.name;
 
-		for(int i = 0; i < models.numElem(); i++)
+		for (int i = 0; i < models.numElem(); i++)
 		{
 			DSModel* model = models[i].model;
 
-			if(i == 0)
+			if (i == 0)
 			{
 				merged->bones.append(model->bones);
 				model->bones.clear();
@@ -405,77 +543,47 @@ int CEGFGenerator::ParseAndLoadModels(const KVSection& section)
 			FreeModel(models[i]);
 		}
 
-		GenModel mref;
 		mref.model = merged;
 		mref.shapeData = nullptr;
 		mref.name = merged->name;
-
-		retModelIdx = m_modelrefs.append(mref);
-
-		GenLODList& lodList = m_modelLodLists.append();
-		lodList.lodmodels.append(retModelIdx);
-		lodList.name = mref.name;
-
-		const int nVerts = GetTotalVertsOfDSM(*mref.model);
-		Msg("Adding reference %s as '%s' with %d triangles (in %d meshes), %d bones\n",
-			modelNames[0].ToCString(),
-			mref.name.ToCString(),
-			nVerts / 3,
-			mref.model->meshes.numElem(),
-			mref.model->bones.numElem());
 	}
-	else if(models.numElem() > 0)
+	else
 	{
-		retModelIdx = m_modelrefs.append(models[0]);
-
-		GenLODList& lodList = m_modelLodLists.append();
-		lodList.lodmodels.append(retModelIdx);
-		lodList.name = models[0].name;
-
-		const int nVerts = GetTotalVertsOfDSM(*models[0].model);
-		Msg("Adding reference %s as '%s' with %d triangles (in %d meshes), %d bones\n",
-			modelNames[0].ToCString(),
-			models[0].name.ToCString(),
-			nVerts / 3,
-			models[0].model->meshes.numElem(),
-			models[0].model->bones.numElem());
+		mref = models[0];
 	}
 
-	if(retModelIdx >= 0)
-		MsgError("got model definition '%s', but nothing added\n", refName.ToCString());
+	const int modelIdx = m_modelrefs.append(mref);
 
-	return retModelIdx;
+	GenLODList& lodList = m_modelLodLists.append();
+	lodList.lodmodels.append(modelIdx);
+	lodList.name = mref.name;
+
+	const int nVerts = GetTotalVertsOfDSM(*mref.model);
+	Msg("Adding reference %s as '%s' with %d triangles (in %d meshes), %d bones\n",
+		modelRef.files[0].ToCString(),
+		mref.name.ToCString(),
+		nVerts / 3,
+		mref.model->meshes.numElem(),
+		mref.model->bones.numElem());
+
+	return modelIdx;
 }
 
 //************************************
 // Loads reference models
 //************************************
-bool CEGFGenerator::ParseModels(const KVSection& section)
+bool CEGFGenerator::LoadModels(const ModelScriptDesc& script)
 {
 	MsgWarning("\nLoading models\n");
 
-	for(const KVSection& keyBase : section.Keys())
-	{
-		if(!CString::CompareCaseIns(keyBase.GetName(), "global_scale"))
-		{
-			// try apply global scale
-			m_modelScale = KV_GetVector3D(&keyBase, 0, Vector3D(1.0f));
-		}
-		if(!CString::CompareCaseIns(keyBase.GetName(), "global_offset"))
-		{
-			// try apply global offset
-			m_modelOffset = KV_GetVector3D(&keyBase, 0, vec3_zero);
-		}
-		else if (!CString::CompareCaseIns(keyBase.GetName(), "FBXSource"))
-		{
-			LoadModelsFromFBX(keyBase);
-		}
-		else if(!CString::CompareCaseIns(keyBase.GetName(), "model"))
-		{
-			// parse and load model
-			ParseAndLoadModels( keyBase );
-		}
-	}
+	m_modelScale = script.globalScale;
+	m_modelOffset = script.globalOffset;
+
+	for (const EGFFBXSourceDesc& fbxSource : script.fbxSources)
+		LoadModelsFromFBX(fbxSource);
+
+	for (const EGFModelRefDesc& modelRef : script.models)
+		LoadModelRef(modelRef);
 
 	if(m_modelrefs.isEmpty())
 	{
@@ -499,63 +607,62 @@ bool CEGFGenerator::ParseModels(const KVSection& section)
 }
 
 //************************************
-// Parses LOD data
+// Loads LOD models
 //************************************
-void CEGFGenerator::ParseLodData(const KVSection& section, int lodIdx)
+void CEGFGenerator::LoadLodData(const EGFLodDesc& lodDesc, int lodIdx)
 {
-	for(KVSection& lodModelSec : section.Keys("replace"))
+	for (const EGFLodReplaceDesc& replace : lodDesc.replace)
 	{
-		EqStringRef target, replaceBy;
-		if (lodModelSec.GetValues(target, replaceBy) < 2)
+		if (replace.target.Length() == 0 || replace.replaceBy.Length() == 0)
 		{
 			MsgError("replace - insufficient args\n  Example: 'replace target_model replace_to'\n");
 			continue;
 		}
 
-		GenLODList* lodgroup = FindModelLodGroupByName(target);
+		GenLODList* lodgroup = FindModelLodGroupByName(replace.target);
 		if (!lodgroup)
 		{
-			MsgError("replace - no such reference named %s\n", target.ToCString());
+			MsgError("replace - no such reference named %s\n", replace.target.ToCString());
 			continue;
 		}
 
-		int replaceByModel = FindModelIndexByName(replaceBy);
+		int replaceByModel = FindModelIndexByName(replace.replaceBy);
 		if(replaceByModel == -1)
 		{
 			// try load from file
-			lodModelSec.SetValue(EqString::Format("%s_l%d", target, lodIdx));
-			replaceByModel = ParseAndLoadModels(lodModelSec);
+			EGFModelRefDesc modelRef;
+			modelRef.name = EqString::Format("%s_l%d", replace.target.ToCString(), lodIdx);
+			modelRef.files.append(replace.replaceBy);
+			replaceByModel = LoadModelRef(modelRef);
 		}
 
 		if (replaceByModel == -1)
 		{
-			MsgError("replace - can't replace '%s' - missing model %s\n", target.ToCString(), replaceBy.ToCString());
+			MsgError("replace - can't replace '%s' - missing model %s\n", replace.target.ToCString(), replace.replaceBy.ToCString());
 			continue;
 		}
 
 		lodgroup->lodmodels.append(replaceByModel);
 	}
 
-	for (const KVSection& lodModelSec : section.Keys("simplify"))
+	for (const EGFLodSimplifyDesc& simplify : lodDesc.simplify)
 	{
-		EqStringRef target;
-		float simplifyThreshold = 0.0f;
-		if (lodModelSec.GetValues(target, simplifyThreshold) < 2)
+		if (simplify.target.Length() == 0)
 		{
 			MsgError("simplify - insufficient args\n  Example: 'simplify target_model 0.25'\n");
 			continue;
 		}
 
-		GenLODList* lodgroup = FindModelLodGroupByName(target);
+		GenLODList* lodgroup = FindModelLodGroupByName(simplify.target);
 		if (!lodgroup)
 		{
-			MsgError("simplify - no such reference named %s\n", target.ToCString());
+			MsgError("simplify - no such reference named %s\n", simplify.target.ToCString());
 			continue;
 		}
 
 		GenModel newModel = m_modelrefs[lodgroup->lodmodels[0]];
-		newModel.simplifyThreshold = simplifyThreshold;
-		newModel.name.AppendFmt("_lod_%g", simplifyThreshold * 100);
+		newModel.simplifyThreshold = simplify.threshold;
+		newModel.name.AppendFmt("_lod_%g", simplify.threshold * 100);
 
 		const int replaceByModel = m_modelrefs.append(newModel);
 		lodgroup->lodmodels.append(replaceByModel);
@@ -563,9 +670,9 @@ void CEGFGenerator::ParseLodData(const KVSection& section, int lodIdx)
 }
 
 //************************************
-// Parses LODs
+// Loads LODs
 //************************************
-void CEGFGenerator::ParseLods(const KVSection& section)
+void CEGFGenerator::LoadLods(const ModelScriptDesc& script)
 {
 	MsgWarning("\nLoading LODs\n");
 
@@ -575,72 +682,68 @@ void CEGFGenerator::ParseLods(const KVSection& section)
 	lod.flags = 0;
 	m_lodparams.append(lod);
 
-	for(const KVSection& lodKey : section.Keys("lod", KV_FLAG_SECTION))
+	for (const EGFLodDesc& lodDesc : script.lods)
 	{
+		// lod <distance> without models
+		if (lodDesc.replace.isEmpty() && lodDesc.simplify.isEmpty())
+			continue;
+
 		if (m_lodparams.numElem() + 1 >= MAX_MODEL_LODS)
 		{
 			MsgError("Reached max lod count (MAX_MODEL_LODS = %d)!", MAX_MODEL_LODS);
 			return;
 		}
 
-		const float lodDist = KV_GetValueFloat(&lodKey, 0, 1.0f);
 		const int lodIdx = m_lodparams.numElem();
 
 		studioLodParams_t& newlod = m_lodparams.append();
-		newlod.distance = lodDist;
+		newlod.distance = lodDesc.distance;
 		newlod.flags = 0;
 
-		const char* lodFlagStr = KV_GetValueString(&lodKey, 1, nullptr);
-		if (lodFlagStr && !CString::CompareCaseIns(lodFlagStr, "manual"))
-		{
+		if (!lodDesc.flag.CompareCaseIns("manual"))
 			newlod.flags |= STUDIO_LOD_FLAG_MANUAL;
-		}
 
-		ParseLodData(lodKey, lodIdx);
+		LoadLodData(lodDesc, lodIdx);
 
-		Msg("Added lod %d, distance: %2f\n", lodIdx, lodDist);
+		Msg("Added lod %d, distance: %2f\n", lodIdx, lodDesc.distance);
 	}
 }
-
 
 //************************************
 // Load body groups
 //************************************
-bool CEGFGenerator::ParseBodyGroups(const KVSection& section)
+bool CEGFGenerator::LoadBodyGroups(const ModelScriptDesc& script)
 {
-	for(const KVSection& keyBase : section.Keys("bodygroup"))
+	for (const EGFBodyGroupDesc& bodyGroupDesc : script.bodyGroups)
 	{
-		if(keyBase.ValueCount() < 2 && !keyBase.IsSection())
+		if (bodyGroupDesc.model.Length())
 		{
-			MsgError("Invalid body group string format\n");
-			MsgWarning("usage: bodygroup \"(name)\" \"(reference)\"\n");
-			MsgWarning("	or\n");
-			MsgWarning("usage: bodygroup \"(name)\" { <references> }\n");
-		}
-
-		const char* bodyGroupName = KV_GetValueString(&keyBase, 0);
-		if(keyBase.ValueCount() > 1)
-		{
-			const char* refName = KV_GetValueString(&keyBase, 1);
-			const int lodIndex = FindModelLodIdGroupByName(refName);
+			const int lodIndex = FindModelLodIdGroupByName(bodyGroupDesc.model);
 			if (lodIndex == -1)
 			{
-				MsgError("reference '%s' not found for bodygroup '%s'\n", refName, bodyGroupName);
+				MsgError("reference '%s' not found for bodygroup '%s'\n", bodyGroupDesc.model.ToCString(), bodyGroupDesc.name.ToCString());
 				return false;
 			}
 
 			studioBodyGroup_t& bodygroup = m_bodygroups.append();
-			strcpy(bodygroup.name, bodyGroupName);
+			strcpy(bodygroup.name, bodyGroupDesc.name);
 			bodygroup.lodModelIndex = lodIndex;
 
 			++m_modelLodLists[lodIndex].used;
 
 			Msg("Added body group '%s'\n", bodygroup.name);
 		}
-		else if(keyBase.IsSection())
+		else if (bodyGroupDesc.models.numElem())
 		{
-			MsgError("%s error - Multi-model body groups NOT YET SUPPORTED - tell a programmer!\n", bodyGroupName);
+			MsgError("%s error - Multi-model body groups NOT YET SUPPORTED - tell a programmer!\n", bodyGroupDesc.name.ToCString());
 			// TODO: multi-model body groups support
+		}
+		else
+		{
+			MsgError("Invalid body group string format\n");
+			MsgWarning("usage: bodygroup \"(name)\" \"(reference)\"\n");
+			MsgWarning("	or\n");
+			MsgWarning("usage: bodygroup \"(name)\" { <references> }\n");
 		}
 	}
 
@@ -655,23 +758,23 @@ bool CEGFGenerator::ParseBodyGroups(const KVSection& section)
 //************************************
 // Load material groups
 //************************************
-bool CEGFGenerator::ParseSkins(const KVSection& section)
+bool CEGFGenerator::LoadSkins(const ModelScriptDesc& script)
 {
 	MsgInfo("* Default materialGroup:\n\t");
 	for (GenMaterialDesc& gm : m_materials)
 		MsgInfo("%s ", gm.materialname);
 	MsgInfo("\n");
 
-	for (const KVSection& keyBase : section.Keys("materialGroup"))
+	for (const Array<EqString>& materialGroup : script.materialGroups)
 	{
-		if (!keyBase.ValueCount())
+		if (materialGroup.isEmpty())
 		{
 			MsgError("materialGroup: must have material names as values!\n");
 			MsgError("	usage: materialGroup \"<material1>\" \"<material2>\" ... \"<materialN>\"\n");
 			return false;
 		}
 
-		if (keyBase.ValueCount() != m_materials.numElem())
+		if (materialGroup.numElem() != m_materials.numElem())
 		{
 			MsgError("materialGroup: must have same material count specified (%d)!\n", m_materials.numElem());
 			MsgError("	usage: materialGroup \"<material1>\" \"<material2>\" ... \"<materialN>\"\n");
@@ -683,11 +786,11 @@ bool CEGFGenerator::ParseSkins(const KVSection& section)
 
 		MsgInfo("Added materialGroup: ");
 
-		for (EqStringRef strValues : keyBase.Values<EqStringRef>())
+		for (const EqString& materialName : materialGroup)
 		{
 			// create new material
 			GenMaterialDesc& desc = group->materials.append();
-			strcpy(desc.materialname, strValues);
+			strcpy(desc.materialname, materialName);
 
 			MsgInfo("   %s", desc.materialname);
 		}
@@ -831,33 +934,24 @@ void CEGFGenerator::BuildBoneChains()
 //************************************
 // Loads material pathes to use in engine
 //************************************
-bool CEGFGenerator::ParseMaterialPaths(const KVSection& section)
+bool CEGFGenerator::LoadMaterialPaths(const ModelScriptDesc& script)
 {
 	MsgWarning("\nAdding material paths\n");
 
-	for(const KVSection& keyBase : section.Keys())
+	for (const EqString& path : script.materialPaths)
 	{
-		if(!CString::CompareCaseIns(keyBase.GetName(), "materialPath"))
-		{
-			materialPathDesc_t& desc = m_matPaths.append();
+		materialPathDesc_t& desc = m_matPaths.append();
 
-			const EqString path = KV_GetValueString(&keyBase);
-			const int sp_len = path.Length()-1;
+		// NOTE: the separator is always appended
+		if (path.Length())
+			strcpy(desc.searchPath, EqString::Format("%s/", path.ToCString()).ToCString());
+		else
+			strcpy(desc.searchPath, path.ToCString());
 
-			if(sp_len >= 0 && (path[sp_len] != '/' || path[sp_len] != '\\'))
-				strcpy(desc.searchPath, EqString::Format("%s/", path.ToCString()).ToCString());
-			else
-				strcpy(desc.searchPath, path.ToCString());
-
-			Msg("   '%s'\n", desc.searchPath);			
-		}
-
-		if(	!CString::CompareCaseIns(keyBase.GetName(), "noTextures") ||
-			!CString::CompareCaseIns(keyBase.GetName(), "noMaterials"))
-		{
-			m_notextures = KV_GetValueBool(&keyBase);
-		}
+		Msg("   '%s'\n", desc.searchPath);
 	}
+
+	m_notextures = (script.noTextures.set && script.noTextures.value) || (script.noMaterials.set && script.noMaterials.value);
 
 	if(m_matPaths.isEmpty() && m_notextures == false)
 	{
@@ -872,12 +966,13 @@ bool CEGFGenerator::ParseMaterialPaths(const KVSection& section)
 }
 
 //************************************
-// Loads material pathes to use in engine
+// Loads motion package names
 //************************************
-bool CEGFGenerator::ParseMotionPackagePaths(const KVSection& section)
+bool CEGFGenerator::LoadMotionPackagePaths(const ModelScriptDesc& script)
 {
-	for(const KVSection& keyBase : section.Keys("addMotionPackage"))
+	for (const EqString& packageName : script.motionPackages)
 	{
+		// FIXME: checks the LOD count instead of the motion package count
 		if(m_lodparams.numElem() + 1 >= MAX_MOTIONPACKAGES)
 		{
 			MsgError("Exceeded motion packages count (MAX_MOTIONPACKAGES = %d)!", MAX_MOTIONPACKAGES);
@@ -885,7 +980,7 @@ bool CEGFGenerator::ParseMotionPackagePaths(const KVSection& section)
 		}
 
 		motionPackageDesc_t& desc = m_motionpacks.append();
-		strcpy(desc.packageName, KV_GetValueString(&keyBase));
+		strcpy(desc.packageName, packageName);
 	}
 
 	if(m_motionpacks.numElem() > 0)
@@ -895,123 +990,83 @@ bool CEGFGenerator::ParseMotionPackagePaths(const KVSection& section)
 }
 
 //************************************
-// Parses ik chain info from section
+// Loads IK chain
 //************************************
-void CEGFGenerator::ParseIKChain(const KVSection& section)
+void CEGFGenerator::LoadIKChain(const EGFIKChainDesc& chainDesc)
 {
-	if(section.ValueCount() < 2)
+	if (chainDesc.name.Length() == 0 || chainDesc.effector.Length() == 0)
 	{
 		MsgError("Too few arguments for 'ikchain'\n");
 		MsgWarning("usage: ikchain (bone name) (effector bone name)\n");
 		return;
 	}
 
-	GenIKChain ikCh;
-
-	char effector_name[44];
-	
-	strcpy(ikCh.name, KV_GetValueString(&section, 0));
-	strcpy(effector_name, KV_GetValueString(&section, 1));
-
-	GenBone* effector_chain = FindBoneByName(effector_name);
-
-	if(!effector_chain)
+	GenBone* effectorBone = FindBoneByName(chainDesc.effector);
+	if (!effectorBone)
 	{
-		MsgError("ikchain: effector bone %s not found\n", effector_name);
+		MsgError("ikchain: effector bone %s not found\n", chainDesc.effector.ToCString());
 		return;
 	}
 
+	GenIKChain ikCh;
+	strcpy(ikCh.name, chainDesc.name);
+
 	// fill link list
-	GenBone* cparent = effector_chain;
-	do
+	for (GenBone* bone = effectorBone; bone; bone = bone->parent)
 	{
 		GenIKLink& link = ikCh.links.append();
-
 		link.damping = 1.0f;
-		link.bone = cparent;
+		link.bone = bone;
 		link.mins = Vector3D(-360);
 		link.maxs = Vector3D(360);
+	}
 
-		// advance parent
-		cparent = cparent->parent;
-	} while(cparent != nullptr/* && cparent->parent != nullptr*/);
+	auto findLink = [&ikCh](const EqString& boneName) -> GenIKLink* {
+		for (GenIKLink& link : ikCh.links)
+		{
+			if (!link.bone->refBone->name.CompareCaseIns(boneName))
+				return &link;
+		}
+		return nullptr;
+	};
 
-	for(const KVSection& sec : section.Keys())
+	for (const EGFIKDampingDesc& damping : chainDesc.damping)
 	{
-		if(!CString::CompareCaseIns(sec.GetName(), "damping"))
+		if (GenIKLink* link = findLink(damping.bone))
+			link->damping = damping.damping;
+	}
+
+	for (const EGFIKLimitsDesc& limits : chainDesc.linkLimits)
+	{
+		GenIKLink* link = findLink(limits.bone);
+		if (!link)
 		{
-			if(sec.ValueCount() < 2)
-			{
-				MsgError("Too few arguments for ik parameter 'damping'\n");
-				MsgWarning("usage: damping (bone name) (damping)\n");
-				continue;
-			}
-
-			char link_name[44];
-			float fDamp = 1.0f;
-
-			strcpy(link_name, KV_GetValueString(&sec, 0));
-			fDamp = KV_GetValueFloat(&sec, 1);
-
-			// search for link and apply parameter if found
-			for(int j = 0; j < ikCh.links.numElem(); j++)
-			{
-				if(!ikCh.links[j].bone->refBone->name.CompareCaseIns(link_name))
-				{
-					ikCh.links[j].damping = fDamp;
-					break;
-				}
-			}
+			MsgError("link_limits: bone '%s' not found\n", limits.bone.ToCString());
+			continue;
 		}
-		else if(!CString::CompareCaseIns(sec.GetName(), "link_limits"))
-		{
-			if(sec.ValueCount() < 7)
-			{
-				MsgError("Too few arguments for ik parameter 'link_limits'\n");
-				MsgWarning("usage: link_limits (bone name) (MinX MinY MinZ) (MaxX MaxY MaxZ)\n");
-			}
 
-			char link_name[44];
-			Vector3D mins;
-			Vector3D maxs;
-
-			strcpy(link_name, KV_GetValueString(&sec, 0));
-			mins = KV_GetVector3D(&sec, 1);
-			maxs = KV_GetVector3D(&sec, 4);
-
-			bool bFound = false;
-
-			// search for link and apply parameter if found
-			for(int j = 0; j < ikCh.links.numElem(); j++)
-			{
-				if(!ikCh.links[j].bone->refBone->name.CompareCaseIns(link_name))
-				{
-					ikCh.links[j].mins = mins;
-					ikCh.links[j].maxs = maxs;
-
-					bFound = true;
-
-					break;
-				}
-			}
-
-			if(!bFound)
-				MsgError("link_limits: bone '%s' not found\n", link_name);
-		}
+		link->mins = limits.mins;
+		link->maxs = limits.maxs;
 	}
 
 	m_ikchains.append(ikCh);
-};
+}
 
 //************************************
 // Loads ik chains if available
 //************************************
-void CEGFGenerator::ParseIKChains(const KVSection& section)
+void CEGFGenerator::LoadIKChains(const ModelScriptDesc& script)
 {
 	MsgWarning("\nLoading IK chains\n");
 
-	for(const KVSection& chainSec : section.Keys("ikchain", KV_FLAG_SECTION))
-		ParseIKChain(chainSec);
+	for (const EGFIKChainDesc& chainDesc : script.ikChains)
+	{
+		// ikchain <name> <effector> without a section
+		if (chainDesc.damping.isEmpty() && chainDesc.linkLimits.isEmpty())
+			continue;
+
+		LoadIKChain(chainDesc);
+	}
 
 	if(m_ikchains.numElem() > 0)
 		Msg("Parsed %d IK chains\n", m_ikchains.numElem());
@@ -1020,65 +1075,45 @@ void CEGFGenerator::ParseIKChains(const KVSection& section)
 //************************************
 // Loads attachments if available
 //************************************
-void CEGFGenerator::ParseAttachments(const KVSection& section)
+void CEGFGenerator::LoadAttachments(const ModelScriptDesc& script)
 {
-#if 0
-	// before we do that we add each used model transform
-	for (const GenModel& gm : m_modelrefs)
-	{
-		if (!gm.used)
-			continue;
-
-		studiotransform_t& attach = m_transforms.append();
-		strcpy(attach.name, gm.name);
-
-		attach.transform = gm.transform;
-		attach.attachBoneIdx = EGF_INVALID_IDX;
-	}
-#endif
 	MsgWarning("\nLoading attachments\n");
 
-	for(const KVSection& attachSec : section.Keys("attachment"))
+	for (const EGFAttachmentDesc& attachDesc : script.attachments)
 	{
-		if(attachSec.ValueCount() < 8)
+		if (attachDesc.name.Length() == 0 || attachDesc.bone.Length() == 0)
 		{
 			MsgError("Invalid attachment definition\n");
-			MsgWarning("usage: attachment (name) (boneName or \"none\") (position x y z) (rotation x y z)\n");
+			MsgWarning("usage: attachment (name) (boneName or \"none\") (rotation x y z) (position x y z)\n");
 			continue;
 		}
 
-		const char* attachmentName = KV_GetValueString(&attachSec, 0);
-		const char* attachBoneName = KV_GetValueString(&attachSec, 1);
-
-		GenBone* pBone = nullptr;
-		if (CString::CompareCaseIns(attachBoneName, "none"))
+		// FIXME: the bone is only checked, attachments are never attached to it
+		const GenBone* pBone = nullptr;
+		if (attachDesc.bone.CompareCaseIns("none") && !FindBoneByName(attachDesc.bone))
 		{
-			GenBone* pBone = FindBoneByName(attachBoneName);
-			if (!pBone)
-			{
-				MsgError("Can't find bone %s for attachment %s\n", attachBoneName, attachmentName);
-				continue;
-			}
+			MsgError("Can't find bone %s for attachment %s\n", attachDesc.bone.ToCString(), attachDesc.name.ToCString());
+			continue;
 		}
 
-		const int existingTransform = arrayFindIndexF(m_transforms, [&](const studioTransform_t& tr) 
+		const int existingTransform = arrayFindIndexF(m_transforms, [&](const studioTransform_t& tr)
 		{
-			return !CString::CompareCaseIns(tr.name, attachmentName);
+			return !attachDesc.name.CompareCaseIns(tr.name);
 		});
 
 		if (existingTransform != -1)
 		{
-			MsgError("Updating transform '%s' with bone attachment '%s'\n", attachBoneName, attachmentName);
+			MsgError("Updating transform '%s' with bone attachment '%s'\n", attachDesc.bone.ToCString(), attachDesc.name.ToCString());
 			m_transforms[existingTransform].attachBoneIdx = pBone ? pBone->refBone->boneIdx : EGF_INVALID_IDX;
 			continue;
 		}
 
 		studioTransform_t& attach = m_transforms.append();
-		strcpy(attach.name, attachmentName);
+		strcpy(attach.name, attachDesc.name);
 
 		attach.transform = identity4;
-		attach.transform.setRotation(DEG2RAD(KV_GetVector3D(&attachSec, 2)));
-		attach.transform.setTranslation(m_modelScale * KV_GetVector3D(&attachSec, 5) + m_modelOffset);
+		attach.transform.setRotation(DEG2RAD(attachDesc.rotation));
+		attach.transform.setTranslation(m_modelScale * attachDesc.position + m_modelOffset);
 		attach.attachBoneIdx = pBone ? pBone->refBone->boneIdx : EGF_INVALID_IDX;
 
 		MsgInfo("Adding custom transform attachment %s\n", attach.name);
@@ -1172,53 +1207,45 @@ bool CEGFGenerator::InitFromKeyValues(const char* filename)
 	return false;
 }
 
-void CEGFGenerator::ParsePhysModels(const KVSection& mainsection)
+bool CEGFGenerator::InitFromKeyValues(const KVSection& kvs)
 {
-	for(const KVSection& physObjectSec : mainsection.Keys("physics"))
+	ModelScriptDesc script;
+	KeyValues::ParseDesc(script, kvs);
+	return InitFromDesc(script);
+}
+
+void CEGFGenerator::LoadPhysModels(const ModelScriptDesc& script)
+{
+	for (const PhysObjectDesc& physDesc : script.physics)
 	{
-		if(!physObjectSec.IsSection())
+		if (physDesc.model.Length() == 0)
 		{
-			MsgError("*ERROR* key 'physics' must be a section\n");
+			MsgError("*ERROR* no model for physics object '%s' defined\n", physDesc.name.Length() ? physDesc.name.ToCString() : "unnamed");
 			continue;
 		}
 
-		PhysObjectDesc physDesc;
-		KeyValues::ParseDesc(physDesc, physObjectSec);
-
 		DSModel* physModel = nullptr;
-		if(physDesc.model.Length())
+		if (GenModel* foundRef = FindModelByName(physDesc.model))
 		{
-			GenModel* foundRef = FindModelByName(physDesc.model);
-
-			if(!foundRef)
+			physModel = foundRef->model;
+			if (!physModel)
 			{
-				// scaling already performed here
-				GenModel model;
-				if(!LoadModel(physDesc.model, model))
-				{
-					MsgError("*ERROR* Cannot find model reference '%s'\n", physDesc.model.ToCString());
-					continue;
-				}
-
-				m_modelrefs.append(model);
-
-				physModel = model.model;
-			}
-			else
-			{
-				physModel = foundRef->model;
-
-				if(!physModel)
-				{
-					MsgError("*ERROR* no such model '%s' for physics\n", physDesc.model.ToCString());
-					continue;
-				}
+				MsgError("*ERROR* no such model '%s' for physics\n", physDesc.model.ToCString());
+				continue;
 			}
 		}
 		else
 		{
-			MsgError("*ERROR* no model for physics object '%s' defined\n", physDesc.name.Length() ? physDesc.name.ToCString() : "unnamed");
-			continue;
+			// scaling already performed here
+			GenModel model;
+			if (!LoadModel(physDesc.model, model))
+			{
+				MsgError("*ERROR* Cannot find model reference '%s'\n", physDesc.model.ToCString());
+				continue;
+			}
+
+			m_modelrefs.append(model);
+			physModel = model.model;
 		}
 
 		MsgWarning("\nAdding physics object %s...\n", physDesc.name.ToCString());
@@ -1231,16 +1258,14 @@ void CEGFGenerator::ParsePhysModels(const KVSection& mainsection)
 //************************************
 // main function of script compilation
 //************************************
-bool CEGFGenerator::InitFromKeyValues(const KVSection& mainsection)
+bool CEGFGenerator::InitFromDesc(const ModelScriptDesc& script)
 {
-	const KVSection* pSourcePath = mainsection.FindSection("source_path");
-
 	// set source path if defined by script
-	if(pSourcePath)
-		m_refsPath = fnmPathCombine(m_refsPath, KV_GetValueString(pSourcePath, 0, ""));
+	if (script.sourcePath.Length())
+		m_refsPath = fnmPathCombine(m_refsPath, script.sourcePath);
 
 	// get new model filename
-	SetOutputFilename(KV_GetValueString(mainsection.FindSection("modelfilename")));
+	SetOutputFilename(script.modelFileName);
 
 	if(m_outputFilename.Length() == 0)
 	{
@@ -1249,17 +1274,17 @@ bool CEGFGenerator::InitFromKeyValues(const KVSection& mainsection)
 	}
 
 	// try load models
-	if( !ParseModels( mainsection ) )
+	if (!LoadModels(script))
 		return false;
 
 	// load lod/replacement data
-	ParseLods( mainsection );
+	LoadLods(script);
 
 	// parse body groups
-	if( !ParseBodyGroups( mainsection ) )
+	if (!LoadBodyGroups(script))
 		return false;
 
-	if (!ParseSkins(mainsection))
+	if (!LoadSkins(script))
 		return false;
 
 	// merge bones first
@@ -1269,20 +1294,20 @@ bool CEGFGenerator::InitFromKeyValues(const KVSection& mainsection)
 	BuildBoneChains();
 
 	// load material paths - needed for material system.
-	if(!ParseMaterialPaths( mainsection ))
+	if (!LoadMaterialPaths(script))
 		return false;
 
 	// external motion packages
-	ParseMotionPackagePaths( mainsection );
+	LoadMotionPackagePaths(script);
 
 	// load attachments if available
-	ParseAttachments( mainsection );
+	LoadAttachments(script);
 
 	// load ik chains if available
-	ParseIKChains( mainsection );
+	LoadIKChains(script);
 
 	// load and pre-generate physics models as final operation
-	ParsePhysModels( mainsection );
+	LoadPhysModels(script);
 
 	return true;
 }

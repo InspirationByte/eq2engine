@@ -25,6 +25,125 @@ namespace SharedModel
 
 class IFileStream;
 
+//-------------------------------------------------------
+// egfCa script (.esc) description
+
+// model <name> <file> [shapeBy <shape key>]; or model <name> { <file>; <file>; } merged into one model
+struct EGFModelRefDesc
+{
+	EqString		name;
+	Array<EqString>	files{ PP_SL };
+	EqString		shapeBy;			// shape key of the vertex order (damaged models)
+};
+
+// <name> <FBX model name> [shapeBy <shape key>];
+struct EGFFBXModelDesc
+{
+	EqString		name;
+	EqString		fbxModel;
+	EqString		shapeBy;
+};
+
+// FBXSource <file> { <models> }
+struct EGFFBXSourceDesc
+{
+	EqString				file;
+	Array<EGFFBXModelDesc>	models{ PP_SL };
+};
+
+// replace <model name> <model name or file>;
+struct EGFLodReplaceDesc
+{
+	DEFINE_KEYVALUES_DESC();
+	EqString		target;
+	EqString		replaceBy;
+};
+
+// simplify <model name> <threshold>;
+struct EGFLodSimplifyDesc
+{
+	DEFINE_KEYVALUES_DESC();
+	EqString		target;
+	float			threshold{ 0.0f };
+};
+
+// lod <distance> [manual] { replace ...; simplify ...; }
+struct EGFLodDesc
+{
+	DEFINE_KEYVALUES_DESC();
+	float						distance{ 1.0f };
+	EqString					flag;			// manual
+	Array<EGFLodReplaceDesc>	replace{ PP_SL };
+	Array<EGFLodSimplifyDesc>	simplify{ PP_SL };
+};
+
+// bodygroup <name> <model name>;
+struct EGFBodyGroupDesc
+{
+	DEFINE_KEYVALUES_DESC();
+	EqString		name;
+	EqString		model;
+	Array<EqString>	models{ PP_SL };		// bodygroup <name> { model ...; }, not supported yet
+};
+
+// attachment <name> <bone or none> <rotation x y z> <position x y z>;
+struct EGFAttachmentDesc
+{
+	DEFINE_KEYVALUES_DESC();
+	EqString		name;
+	EqString		bone;
+	Vector3D		rotation{ vec3_zero };
+	Vector3D		position{ vec3_zero };
+};
+
+// damping <bone> <damping>;
+struct EGFIKDampingDesc
+{
+	DEFINE_KEYVALUES_DESC();
+	EqString		bone;
+	float			damping{ 1.0f };
+};
+
+// link_limits <bone> <mins x y z> <maxs x y z>;
+struct EGFIKLimitsDesc
+{
+	DEFINE_KEYVALUES_DESC();
+	EqString		bone;
+	Vector3D		mins{ vec3_zero };
+	Vector3D		maxs{ vec3_zero };
+};
+
+// ikchain <name> <effector bone> { damping ...; link_limits ...; }
+struct EGFIKChainDesc
+{
+	DEFINE_KEYVALUES_DESC();
+	EqString				name;
+	EqString				effector;
+	Array<EGFIKDampingDesc>	damping{ PP_SL };
+	Array<EGFIKLimitsDesc>	linkLimits{ PP_SL };
+};
+
+struct ModelScriptDesc
+{
+	DEFINE_KEYVALUES_DESC();
+	EqString					modelFileName;		// output .egf
+	EqString					sourcePath;			// source files directory relative to the script
+	Vector3D					globalScale{ 1.0f };
+	Vector3D					globalOffset{ vec3_zero };
+	Array<EGFFBXSourceDesc>		fbxSources{ PP_SL };	// loaded before the models
+	Array<EGFModelRefDesc>		models{ PP_SL };
+	Array<EGFLodDesc>			lods{ PP_SL };
+	Array<EGFBodyGroupDesc>		bodyGroups{ PP_SL };
+	Array<Array<EqString>>		materialGroups{ PP_SL };	// skins, one material per model material
+	Array<EqString>				materialPaths{ PP_SL };
+	Array<EqString>				motionPackages{ PP_SL };
+	Array<EGFAttachmentDesc>	attachments{ PP_SL };
+	Array<EGFIKChainDesc>		ikChains{ PP_SL };
+	Array<PhysObjectDesc>		physics{ PP_SL };
+	KVOptional<bool>			noTextures;
+	KVOptional<bool>			noMaterials;
+};
+
 //
 // EGF model generator (EDITOR-friendly)
 //
@@ -37,6 +156,9 @@ public:
 
 	bool		InitFromKeyValues(const char* filename);
 	bool		InitFromKeyValues(const KVSection& kvs);
+
+	// loads the sources of the script, the files are looked up in the refs path
+	bool		InitFromDesc(const ModelScriptDesc& script);
 	void		Cleanup();
 
 	void		SetRefsPath(const char* path);
@@ -72,20 +194,20 @@ protected:
 	void					FreeModel(GenModel& mod );
 	bool					PostProcessDSM(GenModel& mod );
 
-	void					LoadModelsFromFBX(const KVSection& section);
-	int						ParseAndLoadModels(const KVSection& section);
+	void					LoadModelsFromFBX(const EGFFBXSourceDesc& fbxSource);
+	int						LoadModelRef(const EGFModelRefDesc& modelRef);
 
-	bool					ParseModels(const KVSection& section);
-	void					ParseLodData(const KVSection& section, int lodIdx);
-	void					ParseLods(const KVSection& section);
-	bool					ParseBodyGroups(const KVSection& section);
-	bool					ParseSkins(const KVSection& section);
-	bool					ParseMaterialPaths(const KVSection& section);
-	bool					ParseMotionPackagePaths(const KVSection& section);
-	void					ParseIKChain(const KVSection& section);
-	void					ParseIKChains(const KVSection& section);
-	void					ParseAttachments(const KVSection& section);
-	void					ParsePhysModels(const KVSection& section);
+	bool					LoadModels(const ModelScriptDesc& script);
+	void					LoadLodData(const EGFLodDesc& lodDesc, int lodIdx);
+	void					LoadLods(const ModelScriptDesc& script);
+	bool					LoadBodyGroups(const ModelScriptDesc& script);
+	bool					LoadSkins(const ModelScriptDesc& script);
+	bool					LoadMaterialPaths(const ModelScriptDesc& script);
+	bool					LoadMotionPackagePaths(const ModelScriptDesc& script);
+	void					LoadIKChain(const EGFIKChainDesc& chainDesc);
+	void					LoadIKChains(const ModelScriptDesc& script);
+	void					LoadAttachments(const ModelScriptDesc& script);
+	void					LoadPhysModels(const ModelScriptDesc& script);
 
 	// preprocessing
 	void					MergeBones();
