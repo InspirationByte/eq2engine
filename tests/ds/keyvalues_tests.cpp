@@ -609,6 +609,68 @@ TEST(KEYVALUES_TESTS, DescRepeatedKeys)
 
 //-----------------------------------------------
 
+struct OptionalTestDef
+{
+	DEFINE_KEYVALUES_DESC();
+	KVOptional<Vector3D>	center;
+	KVOptional<bool>		division;
+	KVOptional<float>		missing;
+	bool					isStatic{ false };
+};
+
+BEGIN_KEYVALUES_DESC(OptionalTestDef)
+	KV_DESC_OPTIONAL(center)
+	KV_DESC_OPTIONAL_NAMED(division, "group_division")
+	KV_DESC_OPTIONAL(missing)
+	KV_DESC_FIELD_NAMED(isStatic, "static")
+END_KEYVALUES_DESC
+
+TEST(KEYVALUES_TESTS, DescOptional)
+{
+	KVSection section;
+	section.SetKey("center", Vector3D(1.0f, 2.0f, 3.0f));
+	section.SetKey("group_division", false);
+	section.SetKey("static", true);
+
+	OptionalTestDef def;
+	def.missing.value = 5.0f;
+	KeyValues::ParseDesc(def, section);
+
+	EXPECT_TRUE(def.center.set);
+	EXPECT_EQ(def.center.value, Vector3D(1.0f, 2.0f, 3.0f));
+	EXPECT_TRUE(def.division.set);
+	EXPECT_EQ(def.division.value, false);
+	EXPECT_FALSE(def.missing.set);
+	EXPECT_EQ(def.missing.value, 5.0f);
+	EXPECT_EQ(def.isStatic, true);
+
+	// a key without values is not set
+	KVSection noValueSection;
+	noValueSection.CreateSection("center");
+	OptionalTestDef noValueDef;
+	KeyValues::ParseDesc(noValueDef, noValueSection);
+	EXPECT_FALSE(noValueDef.center.set);
+
+	// only the set values are written
+	KVSection written;
+	KeyValues::WriteDesc(def, written);
+	EXPECT_NE(written.FindSection("center"), nullptr);
+	EXPECT_NE(written.FindSection("group_division"), nullptr);
+	EXPECT_EQ(written.FindSection("missing"), nullptr);
+	EXPECT_NE(written.FindSection("static"), nullptr);
+
+	OptionalTestDef parsed;
+	KeyValues::ParseDesc(parsed, written);
+	EXPECT_TRUE(parsed.center.set);
+	EXPECT_EQ(parsed.center.value, def.center.value);
+	EXPECT_TRUE(parsed.division.set);
+	EXPECT_EQ(parsed.division.value, false);
+	EXPECT_FALSE(parsed.missing.set);
+	EXPECT_EQ(parsed.isStatic, true);
+}
+
+//-----------------------------------------------
+
 static void FillBinaryTestSection(KVSection& section)
 {
 	section.SetKey("name", "value with spaces");

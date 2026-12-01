@@ -306,6 +306,8 @@ arrayOfEmbedded
 | Macro | Field kind |
 |---|---|
 | `KV_DESC_FIELD(name)` | Value(s) of key `name` read with `GetValues` |
+| `KV_DESC_FIELD_NAMED(name, "key")` | Same, from key `key` (a script key that is not a valid field name, such as `static`) |
+| `KV_DESC_OPTIONAL(name)` / `KV_DESC_OPTIONAL_NAMED(name, "key")` | `KVOptional<T>`: `value` read like `KV_DESC_FIELD`, `set` becomes true when the key has the values; a missing key leaves both unchanged, so the user code applies its own default (one computed from other data, for example) |
 | `KV_DESC_EMBEDDED(name)` | Nested structure with its own `Desc`, read from section `name` |
 | `KV_DESC_ARRAY_FIELD(name)` | `Array<T>` or C array filled from the values of key `name`; an element takes as many values as its type (3 for `Vector3D`), trailing values of an incomplete element are ignored |
 | `KV_DESC_ARRAY_EMBEDDED(name)` | `Array<T>` or C array of structures, one per nested key of `name` |
@@ -322,6 +324,7 @@ description order and does not replace keys already in the section, so write int
 | Macro | Written as |
 |---|---|
 | `KV_DESC_FIELD(name)` | Key `name` with the field values (a vector or `MColor` writes one value per component) |
+| `KV_DESC_OPTIONAL(name)` | Key `name` with the value only when `set`, no key otherwise |
 | `KV_DESC_EMBEDDED(name)` | Section `name` with the nested description written into it |
 | `KV_DESC_ARRAY_FIELD(name)` | Key `name` with one value per element: all `N` elements of a C array, the `Array<T>` elements in order; the key is written even if the array is empty |
 | `KV_DESC_ARRAY_EMBEDDED(name)` | Section `name` with one nested section `item` per element |

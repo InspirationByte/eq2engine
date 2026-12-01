@@ -312,6 +312,37 @@ struct DescField : public KVDescFieldInfo
 	}
 };
 
+// KVOptional<T>: set when the key has the values, written only when set
+template<typename T>
+struct DescFieldOptional : public KVDescFieldInfo
+{
+	using VALUE = decltype(T::value);
+
+	DescFieldOptional(int offset, const char* name) : KVDescFieldInfo(offset, name, &Parse, GetWriteFunc()) {}
+	static bool Parse(const KVSection& section, const char* name, void* outPtr)
+	{
+		T& optional = *reinterpret_cast<T*>(outPtr);
+		if (section.Get(name).GetValues(optional.value) > 0)
+			optional.set = true;
+		return true;
+	}
+
+	static WriteFunc GetWriteFunc()
+	{
+		if constexpr (HasValuesSetter<VALUE>)
+			return &Write;
+		else
+			return nullptr;
+	}
+
+	static void Write(KVSection& section, const char* name, const void* inPtr)
+	{
+		const T& optional = *reinterpret_cast<const T*>(inPtr);
+		if (optional.set)
+			KVPairValuesSetter<VALUE>::Set(section.CreateSection(name), optional.value);
+	}
+};
+
 template<typename T>
 struct DescFieldEmbedded : public KVDescFieldInfo
 {

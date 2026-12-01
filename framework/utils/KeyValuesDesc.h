@@ -36,6 +36,14 @@ struct KVDescFlagInfo
 	int				value;
 };
 
+// value of a KV_DESC_OPTIONAL field: set when the section has the key with its values
+template<typename T>
+struct KVOptional
+{
+	T		value{};
+	bool	set{ false };
+};
+
 #define DEFINE_KEYVALUES_DESC_TYPE(descName) \
 	struct descName { \
 		static const char* GetTypeName(); \

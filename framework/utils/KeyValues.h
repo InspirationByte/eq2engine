@@ -488,7 +488,17 @@ Vector4D		KV_GetVector4D(const KVSection* pBase, int nIndex = 0, const Vector4D&
 	};
 
 #define KV_DESC_FIELD(name) \
-	kvdetail::DescField<decltype(DescType::name)>{offsetOf(DescType, name), #name},
+	KV_DESC_FIELD_NAMED(name, #name)
+
+#define KV_DESC_FIELD_NAMED(name, keyName) \
+	kvdetail::DescField<decltype(DescType::name)>{offsetOf(DescType, name), keyName},
+
+// KVOptional<T> field: the key may be missing, the user code then applies its own default
+#define KV_DESC_OPTIONAL(name) \
+	KV_DESC_OPTIONAL_NAMED(name, #name)
+
+#define KV_DESC_OPTIONAL_NAMED(name, keyName) \
+	kvdetail::DescFieldOptional<decltype(DescType::name)>{offsetOf(DescType, name), keyName},
 
 #define KV_DESC_EMBEDDED(name) \
 	kvdetail::DescFieldEmbedded<decltype(DescType::name)>{offsetOf(DescType, name), #name},
