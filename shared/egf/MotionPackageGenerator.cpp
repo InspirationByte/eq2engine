@@ -53,6 +53,7 @@ END_KEYVALUES_DESC
 // event keys are named by the frame
 static bool ParseMotionEvents(const KVSection& key, Array<MotionEventDesc>& events)
 {
+	events.clear();
 	for (const KVSection& eventSec : key.Keys())
 	{
 		MotionEventDesc& eventDesc = events.append();
@@ -108,9 +109,9 @@ BEGIN_KEYVALUES_DESC(MotionScriptDesc)
 	KV_DESC_FIELD(package)
 	KV_DESC_FIELD(model)
 	KV_DESC_EMBEDDED(fbxSource)
-	KV_DESC_REPEATED_NAMED(animations, "animation")
-	KV_DESC_REPEATED_NAMED(poseParameters, "poseParameter")
-	KV_DESC_REPEATED_NAMED(sequences, "sequence")
+	KV_DESC_REPEATED_KEYED(animations, "animation", name)
+	KV_DESC_REPEATED_KEYED(poseParameters, "poseParameter", name)
+	KV_DESC_REPEATED_KEYED(sequences, "sequence", name)
 END_KEYVALUES_DESC
 
 //-------------------------------------------------------

@@ -14,11 +14,13 @@ struct KVDescFieldInfo
 
 	using ParseFunc = bool (*)(const KVSection& section, const char* name, void* outPtr);
 	using WriteFunc = void (*)(KVSection& section, const char* name, const void* inPtr);
+	using WriteDiffFunc = void (*)(KVSection& section, const char* name, const void* inPtr, const void* basePtr);
 
-	KVDescFieldInfo(int offset, const char* name, ParseFunc parseFunc, WriteFunc writeFunc)
+	KVDescFieldInfo(int offset, const char* name, ParseFunc parseFunc, WriteFunc writeFunc, WriteDiffFunc writeDiffFunc = nullptr)
 		: name(name)
 		, parseFunc(parseFunc)
 		, writeFunc(writeFunc)
+		, writeDiffFunc(writeDiffFunc)
 		, offset(offset)
 	{
 	}
@@ -26,6 +28,7 @@ struct KVDescFieldInfo
 	EqStringRef		name;
 	ParseFunc		parseFunc;
 	WriteFunc		writeFunc;		// nullptr if the field type has no KVPairValuesSetter (read-only field)
+	WriteDiffFunc	writeDiffFunc;	// writes the difference from a base value; nullptr: the field is written whole when it differs
 	int				offset;
 };
 

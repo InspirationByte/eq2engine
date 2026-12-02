@@ -218,13 +218,15 @@ langs.AddValue("Russian");
 - `AddValue` / `SetValue(value, idx)` edit the values of a key.
 - `RemoveSectionByName(name, removeAll)`, `RemoveSection(sec)`, `Clear()`, `ClearValues()`.
 - `Clone()` (new section outside the pool), `CopyTo(dest)`, `MergeFrom(base, recursive)`.
+- `Equals(other)`: same names (case-insensitive), value strings and nested keys in the same order.
 
 ## Description-based parsing and writing (`KeyValuesDesc.h`)
 
 Plain structures can be filled from a section with field descriptions, and written back into a
 section with the same descriptions. Field names in the description are the key names in the file;
 fields whose keys are missing keep their default values. Reference usage:
-`tests/ds/keyvalues_tests.cpp` (`DescParser`, `DescWriter`).
+`tests/ds/keyvalues_tests.cpp` (`DescParser`, `DescWriter`, `DescOverlay`, `DescWriteDiff`,
+`DescKeyedMerge`).
 
 ```cpp
 enum ETestFlags : int
@@ -315,6 +317,8 @@ arrayOfEmbedded
 | `KV_DESC_CUSTOM(name, parseFunc, writeFunc)` / `KV_DESC_CUSTOM_NAMED(name, "key", parseFunc, writeFunc)` | Any type, read by `parseFunc` from the key section `name` (or `key`) |
 | `KV_DESC_REPEATED(name)` / `KV_DESC_REPEATED_NAMED(name, "key")` | `Array<T>`, one element per key `name` (or `key`) at this level, in file order |
 | `KV_DESC_REPEATED_CUSTOM(name, "key", parseFunc, writeFunc)` | `Array<T>`, one element per key `key`, read by `parseFunc`; an element it refuses is dropped |
+| `KV_DESC_REPEATED_KEYED(name, "key", idField)` | Like `KV_DESC_REPEATED` for elements with a `Desc`, merged over a base by the element member `idField` (see [Overlay](#overlay-and-difference-writing)) |
+| `KV_DESC_REPEATED_CUSTOM_KEYED(name, "key", idField, parseFunc, writeFunc)` | Like `KV_DESC_REPEATED_CUSTOM`, merged over a base by `idField` |
 | `KV_DESC_VALUE(name, index)` | Value(s) of the section itself starting at value `index` |
 
 Each field description holds a parse and a write function. `KeyValues::WriteDesc(def, section)`
@@ -446,8 +450,10 @@ BEGIN_KEYVALUES_DESC(SomeDef)
 END_KEYVALUES_DESC
 ```
 
-`parseFunc` is called even if the key is missing; it then gets an empty section and should keep
-the default value. `writeFunc` gets a new empty key section `name` appended by `WriteDesc`.
+`parseFunc` is called only when the key is present and must replace the field value (clear the
+arrays it fills), so a description can be parsed over a base (see
+[Overlay](#overlay-and-difference-writing)). `writeFunc` gets a new empty key section `name`
+appended by `WriteDesc`.
 `KV_DESC_CUSTOM_NAMED` sets the key name when it differs from the field name.
 
 `KV_DESC_REPEATED_CUSTOM` is the repeated form: `parseFunc(const KVSection& key, ITEM& out)` is
@@ -457,6 +463,53 @@ egfCa model script description in `shared/egf/EGFGenerator.cpp` uses it for keys
 on the value count (`model <name> <file>` or `model <name> { <files> }`).
 A type whose form is only a fixed number of values can instead specialize `KVPairValuesGetter` /
 `KVPairValuesSetter` and use `KV_DESC_FIELD`.
+
+### Overlay and difference writing
+
+`ParseDesc` can parse a section over a structure filled before, for example a base description
+that a derived one overrides. Where the base comes from (a `base` key, an included file, a
+registry of descriptions) is decided by the calling code: KVDesc has no base key of its own. The
+caller parses the chain from the root to the derived section:
+
+```cpp
+ModelScriptDesc desc;
+KeyValues::ParseDesc(desc, baseSection);		// the base
+KeyValues::ParseDesc(desc, derivedSection);		// the overrides
+```
+
+Every field kind follows one rule: a missing key leaves the field unchanged, a present key replaces
+it.
+
+| Field kind | Present key |
+|---|---|
+| `FIELD`, `OPTIONAL`, `VALUE` | Replaces the values it has (`OPTIONAL` becomes `set`) |
+| `EMBEDDED` | Parsed over the nested structure, field by field |
+| `ARRAY_FIELD`, `ARRAY_EMBEDDED` | Replaces an `Array<T>`; C array elements are replaced (parsed over) by index |
+| `FLAGS` | Replaces the flags; an empty key (`flags;`) resets them to zero |
+| `CUSTOM` | `parseFunc` replaces the value; it is not called for a missing key |
+| `REPEATED`, `REPEATED_CUSTOM` | The keys of the section replace the whole array |
+| `REPEATED_KEYED` | An element whose `idField` matches an element of the base is parsed over it, the others are appended in file order |
+| `REPEATED_CUSTOM_KEYED` | An element whose `idField` matches an element of the base replaces it, the others are appended |
+
+Keyed fields match only the elements that were in the array before the section was parsed, so two
+keys with one id in a section stay two elements, as without a base. Ids are compared with
+`operator==` (case-sensitive for `EqString`).
+
+`KeyValues::WriteDesc(def, section, baseDef)` writes only what differs from `baseDef`, so parsing
+the base and then the written section gives `def` back. The caller writes its own base reference
+into the section next to the difference.
+
+- A field is written whole when its written form differs from the base one (`KVSection::Equals` of
+  the two written sections); `EMBEDDED` writes the difference of the nested structure.
+- `REPEATED_KEYED` writes the elements whose id is not in the base whole and the changed ones as their
+  difference; `REPEATED_CUSTOM_KEYED` writes new and changed elements whole; unchanged elements are not
+  written.
+- `VALUE` fields are always written, so the following positional values keep their indices (a
+  changed keyed element repeats its whole key line).
+- `FLAGS` that differ are written even when zero, as an empty key.
+
+What a derived section cannot express: removing a base element of a repeated field, clearing a
+repeated field (no keys means no change), unsetting a `KVOptional` that the base sets.
 
 `DEFINE_KEYVALUES_DESC_TYPE(descName)` / `BEGIN_KEYVALUES_DESC_TYPE(classname, descName)` define a
 description outside the structure.

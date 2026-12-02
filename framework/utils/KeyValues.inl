@@ -268,6 +268,10 @@ KVValues<Args...> KV_TryGetValues(const KVSection& key, Args&... outArgs)
 }
 
 // KeyValues parser desc detail impl
+//
+// Overlay rule: ParseDesc can parse over a structure filled before (a base): a missing key leaves the
+// field unchanged, a present key replaces it (keyed repeated fields merge their elements by id).
+// WriteDesc with a base writes only what differs, so parsing the base then the written section restores the data.
 
 namespace kvdetail
 {
@@ -288,6 +292,42 @@ struct DescArrayItem { using Type = typename T::ITEM; };
 
 template<typename T, std::size_t N>
 struct DescArrayItem<T[N]> { using Type = T; };
+
+// both values written by writeFunc are the same
+inline bool IsWrittenEqual(KVDescFieldInfo::WriteFunc writeFunc, const char* name, const void* inPtr, const void* basePtr)
+{
+	KVSection section;
+	KVSection baseSection;
+	writeFunc(section, name, inPtr);
+	writeFunc(baseSection, name, basePtr);
+	return section.Equals(baseSection);
+}
+
+// writes a section "name" with the difference of a structure from its base, nothing if they are equal
+template<typename T>
+void WriteDescDiffSection(KVSection& section, const char* name, const T& data, const T& base)
+{
+	KVSection written;
+	KVSection baseWritten;
+	KeyValues::WriteDesc(data, written);
+	KeyValues::WriteDesc(base, baseWritten);
+	if (written.Equals(baseWritten))
+		return;
+
+	KeyValues::WriteDesc(data, section.CreateSection(name), base);
+}
+
+// index of the first of count elements with the id, -1 if none
+template<typename ITEM, typename ID_TYPE>
+int FindDescItemById(const Array<ITEM>& items, int count, ID_TYPE ITEM::* idMember, const ID_TYPE& id)
+{
+	for (int i = 0; i < count; ++i)
+	{
+		if (items[i].*idMember == id)
+			return i;
+	}
+	return -1;
+}
 
 template<typename T>
 struct DescField : public KVDescFieldInfo
@@ -343,10 +383,11 @@ struct DescFieldOptional : public KVDescFieldInfo
 	}
 };
 
+// nested structure: parsed over the current one, the difference written field by field
 template<typename T>
 struct DescFieldEmbedded : public KVDescFieldInfo
 {
-	DescFieldEmbedded(int offset, const char* name) : KVDescFieldInfo(offset, name, &Parse, &Write) {}
+	DescFieldEmbedded(int offset, const char* name) : KVDescFieldInfo(offset, name, &Parse, &Write, &WriteDiff) {}
 	static bool Parse(const KVSection& section, const char* name, void* outPtr)
 	{
 		return KeyValues::ParseDesc<T>(*reinterpret_cast<T*>(outPtr), section.Get(name));
@@ -356,8 +397,14 @@ struct DescFieldEmbedded : public KVDescFieldInfo
 	{
 		KeyValues::WriteDesc<T>(*reinterpret_cast<const T*>(inPtr), section.CreateSection(name));
 	}
+
+	static void WriteDiff(KVSection& section, const char* name, const void* inPtr, const void* basePtr)
+	{
+		WriteDescDiffSection(section, name, *reinterpret_cast<const T*>(inPtr), *reinterpret_cast<const T*>(basePtr));
+	}
 };
 
+// values array: a present key replaces an Array, C array elements are replaced up to the value count
 template<typename T>
 struct DescFieldArray : public KVDescFieldInfo
 {
@@ -366,26 +413,29 @@ struct DescFieldArray : public KVDescFieldInfo
 	DescFieldArray(int offset, const char* name) : KVDescFieldInfo(offset, name, &Parse, GetWriteFunc()) {}
 	static bool Parse(const KVSection& section, const char* name, void* outPtr)
 	{
-		const KVSection& sec = section.Get(name);
+		const KVSection* sec = section.FindSection(name);
+		if (!sec)
+			return true;
 
 		// an element takes vcount values (3 for Vector3D); trailing values of an incomplete element are ignored
 		constexpr int itemValueCount = KVPairValuesGetter<ITEM>::vcount;
-		const int itemCount = sec.ValueCount() / itemValueCount;
+		const int itemCount = sec->ValueCount() / itemValueCount;
 
 		if constexpr (std::is_array_v<T>)
 		{
 			T& arrayRef = *reinterpret_cast<T*>(outPtr);
 
 			for (int i = 0; i < min(static_cast<int>(CArrayLenGetter<T>::len), itemCount); ++i)
-				KV_GetValuesAt(sec, i * itemValueCount, arrayRef[i]);
+				KV_GetValuesAt(*sec, i * itemValueCount, arrayRef[i]);
 		}
 		else
 		{
 			Array<ITEM>& arrayRef = *reinterpret_cast<T*>(outPtr);
 
-			arrayRef.reserve(arrayRef.numElem() + itemCount);
+			arrayRef.clear();
+			arrayRef.reserve(itemCount);
 			for (int i = 0; i < itemCount; ++i)
-				KV_GetValuesAt(sec, i * itemValueCount, arrayRef.append());
+				KV_GetValuesAt(*sec, i * itemValueCount, arrayRef.append());
 		}
 		return true;
 	}
@@ -416,7 +466,8 @@ struct DescFieldArray : public KVDescFieldInfo
 	}
 };
 
-// WriteDesc names every nested section of an embedded array "item"; ParseDesc ignores the names
+// WriteDesc names every nested section of an embedded array "item"; ParseDesc ignores the names.
+// A present key replaces an Array; C array elements are parsed over the current ones by index.
 template<typename T>
 struct DescFieldEmbeddedArray : public KVDescFieldInfo
 {
@@ -425,19 +476,23 @@ struct DescFieldEmbeddedArray : public KVDescFieldInfo
 	DescFieldEmbeddedArray(int offset, const char* name) : KVDescFieldInfo(offset, name, &Parse, &Write) {}
 	static bool Parse(const KVSection& section, const char* name, void* outPtr)
 	{
-		const KVSection& sec = section.Get(name);
+		const KVSection* sec = section.FindSection(name);
+		if (!sec)
+			return true;
+
 		if constexpr (std::is_array_v<T>)
 		{
 			T& arrayRef = *reinterpret_cast<T*>(outPtr);
-			for (int i = 0; i < min(static_cast<int>(CArrayLenGetter<T>::len), sec.KeyCount()); ++i)
-				KeyValues::ParseDesc(arrayRef[i], sec.KeyAt(i));
+			for (int i = 0; i < min(static_cast<int>(CArrayLenGetter<T>::len), sec->KeyCount()); ++i)
+				KeyValues::ParseDesc(arrayRef[i], sec->KeyAt(i));
 		}
 		else
 		{
 			Array<ITEM>& arrayRef = *reinterpret_cast<T*>(outPtr);
 
-			arrayRef.reserve(arrayRef.numElem() + sec.KeyCount());
-			for (const KVSection& embSec : sec.Keys())
+			arrayRef.clear();
+			arrayRef.reserve(sec->KeyCount());
+			for (const KVSection& embSec : sec->Keys())
 				KeyValues::ParseDesc(arrayRef.append(), embSec);
 		}
 		return true;
@@ -461,17 +516,22 @@ struct DescFieldEmbeddedArray : public KVDescFieldInfo
 	}
 };
 
-// WriteDesc writes the names of the described flags set in the value; no key if the value is zero
+// Flags: a present key replaces the value. WriteDesc writes the names of the described flags set
+// in the value, no key if the value is zero; the difference from a base is written even when zero (empty key).
 template<typename T, typename FLAGS_DESC>
 struct DescFieldFlags : public KVDescFieldInfo
 {
-	DescFieldFlags(int offset, const char* name) : KVDescFieldInfo(offset, name, &Parse, &Write) {}
+	DescFieldFlags(int offset, const char* name) : KVDescFieldInfo(offset, name, &Parse, &Write, &WriteDiff) {}
 	static bool Parse(const KVSection& section, const char* name, void* outPtr)
 	{
+		const KVSection* sec = section.FindSection(name);
+		if (!sec)
+			return true;
+
 		T& flagsValue = *reinterpret_cast<T*>(outPtr);
 		flagsValue = 0;
 
-		for (EqStringRef flagName : section.Get(name).Values<EqStringRef>())
+		for (EqStringRef flagName : sec->Values<EqStringRef>())
 		{
 			const int flagNameHash = StringId24(flagName, true);
 			for (const KVDescFlagInfo& flagInfo : FLAGS_DESC::GetFlags())
@@ -487,22 +547,31 @@ struct DescFieldFlags : public KVDescFieldInfo
 		return true;
 	}
 
-	static void Write(KVSection& section, const char* name, const void* inPtr)
+	static void WriteFlagNames(KVSection& sec, int flagsValue)
 	{
-		const int flagsValue = static_cast<int>(*reinterpret_cast<const T*>(inPtr));
-		if (!flagsValue)
-			return;
-
-		KVSection& sec = section.CreateSection(name);
 		for (const KVDescFlagInfo& flagInfo : FLAGS_DESC::GetFlags())
 		{
 			if (flagInfo.value && (flagsValue & flagInfo.value) == flagInfo.value)
 				sec.AddValue(flagInfo.name.ToCString());
 		}
 	}
+
+	static void Write(KVSection& section, const char* name, const void* inPtr)
+	{
+		const int flagsValue = static_cast<int>(*reinterpret_cast<const T*>(inPtr));
+		if (flagsValue)
+			WriteFlagNames(section.CreateSection(name), flagsValue);
+	}
+
+	static void WriteDiff(KVSection& section, const char* name, const void* inPtr, const void* basePtr)
+	{
+		const int flagsValue = static_cast<int>(*reinterpret_cast<const T*>(inPtr));
+		if (flagsValue != static_cast<int>(*reinterpret_cast<const T*>(basePtr)))
+			WriteFlagNames(section.CreateSection(name), flagsValue);
+	}
 };
 
-// Repeated key: every key "name" of the section is one Array<ITEM> element in file order.
+// Repeated key: every key "name" of the section is one Array<ITEM> element in file order; present keys replace the array.
 // An ITEM with Desc is parsed from / written into the key section, other ITEM types from / into the key values.
 template<typename T>
 struct DescFieldRepeated : public KVDescFieldInfo
@@ -513,7 +582,11 @@ struct DescFieldRepeated : public KVDescFieldInfo
 	DescFieldRepeated(int offset, const char* name) : KVDescFieldInfo(offset, name, &Parse, GetWriteFunc()) {}
 	static bool Parse(const KVSection& section, const char* name, void* outPtr)
 	{
+		if (!section.FindSection(name))
+			return true;
+
 		Array<ITEM>& arrayRef = *reinterpret_cast<T*>(outPtr);
+		arrayRef.clear();
 		for (const KVSection& key : section.Keys(name))
 		{
 			if constexpr (HasDesc<ITEM>)
@@ -546,8 +619,61 @@ struct DescFieldRepeated : public KVDescFieldInfo
 	}
 };
 
+// Repeated key merged by element id (the ID member of ITEM, which has a Desc): a key whose element id
+// matches an element that was in the array before this parse (from a base) is parsed over that element,
+// other keys are appended in file order. Elements of one section are never merged with each other.
+// The difference from a base is written per element: new elements whole, changed ones as their difference.
+template<typename T, auto ID>
+struct DescFieldRepeatedKeyed : public KVDescFieldInfo
+{
+	static_assert(!std::is_array_v<T>, "KV_DESC_REPEATED_KEYED needs Array<T>");
+	using ITEM = typename T::ITEM;
+	static_assert(HasDesc<ITEM>, "KV_DESC_REPEATED_KEYED needs an element type with Desc");
+
+	DescFieldRepeatedKeyed(int offset, const char* name) : KVDescFieldInfo(offset, name, &Parse, &Write, &WriteDiff) {}
+	static bool Parse(const KVSection& section, const char* name, void* outPtr)
+	{
+		Array<ITEM>& arrayRef = *reinterpret_cast<T*>(outPtr);
+		const int baseCount = arrayRef.numElem();
+		for (const KVSection& key : section.Keys(name))
+		{
+			ITEM item;
+			KeyValues::ParseDesc(item, key);
+
+			const int baseIdx = FindDescItemById(arrayRef, baseCount, ID, item.*ID);
+			if (baseIdx != -1)
+				KeyValues::ParseDesc(arrayRef[baseIdx], key);
+			else
+				arrayRef.append(std::move(item));
+		}
+		return true;
+	}
+
+	static void Write(KVSection& section, const char* name, const void* inPtr)
+	{
+		const Array<ITEM>& arrayRef = *reinterpret_cast<const T*>(inPtr);
+		for (int i = 0; i < arrayRef.numElem(); ++i)
+			KeyValues::WriteDesc(arrayRef[i], section.CreateSection(name));
+	}
+
+	static void WriteDiff(KVSection& section, const char* name, const void* inPtr, const void* basePtr)
+	{
+		const Array<ITEM>& arrayRef = *reinterpret_cast<const T*>(inPtr);
+		const Array<ITEM>& baseRef = *reinterpret_cast<const T*>(basePtr);
+		for (int i = 0; i < arrayRef.numElem(); ++i)
+		{
+			const ITEM& item = arrayRef[i];
+			const int baseIdx = FindDescItemById(baseRef, baseRef.numElem(), ID, item.*ID);
+			if (baseIdx == -1)
+				KeyValues::WriteDesc(item, section.CreateSection(name));
+			else
+				WriteDescDiffSection(section, name, item, baseRef[baseIdx]);
+		}
+	}
+};
+
 // Repeated key with user functions: PARSE reads each key into a new element, an element it refuses
-// (returns false) is dropped; WRITE fills one new key per element
+// (returns false) is dropped; WRITE fills one new key per element. Present keys replace the array.
 template<typename T, bool (*PARSE)(const KVSection& key, typename T::ITEM& out), void (*WRITE)(KVSection& key, const typename T::ITEM& in)>
 struct DescFieldRepeatedCustom : public KVDescFieldInfo
 {
@@ -557,7 +683,11 @@ struct DescFieldRepeatedCustom : public KVDescFieldInfo
 	DescFieldRepeatedCustom(int offset, const char* name) : KVDescFieldInfo(offset, name, &Parse, GetWriteFunc()) {}
 	static bool Parse(const KVSection& section, const char* name, void* outPtr)
 	{
+		if (!section.FindSection(name))
+			return true;
+
 		Array<ITEM>& arrayRef = *reinterpret_cast<T*>(outPtr);
+		arrayRef.clear();
 		for (const KVSection& key : section.Keys(name))
 		{
 			if (!PARSE(key, arrayRef.append()))
@@ -585,12 +715,92 @@ struct DescFieldRepeatedCustom : public KVDescFieldInfo
 	}
 };
 
+// Repeated key with user functions merged by element id: an element whose id matches an element that
+// was in the array before this parse replaces it whole, other elements are appended.
+// The difference from a base is written per element: new and changed elements whole.
+template<typename T, auto ID, bool (*PARSE)(const KVSection& key, typename T::ITEM& out), void (*WRITE)(KVSection& key, const typename T::ITEM& in)>
+struct DescFieldRepeatedCustomKeyed : public KVDescFieldInfo
+{
+	static_assert(!std::is_array_v<T>, "KV_DESC_REPEATED_CUSTOM_KEYED needs Array<T>");
+	using ITEM = typename T::ITEM;
+
+	DescFieldRepeatedCustomKeyed(int offset, const char* name) : KVDescFieldInfo(offset, name, &Parse, GetWriteFunc(), GetWriteDiffFunc()) {}
+	static bool Parse(const KVSection& section, const char* name, void* outPtr)
+	{
+		Array<ITEM>& arrayRef = *reinterpret_cast<T*>(outPtr);
+		const int baseCount = arrayRef.numElem();
+		for (const KVSection& key : section.Keys(name))
+		{
+			ITEM item;
+			if (!PARSE(key, item))
+				continue;
+
+			const int baseIdx = FindDescItemById(arrayRef, baseCount, ID, item.*ID);
+			if (baseIdx != -1)
+				arrayRef[baseIdx] = std::move(item);
+			else
+				arrayRef.append(std::move(item));
+		}
+		return true;
+	}
+
+	static WriteFunc GetWriteFunc()
+	{
+		if constexpr (WRITE != nullptr)
+			return &Write;
+		else
+			return nullptr;
+	}
+
+	static WriteDiffFunc GetWriteDiffFunc()
+	{
+		if constexpr (WRITE != nullptr)
+			return &WriteDiff;
+		else
+			return nullptr;
+	}
+
+	static void Write(KVSection& section, const char* name, const void* inPtr)
+	{
+		if constexpr (WRITE != nullptr)
+		{
+			const Array<ITEM>& arrayRef = *reinterpret_cast<const T*>(inPtr);
+			for (const ITEM& item : arrayRef)
+				WRITE(section.CreateSection(name), item);
+		}
+	}
+
+	static void WriteDiff(KVSection& section, const char* name, const void* inPtr, const void* basePtr)
+	{
+		if constexpr (WRITE != nullptr)
+		{
+			const Array<ITEM>& arrayRef = *reinterpret_cast<const T*>(inPtr);
+			const Array<ITEM>& baseRef = *reinterpret_cast<const T*>(basePtr);
+			for (const ITEM& item : arrayRef)
+			{
+				const int baseIdx = FindDescItemById(baseRef, baseRef.numElem(), ID, item.*ID);
+				if (baseIdx != -1)
+				{
+					KVSection written;
+					KVSection baseWritten;
+					WRITE(written, item);
+					WRITE(baseWritten, baseRef[baseIdx]);
+					if (written.Equals(baseWritten))
+						continue;
+				}
+				WRITE(section.CreateSection(name), item);
+			}
+		}
+	}
+};
+
 // Positional value: the field is read from the values of the section itself starting at INDEX.
-// Positional fields are written in the description order, so they must be described with increasing INDEX.
+// Positional fields are written in the description order, so they must be described with increasing INDEX;
+// they are always written, also as a difference from a base, so the following values keep their indices.
 template<typename T, int INDEX>
 struct DescFieldValue : public KVDescFieldInfo
 {
-	DescFieldValue(int offset, const char* name) : KVDescFieldInfo(offset, name, &Parse, GetWriteFunc()) {}
+	DescFieldValue(int offset, const char* name) : KVDescFieldInfo(offset, name, &Parse, GetWriteFunc(), GetWriteDiffFunc()) {}
 	static bool Parse(const KVSection& section, const char* name, void* outPtr)
 	{
 		return KV_GetValuesAt(section, INDEX, *reinterpret_cast<T*>(outPtr)) > 0;
@@ -604,22 +814,38 @@ struct DescFieldValue : public KVDescFieldInfo
 			return nullptr;
 	}
 
+	static WriteDiffFunc GetWriteDiffFunc()
+	{
+		if constexpr (HasValuesSetter<T>)
+			return &WriteDiff;
+		else
+			return nullptr;
+	}
+
 	static void Write(KVSection& section, const char* name, const void* inPtr)
 	{
 		ASSERT_MSG(section.ValueCount() == INDEX, "KV_DESC_VALUE(%s, %d) is written at value %d, describe positional values in index order", name, INDEX, section.ValueCount());
 		KVPairValuesSetter<T>::Set(section, *reinterpret_cast<const T*>(inPtr));
 	}
+
+	static void WriteDiff(KVSection& section, const char* name, const void* inPtr, const void* basePtr)
+	{
+		Write(section, name, inPtr);
+	}
 };
 
-// Custom field: PARSE reads the field from the key section "name", WRITE writes it into a new key
-// section "name" (nullptr WRITE makes the field read-only)
+// Custom field: PARSE reads the field from the key section "name" only when the key is present and must
+// replace the field value; WRITE writes it into a new key section "name" (nullptr WRITE makes the field read-only)
 template<typename T, bool (*PARSE)(const KVSection& key, T& out), void (*WRITE)(KVSection& key, const T& in)>
 struct DescFieldCustom : public KVDescFieldInfo
 {
 	DescFieldCustom(int offset, const char* name) : KVDescFieldInfo(offset, name, &Parse, GetWriteFunc()) {}
 	static bool Parse(const KVSection& section, const char* name, void* outPtr)
 	{
-		return PARSE(section.Get(name), *reinterpret_cast<T*>(outPtr));
+		const KVSection* key = section.FindSection(name);
+		if (!key)
+			return true;
+		return PARSE(*key, *reinterpret_cast<T*>(outPtr));
 	}
 
 	static WriteFunc GetWriteFunc()
@@ -655,5 +881,23 @@ inline void KeyValues::WriteDesc(const T& descData, KVSection& section)
 	{
 		if (info.writeFunc)
 			info.writeFunc(section, info.name, reinterpret_cast<const ubyte*>(&descData) + info.offset);
+	}
+}
+
+template<typename T>
+inline void KeyValues::WriteDesc(const T& descData, KVSection& section, const T& baseData)
+{
+	using Desc = typename T::Desc;
+	for (const KVDescFieldInfo& info : Desc::GetFields())
+	{
+		if (!info.writeFunc)
+			continue;
+
+		const ubyte* inPtr = reinterpret_cast<const ubyte*>(&descData) + info.offset;
+		const ubyte* basePtr = reinterpret_cast<const ubyte*>(&baseData) + info.offset;
+		if (info.writeDiffFunc)
+			info.writeDiffFunc(section, info.name, inPtr, basePtr);
+		else if (!kvdetail::IsWrittenEqual(info.writeFunc, info.name, inPtr, basePtr))
+			info.writeFunc(section, info.name, inPtr);
 	}
 }

@@ -757,6 +757,186 @@ TEST(KEYVALUES_TESTS, DescOptional)
 
 //-----------------------------------------------
 
+// both structures write the same section
+template<typename T>
+static bool IsDescWrittenEqual(const T& a, const T& b)
+{
+	KVSection sectionA;
+	KVSection sectionB;
+	KeyValues::WriteDesc(a, sectionA);
+	KeyValues::WriteDesc(b, sectionB);
+	return sectionA.Equals(sectionB);
+}
+
+// derived data: the fields changed over FillWriteDescTestDef
+static void ChangeWriteDescTestDef(WriteDescTestDef& def)
+{
+	def.count = 7;
+	def.flags = TEST_FLAGS_NONE;
+	def.embedded.embeddedFlags = TEST_FLAG1;
+	def.names.clear();
+	def.names.append("helmet");
+	def.fixedList[1] = 25;
+	def.embeddedList.removeIndex(1);
+	def.range.to = 8;
+}
+
+TEST(KEYVALUES_TESTS, DescOverlay)
+{
+	WriteDescTestDef base;
+	FillWriteDescTestDef(base);
+
+	KVSection baseSection;
+	KeyValues::WriteDesc(base, baseSection);
+
+	// missing keys keep the base values, present keys replace them (an empty flags key resets the flags)
+	char derivedText[] =
+		"count 7;\n"
+		"flags;\n"
+		"embedded { embeddedFlags flag1; }\n"
+		"names helmet;\n"
+		"fixedList 10 25 30;\n"
+		"embeddedList { item { embeddedFlags flag1 flag4; } item { embeddedFlags flag3; } }\n"
+		"range { to 8; }\n";
+
+	KVSection derivedSection;
+	ASSERT_TRUE(KeyValues::ParseText(derivedText, static_cast<VSSize>(strlen(derivedText)), derivedSection));
+
+	WriteDescTestDef parsed;
+	KeyValues::ParseDesc(parsed, baseSection);
+	KeyValues::ParseDesc(parsed, derivedSection);
+
+	WriteDescTestDef expected;
+	FillWriteDescTestDef(expected);
+	ChangeWriteDescTestDef(expected);
+	ExpectWriteDescTestDefEqual(expected, parsed);
+
+	// TEST: parsing the same section again changes nothing (arrays are replaced, not appended)
+	KeyValues::ParseDesc(parsed, baseSection);
+	ExpectWriteDescTestDefEqual(base, parsed);
+}
+
+TEST(KEYVALUES_TESTS, DescWriteDiff)
+{
+	WriteDescTestDef base;
+	FillWriteDescTestDef(base);
+
+	WriteDescTestDef derived;
+	FillWriteDescTestDef(derived);
+	ChangeWriteDescTestDef(derived);
+
+	KVSection diffSection;
+	KeyValues::WriteDesc(derived, diffSection, base);
+
+	// only the changed fields: count, flags, embedded, names, fixedList, embeddedList, range
+	EXPECT_EQ(diffSection.KeyCount(), 7);
+	EXPECT_EQ(diffSection.FindSection("weights"), nullptr);
+	ASSERT_NE(diffSection.FindSection("flags"), nullptr);
+	EXPECT_EQ(diffSection.Get("flags").ValueCount(), 0);
+	EXPECT_EQ(diffSection.Get("embedded").KeyCount(), 1);
+
+	// TEST: the base and then the text of the difference give the derived data
+	{
+		CMemoryStream memStreamText(PP_SL);
+		memStreamText.Open(FS_OPEN_WRITE);
+		KeyValues::WriteText(&memStreamText, diffSection);
+
+		KVSection deserSection;
+		ASSERT_TRUE(KeyValues::Parse(&memStreamText, deserSection));
+
+		WriteDescTestDef parsed;
+		FillWriteDescTestDef(parsed);
+		KeyValues::ParseDesc(parsed, deserSection);
+		ExpectWriteDescTestDefEqual(derived, parsed);
+	}
+
+	// TEST: no difference writes nothing
+	KVSection emptyDiff;
+	KeyValues::WriteDesc(base, emptyDiff, base);
+	EXPECT_EQ(emptyDiff.KeyCount(), 0);
+	EXPECT_EQ(emptyDiff.ValueCount(), 0);
+}
+
+//-----------------------------------------------
+
+struct TestKeyedScriptDef
+{
+	DEFINE_KEYVALUES_DESC();
+	Array<TestAttachmentDef>	attachments{ PP_SL };
+	Array<TestModelRefDef>		models{ PP_SL };
+};
+
+BEGIN_KEYVALUES_DESC(TestKeyedScriptDef)
+	KV_DESC_REPEATED_KEYED(attachments, "attachment", name)
+	KV_DESC_REPEATED_CUSTOM_KEYED(models, "model", name, ParseTestModelRef, WriteTestModelRef)
+END_KEYVALUES_DESC
+
+TEST(KEYVALUES_TESTS, DescKeyedMerge)
+{
+	char baseText[] =
+		"attachment \"muzzle\" \"gun\" 1 2 3 0 90 0;\n"
+		"attachment \"eject\" \"none\" -1 0 0.5 0 0 180;\n"
+		"model \"body\" \"body.fbx\";\n"
+		"model \"parts\" { \"a.fbx\"; \"b.fbx\"; }\n";
+
+	// muzzle: new bone, position kept; scope twice: elements of one section are not merged; parts: replaced whole
+	char derivedText[] =
+		"attachment \"muzzle\" \"gun2\";\n"
+		"attachment \"scope\" \"gun\" 0 1 0 0 0 0;\n"
+		"attachment \"scope\" \"gun\" 0 2 0 0 0 0;\n"
+		"model \"parts\" \"c.fbx\";\n";
+
+	KVSection baseSection;
+	KVSection derivedSection;
+	ASSERT_TRUE(KeyValues::ParseText(baseText, static_cast<VSSize>(strlen(baseText)), baseSection));
+	ASSERT_TRUE(KeyValues::ParseText(derivedText, static_cast<VSSize>(strlen(derivedText)), derivedSection));
+
+	TestKeyedScriptDef base;
+	KeyValues::ParseDesc(base, baseSection);
+
+	TestKeyedScriptDef derived;
+	KeyValues::ParseDesc(derived, baseSection);
+	KeyValues::ParseDesc(derived, derivedSection);
+
+	ASSERT_EQ(derived.attachments.numElem(), 4);
+	EXPECT_EQ(derived.attachments[0].name, "muzzle");
+	EXPECT_EQ(derived.attachments[0].bone, "gun2");
+	EXPECT_EQ(derived.attachments[0].position.y, 2.0f);
+	EXPECT_EQ(derived.attachments[1].name, "eject");
+	EXPECT_EQ(derived.attachments[1].bone, "none");
+	EXPECT_EQ(derived.attachments[2].name, "scope");
+	EXPECT_EQ(derived.attachments[2].position.y, 1.0f);
+	EXPECT_EQ(derived.attachments[3].name, "scope");
+	EXPECT_EQ(derived.attachments[3].position.y, 2.0f);
+
+	ASSERT_EQ(derived.models.numElem(), 2);
+	EXPECT_EQ(derived.models[0].name, "body");
+	EXPECT_EQ(derived.models[1].name, "parts");
+	ASSERT_EQ(derived.models[1].files.numElem(), 1);
+	EXPECT_EQ(derived.models[1].files[0], "c.fbx");
+
+	// TEST: the difference has the changed and new elements only
+	KVSection diffSection;
+	KeyValues::WriteDesc(derived, diffSection, base);
+
+	int attachmentCount = 0;
+	for (const KVSection& key : diffSection.Keys("attachment"))
+	{
+		EXPECT_STRNE(KV_GetValueString(&key), "eject");
+		++attachmentCount;
+	}
+	EXPECT_EQ(attachmentCount, 3);
+	EXPECT_EQ(diffSection.KeyCount(), 4);
+
+	// TEST: the base and then the difference give the derived data
+	TestKeyedScriptDef parsed;
+	KeyValues::ParseDesc(parsed, baseSection);
+	KeyValues::ParseDesc(parsed, diffSection);
+	EXPECT_TRUE(IsDescWrittenEqual(derived, parsed));
+}
+
+//-----------------------------------------------
+
 static void FillBinaryTestSection(KVSection& section)
 {
 	section.SetKey("name", "value with spaces");

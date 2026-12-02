@@ -296,6 +296,9 @@ struct KVSection
 	KVSection*			Clone() const;
 	void				CopyTo(KVSection& dest) const;
 	void				MergeFrom(const KVSection& base, bool recursive);
+
+	// same names (case-insensitive), value strings and nested keys in the same order
+	bool				Equals(const KVSection& other) const;
 	
 	const char*			GetName() const;
 	int					GetType() const;
@@ -432,6 +435,10 @@ public:
 	template<typename T>
 	static void WriteDesc(const T& descData, KVSection& section);
 
+	// writes only what differs from baseData, so ParseDesc of baseData then of the section gives descData back
+	template<typename T>
+	static void WriteDesc(const T& descData, KVSection& section, const T& baseData);
+
 	static void	WriteText(IFileStream* outStream, const KVSection& section, int nTabs = 0, bool pretty = true);
 	static void	WriteBinary(IFileStream* outStream, const KVSection& base);
 
@@ -530,6 +537,14 @@ Vector4D		KV_GetVector4D(const KVSection* pBase, int nIndex = 0, const Vector4D&
 // parseFunc: bool (const KVSection& key, T& out), false drops the element; writeFunc: void (KVSection& key, const T& in) or nullptr
 #define KV_DESC_REPEATED_CUSTOM(name, keyName, parseFunc, writeFunc) \
 	kvdetail::DescFieldRepeatedCustom<decltype(DescType::name), parseFunc, writeFunc>{offsetOf(DescType, name), keyName},
+
+// Array<T> field of repeated keys merged over a base by the element member idField:
+// a matching element is parsed over (KEYED) or replaced (CUSTOM_KEYED), new elements are appended
+#define KV_DESC_REPEATED_KEYED(name, keyName, idField) \
+	kvdetail::DescFieldRepeatedKeyed<decltype(DescType::name), &decltype(DescType::name)::ITEM::idField>{offsetOf(DescType, name), keyName},
+
+#define KV_DESC_REPEATED_CUSTOM_KEYED(name, keyName, idField, parseFunc, writeFunc) \
+	kvdetail::DescFieldRepeatedCustomKeyed<decltype(DescType::name), &decltype(DescType::name)::ITEM::idField, parseFunc, writeFunc>{offsetOf(DescType, name), keyName},
 
 // field read from the values of the section itself, starting at value index
 #define KV_DESC_VALUE(name, index) \

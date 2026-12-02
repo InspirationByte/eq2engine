@@ -786,6 +786,34 @@ void KVSection::MergeFrom(const KVSection& base, bool recursive)
 	}
 }
 
+bool KVSection::Equals(const KVSection& other) const
+{
+	if (nameHash != other.nameHash || values.numElem() != other.values.numElem() || keys.numElem() != other.keys.numElem())
+		return false;
+
+	for (int i = 0; i < values.numElem(); ++i)
+	{
+		const KVPairValue& value = *values[i];
+		const KVPairValue& otherValue = *other.values[i];
+		if (value.sectionValue || otherValue.sectionValue)
+		{
+			if (!value.sectionValue || !otherValue.sectionValue || !value.sectionValue->Equals(*otherValue.sectionValue))
+				return false;
+		}
+		else if (CString::Compare(value.GetString(), otherValue.GetString()))
+		{
+			return false;
+		}
+	}
+
+	for (int i = 0; i < keys.numElem(); ++i)
+	{
+		if (!keys[i]->Equals(*other.keys[i]))
+			return false;
+	}
+	return true;
+}
+
 // checkers
 bool KVSection::IsSection() const
 {

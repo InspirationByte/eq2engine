@@ -54,7 +54,8 @@ static const char* s_physAxisKeys[] = { "x_axis", "y_axis", "z_axis" };
 // bone sections are named by the bones
 static bool ParsePhysBones(const KVSection& key, PhysBonesDesc& out)
 {
-	out.set = *key.GetName() != 0;
+	out.set = true;
+	out.bones.clear();
 	for (const KVSection& boneSec : key.Keys())
 	{
 		PhysBoneDesc& bone = out.bones.append();
