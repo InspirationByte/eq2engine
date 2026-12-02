@@ -44,6 +44,7 @@ egfca <script.esc | directory> [<...>] [-outputDir <dir>]
   (`massCenter`, `groupdivision`, `compound`, the bone masses) are `KVOptional`.
 - The written EGF has zeroed padding and unused fields, so the same script and sources give the
   same bytes.
+- Scripts can override a base script, see [Base scripts](#base-scripts-egfca-and-animca).
 - Batch, source control, errors: see [Script batches](#script-batches-egfca-and-animca).
 
 ## animCA — motion package compiler (`tools/animca`)
@@ -63,6 +64,42 @@ animca <script.asc | directory> [<...>] [-outputDir <dir>]
   [keyvalues.md](keyvalues.md); `CMotionPackageGenerator::Generate` builds the package from the
   description, so a tool can make or edit the description and write it back with
   `KeyValues::WriteDesc`.
+- Scripts can override a base script, see [Base scripts](#base-scripts-egfca-and-animca).
+
+## Base scripts (egfCA and animCA)
+
+A script can be a set of overrides of another script, so model variants (a damaged model, a model
+with other LODs) share one description:
+
+```
+// corvette_base.esc: no modelfilename, compiled only through the scripts based on it
+global_scale	"1 1 1";
+materialpath	"models/vehicles";
+FBXSource "corvette.fbx" { body1 "car_model_clean_hi"; headlights "headlights"; }
+bodygroup "body" "body1";
+
+// corvette_dam.esc
+base "corvette_base.esc";
+modelfilename "models/vehicles/vette_dam.egf";
+FBXSource "corvette.fbx" { body1 "car_model_clean_hi" shapeby "damage"; headlights "headlights" shapeby "damage"; }
+```
+
+- `EGFScriptChain` (`shared/egf/ScriptBatch.h`) loads the script and follows its `base <file>` keys;
+  `EGFLoadScriptDesc` parses the chain from the root base to the script over one description with
+  the KVDesc overlay (see [keyvalues.md](keyvalues.md#overlay-and-difference-writing)). Both
+  compilers and the batch output list load scripts this way.
+- A base is a script file name in the directory of the script: all scripts of a chain share the
+  source directory (`source_path` and source files are relative to it). A base in another
+  directory, a missing base and a cycle are errors.
+- Single keys of the script replace those of the base. Repeated keys with a name are merged by it:
+  `model`, `bodygroup`, `attachment`, `ikchain`, `physics`; `FBXSource` by the file, and its models
+  by their names; `animation`, `poseParameter` and `sequence` of animation scripts (a sequence
+  override can change one key, such as `framerate`). A `model` key or an FBX model replaces the
+  base one whole. Other repeated keys (`lod`, `materialPath`, `materialGroup`, `addMotionPackage`)
+  replace the base list when the script has any of them.
+- A script cannot remove what its base defines, so variants that differ by removed parts share a
+  common base without those parts.
+- A script without outputs (no `modelfilename`; no `Package`) is a base script: the batch skips it.
 
 ## Script batches (egfCA and animCA)
 
@@ -71,6 +108,7 @@ Both compilers run the command line through `EGFCompileScriptBatch` (`shared/egf
 - Arguments are script files with the tool extension and directories, searched with their
   subdirectories for such scripts. A directory right after an option (`-devAddon <dir>`) is the
   option value.
+- Base scripts (scripts without outputs) are skipped.
 - A failed script does not stop the batch. At the end the tool prints the number of compiled scripts
   and the failed ones, waits for a key press if any failed and exits with code 1.
 - Source control (`egfCa` and `animCa` in `Applications`, see

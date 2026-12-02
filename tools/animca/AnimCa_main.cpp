@@ -19,12 +19,15 @@
 
 DECLARE_CVAR(__cheats, "1", "Enable cheats", CV_PROTECTED | CV_INVISIBLE);
 
-static void AnimCaScriptOutputs(const KVSection& script, Array<EqString>& outputFiles)
+static bool AnimCaScriptOutputs(const char* scriptFileName, Array<EqString>& outputFiles)
 {
 	MotionScriptDesc scriptDesc;
-	KeyValues::ParseDesc(scriptDesc, script);
+	if (!EGFLoadScriptDesc(scriptFileName, scriptDesc))
+		return false;
+
 	if (scriptDesc.package.Length())
 		outputFiles.append(scriptDesc.package);
+	return true;
 }
 
 static bool AnimCaCompileScript(const char* scriptFileName, const char* outputDir)

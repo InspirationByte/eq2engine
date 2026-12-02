@@ -19,15 +19,19 @@
 DECLARE_CVAR(__cheats, "1", "Enable cheats", CV_PROTECTED | CV_INVISIBLE);
 
 // the model and, with physics objects, its physics data
-static void EGFCaScriptOutputs(const KVSection& script, Array<EqString>& outputFiles)
+static bool EGFCaScriptOutputs(const char* scriptFileName, Array<EqString>& outputFiles)
 {
-	const char* modelFileName = KV_GetValueString(script.FindSection("modelfilename"), 0, nullptr);
-	if (!modelFileName)
-		return;
+	ModelScriptDesc script;
+	if (!EGFLoadScriptDesc(scriptFileName, script))
+		return false;
 
-	outputFiles.append(modelFileName);
-	if (script.FindSection("physics"))
-		outputFiles.append(fnmPathApplyExt(modelFileName, "pod"));
+	if (script.modelFileName.Length() == 0)
+		return true;
+
+	outputFiles.append(script.modelFileName);
+	if (script.physics.numElem())
+		outputFiles.append(fnmPathApplyExt(script.modelFileName, "pod"));
+	return true;
 }
 
 static bool CompileESCScript(const char* filename, const char* outputDir)

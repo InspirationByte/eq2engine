@@ -14,6 +14,7 @@
 #include "utils/Tokenizer.h"
 
 #include "MotionPackageGenerator.h"
+#include "ScriptBatch.h"
 
 #include "egf/dsm_loader.h"
 #include "egf/dsm_esm_loader.h"
@@ -1056,15 +1057,9 @@ void CMotionPackageGenerator::MakeDefaultPoseAnimation()
 //************************************
 bool CMotionPackageGenerator::CompileScript(const char* filename, const char* outputDir)
 {
-	KVSection kvs;
-	if (!KV_LoadFromFile(filename, -1, kvs))
-	{
-		MsgError("Cannot open %s!\n", filename);
-		return false;
-	}
-
 	MotionScriptDesc script;
-	KeyValues::ParseDesc(script, kvs);
+	if (!EGFLoadScriptDesc(filename, script))
+		return false;
 
 	if (!Generate(script, fnmPathStripName(filename)))
 	{

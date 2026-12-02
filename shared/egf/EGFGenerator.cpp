@@ -12,6 +12,7 @@
 #include "core/IFileSystem.h"
 #include "utils/KeyValues.h"
 #include "EGFGenerator.h"
+#include "ScriptBatch.h"
 
 #include "dsm_esm_loader.h"
 #include "dsm_loader.h"
@@ -34,6 +35,7 @@ static void WriteEGFScriptVector(KVSection& key, const Vector3D& in)
 	KVPairValuesSetter<Vector3D>::Set(key, in);
 }
 
+// a model key replaces the whole model ref, also over a base one
 static bool ParseEGFModelRef(const KVSection& key, EGFModelRefDesc& out)
 {
 	EqStringRef refName, modelName, cmdName, shapeName;
@@ -44,6 +46,7 @@ static bool ParseEGFModelRef(const KVSection& key, EGFModelRefDesc& out)
 		return false;
 	}
 
+	out = EGFModelRefDesc{};
 	out.name = refName;
 	if (argCount >= 2)
 	{
@@ -78,12 +81,20 @@ static void WriteEGFModelRef(KVSection& key, const EGFModelRefDesc& in)
 		key.CreateSection(fileName);
 }
 
+// FBXSource over a base one with the same file: a model key replaces the base model of that name,
+// the other models are appended
 static bool ParseEGFFBXSource(const KVSection& key, EGFFBXSourceDesc& out)
 {
 	out.file = KV_GetValueString(&key);
+	const int baseCount = out.models.numElem();
 	for (const KVSection& modelKey : key.Keys())
 	{
-		EGFFBXModelDesc& model = out.models.append();
+		const int baseIdx = arrayFindIndexF(ArrayCRef<EGFFBXModelDesc>(out.models.ptr(), baseCount), [&modelKey](const EGFFBXModelDesc& model) {
+			return !model.name.CompareCaseIns(modelKey.GetName());
+		});
+
+		EGFFBXModelDesc& model = baseIdx != -1 ? out.models[baseIdx] : out.models.append();
+		model = EGFFBXModelDesc{};
 		model.name = modelKey.GetName();
 		model.fbxModel = KV_GetValueString(&modelKey);
 
@@ -180,7 +191,7 @@ BEGIN_KEYVALUES_DESC(ModelScriptDesc)
 	KV_DESC_FIELD_NAMED(sourcePath, "source_path")
 	KV_DESC_CUSTOM_NAMED(globalScale, "global_scale", ParseEGFScriptVector, WriteEGFScriptVector)
 	KV_DESC_CUSTOM_NAMED(globalOffset, "global_offset", ParseEGFScriptVector, WriteEGFScriptVector)
-	KV_DESC_REPEATED_CUSTOM(fbxSources, "FBXSource", ParseEGFFBXSource, WriteEGFFBXSource)
+	KV_DESC_REPEATED_CUSTOM_KEYED(fbxSources, "FBXSource", file, ParseEGFFBXSource, WriteEGFFBXSource)
 	KV_DESC_REPEATED_CUSTOM_KEYED(models, "model", name, ParseEGFModelRef, WriteEGFModelRef)
 	KV_DESC_REPEATED_NAMED(lods, "lod")
 	KV_DESC_REPEATED_KEYED(bodyGroups, "bodygroup", name)
@@ -1191,20 +1202,16 @@ EqString CEGFGenerator::GetOutputPath(const char* gamePath, int& searchFlags) co
 
 bool CEGFGenerator::InitFromKeyValues(const char* filename)
 {
-	KVSection scriptFile;
-	if(KV_LoadFromFile(filename, -1, scriptFile))
-	{
-		SetRefsPath(fnmPathStripName(filename));
+	// the script with its base scripts
+	ModelScriptDesc script;
+	if (!EGFLoadScriptDesc(filename, script))
+		return false;
 
-		// strip filename to set reference models path
-		MsgWarning("\nCompiling script \"%s\"\n", filename);
+	// strip filename to set reference models path
+	SetRefsPath(fnmPathStripName(filename));
+	MsgWarning("\nCompiling script \"%s\"\n", filename);
 
-		// load all script data
-		return InitFromKeyValues(scriptFile);
-	}
-
-	MsgError("Can't open %s\n", filename);
-	return false;
+	return InitFromDesc(script);
 }
 
 bool CEGFGenerator::InitFromKeyValues(const KVSection& kvs)

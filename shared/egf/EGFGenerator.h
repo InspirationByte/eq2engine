@@ -154,6 +154,7 @@ public:
 	CEGFGenerator();
 	virtual ~CEGFGenerator();
 
+	// loads the script file with its base scripts (EGFScriptChain)
 	bool		InitFromKeyValues(const char* filename);
 	bool		InitFromKeyValues(const KVSection& kvs);
 
