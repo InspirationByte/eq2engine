@@ -87,7 +87,15 @@ bool EGFManScript::Compile(Array<EGFScriptOutputFile>& outputFiles) const
 
 bool EGFManScript::DrawUI()
 {
-	const bool changed = IsMotion() ? motion.DrawUI() : model.DrawUI(baseModel);
+	if (IsMotion())
+	{
+		const bool changed = motion.DrawUI();
+		modified |= changed;
+		return changed;
+	}
+
+	const EGFManScriptRefs refs{ baseModel, EqString(fnmPathCombine(fnmPathStripName(fileName), model.sourcePath)), sources };
+	const bool changed = model.DrawUI(refs);
 	modified |= changed;
 	return changed;
 }
@@ -108,5 +116,6 @@ void EGFManScript::Close()
 	motion = EGFManMotionScript{};
 	baseModel = ModelScriptDesc{};
 	baseMotion = MotionScriptDesc{};
+	sources.Clear();
 	modified = false;
 }

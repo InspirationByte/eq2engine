@@ -215,6 +215,17 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   elements a base adds by id (FBX sources and their models, models, body groups, IK chains) keep
   their id and can't be removed, and a list a base sets (LODs, skins, material paths, motion
   packages) can't be made empty; the disabled Remove button tells why.
+- A field that references a name has a dropdown of the known names and shows an unknown name red
+  with the reason in the tooltip: model names (LOD targets, body groups, physics) come from the
+  models and the FBX source models of the description; FBX models, shape keys, bones (IK chains)
+  and materials (skins) come from the source models. `EGFManSourceCache` (`egfman2_sources.h`)
+  loads a source file as the compiler does (`LoadFBX`, `LoadESXShapes`, `LoadSharedModel`) when it
+  is first drawn, relative to the script directory and `source_path`, and loads it again when its
+  modification time changes (checked once a second). A source file field is red when the file
+  can't be loaded; its `...` button opens a file dialog and keeps the path relative to the source
+  directory. The Skins section shows the default skin: the materials of the source models in the
+  order the compiler finds them (FBX sources, models, LOD replacement files); a new skin starts as
+  its copy, and a skin with another material count is red.
 - File → Preview script (F5) compiles the description as it is edited into memory and shows the
   model from there, nothing is written. With Auto update checked on the Script tab (`egfman_autoPreview`,
   saved in the egfMan2 configuration) the preview is compiled 0.5 s after the last edit; a failed

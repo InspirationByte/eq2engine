@@ -9,14 +9,25 @@
 #include "egf/EGFGenerator.h"
 #include "egf/MotionPackageGenerator.h"
 #include "egf/ScriptBatch.h"
+#include "egfman2_sources.h"
+
+// what the reference lists of the model script editors are made of
+struct EGFManScriptRefs
+{
+	const ModelScriptDesc&	base;		// the description of the base scripts
+	EqString				refsDir;	// the source files directory: the script directory with source_path
+	EGFManSourceCache&		sources;
+};
 
 // The descriptions with their editing UI: parsing and writing stay in the base descriptions, the
 // derived ones add the helpers and the drawing. DrawUI returns true when a value is changed.
 // A derived script can't remove what its base scripts add (see KeyValues WriteDesc), so the UI
-// takes the description of the base scripts and keeps the inherited elements.
+// takes the description of the base scripts and keeps the inherited elements. The names a field
+// references (models, FBX models, shape keys, bones, materials) are listed from the script and
+// its source models.
 struct EGFManModelScript : ModelScriptDesc
 {
-	bool				DrawUI(const ModelScriptDesc& base);
+	bool				DrawUI(const EGFManScriptRefs& refs);
 };
 
 struct EGFManMotionScript : MotionScriptDesc
@@ -62,6 +73,7 @@ struct EGFManScript
 	EGFManMotionScript	motion;				// .asc
 	ModelScriptDesc		baseModel;			// the base scripts parsed, the description is written as the difference from it
 	MotionScriptDesc	baseMotion;
+	EGFManSourceCache	sources;			// the source models of the reference lists
 	bool				modified{ false };	// the description differs from the saved file
 
 private:
