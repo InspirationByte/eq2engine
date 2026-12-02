@@ -55,6 +55,12 @@ out->Print("bind %s %s\n", key, command);
 
 - `AddPackage(name, searchPath, mountPath)` / `RemovePackage(name)` — mount a package (`.epk`,
   zip) as another layer of the given search path.
+- `AddPackage(reader, searchPath)` / `RemovePackage(reader)` — add a package reader made by the
+  application as a layer of the search path (the file system holds a reference while it is added).
+  The reader must derive from `CBasePackageReader` (`shared/dpk/BasePackageFileReader.h`), for
+  example files made in memory (the egfMan2 preview). Packages are looked up only for files missing
+  in the directories of the search path; the reader gets the path relative to the base directory
+  (`<search path dir>/<file>`, lowercase).
 - `SetAccessKey(key)` — key for encrypted packages.
 - `OpenPackage(name, searchFlags)` — open a package for direct reading without mounting it;
   returns `IPackFileReaderPtr` with `GetFileCount`, `FileExist`, `FindFileIndex`,

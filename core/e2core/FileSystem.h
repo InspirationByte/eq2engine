@@ -113,6 +113,9 @@ public:
 	// NOTE: packageName must be root-level package file
 	bool						AddPackage(const char* packageName, ESearchPath type, const char* mountPath = nullptr);
 	void						RemovePackage(const char* packageName);
+
+	void						AddPackage(const IPackFileReaderPtr& reader, ESearchPath type);
+	void						RemovePackage(const IPackFileReaderPtr& reader);
 	
 	// opens package for further reading. Does not add package as FS layer
 	IPackFileReaderPtr			OpenPackage(const char* packageName, int searchFlags = -1);

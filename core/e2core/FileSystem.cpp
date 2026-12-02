@@ -1056,6 +1056,22 @@ void CFileSystem::RemovePackage(const char* packageName)
 	}
 }
 
+void CFileSystem::AddPackage(const IPackFileReaderPtr& reader, ESearchPath type)
+{
+	ASSERT_MSG(arrayFindIndex(m_fsPackages, reader) == -1, "Package %s was already added to file system", reader->GetName());
+
+	DevMsg(DEVMSG_FS, "Adding package '%s'\n", reader->GetName());
+	static_cast<CBasePackageReader*>(reader.Ptr())->SetSearchPath(type);
+	m_fsPackages.append(reader);
+}
+
+void CFileSystem::RemovePackage(const IPackFileReaderPtr& reader)
+{
+	const int idx = arrayFindIndex(m_fsPackages, reader);
+	if (idx != -1)
+		m_fsPackages.fastRemoveIndex(idx);
+}
+
 // opens package for further reading. Does not add package as FS layer
 IPackFileReaderPtr CFileSystem::OpenPackage(const char* packageName, int searchFlags)
 {

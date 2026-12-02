@@ -61,7 +61,7 @@ class IFileSystem : public IEqCoreModule
 {
 	friend class CFileSystemFind;
 public:
-	CORE_INTERFACE("E2_Filesystem_012")
+	CORE_INTERFACE("E2_Filesystem_013")
 
     // Initialization of filesystem
     virtual bool			Init(bool bEditorMode) = 0;
@@ -125,6 +125,11 @@ public:
 	// NOTE: packageName must be root-level package file
 	virtual bool			AddPackage(const char* packageName, ESearchPath type, const char* mountPath = nullptr) = 0;
 	virtual void			RemovePackage(const char* packageName) = 0;
+
+	// adds a package reader made by the application (derived from CBasePackageReader, e.g. files
+	// made in memory) as another layer of the search path
+	virtual void			AddPackage(const IPackFileReaderPtr& reader, ESearchPath type) = 0;
+	virtual void			RemovePackage(const IPackFileReaderPtr& reader) = 0;
 
 	// opens package for further reading. Does not add package as FS layer.
 	virtual IPackFileReaderPtr OpenPackage(const char* packageName, int searchFlags = -1) = 0;
