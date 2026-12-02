@@ -11,30 +11,10 @@
 #include "core/ICommandLine.h"
 #include "core/ConVar.h"
 
-#include "egf/MotionPackageGenerator.h"
 #include "egf/ScriptBatch.h"
-#include "utils/KeyValues.h"
-#include "egf/model.h"
 
 
 DECLARE_CVAR(__cheats, "1", "Enable cheats", CV_PROTECTED | CV_INVISIBLE);
-
-static bool AnimCaScriptOutputs(const char* scriptFileName, Array<EqString>& outputFiles)
-{
-	MotionScriptDesc scriptDesc;
-	if (!EGFLoadScriptDesc(scriptFileName, scriptDesc))
-		return false;
-
-	if (scriptDesc.package.Length())
-		outputFiles.append(scriptDesc.package);
-	return true;
-}
-
-static bool AnimCaCompileScript(const char* scriptFileName, const char* outputDir)
-{
-	CMotionPackageGenerator generator;
-	return generator.CompileScript(scriptFileName, outputDir);
-}
 
 int main(int argc, char **argv)
 {
@@ -56,15 +36,16 @@ int main(int argc, char **argv)
 
 	g_cmdLine->ExecuteCommandLine();
 
-	ArrayCRef<EqString> args = g_cmdLine->GetParameters();
-	if (args.numElem() <= 1)
+	Array<EqString> scripts(PP_SL);
+	EGFCollectScriptBatch("asc", scripts);
+	if (scripts.isEmpty())
 	{
 		MsgError("example: animca <script.asc | directory> [<...>] [-outputDir <dir>]\n");
 		getchar();
 		return 0;
 	}
 
-	const int numFailed = EGFCompileScriptBatch("asc", AnimCaScriptOutputs, AnimCaCompileScript);
+	const int numFailed = EGFCompileScriptBatch(scripts);
 	if (numFailed)
 		getchar();
 

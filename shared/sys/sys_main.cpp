@@ -14,6 +14,7 @@
 #include "sys_in_console.h"
 #include "sys_version.h"
 #include "sys_window.h"
+#include "sys_state.h"
 
 #include <SDL_messagebox.h>
 #include <SDL_system.h>
@@ -107,6 +108,14 @@ static int sysMain()
 	{
 		g_eqCore->Shutdown();
 		return -2;
+	}
+
+	int exitCode = 0;
+	if (!eqAppStateMng::AppStartup(exitCode))
+	{
+		g_fileSystem->Shutdown();
+		g_eqCore->Shutdown();
+		return exitCode;
 	}
 
 	if (!sysHostInit())

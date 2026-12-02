@@ -2,7 +2,7 @@
 // Copyright (C) Inspiration Byte
 // 2009-2026
 //////////////////////////////////////////////////////////////////////////////////
-// Description: egfCa and animCa script files: base scripts and command line batch
+// Description: egfCa and animCa script files: base scripts, compiling, command line batch
 //////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
@@ -44,17 +44,26 @@ inline bool EGFLoadScriptDesc(const char* scriptFileName, T& desc)
 	return true;
 }
 
+// Model scripts (.esc, egfCa) and motion scripts (.asc, animCa) are told apart by the extension.
+
 // adds the game paths of the files the script writes, returns false if the script can't be loaded;
-// a loaded script that writes nothing is a base script, the batch skips it
-using EGFScriptOutputsFunc = bool (*)(const char* scriptFileName, Array<EqString>& outputFiles);
+// a loaded script that writes nothing is a base script
+bool EGFScriptOutputs(const char* scriptFileName, Array<EqString>& outputFiles);
 
 // compiles one script, outputDir (or nullptr) replaces the game directory as the output root
-using EGFScriptCompileFunc = bool (*)(const char* scriptFileName, const char* outputDir);
+bool EGFCompileScript(const char* scriptFileName, const char* outputDir);
 
-// Compiles the scripts named on the command line: files with the extension, and the files with the
+// Compiles the scripts in the given order. Base scripts (no outputs) are skipped. A failed script
+// does not stop the batch. With source control the batch is one changelist: the outputs of all
+// scripts are prepared by one fstat and edit, new files added and unchanged ones reverted when it
+// ends. outputDir (or nullptr) writes outside the game directory, without source control.
+// Returns the number of failed scripts.
+int EGFCompileScripts(ArrayCRef<EqString> scripts, const char* outputDir);
+
+// Collects the scripts named on the command line: files with the extension, and the files with the
 // extension in named directories and their subdirectories (a directory right after an option is
-// the option value). Base scripts (no outputs) are skipped. A failed script does not stop the batch. With source control the batch is one
-// changelist: the outputs of all scripts are prepared by one fstat and edit, new files added and
-// unchanged ones reverted when it ends. -outputDir <dir> writes outside the game directory, without
-// source control. Returns the number of failed scripts.
-int EGFCompileScriptBatch(const char* ext, EGFScriptOutputsFunc getOutputs, EGFScriptCompileFunc compile);
+// the option value). Without ext collects the motion scripts, then the model scripts.
+void EGFCollectScriptBatch(const char* ext, Array<EqString>& scripts);
+
+// compiles the collected scripts with EGFCompileScripts, -outputDir <dir> is the output directory
+int EGFCompileScriptBatch(ArrayCRef<EqString> scripts);

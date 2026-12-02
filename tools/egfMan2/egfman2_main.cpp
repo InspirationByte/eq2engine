@@ -10,9 +10,14 @@
 #include "core/ICommandLine.h"
 #include "core/ConVar.h"
 
+#ifdef PLAT_WIN
+#include <Windows.h>
+#endif
+
 #include "sys/sys_host.h"
 #include "imgui_backend/imgui_host.h"
 #include "studio/StudioCache.h"
+#include "egf/ScriptBatch.h"
 #include "egfman2_physics.h"
 
 #include "egfman2_filedialog.h"
@@ -31,6 +36,28 @@ static CAppStateBase* s_appStates[APP_STATE_COUNT] = { nullptr };
 const char* GetAppNameTitle()
 {
 	return EGFMAN2_WINDOW_TITLE;
+}
+
+// egfMan2 <script.esc | script.asc | directory> [<...>] [-outputDir <dir>] compiles the scripts like
+// egfCa and animCa and exits without the viewer
+bool AppStartup(int& exitCode)
+{
+	Array<EqString> scripts(PP_SL);
+	EGFCollectScriptBatch(nullptr, scripts);
+	if (scripts.isEmpty())
+		return true;
+
+#ifdef PLAT_WIN
+	// a windowed application has no console: without redirected output print to the console it was started from
+	if (_fileno(stdout) < 0 && AttachConsole(ATTACH_PARENT_PROCESS))
+	{
+		freopen("CONOUT$", "w", stdout);
+		freopen("CONOUT$", "w", stderr);
+	}
+#endif
+
+	exitCode = EGFCompileScriptBatch(scripts) ? 1 : 0;
+	return false;
 }
 
 CAppStateBase* GetAppStateByType(int stateType)

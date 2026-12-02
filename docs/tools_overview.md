@@ -103,15 +103,20 @@ FBXSource "corvette.fbx" { body1 "car_model_clean_hi" shapeby "damage"; headligh
 
 ## Script batches (egfCA and animCA)
 
-Both compilers run the command line through `EGFCompileScriptBatch` (`shared/egf/ScriptBatch.h`):
+Both compilers and the egfMan2 command line collect the scripts with `EGFCollectScriptBatch` and
+compile them with `EGFCompileScriptBatch` (`shared/egf/ScriptBatch.h`), which calls
+`EGFCompileScripts`. `EGFCompileScripts` takes a list of model and animation scripts (told apart by
+the extension, compiled in the given order by `EGFCompileScript`; `EGFScriptOutputs` lists the files
+a script writes), so a tool can compile scripts in its own process:
 
 - Arguments are script files with the tool extension and directories, searched with their
   subdirectories for such scripts. A directory right after an option (`-devAddon <dir>`) is the
   option value.
 - Base scripts (scripts without outputs) are skipped.
 - A failed script does not stop the batch. At the end the tool prints the number of compiled scripts
-  and the failed ones, waits for a key press if any failed and exits with code 1.
-- Source control (`egfCa` and `animCa` in `Applications`, see
+  and the failed ones and exits with code 1 if any failed (egfCA and animCA wait for a key press
+  first).
+- Source control (`egfCa`, `animCa`, `egfMan2` in `Applications`, see
   [public_filesystem.md](public_filesystem.md#source-control)): the batch is one `+auto $APP_NAME$`
   changelist scope. Before compiling, the outputs of all scripts (`modelfilename` and its `.pod` when
   the script has `physics`; the `Package` of an animation script) are prepared with
@@ -127,9 +132,16 @@ Application for inspecting EGF models: geometry, LODs and body groups, materials
 skeleton, animations and sequences, physics objects. Built on `sysLib` with an ImGui interface
 (registered as an always-shown ImGui debug handler), `physicsLib` (eqPhysics, see
 [physics_overview.md](physics_overview.md)), `renderUtilLib`, `animatingLib`; native file dialogs
-come from `nfd` (`src_dependency/nfd`).
+come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
 
 - `-model <path>` opens a model on start.
+- `egfMan2 <script.esc | script.asc | directory> [<...>] [-outputDir <dir>]` compiles the scripts
+  like egfCA and animCA (see [Script batches](#script-batches-egfca-and-animca); directories give
+  their `.asc` scripts, then their `.esc` scripts) and exits without opening the viewer; the exit
+  code is 1 if a script failed. It runs from `eqAppStateMng::AppStartup` (see
+  [sys_application_overview.md](sys_application_overview.md#start-up-and-shutdown)). The output goes
+  to the redirected stdout or the console egfMan2 was started from; a windowed application does not
+  make the console wait for it, so use `start /wait` in batch files.
 - The scene is rendered into a `CHostViewport` (see
   [sys_application_overview.md](sys_application_overview.md)) shown in the ImGui window between the
   model browser and the inspector; camera and drag input and hotkeys work while the mouse is over
@@ -173,9 +185,11 @@ come from `nfd` (`src_dependency/nfd`).
   dimmed when it comes from a listed parent directory. Directories are scanned when first expanded, Refresh and a finished bake
   rescan them. The filter field shows a flat list of files whose names contain the text (case
   insensitive); it scans all directories under `models/`.
-- File → Compile scripts... runs `animca` once with the selected `.asc` scripts and `egfca` once with
-  the `.esc` scripts (one source control changelist per tool) and waits for them. Their stdout and stderr go to the engine console through a pipe (no console window
-  is opened); a single compiled model is opened afterwards.
+- File → Compile scripts... compiles the selected scripts in the egfMan2 process with
+  `EGFCompileScripts` (`egfLib`, see [Script batches](#script-batches-egfca-and-animca)): the
+  `.asc` scripts first, then the `.esc` scripts, one source control changelist (`egfMan2` in
+  `Applications`); the output goes to the engine console. When a single model script was compiled
+  its model is opened, otherwise the open model is reloaded with the new files.
 - Camera: Shift + left / right / middle mouse button drag rotates, zooms and pans; the cursor wraps
   around the scene viewport edges while the camera moves. Left button drag pulls physics objects while
   physics simulation runs.

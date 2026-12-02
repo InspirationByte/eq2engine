@@ -20,6 +20,8 @@
 #include "input/in_keys_ident.h"
 
 #include "studio/StudioCache.h"
+#include "egf/EGFGenerator.h"
+#include "egf/ScriptBatch.h"
 #include "studio/StudioGeom.h"
 #include "physics/eqPhysics_World.h"
 #include "physics/eqPhysics_Body.h"
@@ -74,16 +76,6 @@ CAnimatedModel			g_viewerModel;
 static CViewParams		s_cameraParams(Vector3D(0, 0, -100), vec3_zero, 70);
 
 //-------------------------------------------------------------------------------------------------
-
-// tool output goes to the engine console
-static void RunCompilerTool(const EqString& cmdLine)
-{
-	int exitCode = 0;
-	if (!RunProcessToConsole(cmdLine, exitCode))
-		ErrorMsg("Failed to run command '%s'", cmdLine.ToCString());
-	else if (exitCode != 0)
-		MsgError("Command '%s' failed with exit code %d\n", cmdLine.ToCString(), exitCode);
-}
 
 static void FlushCache()
 {
@@ -269,51 +261,37 @@ void CState_EGFViewer::CompileScriptsDialog()
 	if (!FileDialogOpenMultiple(paths, "Select script files to compile", "Script", "esc,asc", nullptr))
 		return;
 
-	const char* devAddonDir = g_fileSystem->GetCurrentGameDirectory();
-
-	// one compiler run per tool, the batch is one source control changelist
-	EqString animScripts;
-	EqString modelScripts;
+	// motion packages first, models may use them; the batch is one source control changelist
+	Array<EqString> scripts(PP_SL);
 	for (const EqString& fileName : paths)
 	{
-		EqString& scripts = fnmPathExtractExt(fileName) == "asc" ? animScripts : modelScripts;
-		scripts.Append(EqString::Format(" \"%s\"", fileName.ToCString()));
+		if (!fnmPathExtractExt(fileName).CompareCaseIns("asc"))
+			scripts.append(fileName);
 	}
-
-	if (animScripts.Length())
+	const int numMotionScripts = scripts.numElem();
+	for (const EqString& fileName : paths)
 	{
-		const EqString cmdLine(EqString::Format("animca.exe -devAddon \"%s\"%s", devAddonDir, animScripts.ToCString()));
-
-		Msg("***Starting animCa: %s\n", cmdLine.ToCString());
-		RunCompilerTool(cmdLine);
+		if (fnmPathExtractExt(fileName).CompareCaseIns("asc"))
+			scripts.append(fileName);
 	}
 
-	if (modelScripts.Length())
+	const int numFailed = EGFCompileScripts(scripts, nullptr);
+	if (numFailed)
+		ErrorMsg("%d of %d scripts failed to compile, see the console", numFailed, scripts.numElem());
+
+	// a single model script shows its model, otherwise the model is reloaded with the new files
+	ModelScriptDesc modelScript;
+	if (scripts.numElem() == numMotionScripts + 1 && EGFLoadScriptDesc(scripts.back(), modelScript) && modelScript.modelFileName.Length())
 	{
-		const EqString cmdLine(EqString::Format("egfca.exe -devAddon \"%s\"%s", devAddonDir, modelScripts.ToCString()));
-
-		Msg("***Starting egfCa: '%s'\n", cmdLine.ToCString());
-		RunCompilerTool(cmdLine);
+		LoadModel(modelScript.modelFileName);
+		SetOptimalCameraDistance();
+		g_matSystem->PreloadNewMaterials();
+		RefreshGUI();
 	}
-
-	// show the compiled model only when a single script was selected
-	if (paths.numElem() == 1 && modelScripts.Length())
+	else
 	{
-		KVSection scriptSec;
-		const char* modelPath = KV_LoadFromFile(paths[0], -1, scriptSec) ? KV_GetValueString(scriptSec.FindSection("modelfilename"), 0, nullptr) : nullptr;
-		if (modelPath)
-		{
-			LoadModel(modelPath);
-			SetOptimalCameraDistance();
-			g_matSystem->PreloadNewMaterials();
-		}
-		else
-		{
-			ErrorMsg("ERROR! 'modelfilename' is not specified in the script!");
-		}
+		ReloadModel();
 	}
-
-	RefreshGUI();
 }
 
 //-------------------------------------------------------------------------------------------------

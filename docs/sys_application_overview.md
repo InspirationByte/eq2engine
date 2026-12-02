@@ -30,6 +30,7 @@ WinMain / main
  ├─ g_eqCore->Init(appName, commandLine)       E2.CONFIG, core interfaces (public_core.md)
  └─ sysMain()
      ├─ g_fileSystem->Init()                   (public_filesystem.md)
+     ├─ eqAppStateMng::AppStartup(exitCode)    ← application: false exits here
      ├─ sysHostInit()
      │   ├─ SDL_Init(events, game controller, haptic)
      │   ├─ g_pHost->InitSystems()
@@ -56,6 +57,11 @@ WinMain / main
 shader overrides and debug menus there, and create GPU resources in a state's `OnEnter` (the first
 state is entered on the first frame).
 
+`AppStartup` runs after the file system init. An application with a command line mode (egfMan2
+compiling scripts) does its work there and returns `false`: `sysMain` shuts down the file system and
+the core and returns `exitCode`, without the host, the window and the app states. Other
+applications return `true`.
+
 On Android, `main` also initializes JNI, extracts `E2.CONFIG` from the APK and mounts the OBB file
 system before `sysMain`.
 
@@ -68,6 +74,8 @@ The application provides these functions (see `samples/GPUDriven/states.cpp`,
 namespace eqAppStateMng
 {
 const char* GetAppNameTitle() { return "My Game"; }
+
+bool AppStartup(int& exitCode) { return true; }	// false exits with exitCode before the host
 
 CAppStateBase* GetAppStateByType(int stateType) { return s_appStates[stateType]; }
 

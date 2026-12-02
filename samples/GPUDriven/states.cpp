@@ -41,6 +41,11 @@ const char* GetAppNameTitle()
 	return GAME_WINDOW_TITLE;
 }
 
+bool AppStartup(int& exitCode)
+{
+	return true;
+}
+
 CAppStateBase* GetAppStateByType(int stateType)
 {
 	return s_appStates[stateType];

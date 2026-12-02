@@ -2,7 +2,7 @@
 // Copyright (C) Inspiration Byte
 // 2009-2026
 //////////////////////////////////////////////////////////////////////////////////
-// Description: egfCa and animCa script files: base scripts and command line batch
+// Description: egfCa and animCa script files: base scripts, compiling, command line batch
 //////////////////////////////////////////////////////////////////////////////////
 
 #include "core/core_common.h"
@@ -11,6 +11,8 @@
 #include "utils/KeyValues.h"
 
 #include "ScriptBatch.h"
+#include "EGFGenerator.h"
+#include "MotionPackageGenerator.h"
 
 static constexpr int EGF_SCRIPT_MAX_BASES = 16;
 
@@ -65,6 +67,53 @@ bool EGFScriptChain::Load(const char* scriptFileName)
 	return true;
 }
 
+static bool IsMotionScript(const char* scriptFileName)
+{
+	return !fnmPathExtractExt(scriptFileName).CompareCaseIns("asc");
+}
+
+bool EGFScriptOutputs(const char* scriptFileName, Array<EqString>& outputFiles)
+{
+	if (IsMotionScript(scriptFileName))
+	{
+		MotionScriptDesc script;
+		if (!EGFLoadScriptDesc(scriptFileName, script))
+			return false;
+
+		if (script.package.Length())
+			outputFiles.append(script.package);
+		return true;
+	}
+
+	ModelScriptDesc script;
+	if (!EGFLoadScriptDesc(scriptFileName, script))
+		return false;
+
+	// the model and, with physics objects, its physics data
+	if (script.modelFileName.Length())
+	{
+		outputFiles.append(script.modelFileName);
+		if (script.physics.numElem())
+			outputFiles.append(fnmPathApplyExt(script.modelFileName, "pod"));
+	}
+	return true;
+}
+
+bool EGFCompileScript(const char* scriptFileName, const char* outputDir)
+{
+	if (IsMotionScript(scriptFileName))
+	{
+		CMotionPackageGenerator generator;
+		return generator.CompileScript(scriptFileName, outputDir);
+	}
+
+	CEGFGenerator generator;
+	if (outputDir)
+		generator.SetOutputDir(outputDir);
+
+	return generator.InitFromKeyValues(scriptFileName) && generator.GenerateEGF() && generator.GeneratePOD();
+}
+
 static void ScriptBatchCollectDir(const EqString& dirPath, EqStringRef ext, Array<EqString>& scripts)
 {
 	CFileSystemFind fsFind(fnmPathCombine(dirPath, "*"), SP_ROOT);
@@ -82,8 +131,15 @@ static void ScriptBatchCollectDir(const EqString& dirPath, EqStringRef ext, Arra
 	}
 }
 
-static void ScriptBatchCollect(EqStringRef ext, Array<EqString>& scripts)
+void EGFCollectScriptBatch(const char* ext, Array<EqString>& scripts)
 {
+	if (!ext)
+	{
+		EGFCollectScriptBatch("asc", scripts);
+		EGFCollectScriptBatch("esc", scripts);
+		return;
+	}
+
 	ArrayCRef<EqString> args = g_cmdLine->GetParameters();
 	for (int i = 0; i < args.numElem(); ++i)
 	{
@@ -103,22 +159,18 @@ static void ScriptBatchCollect(EqStringRef ext, Array<EqString>& scripts)
 	}
 }
 
-int EGFCompileScriptBatch(const char* ext, EGFScriptOutputsFunc getOutputs, EGFScriptCompileFunc compile)
+int EGFCompileScriptBatch(ArrayCRef<EqString> scripts)
 {
-	Array<EqString> scripts(PP_SL);
-	ScriptBatchCollect(ext, scripts);
-
-	if (scripts.isEmpty())
-	{
-		MsgError("No .%s scripts specified\n", ext);
-		return 0;
-	}
-
 	const int outputDirArg = g_cmdLine->Find("-outputDir");
 	const char* outputDir = nullptr;
 	if (outputDirArg != -1)
 		g_cmdLine->GetArgumentsOf(outputDirArg, &outputDir, 1);
 
+	return EGFCompileScripts(scripts, outputDir);
+}
+
+int EGFCompileScripts(ArrayCRef<EqString> scripts, const char* outputDir)
+{
 	SourceControlScope scScope("+auto $APP_NAME$");
 
 	// base scripts write nothing and are not compiled; a script that can't be loaded is compiled to report it
@@ -127,7 +179,7 @@ int EGFCompileScriptBatch(const char* ext, EGFScriptOutputsFunc getOutputs, EGFS
 	for (const EqString& scriptFileName : scripts)
 	{
 		const int numOutputs = outputFiles.numElem();
-		if (getOutputs(scriptFileName, outputFiles) && outputFiles.numElem() == numOutputs)
+		if (EGFScriptOutputs(scriptFileName, outputFiles) && outputFiles.numElem() == numOutputs)
 		{
 			MsgInfo("Skipping base script '%s'\n", scriptFileName.ToCString());
 			continue;
@@ -143,7 +195,7 @@ int EGFCompileScriptBatch(const char* ext, EGFScriptOutputsFunc getOutputs, EGFS
 	for (const EqString& scriptFileName : compileScripts)
 	{
 		MsgInfo("\n*** Compiling '%s'\n", scriptFileName.ToCString());
-		if (!compile(scriptFileName, outputDir))
+		if (!EGFCompileScript(scriptFileName, outputDir))
 			failed.append(scriptFileName);
 	}
 

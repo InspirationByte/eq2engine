@@ -80,6 +80,10 @@ namespace eqAppStateMng
 
 	const char*			GetAppNameTitle();
 
+	// runs after the file system is initialized, before the host (window, renderer, app states);
+	// returns false to exit with exitCode without them (a command line mode)
+	bool				AppStartup(int& exitCode);
+
 	bool				InitAppStates();
 	void				ShutdownAppStates();
 
