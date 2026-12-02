@@ -10,8 +10,20 @@
 #include "egf/MotionPackageGenerator.h"
 #include "egf/ScriptBatch.h"
 
+// The descriptions with their editing UI: parsing and writing stay in the base descriptions, the
+// derived ones add the helpers and the drawing. DrawUI returns true when a value is changed.
+struct EGFManModelScript : ModelScriptDesc
+{
+	bool				DrawUI();
+};
+
+struct EGFManMotionScript : MotionScriptDesc
+{
+	bool				DrawUI();
+};
+
 // a model (.esc) or motion (.asc) script with its base scripts, parsed into the description the
-// compiler uses
+// compiler uses; the description is edited in memory until it is saved
 struct EGFManScript
 {
 	// loads the script and its bases, false keeps nothing
@@ -23,10 +35,16 @@ struct EGFManScript
 	bool				Write(KVSection& section) const;
 
 	// rewrites the script file whole (comments and the key order are lost)
-	bool				Save() const;
+	bool				Save();
 
 	// compiles the description into memory
 	bool				Compile(Array<EGFScriptOutputFile>& outputFiles) const;
+
+	// draws the editors of the description, sets modified
+	void				DrawUI();
+
+	// game paths of the files the description writes
+	void				GetOutputs(Array<EqString>& outputFiles) const;
 
 	// the model of a model script, the model a motion script is made for
 	const EqString&		GetModelFileName() const { return IsMotion() ? motion.model : model.modelFileName; }
@@ -35,11 +53,14 @@ struct EGFManScript
 	bool				IsMotion() const;
 
 	// a script without outputs is a base script, it is compiled only through the scripts based on it
-	bool				IsBase() const { return outputs.isEmpty(); }
+	bool				IsBase() const { return GetMainOutput().Length() == 0; }
 
 	EqString			fileName;
 	Array<EqString>		chain{ PP_SL };		// root base first, the script last
-	Array<EqString>		outputs{ PP_SL };	// game paths of the written files
-	ModelScriptDesc		model;				// .esc
-	MotionScriptDesc	motion;				// .asc
+	EGFManModelScript	model;				// .esc
+	EGFManMotionScript	motion;				// .asc
+	bool				modified{ false };	// the description differs from the saved file
+
+private:
+	const EqString&		GetMainOutput() const { return IsMotion() ? motion.package : model.modelFileName; }
 };

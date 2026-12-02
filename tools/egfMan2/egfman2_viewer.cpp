@@ -304,7 +304,62 @@ void CState_EGFViewer::OpenScriptDialog()
 {
 	EqString scriptPath;
 	if (FileDialogOpen(scriptPath, "Open script", "Script", "esc,asc", nullptr))
-		OpenScript(scriptPath);
+		SwitchScript(scriptPath);
+}
+
+void CState_EGFViewer::SwitchScript(const char* scriptFileName)
+{
+	if (m_script.modified)
+	{
+		m_switchScriptTo = scriptFileName ? scriptFileName : "";
+		m_switchScriptAsk = true;
+		return;
+	}
+
+	if (scriptFileName && *scriptFileName)
+		OpenScript(scriptFileName);
+	else
+		CloseScript();
+}
+
+void CState_EGFViewer::DrawSwitchScriptPopup()
+{
+	static constexpr const char* popupName = "Unsaved script##switchScript";
+	if (m_switchScriptAsk)
+	{
+		ImGui::OpenPopup(popupName);
+		m_switchScriptAsk = false;
+	}
+
+	if (!ImGui::BeginPopupModal(popupName, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		return;
+
+	ImGui::Text("%s has unsaved changes", fnmPathExtractName(m_script.fileName).ToCString());
+
+	bool switchScript = false;
+	if (ImGui::Button("Save"))
+	{
+		SaveScript();
+		switchScript = !m_script.modified;
+		ImGui::CloseCurrentPopup();
+	}
+
+	ImGui::SameLine();
+	if (ImGui::Button("Discard"))
+	{
+		m_script.modified = false;
+		switchScript = true;
+		ImGui::CloseCurrentPopup();
+	}
+
+	ImGui::SameLine();
+	if (ImGui::Button("Cancel"))
+		ImGui::CloseCurrentPopup();
+
+	ImGui::EndPopup();
+
+	if (switchScript)
+		SwitchScript(EqString(m_switchScriptTo));
 }
 
 void CState_EGFViewer::OpenScript(const char* scriptFileName)
@@ -336,13 +391,6 @@ void CState_EGFViewer::PreviewScript()
 	if (!m_script.IsOpen())
 		return;
 
-	// the files may have changed since the script was opened
-	if (!m_script.Load(m_script.fileName))
-	{
-		ErrorMsg("Can't open script %s, see the console", m_script.fileName.ToCString());
-		return;
-	}
-
 	if (m_script.IsBase())
 	{
 		MsgWarning("'%s' is a base script, it is compiled through the scripts based on it\n", m_script.fileName.ToCString());
@@ -364,6 +412,12 @@ void CState_EGFViewer::CompileScriptToDisk()
 {
 	if (!m_script.IsOpen() || m_script.IsBase())
 		return;
+
+	if (m_script.modified)
+	{
+		ErrorMsg("%s has unsaved changes, save it before compiling to disk", m_script.fileName.ToCString());
+		return;
+	}
 
 	if (EGFCompileScripts(ArrayCRef(&m_script.fileName, 1), nullptr))
 	{
@@ -892,6 +946,7 @@ void CState_EGFViewer::DrawUI(bool& visible)
 
 	DrawSceneViewport(ImVec2(viewport->WorkPos.x + browserWidth, viewport->WorkPos.y), ImVec2(workWidth - browserWidth - inspectorWidth, panelsHeight), browserWidth, inspectorWidth);
 	DrawInspector(ImVec2(viewport->WorkPos.x + workWidth - inspectorWidth, viewport->WorkPos.y), ImVec2(inspectorWidth, panelsHeight));
+	DrawSwitchScriptPopup();
 
 	if (egfman_showImpostorBaker.GetBool())
 	{
@@ -1311,11 +1366,17 @@ void CState_EGFViewer::DrawMenuBar()
 		if (ImGui::MenuItem("Open script..."))
 			OpenScriptDialog();
 
+		if (ImGui::MenuItem("Reload script", nullptr, false, m_script.IsOpen()))
+			SwitchScript(m_script.fileName);
+
 		if (ImGui::MenuItem("Preview script", "F5", false, m_script.IsOpen()))
 			PreviewScript();
 
-		if (ImGui::MenuItem("Compile script to disk", nullptr, false, m_script.IsOpen()))
+		if (ImGui::MenuItem("Compile script to disk", nullptr, false, m_script.IsOpen() && !m_script.modified))
 			CompileScriptToDisk();
+
+		if (ImGui::MenuItem("Close script", nullptr, false, m_script.IsOpen()))
+			SwitchScript(nullptr);
 
 		if (ImGui::MenuItem("Compile scripts..."))
 			CompileScriptsDialog();

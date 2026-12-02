@@ -107,7 +107,8 @@ Both compilers and the egfMan2 command line collect the scripts with `EGFCollect
 compile them with `EGFCompileScriptBatch` (`shared/egf/ScriptBatch.h`), which calls
 `EGFCompileScripts`. `EGFCompileScripts` takes a list of model and animation scripts (told apart by
 the extension, compiled in the given order by `EGFCompileScript`; `EGFScriptOutputs` lists the files
-a script writes), so a tool can compile scripts in its own process. Compiling and writing are
+a script writes, `EGFModelScriptOutputs` / `EGFMotionScriptOutputs` those of a parsed description),
+so a tool can compile scripts in its own process. Compiling and writing are
 separate steps: `EGFCompileScriptFiles` (or `EGFCompileModelScript` / `EGFCompileMotionScript` for
 a parsed description) compiles into memory, a list of `EGFScriptOutputFile` (the game path and a
 `CMemoryStream`), and `EGFWriteScriptFiles` writes them; a failed script writes nothing.
@@ -150,8 +151,9 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   model browser and the inspector; camera and drag input and hotkeys work while the mouse is over
   the scene or the scene window is focused.
 - The inspector on the right (`egfman2_inspector.cpp`) shows what the EGF holds, in tabs:
-  - Script (while a script is open): the script file, its base scripts, the files it writes;
-    Preview, Compile to disk, Save and Close script.
+  - Script (while a script is open, `*` with unsaved edits): the script file, its base scripts, the
+    files it writes; Preview, Compile to disk, Save, Reload and Close script; then the editors of
+    the description.
   - Model: the summary (bounds, counts, what the drawn LOD draws), the body groups (on / off) with
     the mesh group of each LOD (distance, manual flag; the drawn one highlighted), the LOD override,
     the skin, the mesh groups and their meshes (material, vertices, triangles, strip or list, vertex
@@ -200,15 +202,21 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   `EGFScriptChain`. It shows the model of the script (`modelfilename`; the `model` of an animation
   script) from the game files, a preview when the model is not compiled yet; a base script is shown
   without a model.
-- File → Preview script (F5) reads the script files again, compiles the description into memory and
-  shows the model from there, nothing is written. The preview package (`CPreviewPackageReader`,
+- The Script tab edits the description in memory: `EGFManModelScript` and `EGFManMotionScript`
+  derive from `ModelScriptDesc` and `MotionScriptDesc` and draw their editors (`DrawUI`,
+  `egfman2_script_ui.cpp`), parsing and writing stay in the base descriptions. An edit marks the
+  script modified until it is saved. Opening another script, File → Reload script (reads the script
+  files again) and closing the script ask to save or discard unsaved edits.
+- File → Preview script (F5) compiles the description as it is edited into memory and shows the
+  model from there, nothing is written. The preview package (`CPreviewPackageReader`,
   `egfman2_preview.h`) is added to the file system (`SP_MOD`) while the viewer runs: a path under
   `$preview$/` (not a directory on disk, so the file system looks it up in the packages) opens the
   compiled file, or the game file when no preview compile made it. The model is opened as
   `$preview$/<model>`, so it finds its compiled physics objects and motion packages and its other
   files (motion packages, the impostor) on disk; each preview replaces the files with the same
   paths, a model preview after an animation script preview uses both. File → Compile script to
-  disk compiles with source control like Compile scripts..., clears the preview and shows the model
+  disk compiles the saved script (not available with unsaved edits) with source control like
+  Compile scripts..., clears the preview and shows the model
   from the game files; closing the script clears the preview.
 - File → Save script (Ctrl+S) rewrites the script file whole (`EGFManScript::Save`): the `base` key
   and the difference of the description from the description of its base scripts (from the

@@ -31,7 +31,6 @@ bool EGFManScript::Load(const char* scriptFileName)
 	else
 		scriptChain.ParseDesc(model);
 
-	EGFScriptOutputs(fileName, outputs);
 	return true;
 }
 
@@ -59,7 +58,7 @@ bool EGFManScript::Write(KVSection& section) const
 	return IsMotion() ? EGFManWriteScriptDesc(motion, baseFileName, section) : EGFManWriteScriptDesc(model, baseFileName, section);
 }
 
-bool EGFManScript::Save() const
+bool EGFManScript::Save()
 {
 	KVSection section;
 	if (!Write(section))
@@ -73,6 +72,7 @@ bool EGFManScript::Save() const
 	}
 
 	KeyValues::WriteText(file, section);
+	modified = false;
 	MsgInfo("Saved %s\n", fileName.ToCString());
 	return true;
 }
@@ -86,11 +86,25 @@ bool EGFManScript::Compile(Array<EGFScriptOutputFile>& outputFiles) const
 	return EGFCompileModelScript(model, sourcePath, outputFiles);
 }
 
+void EGFManScript::DrawUI()
+{
+	if (IsMotion() ? motion.DrawUI() : model.DrawUI())
+		modified = true;
+}
+
+void EGFManScript::GetOutputs(Array<EqString>& outputFiles) const
+{
+	if (IsMotion())
+		EGFMotionScriptOutputs(motion, outputFiles);
+	else
+		EGFModelScriptOutputs(model, outputFiles);
+}
+
 void EGFManScript::Close()
 {
 	fileName.Clear();
 	chain.clear();
-	outputs.clear();
-	model = ModelScriptDesc{};
-	motion = MotionScriptDesc{};
+	model = EGFManModelScript{};
+	motion = EGFManMotionScript{};
+	modified = false;
 }

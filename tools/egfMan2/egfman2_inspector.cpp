@@ -104,7 +104,7 @@ void CState_EGFViewer::DrawInspector(const ImVec2& pos, const ImVec2& size)
 		{
 			const ImGuiTabItemFlags scriptTabFlags = m_selectScriptTab ? ImGuiTabItemFlags_SetSelected : 0;
 			m_selectScriptTab = false;
-			if (m_script.IsOpen() && ImGui::BeginTabItem("Script", nullptr, scriptTabFlags))
+			if (m_script.IsOpen() && ImGui::BeginTabItem(m_script.modified ? "Script *###script" : "Script###script", nullptr, scriptTabFlags))
 			{
 				DrawScriptTab();
 				ImGui::EndTabItem();
@@ -161,8 +161,10 @@ void CState_EGFViewer::DrawScriptTab()
 		if (m_script.IsBase())
 			InspectorRow("Writes", "nothing: a base script, compiled through the scripts based on it");
 
-		for (int i = 0; i < m_script.outputs.numElem(); ++i)
-			InspectorRow(i ? "" : "Writes", "%s", m_script.outputs[i].ToCString());
+		Array<EqString> outputs(PP_SL);
+		m_script.GetOutputs(outputs);
+		for (int i = 0; i < outputs.numElem(); ++i)
+			InspectorRow(i ? "" : "Writes", "%s", outputs[i].ToCString());
 
 		ImGui::EndTable();
 	}
@@ -171,16 +173,27 @@ void CState_EGFViewer::DrawScriptTab()
 	if (ImGui::Button("Preview (F5)"))
 		PreviewScript();
 	ImGui::SameLine();
+	ImGui::BeginDisabled(m_script.modified);
 	if (ImGui::Button("Compile to disk"))
 		CompileScriptToDisk();
+	ImGui::EndDisabled();
+	if (m_script.modified && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("Save the script before compiling it to disk");
 	ImGui::EndDisabled();
 
 	if (ImGui::Button("Save (Ctrl+S)"))
 		SaveScript();
 
 	ImGui::SameLine();
+	if (ImGui::Button("Reload"))
+		SwitchScript(m_script.fileName);
+
+	ImGui::SameLine();
 	if (ImGui::Button("Close script"))
-		CloseScript();
+		SwitchScript(nullptr);
+
+	ImGui::Separator();
+	m_script.DrawUI();
 }
 
 //-------------------------------------------------------------------------------------------------

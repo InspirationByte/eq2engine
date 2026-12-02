@@ -72,6 +72,23 @@ static bool IsMotionScript(const char* scriptFileName)
 	return !fnmPathExtractExt(scriptFileName).CompareCaseIns("asc");
 }
 
+void EGFModelScriptOutputs(const ModelScriptDesc& script, Array<EqString>& outputFiles)
+{
+	// the model and, with physics objects, its physics data
+	if (script.modelFileName.Length())
+	{
+		outputFiles.append(script.modelFileName);
+		if (script.physics.numElem())
+			outputFiles.append(fnmPathApplyExt(script.modelFileName, s_egfPhysicsObjectExt));
+	}
+}
+
+void EGFMotionScriptOutputs(const MotionScriptDesc& script, Array<EqString>& outputFiles)
+{
+	if (script.package.Length())
+		outputFiles.append(script.package);
+}
+
 bool EGFScriptOutputs(const char* scriptFileName, Array<EqString>& outputFiles)
 {
 	if (IsMotionScript(scriptFileName))
@@ -80,8 +97,7 @@ bool EGFScriptOutputs(const char* scriptFileName, Array<EqString>& outputFiles)
 		if (!EGFLoadScriptDesc(scriptFileName, script))
 			return false;
 
-		if (script.package.Length())
-			outputFiles.append(script.package);
+		EGFMotionScriptOutputs(script, outputFiles);
 		return true;
 	}
 
@@ -89,13 +105,7 @@ bool EGFScriptOutputs(const char* scriptFileName, Array<EqString>& outputFiles)
 	if (!EGFLoadScriptDesc(scriptFileName, script))
 		return false;
 
-	// the model and, with physics objects, its physics data
-	if (script.modelFileName.Length())
-	{
-		outputFiles.append(script.modelFileName);
-		if (script.physics.numElem())
-			outputFiles.append(fnmPathApplyExt(script.modelFileName, "pod"));
-	}
+	EGFModelScriptOutputs(script, outputFiles);
 	return true;
 }
 

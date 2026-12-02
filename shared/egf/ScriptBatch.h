@@ -47,9 +47,16 @@ inline bool EGFLoadScriptDesc(const char* scriptFileName, T& desc)
 
 // Model scripts (.esc, egfCa) and motion scripts (.asc, animCa) are told apart by the extension.
 
+struct ModelScriptDesc;
+struct MotionScriptDesc;
+
 // adds the game paths of the files the script writes, returns false if the script can't be loaded;
 // a loaded script that writes nothing is a base script
 bool EGFScriptOutputs(const char* scriptFileName, Array<EqString>& outputFiles);
+
+// adds the game paths of the files a parsed script writes
+void EGFModelScriptOutputs(const ModelScriptDesc& script, Array<EqString>& outputFiles);
+void EGFMotionScriptOutputs(const MotionScriptDesc& script, Array<EqString>& outputFiles);
 
 // a file written by a script: its game path and contents
 struct EGFScriptOutputFile
@@ -57,9 +64,6 @@ struct EGFScriptOutputFile
 	EqString				fileName;
 	CRefPtr<CMemoryStream>	data;
 };
-
-struct ModelScriptDesc;
-struct MotionScriptDesc;
 
 // compile a parsed script into memory and add the files it writes, the source files are looked up
 // in sourcePath (the directory of the script)

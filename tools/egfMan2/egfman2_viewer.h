@@ -76,10 +76,15 @@ private:
 	void		CompileScriptsDialog();
 
 	// the open script: opening shows the compiled model (a preview when it is not compiled), the
-	// preview reads the script files again and compiles them into memory (CPreviewPackageReader),
-	// compiling to disk writes the files
+	// preview compiles the description edited in memory (CPreviewPackageReader), compiling to disk
+	// compiles the saved script and writes the files
 	void		OpenScriptDialog();
 	void		OpenScript(const char* scriptFileName);
+
+	// opens the script (nullptr or empty: closes the open one), the unsaved edits of the open script
+	// are saved or discarded after asking
+	void		SwitchScript(const char* scriptFileName);
+	void		DrawSwitchScriptPopup();
 	void		PreviewScript();
 	void		CompileScriptToDisk();
 	void		SaveScript();
@@ -195,6 +200,8 @@ private:
 
 	bool		m_selectMotionTab{ true };
 	bool		m_selectScriptTab{ false };
+	bool		m_switchScriptAsk{ false };
+	EqString	m_switchScriptTo;			// the script opened after the unsaved edits are saved or discarded
 };
 
 extern CStaticAutoPtr<CState_EGFViewer> g_stateViewer;
