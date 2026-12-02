@@ -14,7 +14,6 @@
 #include "utils/Tokenizer.h"
 
 #include "MotionPackageGenerator.h"
-#include "ScriptBatch.h"
 
 #include "egf/dsm_loader.h"
 #include "egf/dsm_esm_loader.h"
@@ -1053,38 +1052,6 @@ void CMotionPackageGenerator::MakeDefaultPoseAnimation()
 }
 
 //************************************
-// Compiles animation script
-//************************************
-bool CMotionPackageGenerator::CompileScript(const char* filename, const char* outputDir)
-{
-	MotionScriptDesc script;
-	if (!EGFLoadScriptDesc(filename, script))
-		return false;
-
-	if (!Generate(script, fnmPathStripName(filename)))
-	{
-		Cleanup();
-		return false;
-	}
-
-	EqString mopFilename = script.package;
-	if (outputDir)
-	{
-		mopFilename = fnmPathCombine(outputDir, mopFilename);
-		fnmPathFixSeparators(mopFilename);
-		g_fileSystem->MakeDir(fnmPathStripName(mopFilename), SP_DIRECT);
-	}
-
-	// write made package
-	WriteAnimationPackage(mopFilename, outputDir ? SP_DIRECT : SP_MOD);
-
-	// master cleanup
-	Cleanup();
-
-	return true;
-}
-
-//************************************
 // Generates the package of the script
 //************************************
 bool CMotionPackageGenerator::Generate(const MotionScriptDesc& script, const char* sourcePath)
@@ -1152,7 +1119,7 @@ void CopyLumpToFile(IFileStream* data, int lump_type, ubyte* toCopy, int toCopyS
 	data->Write(toCopy, toCopySize, 1);
 }
 
-void CMotionPackageGenerator::WriteAnimationPackage(const char* packageOutputFilename, ESearchPath searchPath)
+void CMotionPackageGenerator::WriteAnimationPackage(IFileStream* stream)
 {
 	CMemoryStream lumpDataStream(PP_SL);
 	lumpDataStream.Open(FS_OPEN_WRITE, nullptr, MIN_MOTIONPACKAGE_SIZE);
@@ -1207,15 +1174,8 @@ void CMotionPackageGenerator::WriteAnimationPackage(const char* packageOutputFil
 	CopyLumpToFile(&lumpDataStream, ANIMFILE_POSECONTROLLERS, (ubyte*)m_posecontrollers.ptr(), m_posecontrollers.numElem() * sizeof(posecontroller_t));
 	header.numLumps += 3;
 
-	IFileStreamPtr file = g_fileSystem->Open(packageOutputFilename, FS_OPEN_WRITE, searchPath);
-	if(!file)
-	{
-		MsgError("Can't create file '%s' for writing!\n", packageOutputFilename);
-		return;
-	}
+	stream->Write(&header, 1, sizeof(header));
+	lumpDataStream.WriteToStream(stream);
 
-	file->Write(&header, 1, sizeof(header));
-	lumpDataStream.WriteToStream(file);
-
-	Msg("Total written bytes: %" PRId64 "\n", file->Tell());
+	Msg("Total written bytes: %" PRId64 "\n", stream->Tell());
 }

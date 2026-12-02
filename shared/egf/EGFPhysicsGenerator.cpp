@@ -735,7 +735,7 @@ void WriteLumpToStream(IFileStream* stream, int lump_type, ubyte* data, uint dat
 	stream->Write(data, 1, dataSize);
 }
 
-void CEGFPhysicsGenerator::SaveToFile(const char* filename, int searchFlags)
+void CEGFPhysicsGenerator::WriteToStream(IFileStream* stream)
 {
 	CMemoryStream lumpsStream(PP_SL);
 	lumpsStream.Open(FS_OPEN_WRITE, nullptr, MAX_PHYSICSFILE_SIZE);
@@ -783,18 +783,11 @@ void CEGFPhysicsGenerator::SaveToFile(const char* filename, int searchFlags)
 	Msg("  Object count: %d\n", m_objects.numElem());
 	Msg("  Joints count: %d\n", m_joints.numElem());
 	
-	IFileStreamPtr outputFile = g_fileSystem->Open(filename, FS_OPEN_WRITE, searchFlags);
-	if(!outputFile)
-	{
-		MsgError("Failed to create file '%s' for writing!\n", filename);
-		return;
-	}
-
 	lumpfilehdr_t header;
 	header.ident = PHYSFILE_ID;
 	header.version = PHYSFILE_VERSION;
 	header.numLumps = PHYSFILE_LUMPS;
 
-	outputFile->Write(&header, 1, sizeof(header));
-	lumpsStream.WriteToStream(outputFile);
+	stream->Write(&header, 1, sizeof(header));
+	lumpsStream.WriteToStream(stream);
 }

@@ -164,12 +164,14 @@ public:
 
 	void		SetRefsPath(const char* path);
 	void		SetOutputFilename(const char* filename);
+	const char*	GetOutputFilename() const { return m_outputFilename; }
 
-	// dir replaces the game directory as the root of the output file paths
-	void		SetOutputDir(const char* dir);
+	// writes the model into the stream
+	bool		GenerateEGF(IFileStream* stream);
 
-	bool		GenerateEGF();
-	bool		GeneratePOD();
+	// physics objects of the model (.pod), written into the stream
+	bool		HasPhysics() const { return m_physModels.HasObjects(); }
+	void		GeneratePOD(IFileStream* stream);
 
 protected:
 	struct GenLODList;
@@ -181,7 +183,6 @@ protected:
 	struct GenSkin;
 
 	// helper functions
-	EqString				GetOutputPath(const char* gamePath, int& searchFlags) const;
 	GenBone*				FindBoneByName(const char* pszName) const;
 	GenLODList*				FindModelLodGroupByName(const char* pszName) const;
 	int						FindModelIndexByName(const char* pszName) const;
@@ -255,7 +256,6 @@ protected:
 
 	EqString					m_refsPath;
 	EqString					m_outputFilename;
-	EqString					m_outputDir;
 
 	CEGFPhysicsGenerator		m_physModels;
 };

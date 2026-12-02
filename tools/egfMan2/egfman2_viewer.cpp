@@ -20,8 +20,8 @@
 #include "input/in_keys_ident.h"
 
 #include "studio/StudioCache.h"
-#include "egf/EGFGenerator.h"
 #include "egf/ScriptBatch.h"
+#include "egfman2_preview.h"
 #include "studio/StudioGeom.h"
 #include "physics/eqPhysics_World.h"
 #include "physics/eqPhysics_Body.h"
@@ -73,6 +73,7 @@ DECLARE_CVAR(egfman_inspectorWidth, "420", "Width of the inspector, changed by d
 CStaticAutoPtr<CState_EGFViewer> g_stateViewer;
 
 CAnimatedModel			g_viewerModel;
+static CPreviewPackageReaderPtr	s_previewPackage;
 static CViewParams		s_cameraParams(Vector3D(0, 0, -100), vec3_zero, 70);
 
 //-------------------------------------------------------------------------------------------------
@@ -127,6 +128,9 @@ void CState_EGFViewer::OnEnter(CAppStateBase* from)
 {
 	PhysicsSceneInit();
 
+	s_previewPackage = CRefPtr_new(CPreviewPackageReader);
+	g_fileSystem->AddPackage(IPackFileReaderPtr(s_previewPackage), SP_MOD);
+
 	FogInfo fog;
 	fog.enableFog = true;
 	fog.fogColor = ColorRGB(0.25f, 0.25f, 0.25f);
@@ -157,6 +161,8 @@ void CState_EGFViewer::OnLeave(CAppStateBase* to)
 	m_transformGizmo.Cancel();
 	m_dragObj = nullptr;
 	g_viewerModel.SetModel(nullptr);
+	g_fileSystem->RemovePackage(IPackFileReaderPtr(s_previewPackage));
+	s_previewPackage = nullptr;
 	PhysicsSceneShutdown();
 	m_viewport.ReleaseTargets();
 	m_impostorWireMaterial = nullptr;
@@ -292,6 +298,102 @@ void CState_EGFViewer::CompileScriptsDialog()
 	{
 		ReloadModel();
 	}
+}
+
+void CState_EGFViewer::OpenScriptDialog()
+{
+	EqString scriptPath;
+	if (FileDialogOpen(scriptPath, "Open script", "Script", "esc,asc", nullptr))
+		OpenScript(scriptPath);
+}
+
+void CState_EGFViewer::OpenScript(const char* scriptFileName)
+{
+	if (!m_script.Load(scriptFileName))
+	{
+		ErrorMsg("Can't open script %s, see the console", scriptFileName);
+		return;
+	}
+
+	m_selectScriptTab = true;
+	m_selectMotionTab = false;
+	s_previewPackage->Clear();
+
+	if (m_script.IsBase())
+		return;
+
+	// the outputs of a motion script are not needed to show its model
+	if (m_script.IsMotion() || g_fileSystem->FileExist(m_script.GetModelFileName(), SP_MOD))
+		ShowScriptModel(false);
+	else
+		PreviewScript();
+
+	SetOptimalCameraDistance();
+}
+
+void CState_EGFViewer::PreviewScript()
+{
+	if (!m_script.IsOpen())
+		return;
+
+	// the files may have changed since the script was opened
+	if (!m_script.Load(m_script.fileName))
+	{
+		ErrorMsg("Can't open script %s, see the console", m_script.fileName.ToCString());
+		return;
+	}
+
+	if (m_script.IsBase())
+	{
+		MsgWarning("'%s' is a base script, it is compiled through the scripts based on it\n", m_script.fileName.ToCString());
+		return;
+	}
+
+	Array<EGFScriptOutputFile> outputFiles(PP_SL);
+	if (!m_script.Compile(outputFiles))
+	{
+		ErrorMsg("%s failed to compile, see the console", m_script.fileName.ToCString());
+		return;
+	}
+
+	s_previewPackage->SetFiles(outputFiles);
+	ShowScriptModel(true);
+}
+
+void CState_EGFViewer::CompileScriptToDisk()
+{
+	if (!m_script.IsOpen() || m_script.IsBase())
+		return;
+
+	if (EGFCompileScripts(ArrayCRef(&m_script.fileName, 1), nullptr))
+	{
+		ErrorMsg("%s failed to compile, see the console", m_script.fileName.ToCString());
+		return;
+	}
+
+	s_previewPackage->Clear();
+	ShowScriptModel(false);
+}
+
+void CState_EGFViewer::CloseScript()
+{
+	m_script.Close();
+	s_previewPackage->Clear();
+}
+
+// the model of the script, from the preview package or from the game files
+void CState_EGFViewer::ShowScriptModel(bool preview)
+{
+	const EqString& modelPath = m_script.GetModelFileName();
+	LoadModel(preview ? PreviewPath(modelPath) : modelPath);
+	g_matSystem->PreloadNewMaterials();
+	RefreshGUI();
+}
+
+void CState_EGFViewer::SaveScript()
+{
+	if (m_script.IsOpen() && !m_script.Save())
+		ErrorMsg("Can't save script %s, see the console", m_script.fileName.ToCString());
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -600,10 +702,14 @@ void CState_EGFViewer::HandleKeyPress(int key, bool down)
 	{
 		if (key == KEY_O)
 			OpenModelDialog();
+		else if (key == KEY_S)
+			SaveScript();
 		return;
 	}
 
-	if (key == KEY_R)
+	if (key == KEY_F5)
+		PreviewScript();
+	else if (key == KEY_R)
 		ResetView();
 	else if (key == KEY_P)
 		ToggleConVar(egfman_drawPhysics);
@@ -1197,10 +1303,19 @@ void CState_EGFViewer::DrawMenuBar()
 		if (ImGui::MenuItem("Reload model"))
 			ReloadModel();
 
-		// TODO: save physics model and sequence properties
-		ImGui::MenuItem("Save");
+		if (ImGui::MenuItem("Save script", "Ctrl+S", false, m_script.IsOpen()))
+			SaveScript();
 
 		ImGui::Separator();
+
+		if (ImGui::MenuItem("Open script..."))
+			OpenScriptDialog();
+
+		if (ImGui::MenuItem("Preview script", "F5", false, m_script.IsOpen()))
+			PreviewScript();
+
+		if (ImGui::MenuItem("Compile script to disk", nullptr, false, m_script.IsOpen()))
+			CompileScriptToDisk();
 
 		if (ImGui::MenuItem("Compile scripts..."))
 			CompileScriptsDialog();

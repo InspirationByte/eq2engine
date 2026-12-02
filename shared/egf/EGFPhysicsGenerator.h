@@ -75,7 +75,7 @@ public:
 	void		Cleanup();
 
 	bool		GenerateGeometry(SharedModel::DSModel* srcModel, const PhysObjectDesc& physInfo, bool forceGroupSubdivision);
-	void		SaveToFile(const char* filename, int searchFlags = -1);
+	void		WriteToStream(IFileStream* stream);
 	bool		HasObjects() const {return m_objects.numElem() > 0;}
 
 protected:

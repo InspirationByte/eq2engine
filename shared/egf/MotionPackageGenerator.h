@@ -107,13 +107,9 @@ class CMotionPackageGenerator
 public:
 	~CMotionPackageGenerator();
 
-	// loads the script, generates and writes the package; outputDir replaces the game directory
-	// as the root of the package path of the script
-	bool CompileScript(const char* filename, const char* outputDir = nullptr);
-
 	// generates the package of the script, the sources are looked up in sourcePath
 	bool Generate(const MotionScriptDesc& script, const char* sourcePath);
-	void WriteAnimationPackage(const char* packageOutputFilename, ESearchPath searchPath);
+	void WriteAnimationPackage(IFileStream* stream);
 
 	// Setups ESA bones for conversion
 	void SetupESABones(SharedModel::DSModel& model, ArrayRef<animCaBoneFrames_t> bones);

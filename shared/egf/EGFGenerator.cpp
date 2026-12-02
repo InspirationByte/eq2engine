@@ -1134,21 +1134,10 @@ void CEGFGenerator::LoadAttachments(const ModelScriptDesc& script)
 		Msg("Total transforms: %d\n", m_transforms.numElem());
 }
 
-//************************************
-// main function of script compilation
-//************************************
-bool CEGFGenerator::GeneratePOD()
+void CEGFGenerator::GeneratePOD(IFileStream* stream)
 {
-	if(!m_physModels.HasObjects())
-		return true;
-
 	MsgWarning("\nWriting physics objects...\n");
-
-	int searchFlags;
-	const EqString physDataFilename = GetOutputPath(fnmPathApplyExt(m_outputFilename, s_egfPhysicsObjectExt), searchFlags);
-	m_physModels.SaveToFile(physDataFilename, searchFlags);
-
-	return true;
+	m_physModels.WriteToStream(stream);
 }
 
 void CEGFGenerator::Cleanup()
@@ -1181,23 +1170,6 @@ void CEGFGenerator::SetRefsPath(const char* path)
 void CEGFGenerator::SetOutputFilename(const char* filename)
 {
 	m_outputFilename = filename;
-}
-
-void CEGFGenerator::SetOutputDir(const char* dir)
-{
-	m_outputDir = dir;
-}
-
-EqString CEGFGenerator::GetOutputPath(const char* gamePath, int& searchFlags) const
-{
-	searchFlags = -1;
-	if (m_outputDir.Length() == 0)
-		return gamePath;
-
-	EqString outputPath = fnmPathCombine(m_outputDir, gamePath);
-	fnmPathFixSeparators(outputPath);
-	searchFlags = SP_DIRECT;
-	return outputPath;
 }
 
 bool CEGFGenerator::InitFromKeyValues(const char* filename)

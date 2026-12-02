@@ -96,41 +96,91 @@ void CState_EGFViewer::DrawInspector(const ImVec2& pos, const ImVec2& size)
 
 	if (ImGui::Begin("##egfman2Inspector", nullptr, s_inspectorFlags))
 	{
-		if (!g_viewerModel.m_model)
+		if (!g_viewerModel.m_model && !m_script.IsOpen())
 		{
 			ImGui::TextDisabled("No model is open");
 		}
 		else if (ImGui::BeginTabBar("##egfman2Tabs"))
 		{
-			if (ImGui::BeginTabItem("Model"))
+			const ImGuiTabItemFlags scriptTabFlags = m_selectScriptTab ? ImGuiTabItemFlags_SetSelected : 0;
+			m_selectScriptTab = false;
+			if (m_script.IsOpen() && ImGui::BeginTabItem("Script", nullptr, scriptTabFlags))
 			{
-				DrawModelTab();
+				DrawScriptTab();
 				ImGui::EndTabItem();
 			}
 
-			if (ImGui::BeginTabItem("Skeleton"))
+			if (g_viewerModel.m_model)
 			{
-				DrawSkeletonTab();
-				ImGui::EndTabItem();
-			}
+				if (ImGui::BeginTabItem("Model"))
+				{
+					DrawModelTab();
+					ImGui::EndTabItem();
+				}
 
-			const ImGuiTabItemFlags motionTabFlags = m_selectMotionTab ? ImGuiTabItemFlags_SetSelected : 0;
-			m_selectMotionTab = false;
-			if (ImGui::BeginTabItem("Motion", nullptr, motionTabFlags))
-			{
-				DrawMotionTab();
-				ImGui::EndTabItem();
-			}
+				if (ImGui::BeginTabItem("Skeleton"))
+				{
+					DrawSkeletonTab();
+					ImGui::EndTabItem();
+				}
 
-			if (ImGui::BeginTabItem("Physics"))
-			{
-				DrawPhysicsTab();
-				ImGui::EndTabItem();
+				const ImGuiTabItemFlags motionTabFlags = m_selectMotionTab ? ImGuiTabItemFlags_SetSelected : 0;
+				m_selectMotionTab = false;
+				if (ImGui::BeginTabItem("Motion", nullptr, motionTabFlags))
+				{
+					DrawMotionTab();
+					ImGui::EndTabItem();
+				}
+
+				if (ImGui::BeginTabItem("Physics"))
+				{
+					DrawPhysicsTab();
+					ImGui::EndTabItem();
+				}
 			}
 			ImGui::EndTabBar();
 		}
 	}
 	ImGui::End();
+}
+
+//-------------------------------------------------------------------------------------------------
+// Script tab
+
+void CState_EGFViewer::DrawScriptTab()
+{
+	if (ImGui::BeginTable("##script", 2, s_inspectorTableFlags))
+	{
+		InspectorRow("File", "%s", m_script.fileName.ToCString());
+		InspectorRow("Type", "%s", m_script.IsMotion() ? "motion script (animCa)" : "model script (egfCa)");
+
+		// all scripts of the chain are in the directory of the script
+		for (int i = m_script.chain.numElem() - 2; i >= 0; --i)
+			InspectorRow(i == m_script.chain.numElem() - 2 ? "Base" : "", "%s", fnmPathExtractName(m_script.chain[i]).ToCString());
+
+		if (m_script.IsBase())
+			InspectorRow("Writes", "nothing: a base script, compiled through the scripts based on it");
+
+		for (int i = 0; i < m_script.outputs.numElem(); ++i)
+			InspectorRow(i ? "" : "Writes", "%s", m_script.outputs[i].ToCString());
+
+		ImGui::EndTable();
+	}
+
+	ImGui::BeginDisabled(m_script.IsBase());
+	if (ImGui::Button("Preview (F5)"))
+		PreviewScript();
+	ImGui::SameLine();
+	if (ImGui::Button("Compile to disk"))
+		CompileScriptToDisk();
+	ImGui::EndDisabled();
+
+	if (ImGui::Button("Save (Ctrl+S)"))
+		SaveScript();
+
+	ImGui::SameLine();
+	if (ImGui::Button("Close script"))
+		CloseScript();
 }
 
 //-------------------------------------------------------------------------------------------------

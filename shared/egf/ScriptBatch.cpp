@@ -99,19 +99,86 @@ bool EGFScriptOutputs(const char* scriptFileName, Array<EqString>& outputFiles)
 	return true;
 }
 
-bool EGFCompileScript(const char* scriptFileName, const char* outputDir)
+static CMemoryStream& ScriptOutputFile(Array<EGFScriptOutputFile>& outputFiles, const char* fileName)
 {
+	EGFScriptOutputFile& outputFile = outputFiles.append();
+	outputFile.fileName = fileName;
+	outputFile.data = CRefPtr_new(CMemoryStream, PP_SL);
+	outputFile.data->Open(FS_OPEN_WRITE | FS_OPEN_READ, nullptr, 0);
+	return *outputFile.data;
+}
+
+bool EGFCompileModelScript(const ModelScriptDesc& script, const char* sourcePath, Array<EGFScriptOutputFile>& outputFiles)
+{
+	CEGFGenerator generator;
+	generator.SetRefsPath(sourcePath);
+	if (!generator.InitFromDesc(script))
+		return false;
+
+	if (!generator.GenerateEGF(&ScriptOutputFile(outputFiles, generator.GetOutputFilename())))
+		return false;
+
+	if (generator.HasPhysics())
+		generator.GeneratePOD(&ScriptOutputFile(outputFiles, fnmPathApplyExt(generator.GetOutputFilename(), s_egfPhysicsObjectExt)));
+	return true;
+}
+
+bool EGFCompileMotionScript(const MotionScriptDesc& script, const char* sourcePath, Array<EGFScriptOutputFile>& outputFiles)
+{
+	CMotionPackageGenerator generator;
+	if (!generator.Generate(script, sourcePath))
+		return false;
+
+	generator.WriteAnimationPackage(&ScriptOutputFile(outputFiles, script.package));
+	return true;
+}
+
+bool EGFCompileScriptFiles(const char* scriptFileName, Array<EGFScriptOutputFile>& outputFiles)
+{
+	const EqString sourcePath = fnmPathStripName(scriptFileName);
 	if (IsMotionScript(scriptFileName))
 	{
-		CMotionPackageGenerator generator;
-		return generator.CompileScript(scriptFileName, outputDir);
+		MotionScriptDesc script;
+		return EGFLoadScriptDesc(scriptFileName, script) && EGFCompileMotionScript(script, sourcePath, outputFiles);
 	}
 
-	CEGFGenerator generator;
-	if (outputDir)
-		generator.SetOutputDir(outputDir);
+	ModelScriptDesc script;
+	return EGFLoadScriptDesc(scriptFileName, script) && EGFCompileModelScript(script, sourcePath, outputFiles);
+}
 
-	return generator.InitFromKeyValues(scriptFileName) && generator.GenerateEGF() && generator.GeneratePOD();
+bool EGFWriteScriptFiles(ArrayCRef<EGFScriptOutputFile> outputFiles, const char* outputDir)
+{
+	bool result = true;
+	for (const EGFScriptOutputFile& outputFile : outputFiles)
+	{
+		EqString filePath = outputFile.fileName;
+		ESearchPath searchPath = SP_MOD;
+		if (outputDir)
+		{
+			filePath = fnmPathCombine(outputDir, outputFile.fileName);
+			fnmPathFixSeparators(filePath);
+			searchPath = SP_DIRECT;
+		}
+
+		g_fileSystem->MakeDir(fnmPathStripName(filePath), searchPath);
+		IFileStreamPtr file = g_fileSystem->Open(filePath, FS_OPEN_WRITE, searchPath);
+		if (!file)
+		{
+			MsgError("Failed to create file '%s' for writing\n", filePath.ToCString());
+			result = false;
+			continue;
+		}
+
+		MsgWarning("Writing '%s'\n", filePath.ToCString());
+		outputFile.data->WriteToStream(file);
+	}
+	return result;
+}
+
+bool EGFCompileScript(const char* scriptFileName, const char* outputDir)
+{
+	Array<EGFScriptOutputFile> outputFiles(PP_SL);
+	return EGFCompileScriptFiles(scriptFileName, outputFiles) && EGFWriteScriptFiles(outputFiles, outputDir);
 }
 
 static void ScriptBatchCollectDir(const EqString& dirPath, EqStringRef ext, Array<EqString>& scripts)

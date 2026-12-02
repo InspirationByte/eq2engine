@@ -683,7 +683,7 @@ void CEGFGenerator::Validate(studioHdr_t* header, const char* stage)
 //************************************
 // Writes EGF model
 //************************************
-bool CEGFGenerator::GenerateEGF()
+bool CEGFGenerator::GenerateEGF(IFileStream* stream)
 {
 	CMemoryStream egfStream(PP_SL);
 	egfStream.Open(FS_OPEN_WRITE, nullptr, FILEBUFFER_EQGF);
@@ -787,24 +787,6 @@ bool CEGFGenerator::GenerateEGF()
 	Msg(" search paths: %d\n", header->numMaterialSearchPaths);
 	Msg("   Wrote %d bytes:\n", header->length);
 
-	int searchFlags;
-	const EqString outputPath = GetOutputPath(m_outputFilename, searchFlags);
-	g_fileSystem->MakeDir(fnmPathExtractPath(outputPath), searchFlags == SP_DIRECT ? SP_DIRECT : SP_MOD);
-
-	// open output model file
-	IFileStreamPtr file = g_fileSystem->Open(outputPath, FS_OPEN_WRITE, searchFlags);
-	if(file)
-	{
-		MsgWarning("\nWriting EGF '%s'\n", outputPath.ToCString());
-
-		// write model
-		egfStream.WriteToStream(file);
-	}
-	else
-	{
-		MsgError("\nFailed to create file '%s' for writing\n", outputPath.ToCString());
-		return false;
-	}
-
+	egfStream.WriteToStream(stream);
 	return true;
 }

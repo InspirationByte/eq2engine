@@ -7,6 +7,7 @@
 
 #pragma once
 #include "utils/KeyValues.h"
+#include "ds/MemoryStream.h"
 
 // A script file with its base scripts: the key "base <file>" names a script in the same directory whose
 // description the script overrides (KVDesc overlay, see keyvalues.md), the base can have its own base.
@@ -50,7 +51,28 @@ inline bool EGFLoadScriptDesc(const char* scriptFileName, T& desc)
 // a loaded script that writes nothing is a base script
 bool EGFScriptOutputs(const char* scriptFileName, Array<EqString>& outputFiles);
 
-// compiles one script, outputDir (or nullptr) replaces the game directory as the output root
+// a file written by a script: its game path and contents
+struct EGFScriptOutputFile
+{
+	EqString				fileName;
+	CRefPtr<CMemoryStream>	data;
+};
+
+struct ModelScriptDesc;
+struct MotionScriptDesc;
+
+// compile a parsed script into memory and add the files it writes, the source files are looked up
+// in sourcePath (the directory of the script)
+bool EGFCompileModelScript(const ModelScriptDesc& script, const char* sourcePath, Array<EGFScriptOutputFile>& outputFiles);
+bool EGFCompileMotionScript(const MotionScriptDesc& script, const char* sourcePath, Array<EGFScriptOutputFile>& outputFiles);
+
+// compiles one script file into memory, adds the files it writes
+bool EGFCompileScriptFiles(const char* scriptFileName, Array<EGFScriptOutputFile>& outputFiles);
+
+// writes compiled files, outputDir (or nullptr) replaces the game directory as the output root
+bool EGFWriteScriptFiles(ArrayCRef<EGFScriptOutputFile> outputFiles, const char* outputDir);
+
+// compiles one script and writes its files
 bool EGFCompileScript(const char* scriptFileName, const char* outputDir);
 
 // Compiles the scripts in the given order. Base scripts (no outputs) are skipped. A failed script

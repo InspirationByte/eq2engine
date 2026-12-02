@@ -107,7 +107,10 @@ Both compilers and the egfMan2 command line collect the scripts with `EGFCollect
 compile them with `EGFCompileScriptBatch` (`shared/egf/ScriptBatch.h`), which calls
 `EGFCompileScripts`. `EGFCompileScripts` takes a list of model and animation scripts (told apart by
 the extension, compiled in the given order by `EGFCompileScript`; `EGFScriptOutputs` lists the files
-a script writes), so a tool can compile scripts in its own process:
+a script writes), so a tool can compile scripts in its own process. Compiling and writing are
+separate steps: `EGFCompileScriptFiles` (or `EGFCompileModelScript` / `EGFCompileMotionScript` for
+a parsed description) compiles into memory, a list of `EGFScriptOutputFile` (the game path and a
+`CMemoryStream`), and `EGFWriteScriptFiles` writes them; a failed script writes nothing.
 
 - Arguments are script files with the tool extension and directories, searched with their
   subdirectories for such scripts. A directory right after an option (`-devAddon <dir>`) is the
@@ -147,6 +150,8 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   model browser and the inspector; camera and drag input and hotkeys work while the mouse is over
   the scene or the scene window is focused.
 - The inspector on the right (`egfman2_inspector.cpp`) shows what the EGF holds, in tabs:
+  - Script (while a script is open): the script file, its base scripts, the files it writes;
+    Preview, Compile to disk, Save and Close script.
   - Model: the summary (bounds, counts, what the drawn LOD draws), the body groups (on / off) with
     the mesh group of each LOD (distance, manual flag; the drawn one highlighted), the LOD override,
     the skin, the mesh groups and their meshes (material, vertices, triangles, strip or list, vertex
@@ -190,6 +195,28 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   `.asc` scripts first, then the `.esc` scripts, one source control changelist (`egfMan2` in
   `Applications`); the output goes to the engine console. When a single model script was compiled
   its model is opened, otherwise the open model is reloaded with the new files.
+- File → Open script... opens a model or animation script (`EGFManScript`, `egfman2_script.h`): the
+  script with its base scripts parsed into `ModelScriptDesc` or `MotionScriptDesc` with
+  `EGFScriptChain`. It shows the model of the script (`modelfilename`; the `model` of an animation
+  script) from the game files, a preview when the model is not compiled yet; a base script is shown
+  without a model.
+- File → Preview script (F5) reads the script files again, compiles the description into memory and
+  shows the model from there, nothing is written. The preview package (`CPreviewPackageReader`,
+  `egfman2_preview.h`) is added to the file system (`SP_MOD`) while the viewer runs: a path under
+  `$preview$/` (not a directory on disk, so the file system looks it up in the packages) opens the
+  compiled file, or the game file when no preview compile made it. The model is opened as
+  `$preview$/<model>`, so it finds its compiled physics objects and motion packages and its other
+  files (motion packages, the impostor) on disk; each preview replaces the files with the same
+  paths, a model preview after an animation script preview uses both. File → Compile script to
+  disk compiles with source control like Compile scripts..., clears the preview and shows the model
+  from the game files; closing the script clears the preview.
+- File → Save script (Ctrl+S) rewrites the script file whole (`EGFManScript::Save`): the `base` key
+  and the difference of the description from the description of its base scripts (from the
+  defaults without a base), written by `KeyValues::WriteDesc` with the base (see
+  [keyvalues.md](keyvalues.md#overlay-and-difference-writing)). Comments and the key order of the
+  file are lost; keys are written in the description order, a new named element (a sequence, an
+  attachment) whole with its default values. The script is checked out with source control when
+  it is in the depot.
 - Camera: Shift + left / right / middle mouse button drag rotates, zooms and pans; the cursor wraps
   around the scene viewport edges while the camera moves. Left button drag pulls physics objects while
   physics simulation runs.

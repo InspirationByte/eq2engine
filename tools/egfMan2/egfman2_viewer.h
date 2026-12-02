@@ -9,6 +9,7 @@
 #include "sys/sys_state.h"
 #include "sys/sys_viewport.h"
 #include "input/EditGizmo.h"
+#include "egfman2_script.h"
 
 class CEqRigidBody;
 class CAnimatedModel;
@@ -74,6 +75,17 @@ private:
 	void		OpenModelDialog();
 	void		CompileScriptsDialog();
 
+	// the open script: opening shows the compiled model (a preview when it is not compiled), the
+	// preview reads the script files again and compiles them into memory (CPreviewPackageReader),
+	// compiling to disk writes the files
+	void		OpenScriptDialog();
+	void		OpenScript(const char* scriptFileName);
+	void		PreviewScript();
+	void		CompileScriptToDisk();
+	void		SaveScript();
+	void		CloseScript();
+	void		ShowScriptModel(bool preview);
+
 	void		ResetView();
 	void		SetOptimalCameraDistance();
 	void		RefreshGUI();
@@ -103,6 +115,7 @@ private:
 	bool		IsBrowserSelected(const EqString& path) const;
 	void		SelectBrowserItem(const EqString& path);
 	void		OpenBrowserContextMenu(const EqString& path);
+	void		DrawScriptTab();
 	void		DrawModelTab();
 	void		DrawMeshGroups();
 	void		DrawMaterials();
@@ -156,6 +169,8 @@ private:
 
 	int			m_vertexDisplay{ VERTEX_DISPLAY_NONE };
 
+	EGFManScript	m_script;
+
 	// Model tab
 	int			m_lod{ 0 };
 	bool		m_lodOverride{ false };
@@ -179,6 +194,7 @@ private:
 	float		m_simTimescale{ 1.0f };
 
 	bool		m_selectMotionTab{ true };
+	bool		m_selectScriptTab{ false };
 };
 
 extern CStaticAutoPtr<CState_EGFViewer> g_stateViewer;
