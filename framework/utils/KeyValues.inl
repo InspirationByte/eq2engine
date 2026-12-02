@@ -715,9 +715,11 @@ struct DescFieldRepeatedCustom : public KVDescFieldInfo
 	}
 };
 
-// Repeated key with user functions merged by element id: an element whose id matches an element that
-// was in the array before this parse replaces it whole, other elements are appended.
-// The difference from a base is written per element: new and changed elements whole.
+// Repeated key with user functions merged by element id: PARSE reads each key into a new element to get
+// its id; when the id matches an element that was in the array before this parse, PARSE reads the key again
+// over that element (it decides what it replaces and what it merges), other elements are appended.
+// The difference from a base is written per element: new and changed elements whole, so PARSE over an
+// element must give back what WRITE wrote.
 template<typename T, auto ID, bool (*PARSE)(const KVSection& key, typename T::ITEM& out), void (*WRITE)(KVSection& key, const typename T::ITEM& in)>
 struct DescFieldRepeatedCustomKeyed : public KVDescFieldInfo
 {
@@ -737,7 +739,7 @@ struct DescFieldRepeatedCustomKeyed : public KVDescFieldInfo
 
 			const int baseIdx = FindDescItemById(arrayRef, baseCount, ID, item.*ID);
 			if (baseIdx != -1)
-				arrayRef[baseIdx] = std::move(item);
+				PARSE(key, arrayRef[baseIdx]);
 			else
 				arrayRef.append(std::move(item));
 		}

@@ -615,13 +615,16 @@ struct TestModelRefDef
 	Array<EqString>	files{ PP_SL };
 };
 
-// model (name) (file); or model (name) { (file); (file); }; a key without a name is dropped
+// model (name) (file); or model (name) { (file); (file); }; a key without a name is dropped,
+// a key without files keeps the files (parsed over a base element)
 static bool ParseTestModelRef(const KVSection& key, TestModelRefDef& out)
 {
 	if (!key.ValueCount())
 		return false;
 
 	out.name = KV_GetValueString(&key);
+	if (key.ValueCount() > 1 || key.KeyCount())
+		out.files.clear();
 	if (key.ValueCount() > 1)
 		out.files.append(KV_GetValueString(&key, 1));
 	for (const KVSection& fileKey : key.Keys())
@@ -879,12 +882,15 @@ TEST(KEYVALUES_TESTS, DescKeyedMerge)
 		"model \"body\" \"body.fbx\";\n"
 		"model \"parts\" { \"a.fbx\"; \"b.fbx\"; }\n";
 
-	// muzzle: new bone, position kept; scope twice: elements of one section are not merged; parts: replaced whole
+	// muzzle: new bone, position kept; scope twice: elements of one section are not merged;
+	// parts: files replaced; wheel: new; body: parsed over the base element, files kept
 	char derivedText[] =
 		"attachment \"muzzle\" \"gun2\";\n"
 		"attachment \"scope\" \"gun\" 0 1 0 0 0 0;\n"
 		"attachment \"scope\" \"gun\" 0 2 0 0 0 0;\n"
-		"model \"parts\" \"c.fbx\";\n";
+		"model \"parts\" \"c.fbx\";\n"
+		"model \"wheel\" \"wheel.fbx\";\n"
+		"model \"body\";\n";
 
 	KVSection baseSection;
 	KVSection derivedSection;
@@ -909,11 +915,14 @@ TEST(KEYVALUES_TESTS, DescKeyedMerge)
 	EXPECT_EQ(derived.attachments[3].name, "scope");
 	EXPECT_EQ(derived.attachments[3].position.y, 2.0f);
 
-	ASSERT_EQ(derived.models.numElem(), 2);
+	ASSERT_EQ(derived.models.numElem(), 3);
 	EXPECT_EQ(derived.models[0].name, "body");
+	ASSERT_EQ(derived.models[0].files.numElem(), 1);
+	EXPECT_EQ(derived.models[0].files[0], "body.fbx");
 	EXPECT_EQ(derived.models[1].name, "parts");
 	ASSERT_EQ(derived.models[1].files.numElem(), 1);
 	EXPECT_EQ(derived.models[1].files[0], "c.fbx");
+	EXPECT_EQ(derived.models[2].name, "wheel");
 
 	// TEST: the difference has the changed and new elements only
 	KVSection diffSection;
@@ -926,7 +935,7 @@ TEST(KEYVALUES_TESTS, DescKeyedMerge)
 		++attachmentCount;
 	}
 	EXPECT_EQ(attachmentCount, 3);
-	EXPECT_EQ(diffSection.KeyCount(), 4);
+	EXPECT_EQ(diffSection.KeyCount(), 5);
 
 	// TEST: the base and then the difference give the derived data
 	TestKeyedScriptDef parsed;

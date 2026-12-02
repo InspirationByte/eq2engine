@@ -489,7 +489,7 @@ it.
 | `CUSTOM` | `parseFunc` replaces the value; it is not called for a missing key |
 | `REPEATED`, `REPEATED_CUSTOM` | The keys of the section replace the whole array |
 | `REPEATED_KEYED` | An element whose `idField` matches an element of the base is parsed over it, the others are appended in file order |
-| `REPEATED_CUSTOM_KEYED` | An element whose `idField` matches an element of the base replaces it, the others are appended |
+| `REPEATED_CUSTOM_KEYED` | `parseFunc` reads the key into a new element for its id; when the id matches an element of the base, `parseFunc` reads the key again over that element (it decides what to replace and what to merge), the others are appended |
 
 Keyed fields match only the elements that were in the array before the section was parsed, so two
 keys with one id in a section stay two elements, as without a base. Ids are compared with
@@ -502,7 +502,8 @@ into the section next to the difference.
 - A field is written whole when its written form differs from the base one (`KVSection::Equals` of
   the two written sections); `EMBEDDED` writes the difference of the nested structure.
 - `REPEATED_KEYED` writes the elements whose id is not in the base whole and the changed ones as their
-  difference; `REPEATED_CUSTOM_KEYED` writes new and changed elements whole; unchanged elements are not
+  difference; `REPEATED_CUSTOM_KEYED` writes new and changed elements whole (so `parseFunc` over a base
+  element must give back what `writeFunc` wrote); unchanged elements are not
   written.
 - `VALUE` fields are always written, so the following positional values keep their indices (a
   changed keyed element repeats its whole key line).
