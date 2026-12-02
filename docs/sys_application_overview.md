@@ -193,6 +193,25 @@ ImGui can put more than 65535 vertices into one draw list with 16-bit indices, a
 commands by triangles into chunks that are packed into dynamic meshes. User callbacks draw the
 pending chunks first.
 
+Dear ImGui (`src_dependency/imgui`, 1.93) makes its textures itself: the renderer backend sets
+`ImGuiBackendFlags_RendererHasTextures` and handles the texture requests of each frame
+(`ImDrawData::Textures`) before drawing. A requested texture (the font atlas, which grows when new
+glyphs or font sizes are used) becomes a lockable RGBA8 texture `_imgui<id>`, `ImTextureData::TexID`
+is the `ITexture` pointer; an update uploads the whole texture from the ImGui copy. Other textures
+are drawn by passing an `ITexture` pointer as `ImTextureID`.
+
+The platform backend (`imgui_impl_sys.cpp`) gets the input as events from the host: engine key codes
+(SDL scancodes and the gamepad buttons `KEY_JOY_*`) are mapped to `ImGuiKey` with the modifier keys,
+mouse buttons, wheel and text are queued with `io.Add*Event`, and the mouse position and cursor are
+updated each frame while an ImGui item is shown. Code checks keys with `ImGuiKey_*`
+(`ImGui::IsKeyPressed(ImGuiKey_Escape)`), not with engine key codes. The style is read from
+`resources/imgui/style.txt` (E2Base): the `Colors` section by `ImGuiCol_` names and the
+`ImGuiStyle` fields.
+
+The Lua bindings of ImGui (`src_dependency/imgui_lua`) are generated from `imgui.h`: run
+`perl generate_imgui_bindings.pl < ../imgui/imgui.h > imgui_iterator.inl` in that directory after
+updating ImGui.
+
 ImGui draws everything with translucent blending, so a texture's alpha is treated as coverage.
 Render targets whose alpha is not coverage (scene targets, previews) are drawn without blending:
 `ImGui_ImplMatSystem_AddImageOpaque`, or `ImGui_ImplMatSystem_BeginOpaque` /

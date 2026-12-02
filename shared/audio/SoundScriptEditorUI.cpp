@@ -129,11 +129,10 @@ public:
 	static UISoundNodeDesc* s_currentEditingSplineNode;
 };
 
-static bool SoundScriptDescTextGetter(void* data, int idx, const char** outStr)
+static const char* SoundScriptDescTextGetter(void* data, int idx)
 {
 	Array<SoundScriptDesc*>& allSounds = *reinterpret_cast<Array<SoundScriptDesc*>*>(data);
-	*outStr = allSounds[idx]->name.ToCString();
-	return true;
+	return allSounds[idx]->name.ToCString();
 }
 
 SoundScriptDesc* CSoundScriptEditor::s_currentSelection = nullptr;

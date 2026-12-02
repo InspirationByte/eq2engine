@@ -1,7 +1,6 @@
 #!/usr/bin/perl
 use strict;
 use warnings;
-use diagnostics;
 
 # This works for IMGUI 1.60 and does not get all functions
 #
@@ -290,8 +289,9 @@ sub generateImguiGeneric {
         # float & x
         } elsif ($args[$i] =~ m/^ *float *\& *([^ =\[]*)$/) {
           my $name = $1;
-          push(@before, "FLOAT_ARG($name)");
-          push(@funcArgs, $name);
+          push(@before, "FLOAT_POINTER_ARG($name)");
+          push(@funcArgs, "*$name");
+          push(@after, "END_FLOAT_POINTER($name)");
         #float a or float a = number
         } elsif ($args[$i] =~ m/^ *float *([^ =\[]*)( *= *[^ ]*|)$/) {
           my $name = $1;
@@ -382,30 +382,31 @@ sub generateImguiGeneric {
           push(@funcArgs, $name);
         # one of the various enums
         # we are handling these as ints
-        } elsif ($args[$i] =~ m/^ *(ImGuiCol|ImGuiCond|ImGuiDataType|ImGuiDir|ImGuiKey|ImGuiNavInput|ImGuiMouseButton|ImGuiMouseCursor|ImGuiSortDirection|ImGuiStyleVar|ImGuiTableBgTarget) ([^ ]*)( = [0-9]*|) *$/) {
+        } elsif ($args[$i] =~ m/^ *(ImGuiCol|ImGuiCond|ImGuiDataType|ImGuiDir|ImGuiKey|ImGuiNavInput|ImGuiMouseButton|ImGuiMouseCursor|ImGuiSortDirection|ImGuiStyleVar|ImGuiTableBgTarget) ([^ =]*)( *= *[0-9]*|) *$/) {
           #These are ints
+          my $type = $1;
           my $name = $2;
-          if ($3 =~ m/^ = ([0-9]*)$/) {
+          if ($3 =~ m/^ *= *([0-9]*)$/) {
             push(@before, "OPTIONAL_INT_ARG($name, $1)");
           } else {
             push(@before, "INT_ARG($name)");
           }
-          push(@funcArgs, $name);
+          push(@funcArgs, "($type)$name");
         # generic enum flags
         # we are handling these as ints
-        } elsif ($args[$i] =~ m/^ *Im[a-zA-Z]+Flags ([^ ]*)( = [0-9]*|) *$/) {
+        } elsif ($args[$i] =~ m/^ *Im[a-zA-Z]+Flags ([^ =]*)( *= *[0-9]*|) *$/) {
           #These are ints
           my $name = $1;
-          if($2 =~ m/^ = ([0-9]*)$/) {
+          if($2 =~ m/^ *= *([0-9]*)$/) {
             push(@before, "OPTIONAL_INT_ARG($name, $1)");
           } else {
             push(@before, "INT_ARG($name)");
           }
           push(@funcArgs, $name);
         #int with default value or not
-        } elsif ($args[$i] =~ m/^ *int ([^ =\[]*)( = [^ ]*|) *$/) {
+        } elsif ($args[$i] =~ m/^ *int ([^ =\[]*)( *= *[^ ]*|) *$/) {
           my $name = $1;
-          if ($2 =~ m/^ = ([^ ]*)$/) {
+          if ($2 =~ m/^ *= *([^ ]*)$/) {
             push(@before, "OPTIONAL_INT_ARG($name, $1)");
           } else {
             push(@before, "INT_ARG($name)");
@@ -480,6 +481,8 @@ sub generateImguiGeneric {
         # we don't support variadic functions yet but we let you use it without extra variables
         } elsif ($args[$i] =~ m/\.{3}/) {
           print "// Variadic functions aren't suppported but here it is anyway\n";
+          # the format argument is passed after a "%s" argument, Lua strings are not formats
+          splice(@funcArgs, -1, 0, "\"%s\"");
         #} elsif ($args[$i] =~ m/va_list/) {
         #  print "// Variadic functions aren't suppported but here it is anyway\n";
 

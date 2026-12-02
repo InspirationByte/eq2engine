@@ -1448,8 +1448,8 @@ void CUIEditor::DrawPreviewTab()
 		{
 			const int step = io.KeyShift ? 10 : 1;
 			const IVector2D move(
-				(ImGui::IsKeyPressed(ImGui::GetKeyIndex(ImGuiKey_RightArrow)) ? step : 0) - (ImGui::IsKeyPressed(ImGui::GetKeyIndex(ImGuiKey_LeftArrow)) ? step : 0),
-				(ImGui::IsKeyPressed(ImGui::GetKeyIndex(ImGuiKey_DownArrow)) ? step : 0) - (ImGui::IsKeyPressed(ImGui::GetKeyIndex(ImGuiKey_UpArrow)) ? step : 0));
+				(ImGui::IsKeyPressed(ImGuiKey_RightArrow) ? step : 0) - (ImGui::IsKeyPressed(ImGuiKey_LeftArrow) ? step : 0),
+				(ImGui::IsKeyPressed(ImGuiKey_DownArrow) ? step : 0) - (ImGui::IsKeyPressed(ImGuiKey_UpArrow) ? step : 0));
 
 			if (move.x || move.y)
 				MoveSelectedControl(move);

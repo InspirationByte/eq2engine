@@ -9,10 +9,6 @@ IMGUI_IMPL_API void     ImGui_ImplMatSystem_Shutdown();
 IMGUI_IMPL_API void     ImGui_ImplMatSystem_NewFrame();
 IMGUI_IMPL_API void     ImGui_ImplMatSystem_RenderDrawData(ImDrawData* draw_data, IGPURenderPassRecorder* rendPassRecorder);
 
-// Use if you want to reset your rendering device without losing Dear ImGui state.
-IMGUI_IMPL_API bool     ImGui_ImplMatSystem_CreateDeviceObjects();
-IMGUI_IMPL_API void     ImGui_ImplMatSystem_InvalidateDeviceObjects();
-
 // Draw list commands between BeginOpaque and EndOpaque are drawn without blending, so texture alpha
 // is ignored (render targets whose alpha is not coverage). Blending is restored for each draw list.
 IMGUI_IMPL_API void     ImGui_ImplMatSystem_BeginOpaque(ImDrawList* drawList);

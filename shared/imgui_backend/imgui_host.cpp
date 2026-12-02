@@ -66,6 +66,12 @@ template<> struct KVPairValuesGetter<ImGuiStyleValue<ImVec2>>
 	static const int vcount = 2;
 };
 
+template<> struct KVPairValuesGetter<ImGuiStyleValue<ImGuiDir>>
+{
+	static ImGuiDir Get(const KVSection& section, int index) { return static_cast<ImGuiDir>(KVPairValuesGetter<int>::Get(section, index)); }
+	static const int vcount = 1;
+};
+
 template<> struct KVPairValuesGetter<ImGuiStyleValue<ImVec4>>
 {
 	static ImVec4 Get(const KVSection& section, int index) { return ParseImGuiColorValue(section); }
@@ -92,6 +98,7 @@ template<> struct KVPairValuesGetter<ImGuiStyleValue<ImVec4>>
 	X(ScrollbarGrabHovered) \
 	X(ScrollbarGrabActive) \
 	X(CheckMark) \
+	X(CheckboxSelectedBg) \
 	X(SliderGrab) \
 	X(SliderGrabActive) \
 	X(Button) \
@@ -106,11 +113,14 @@ template<> struct KVPairValuesGetter<ImGuiStyleValue<ImVec4>>
 	X(ResizeGrip) \
 	X(ResizeGripHovered) \
 	X(ResizeGripActive) \
-	X(Tab) \
+	X(InputTextCursor) \
 	X(TabHovered) \
-	X(TabActive) \
-	X(TabUnfocused) \
-	X(TabUnfocusedActive) \
+	X(Tab) \
+	X(TabSelected) \
+	X(TabSelectedOverline) \
+	X(TabDimmed) \
+	X(TabDimmedSelected) \
+	X(TabDimmedSelectedOverline) \
 	X(PlotLines) \
 	X(PlotLinesHovered) \
 	X(PlotHistogram) \
@@ -120,9 +130,13 @@ template<> struct KVPairValuesGetter<ImGuiStyleValue<ImVec4>>
 	X(TableBorderLight) \
 	X(TableRowBg) \
 	X(TableRowBgAlt) \
+	X(TextLink) \
 	X(TextSelectedBg) \
+	X(TreeLines) \
 	X(DragDropTarget) \
-	X(NavHighlight) \
+	X(DragDropTargetBg) \
+	X(UnsavedMarker) \
+	X(NavCursor) \
 	X(NavWindowingHighlight) \
 	X(NavWindowingDimBg) \
 	X(ModalWindowDimBg)
@@ -135,7 +149,7 @@ template<> struct KVPairValuesGetter<ImGuiStyleValue<ImVec4>>
 	X(WindowBorderSize, float) \
 	X(WindowMinSize, ImVec2) \
 	X(WindowTitleAlign, ImVec2) \
-	X(WindowMenuButtonPosition, int) \
+	X(WindowMenuButtonPosition, ImGuiDir) \
 	X(ChildRounding, float) \
 	X(ChildBorderSize, float) \
 	X(PopupRounding, float) \
@@ -156,8 +170,8 @@ template<> struct KVPairValuesGetter<ImGuiStyleValue<ImVec4>>
 	X(LogSliderDeadzone, float) \
 	X(TabRounding, float) \
 	X(TabBorderSize, float) \
-	X(TabMinWidthForCloseButton, float) \
-	X(ColorButtonPosition, int) \
+	X(TabCloseButtonMinWidthUnselected, float) \
+	X(ColorButtonPosition, ImGuiDir) \
 	X(ButtonTextAlign, ImVec2) \
 	X(SelectableTextAlign, ImVec2) \
 	X(DisplayWindowPadding, ImVec2) \
@@ -378,8 +392,7 @@ void CEqImGuiHost::BeginFrame(bool menuVisible)
 		ImGui_ImplEq_NewFrame();
 		if (anyItemShown)
 		{
-			ImGui_ImplEq_UpdateMousePosAndButtons();
-			ImGui_ImplEq_UpdateGamepads();
+			ImGui_ImplEq_UpdateMousePos();
 		}
 	}
 

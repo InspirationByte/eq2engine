@@ -1076,7 +1076,7 @@ void CState_EGFViewer::DrawBrowserFile(const EqString& dirPath, const BrowserFil
 	ImGui::TableNextRow();
 	ImGui::TableSetColumnIndex(0);
 
-	const bool clicked = ImGui::Selectable(label.ToCString(), current || IsBrowserSelected(filePath), ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowItemOverlap);
+	const bool clicked = ImGui::Selectable(label.ToCString(), current || IsBrowserSelected(filePath), ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap);
 	if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
 		OpenBrowserContextMenu(filePath);
 
