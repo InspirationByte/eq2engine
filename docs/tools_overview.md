@@ -207,8 +207,18 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   `egfman2_script_ui.cpp`), parsing and writing stay in the base descriptions. An edit marks the
   script modified until it is saved. Opening another script, File → Reload script (reads the script
   files again) and closing the script ask to save or discard unsaved edits.
+- The model script sections: General, FBX sources, Models, LODs, Body groups, Skins
+  (`materialGroup`), Material paths, Motion packages, IK chains; Physics lists the physics objects,
+  which are edited in the script file. `EGFManScript` keeps the description of the base scripts
+  (`baseModel`, `baseMotion`) and writes the difference from it. A derived script can't remove what
+  a base script adds (see [keyvalues.md](keyvalues.md#overlay-and-difference-writing)), so the
+  elements a base adds by id (FBX sources and their models, models, body groups, IK chains) keep
+  their id and can't be removed, and a list a base sets (LODs, skins, material paths, motion
+  packages) can't be made empty; the disabled Remove button tells why.
 - File → Preview script (F5) compiles the description as it is edited into memory and shows the
-  model from there, nothing is written. The preview package (`CPreviewPackageReader`,
+  model from there, nothing is written. With Auto update checked on the Script tab (`egfman_autoPreview`,
+  saved in the egfMan2 configuration) the preview is compiled 0.5 s after the last edit; a failed
+  compile is reported in the console instead of a message box. The preview package (`CPreviewPackageReader`,
   `egfman2_preview.h`) is added to the file system (`SP_MOD`) while the viewer runs: a path under
   `$preview$/` (not a directory on disk, so the file system looks it up in the packages) opens the
   compiled file, or the game file when no preview compile made it. The model is opened as

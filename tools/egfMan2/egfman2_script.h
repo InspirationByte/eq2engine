@@ -12,9 +12,11 @@
 
 // The descriptions with their editing UI: parsing and writing stay in the base descriptions, the
 // derived ones add the helpers and the drawing. DrawUI returns true when a value is changed.
+// A derived script can't remove what its base scripts add (see KeyValues WriteDesc), so the UI
+// takes the description of the base scripts and keeps the inherited elements.
 struct EGFManModelScript : ModelScriptDesc
 {
-	bool				DrawUI();
+	bool				DrawUI(const ModelScriptDesc& base);
 };
 
 struct EGFManMotionScript : MotionScriptDesc
@@ -30,9 +32,8 @@ struct EGFManScript
 	bool				Load(const char* scriptFileName);
 	void				Close();
 
-	// the base key and the difference of the description from its base scripts; false if a base
-	// can't be loaded
-	bool				Write(KVSection& section) const;
+	// the base key and the difference of the description from its base scripts as they were loaded
+	void				Write(KVSection& section) const;
 
 	// rewrites the script file whole (comments and the key order are lost)
 	bool				Save();
@@ -40,8 +41,8 @@ struct EGFManScript
 	// compiles the description into memory
 	bool				Compile(Array<EGFScriptOutputFile>& outputFiles) const;
 
-	// draws the editors of the description, sets modified
-	void				DrawUI();
+	// draws the editors of the description, sets modified; true when a value is changed
+	bool				DrawUI();
 
 	// game paths of the files the description writes
 	void				GetOutputs(Array<EqString>& outputFiles) const;
@@ -59,6 +60,8 @@ struct EGFManScript
 	Array<EqString>		chain{ PP_SL };		// root base first, the script last
 	EGFManModelScript	model;				// .esc
 	EGFManMotionScript	motion;				// .asc
+	ModelScriptDesc		baseModel;			// the base scripts parsed, the description is written as the difference from it
+	MotionScriptDesc	baseMotion;
 	bool				modified{ false };	// the description differs from the saved file
 
 private:

@@ -85,7 +85,8 @@ private:
 	// are saved or discarded after asking
 	void		SwitchScript(const char* scriptFileName);
 	void		DrawSwitchScriptPopup();
-	void		PreviewScript();
+	// showErrors: a message box when the script fails to compile, the console otherwise
+	void		PreviewScript(bool showErrors = true);
 	void		CompileScriptToDisk();
 	void		SaveScript();
 	void		CloseScript();
@@ -202,6 +203,7 @@ private:
 	bool		m_selectScriptTab{ false };
 	bool		m_switchScriptAsk{ false };
 	EqString	m_switchScriptTo;			// the script opened after the unsaved edits are saved or discarded
+	float		m_autoPreviewTimer{ -1.0f };	// time left until the edits are previewed, negative: none
 };
 
 extern CStaticAutoPtr<CState_EGFViewer> g_stateViewer;

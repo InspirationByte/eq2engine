@@ -26,43 +26,42 @@ bool EGFManScript::Load(const char* scriptFileName)
 	chain = scriptChain.fileNames;
 	fileName = chain.back();
 
+	// the bases, then the script over them
+	const int baseCount = scriptChain.sections.numElem() - 1;
+	const KVSection& scriptSection = *scriptChain.sections.back();
 	if (IsMotion())
-		scriptChain.ParseDesc(motion);
-	else
-		scriptChain.ParseDesc(model);
-
-	return true;
-}
-
-// the difference of the description from the description of its base scripts (none: from the defaults)
-template<typename T>
-static bool EGFManWriteScriptDesc(const T& desc, const char* baseFileName, KVSection& section)
-{
-	T baseDesc;
-	if (baseFileName && !EGFLoadScriptDesc(baseFileName, baseDesc))
-		return false;
-
-	KeyValues::WriteDesc(desc, section, baseDesc);
-	return true;
-}
-
-bool EGFManScript::Write(KVSection& section) const
-{
-	const char* baseFileName = nullptr;
-	if (chain.numElem() > 1)
 	{
-		baseFileName = chain[chain.numElem() - 2];
-		section.CreateSection("base", EqString(fnmPathExtractName(baseFileName)));
+		for (int i = 0; i < baseCount; ++i)
+			KeyValues::ParseDesc(baseMotion, *scriptChain.sections[i]);
+		static_cast<MotionScriptDesc&>(motion) = baseMotion;
+		KeyValues::ParseDesc(motion, scriptSection);
+	}
+	else
+	{
+		for (int i = 0; i < baseCount; ++i)
+			KeyValues::ParseDesc(baseModel, *scriptChain.sections[i]);
+		static_cast<ModelScriptDesc&>(model) = baseModel;
+		KeyValues::ParseDesc(model, scriptSection);
 	}
 
-	return IsMotion() ? EGFManWriteScriptDesc(motion, baseFileName, section) : EGFManWriteScriptDesc(model, baseFileName, section);
+	return true;
+}
+
+void EGFManScript::Write(KVSection& section) const
+{
+	if (chain.numElem() > 1)
+		section.CreateSection("base", EqString(fnmPathExtractName(chain[chain.numElem() - 2])));
+
+	if (IsMotion())
+		KeyValues::WriteDesc<MotionScriptDesc>(motion, section, baseMotion);
+	else
+		KeyValues::WriteDesc<ModelScriptDesc>(model, section, baseModel);
 }
 
 bool EGFManScript::Save()
 {
 	KVSection section;
-	if (!Write(section))
-		return false;
+	Write(section);
 
 	IFileStreamPtr file = g_fileSystem->Open(fileName, FS_OPEN_WRITE, SP_ROOT);
 	if (!file)
@@ -86,10 +85,11 @@ bool EGFManScript::Compile(Array<EGFScriptOutputFile>& outputFiles) const
 	return EGFCompileModelScript(model, sourcePath, outputFiles);
 }
 
-void EGFManScript::DrawUI()
+bool EGFManScript::DrawUI()
 {
-	if (IsMotion() ? motion.DrawUI() : model.DrawUI())
-		modified = true;
+	const bool changed = IsMotion() ? motion.DrawUI() : model.DrawUI(baseModel);
+	modified |= changed;
+	return changed;
 }
 
 void EGFManScript::GetOutputs(Array<EqString>& outputFiles) const
@@ -106,5 +106,7 @@ void EGFManScript::Close()
 	chain.clear();
 	model = EGFManModelScript{};
 	motion = EGFManMotionScript{};
+	baseModel = ModelScriptDesc{};
+	baseMotion = MotionScriptDesc{};
 	modified = false;
 }

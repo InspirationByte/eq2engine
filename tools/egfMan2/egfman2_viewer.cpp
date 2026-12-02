@@ -372,6 +372,7 @@ void CState_EGFViewer::OpenScript(const char* scriptFileName)
 
 	m_selectScriptTab = true;
 	m_selectMotionTab = false;
+	m_autoPreviewTimer = -1.0f;
 	s_previewPackage->Clear();
 
 	if (m_script.IsBase())
@@ -386,8 +387,9 @@ void CState_EGFViewer::OpenScript(const char* scriptFileName)
 	SetOptimalCameraDistance();
 }
 
-void CState_EGFViewer::PreviewScript()
+void CState_EGFViewer::PreviewScript(bool showErrors)
 {
+	m_autoPreviewTimer = -1.0f;
 	if (!m_script.IsOpen())
 		return;
 
@@ -400,7 +402,10 @@ void CState_EGFViewer::PreviewScript()
 	Array<EGFScriptOutputFile> outputFiles(PP_SL);
 	if (!m_script.Compile(outputFiles))
 	{
-		ErrorMsg("%s failed to compile, see the console", m_script.fileName.ToCString());
+		if (showErrors)
+			ErrorMsg("%s failed to compile, see the console", m_script.fileName.ToCString());
+		else
+			MsgError("%s failed to compile\n", m_script.fileName.ToCString());
 		return;
 	}
 
@@ -627,6 +632,14 @@ bool CState_EGFViewer::Update(float fDt)
 	{
 		ReloadModel();
 		m_browserDirs.clear();	// impostor marks
+	}
+
+	// the script edits are previewed once they stop for a while, a failed compile goes to the console
+	if (m_autoPreviewTimer >= 0.0f)
+	{
+		m_autoPreviewTimer -= fDt;
+		if (m_autoPreviewTimer < 0.0f)
+			PreviewScript(false);
 	}
 
 	const IVector2D screenSize = m_viewport.GetSize();

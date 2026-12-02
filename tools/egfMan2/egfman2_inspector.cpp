@@ -9,6 +9,7 @@
 #include <imgui.h>
 
 #include "core/core_common.h"
+#include "core/ConVar.h"
 #include "studio/StudioCache.h"
 #include "studio/StudioGeom.h"
 #include "materialsystem1/IMaterialSystem.h"
@@ -23,6 +24,9 @@ static constexpr ImGuiTableFlags s_inspectorTableFlags = ImGuiTableFlags_RowBg |
 static constexpr int s_inspectorOverlayBatch = 30000;		// vertices of one dynamic mesh draw (it holds 32767)
 
 static const ImVec4 s_inspectorErrorColor(1.0f, 0.4f, 0.4f, 1.0f);
+static constexpr float s_autoPreviewDelay = 0.5f;		// seconds from the last script edit to its preview
+
+DECLARE_CVAR(egfman_autoPreview, "0", "Script tab: preview the script after the edits", CV_ARCHIVE);
 
 //-------------------------------------------------------------------------------------------------
 
@@ -173,6 +177,11 @@ void CState_EGFViewer::DrawScriptTab()
 	if (ImGui::Button("Preview (F5)"))
 		PreviewScript();
 	ImGui::SameLine();
+	bool autoPreview = egfman_autoPreview.GetBool();
+	if (ImGui::Checkbox("Auto update", &autoPreview))
+		egfman_autoPreview.SetBool(autoPreview);
+	ImGui::SetItemTooltip("Preview the script %g s after the last edit", s_autoPreviewDelay);
+	ImGui::SameLine();
 	ImGui::BeginDisabled(m_script.modified);
 	if (ImGui::Button("Compile to disk"))
 		CompileScriptToDisk();
@@ -193,7 +202,8 @@ void CState_EGFViewer::DrawScriptTab()
 		SwitchScript(nullptr);
 
 	ImGui::Separator();
-	m_script.DrawUI();
+	if (m_script.DrawUI() && egfman_autoPreview.GetBool() && !m_script.IsBase())
+		m_autoPreviewTimer = s_autoPreviewDelay;
 }
 
 //-------------------------------------------------------------------------------------------------
