@@ -10,6 +10,7 @@
 #include "core/core_common.h"
 #include "core/IFileSystem.h"
 #include "animating/anim_activity.h"
+#include "animating/anim_events.h"
 #include "animating/Animating.h"
 #include "egfman2_filedialog.h"
 #include "egfman2_script.h"
@@ -1046,6 +1047,10 @@ static bool ScriptUIMotionSequences(Array<MotionSequenceDesc>& sequences, const 
 	for (int i = ACT_INVALID; i < ACT_COUNT; ++i)
 		activities.append(GetActivityName(static_cast<Activity>(i)));
 
+	Array<EqString> eventNames(PP_SL);
+	for (const AnimationEventName& eventName : GetAnimationEventNames())
+		eventNames.append(eventName.name);
+
 	Array<EqString> sequenceNames(PP_SL);
 	for (const MotionSequenceDesc& sequence : sequences)
 		EGFManAddUniqueName(sequenceNames, sequence.name);
@@ -1113,10 +1118,13 @@ static bool ScriptUIMotionSequences(Array<MotionSequenceDesc>& sequences, const 
 				[&](const EqString&) { return ScriptUIListRemoveReason(sequence.layers, baseLists.layers); });
 
 			ImGui::TextUnformatted("Events");
+			ImGui::SetItemTooltip("Raised when the sequence time passes the frame; the command is an event name or number (anim_events.h)");
 			changed |= ScriptUIRowList("##events", sequence.events, s_eventColumns,
 				[&](MotionEventDesc& event, int) {
 					bool rowChanged = ScriptUICell("##frame", event.frame);
-					rowChanged |= ScriptUICell("##command", event.command);
+					// RaiseSequenceEvents takes an unknown name as the event number
+					const bool number = event.command.Length() && event.command[0] >= '0' && event.command[0] <= '9';
+					rowChanged |= ScriptUIRefCell("##command", event.command, eventNames, number ? nullptr : "No such event (anim_events.h)");
 					rowChanged |= ScriptUICell("##options", event.options);
 					return rowChanged;
 				},

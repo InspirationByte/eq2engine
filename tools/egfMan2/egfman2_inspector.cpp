@@ -837,8 +837,18 @@ void CState_EGFViewer::DrawSequenceInfo()
 		ImGui::Unindent();
 	}
 
-	if (desc->numEvents && ImGui::BeginTable("##events", 3, s_inspectorTableFlags))
+	ImGui::TextUnformatted("Events");
+	if (!desc->numEvents)
 	{
+		ImGui::Indent();
+		ImGui::TextDisabled("None");
+		ImGui::Unindent();
+	}
+	else if (ImGui::BeginTable("##events", 3, s_inspectorTableFlags))
+	{
+		// the events the sequence time has passed are highlighted, RaiseSequenceEvents raised them
+		const float seqTime = g_viewerModel.GetSequenceTimer(slot).seqTime;
+
 		ImGui::TableSetupColumn("Frame", ImGuiTableColumnFlags_WidthFixed);
 		ImGui::TableSetupColumn("Command");
 		ImGui::TableSetupColumn("Parameter");
@@ -850,6 +860,8 @@ void CState_EGFViewer::DrawSequenceInfo()
 				continue;
 
 			ImGui::TableNextRow();
+			if (event->frame <= seqTime)
+				ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(ImGuiCol_Header));
 			ImGui::TableNextColumn();
 			if (ImGui::Selectable(EqString::Format("%g##event%d", event->frame, i), static_cast<int>(event->frame) == motionTimer.frame, ImGuiSelectableFlags_SpanAllColumns))
 			{

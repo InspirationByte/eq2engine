@@ -73,6 +73,9 @@ animca <script.asc | directory> [<...>] [-outputDir <dir>]
   becomes two), `customLength <frames>` then resamples the animation to that many frames.
 - A sequence with `weights` blends them by its pose parameter instead of its animation; the
   weights are spread evenly over the pose parameter range in their order.
+- `events { <frame> { command <name or number>; options <text>; } }` of a sequence are raised when
+  the sequence time passes the frame (`anim_events.h`); options can be omitted, an event without a
+  command is skipped.
 - Scripts can override a base script, see [Base scripts](#base-scripts-egfca-and-animca).
 
 ## Base scripts (egfCA and animCA)
@@ -202,7 +205,8 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
     A row selects the timer of the frame, the playback rate and Play / Stop below it. All pose
     controllers are listed with a value slider each. The sequence of the selected timer
     (activity and slot, flags, frame rate, transition, time and pose controllers, the animations, the
-    layers, the events: clicking one goes to its frame) and the motion packages.
+    layers, the events: the ones the sequence time has passed are highlighted, clicking one goes
+    to its frame) and the motion packages.
   - Physics: the usage, the objects (mass, surface, shapes; the selected one is drawn brighter than
     the others), the joints with their limits in degrees, Run / Pause, Reset and the timescale.
 - Bones are wire octahedra from the joint to each child (a bone without children continues its
@@ -262,7 +266,8 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   source animation: crop the whole animation, custom length the cropped length (the frames of an
   ESA file are not known; a script animation of another has its crop and custom length applied).
   Activities come from `anim_activity.h`, the activity slot is a slider over the
-  `MAX_SEQUENCE_TIMERS` slots, the sequence animation is disabled while the weights replace it.
+  `MAX_SEQUENCE_TIMERS` slots, the sequence animation is disabled while the weights replace it,
+  an event command has a dropdown of the `anim_events.h` names (a number is not checked).
   The weights are reordered by dragging a row (its `=` handle) onto another row and show the pose
   parameter value of each weight.
 - The G (move) and R (rotate) buttons next to a vector field put the viewer gizmo on it in the shown
