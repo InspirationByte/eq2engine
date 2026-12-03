@@ -327,8 +327,6 @@ inline void InterpolateFrameTransform(DSAnimFrame& frame1, DSAnimFrame& frame2, 
 //************************************
 void CMotionPackageGenerator::CropAnimationBoneFrames(DSBoneFrames& bone, int newStart, int newEnd)
 {
-	const int newLength = newEnd - newStart + 1;
-
 	if(newStart >= bone.numFrames)
 	{
 		MsgError("Crop error: newStart (%d) >= numFrames (%d)\n", newStart, bone.numFrames);
@@ -341,9 +339,11 @@ void CMotionPackageGenerator::CropAnimationBoneFrames(DSBoneFrames& bone, int ne
 
 	if (newEnd >= bone.numFrames)
 	{
-		MsgError("Crop error: newEnd (%d) >= numFrames (%d)\n", newStart, bone.numFrames);
+		MsgError("Crop error: newEnd (%d) >= numFrames (%d)\n", newEnd, bone.numFrames);
 		return;
 	}
+
+	const int newLength = newEnd - newStart + 1;
 
 	DSAnimFrame* newFrames = PPNew DSAnimFrame[newLength];
 
