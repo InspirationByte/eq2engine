@@ -1140,12 +1140,15 @@ void CEGFGenerator::LoadAttachments(const ModelScriptDesc& script)
 			continue;
 		}
 
-		// FIXME: the bone is only checked, attachments are never attached to it
 		const GenBone* pBone = nullptr;
-		if (attachDesc.bone.CompareCaseIns("none") && !FindBoneByName(attachDesc.bone))
+		if (attachDesc.bone.CompareCaseIns("none"))
 		{
-			MsgError("Can't find bone %s for attachment %s\n", attachDesc.bone.ToCString(), attachDesc.name.ToCString());
-			continue;
+			pBone = FindBoneByName(attachDesc.bone);
+			if (!pBone)
+			{
+				MsgError("Can't find bone %s for attachment %s\n", attachDesc.bone.ToCString(), attachDesc.name.ToCString());
+				continue;
+			}
 		}
 
 		const int existingTransform = arrayFindIndexF(m_transforms, [&](const studioTransform_t& tr)
@@ -1165,7 +1168,8 @@ void CEGFGenerator::LoadAttachments(const ModelScriptDesc& script)
 
 		attach.transform = identity4;
 		attach.transform.setRotation(DEG2RAD(attachDesc.rotation));
-		attach.transform.setTranslation(m_modelScale * attachDesc.position + m_modelOffset);
+		// on a bone the transform is in the bone space, the offset moves only the model space ones (like the root bones)
+		attach.transform.setTranslation(m_modelScale * attachDesc.position + (pBone ? vec3_zero : m_modelOffset));
 		attach.attachBoneIdx = pBone ? pBone->refBone->boneIdx : EGF_INVALID_IDX;
 
 		MsgInfo("Adding custom transform attachment %s\n", attach.name);
