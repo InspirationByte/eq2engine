@@ -373,6 +373,7 @@ void CState_EGFViewer::OpenScript(const char* scriptFileName)
 	m_selectScriptTab = true;
 	m_selectMotionTab = false;
 	m_autoPreviewTimer = -1.0f;
+	m_gizmoGlobalOffset = false;
 	g_viewerModel.m_skinIdx = 0;
 	s_previewPackage->Clear();
 
@@ -437,6 +438,7 @@ void CState_EGFViewer::CompileScriptToDisk()
 
 void CState_EGFViewer::CloseScript()
 {
+	m_gizmoGlobalOffset = false;
 	m_script.Close();
 	s_previewPackage->Clear();
 }
@@ -444,14 +446,17 @@ void CState_EGFViewer::CloseScript()
 // the model of the script, from the preview package or from the game files
 void CState_EGFViewer::ShowScriptModel(bool preview)
 {
-	// the shown skin stays when the script model is shown again
+	// the shown skin and the selected transform stay when the script model is shown again
 	const int skinIdx = g_viewerModel.m_skinIdx;
+	const EqString selectedTransform = GetSelectedTransformName();
 
 	const EqString& modelPath = m_script.GetModelFileName();
 	LoadModel(preview ? PreviewPath(modelPath) : modelPath);
 	g_matSystem->PreloadNewMaterials();
 	RefreshGUI();
 	g_viewerModel.m_skinIdx = skinIdx;
+	if (g_viewerModel.m_model && selectedTransform.Length())
+		g_viewerModel.m_selectedAttachment = Studio_FindTransformId(&g_viewerModel.m_model->GetStudioHdr(), selectedTransform);
 }
 
 void CState_EGFViewer::SaveScript()
@@ -589,30 +594,116 @@ static Vector3D ViewerRotateVector(const Vector3D& vec, const Matrix3x3& rotatio
 	return transpose(Matrix4x4(rotation) * translate(vec)).getTranslationComponent();
 }
 
+EqString CState_EGFViewer::GetSelectedTransformName() const
+{
+	const int transformIdx = g_viewerModel.m_selectedAttachment;
+	if (!g_viewerModel.m_model || transformIdx < 0 || transformIdx >= g_viewerModel.m_model->GetStudioHdr().numTransforms)
+		return EqString::EmptyStr;
+	return g_viewerModel.GetTransform(transformIdx).name;
+}
+
+void CState_EGFViewer::SetScriptGizmo(const EGFManScriptGizmo& gizmo)
+{
+	m_transformGizmo.Cancel();
+	m_gizmoGlobalOffset = gizmo.globalOffset;
+	if (m_transformGizmo.GetMode() != gizmo.mode)
+		m_transformGizmo.SetMode(gizmo.mode);
+	g_viewerModel.m_selectedAttachment = -1;
+	if (gizmo.attachment.Length() && IsScriptModelShown())
+		g_viewerModel.m_selectedAttachment = Studio_FindTransformId(&g_viewerModel.m_model->GetStudioHdr(), gizmo.attachment);
+}
+
+bool CState_EGFViewer::IsScriptModelShown() const
+{
+	if (!m_script.IsOpen() || m_script.IsMotion() || !g_viewerModel.m_model)
+		return false;
+
+	EqString gamePath(m_script.GetModelFileName());
+	EqString previewPath(PreviewPath(gamePath));
+	fnmPathFixSeparators(gamePath);
+	fnmPathFixSeparators(previewPath);
+
+	const char* shownPath = g_viewerModel.m_model->GetName();
+	return !gamePath.CompareCaseIns(shownPath) || !previewPath.CompareCaseIns(shownPath);
+}
+
 void CState_EGFViewer::InitTransformGizmo()
 {
 	m_transformGizmo.SetDragHandlers([this](int axes) {
 		if (!UpdateTransformGizmo())
 			return false;
-		m_gizmoDragStart = g_viewerModel.GetLocalStudioTransformMatrix(g_viewerModel.m_selectedAttachment);
+		if (m_gizmoGlobalOffset)
+			m_gizmoOffsetStart = m_script.model.globalOffset;
+		else
+			m_gizmoDragStart = g_viewerModel.GetLocalStudioTransformMatrix(g_viewerModel.m_selectedAttachment);
 		return true;
 	}, [this](const Vector3D& movement) {
+		if (m_gizmoGlobalOffset)
+		{
+			m_script.model.globalOffset += movement;
+			return;
+		}
 		Matrix4x4 transform = g_viewerModel.GetLocalStudioTransformMatrix(g_viewerModel.m_selectedAttachment);
 		transform.rows[3] += Vector4D(movement, 0.0f);
 		g_viewerModel.SetModelSpaceTransform(g_viewerModel.m_selectedAttachment, transform);
 	}, [this](const Matrix3x3& rotation) {
+		if (m_gizmoGlobalOffset)
+			return;
 		Matrix4x4 transform = m_gizmoDragStart;
 		for (int i = 0; i < 3; ++i)
 			transform.rows[i] = Vector4D(ViewerRotateVector(m_gizmoDragStart.rows[i].xyz(), rotation), 0.0f);
 		g_viewerModel.SetModelSpaceTransform(g_viewerModel.m_selectedAttachment, transform);
 	}, [this](bool cancel) {
+		// global_offset is moved in the script, the model moves after the preview
+		if (m_gizmoGlobalOffset)
+		{
+			if (cancel)
+				m_script.model.globalOffset = m_gizmoOffsetStart;
+			else if (m_script.model.globalOffset != m_gizmoOffsetStart)
+				ScriptEdited();
+			return;
+		}
+
+		const int transformIdx = g_viewerModel.m_selectedAttachment;
 		if (cancel)
-			g_viewerModel.SetModelSpaceTransform(g_viewerModel.m_selectedAttachment, m_gizmoDragStart);
+		{
+			g_viewerModel.SetModelSpaceTransform(transformIdx, m_gizmoDragStart);
+			return;
+		}
+
+		// the attachment of the open model script is set from the moved transform of its model
+		if (!IsScriptModelShown())
+			return;
+
+		const int attachmentIdx = m_script.model.FindAttachment(g_viewerModel.GetTransform(transformIdx).name);
+		if (attachmentIdx == -1)
+			return;
+
+		m_script.model.SetAttachmentTransform(attachmentIdx, g_viewerModel.GetTransform(transformIdx).transform);
+		ScriptEdited();
 	});
 }
 
 bool CState_EGFViewer::UpdateTransformGizmo()
 {
+	// global_offset of the open script, moved on its shown model
+	if (m_gizmoGlobalOffset)
+	{
+		if (!IsScriptModelShown() || g_viewerModel.IsPhysicsEnabled())
+		{
+			m_transformGizmo.Cancel();
+			return false;
+		}
+
+		if (!m_transformGizmo.IsDragging())
+		{
+			if (m_transformGizmo.GetMode() != EGizmoMode::TRANSLATE)
+				m_transformGizmo.SetMode(EGizmoMode::TRANSLATE);
+			m_transformGizmo.SetProps(identity3, m_script.model.globalOffset);
+		}
+		return true;
+	}
+
 	const int transformIdx = g_viewerModel.m_selectedAttachment;
 	if (!g_viewerModel.m_model || g_viewerModel.IsPhysicsEnabled() || transformIdx < 0 || transformIdx >= g_viewerModel.m_model->GetStudioHdr().numTransforms)
 	{

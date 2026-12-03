@@ -9,7 +9,17 @@
 #include "egf/EGFGenerator.h"
 #include "egf/MotionPackageGenerator.h"
 #include "egf/ScriptBatch.h"
+#include "input/EditGizmo.h"
 #include "egfman2_sources.h"
+
+// what the viewer gizmo edits in the model script: the viewer fills it before the editors are drawn,
+// the G (move) and R (rotate) buttons of the fields change it
+struct EGFManScriptGizmo
+{
+	EqString	attachment;				// the attachment of the shown transform, empty if none
+	bool		globalOffset{ false };	// global_offset, moved only
+	EGizmoMode	mode{ EGizmoMode::TRANSLATE };
+};
 
 // what the reference lists of the model script editors are made of
 struct EGFManScriptRefs
@@ -17,6 +27,7 @@ struct EGFManScriptRefs
 	const ModelScriptDesc&	base;		// the description of the base scripts
 	EqString				refsDir;	// the source files directory: the script directory with source_path
 	EGFManSourceCache&		sources;
+	EGFManScriptGizmo&		gizmo;
 };
 
 // The descriptions with their editing UI: parsing and writing stay in the base descriptions, the
@@ -28,7 +39,16 @@ struct EGFManScriptRefs
 struct EGFManModelScript : ModelScriptDesc
 {
 	bool				DrawUI(const EGFManScriptRefs& refs);
+
+	// the attachment the compiler makes the transform of the name from, -1 if none
+	int					FindAttachment(const char* name) const;
+
+	// the attachment values the compiler makes this transform from (on a bone: in the bone space)
+	void				SetAttachmentTransform(int attachmentIdx, const Matrix4x4& transform);
 };
+
+// the rotation angles in degrees that Matrix4x4::setRotation makes the rotation from, as the scripts write them
+Vector3D EGFManRotationAngles(const Matrix3x3& rotation);
 
 struct EGFManMotionScript : MotionScriptDesc
 {
@@ -53,7 +73,7 @@ struct EGFManScript
 	bool				Compile(Array<EGFScriptOutputFile>& outputFiles) const;
 
 	// draws the editors of the description, sets modified; true when a value is changed
-	bool				DrawUI();
+	bool				DrawUI(EGFManScriptGizmo& gizmo);
 
 	// game paths of the files the description writes
 	void				GetOutputs(Array<EqString>& outputFiles) const;

@@ -202,7 +202,26 @@ void CState_EGFViewer::DrawScriptTab()
 		SwitchScript(nullptr);
 
 	ImGui::Separator();
-	if (m_script.DrawUI() && egfman_autoPreview.GetBool() && !m_script.IsBase())
+
+	// the G / R buttons of the editors move the gizmo, the viewer state is the one place it is kept
+	EGFManScriptGizmo gizmo;
+	gizmo.globalOffset = m_gizmoGlobalOffset;
+	gizmo.mode = m_transformGizmo.GetMode();
+	if (IsScriptModelShown())
+		gizmo.attachment = GetSelectedTransformName();
+	const EGFManScriptGizmo shownGizmo = gizmo;
+
+	if (m_script.DrawUI(gizmo))
+		ScriptEdited();
+
+	if (gizmo.globalOffset != shownGizmo.globalOffset || gizmo.attachment != shownGizmo.attachment || gizmo.mode != shownGizmo.mode)
+		SetScriptGizmo(gizmo);
+}
+
+void CState_EGFViewer::ScriptEdited()
+{
+	m_script.modified = true;
+	if (egfman_autoPreview.GetBool() && !m_script.IsBase())
 		m_autoPreviewTimer = s_autoPreviewDelay;
 }
 
@@ -521,6 +540,7 @@ void CState_EGFViewer::DrawSkeletonTab()
 				g_viewerModel.IsTransformEdited(i) ? " *" : ""), g_viewerModel.m_selectedAttachment == i))
 			{
 				m_transformGizmo.Cancel();
+				m_gizmoGlobalOffset = false;
 				g_viewerModel.m_selectedAttachment = (g_viewerModel.m_selectedAttachment == i) ? -1 : i;
 			}
 			ImGui::PopID();
@@ -528,12 +548,13 @@ void CState_EGFViewer::DrawSkeletonTab()
 			ImGui::TextDisabled("%.3f %.3f %.3f", position.x, position.y, position.z);
 		}
 
-		// the gizmo edits a copy of the transform, a preview that is not saved
+		// the gizmo edits a copy of the transform; the model of the open script sets the attachment of
+		// the same name in the script after the drag
 		const int selected = g_viewerModel.m_selectedAttachment;
 		if (selected >= 0 && selected < studio.numTransforms)
 		{
 			const Matrix4x4& local = g_viewerModel.GetTransform(selected).transform;
-			const Vector3D rotation = EulerMatrixXYZ(Matrix3x3(local.rows[0].xyz(), local.rows[1].xyz(), local.rows[2].xyz())) * M_RAD2DEG;
+			const Vector3D rotation = EGFManRotationAngles(Matrix3x3(normalize(local.rows[0].xyz()), normalize(local.rows[1].xyz()), normalize(local.rows[2].xyz())));
 
 			if (ImGui::BeginTable("##transform", 2, s_inspectorTableFlags))
 			{
@@ -557,6 +578,8 @@ void CState_EGFViewer::DrawSkeletonTab()
 
 			if (g_viewerModel.IsPhysicsEnabled())
 				ImGui::TextDisabled("The gizmo is hidden while physics runs");
+			else if (IsScriptModelShown() && m_script.model.FindAttachment(g_viewerModel.GetTransform(selected).name) != -1)
+				ImGui::TextDisabled("A drag sets the attachment in the script; Esc cancels a drag");
 			else
 				ImGui::TextDisabled("Preview only, the edits are not saved; Esc cancels a drag");
 		}

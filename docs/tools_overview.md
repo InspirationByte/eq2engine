@@ -101,6 +101,11 @@ FBXSource "corvette.fbx" { body1 "car_model_clean_hi" shapeby "damage"; headligh
   (named `skin<index>`, the skin index of the model) in the file order (`EGFSkinDesc`); a skin named
   by its index is written back as `materialGroup`. The compiler writes them into the `.skin` file of
   the model, the `.egf` has the default skin only.
+- Attachments: `attachment <name> <bone or none> <rotation x y z> <position x y z>;`
+  (`EGFAttachmentDesc`, rotation in degrees as `Matrix4x4::setRotation` takes it). With `none` the
+  transform is in the model space (scaled by `global_scale`, moved by `global_offset`); on a bone
+  it is in the bone space (scaled only) and follows the bone (`studioTransform_t::attachBoneIdx`).
+  An unknown bone is an error, the attachment is skipped.
 - A script cannot remove what its base defines, so variants that differ by removed parts share a
   common base without those parts.
 - A script without outputs (no `modelfilename`; no `Package`) is a base script: the batch skips it.
@@ -173,8 +178,13 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
     model space. The selected bone (yellow) and transform are drawn also when View > Show bones /
     Show attachments is off. The selected transform gets a move / rotate gizmo (`CEditGizmo`,
     `shared/input/EditGizmo.h`) while physics does not run: it edits a copy of the EGF transforms
-    (`CAnimatedModel::SetModelSpaceTransform`, the edited ones marked `*`, Reset restores one), a
-    preview that is not saved; Esc cancels the drag.
+    (`CAnimatedModel::SetModelSpaceTransform`, the edited ones marked `*`, Reset restores one); Esc
+    cancels the drag. When the shown model is the model of the open script (from the game files or
+    the preview), the end of a drag sets the attachment of the same name in the script
+    (`EGFManModelScript::SetAttachmentTransform`, the inverse of the compiler); otherwise the edit is
+    a preview that is not saved. The rotation is shown as the script writes it
+    (`EGFManRotationAngles`). The selected transform stays selected when the script model is
+    shown again (preview, compile).
   - Motion: the sequence, the frame, the playback rate, the pose controllers; the selected sequence
     (activity and slot, flags, frame rate, transition, time and pose controllers, the animations, the
     layers, the events: clicking one goes to its frame) and the motion packages.
@@ -216,16 +226,25 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   script modified until it is saved. Opening another script, File → Reload script (reads the script
   files again) and closing the script ask to save or discard unsaved edits.
 - The model script sections: General, FBX sources, Models, LODs, Body groups, Skins
-  (named, `skin` / `materialGroup`), Material paths, Motion packages, IK chains; Physics lists the physics objects,
+  (named, `skin` / `materialGroup`), Material paths, Motion packages, IK chains, Attachments (a new
+  one is in the model space, `none`); Physics lists the physics objects,
   which are edited in the script file. `EGFManScript` keeps the description of the base scripts
   (`baseModel`, `baseMotion`) and writes the difference from it. A derived script can't remove what
   a base script adds (see [keyvalues.md](keyvalues.md#overlay-and-difference-writing)), so the
-  elements a base adds by id (FBX sources and their models, models, body groups, IK chains) keep
+  elements a base adds by id (FBX sources and their models, models, body groups, IK chains,
+  attachments) keep
   their id and can't be removed, and a list a base sets (LODs, skins, material paths, motion
   packages) can't be made empty; the disabled Remove button tells why.
+- The G (move) and R (rotate) buttons next to a vector field put the viewer gizmo on it in the shown
+  script model: Position and Rotation of an attachment select its transform (a new attachment after
+  the preview), G of Global offset moves `global_offset` (the value changes during the drag, the
+  model moves after the preview). A highlighted button shows where the gizmo is, pressing it again
+  removes the gizmo. `EGFManScriptGizmo` passes the gizmo state of the viewer to the editors and back; selecting
+  a transform in the Skeleton tab moves the gizmo off the offset.
 - A field that references a name has a dropdown of the known names and shows an unknown name red
   with the reason in the tooltip: model names (LOD targets, body groups, physics) come from the
-  models and the FBX source models of the description; FBX models, shape keys, bones (IK chains)
+  models and the FBX source models of the description; FBX models, shape keys, bones (IK chains,
+  attachments)
   and materials (skins) come from the source models. `EGFManSourceCache` (`egfman2_sources.h`)
   loads a source file as the compiler does (`LoadFBX`, `LoadESXShapes`, `LoadSharedModel`) when it
   is first drawn, relative to the script directory and `source_path`, and loads it again when its

@@ -340,6 +340,27 @@ static bool ScriptUITreeList(const char* id, Array<T>& list, OPEN openNode, DRAW
 	return changed;
 }
 
+// a vector field with a button that puts the viewer gizmo on it (G moves, R rotates), the button is
+// highlighted while the gizmo is there; gizmoPressed is set when it is pressed
+static bool ScriptUIGizmoField(const char* label, Vector3D& value, const char* button, bool active, const char* tooltip, bool& gizmoPressed)
+{
+	ScriptUILabel(label);
+	ImGui::PushID(label);
+	const ImGuiStyle& style = ImGui::GetStyle();
+	ImGui::SetNextItemWidth(-(ImGui::GetFrameHeight() + style.ItemInnerSpacing.x));
+	const bool changed = ScriptUIInput("##value", value);
+
+	ImGui::SameLine(0.0f, style.ItemInnerSpacing.x);
+	if (active)
+		ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+	gizmoPressed = ImGui::Button(button, ImVec2(ImGui::GetFrameHeight(), 0.0f));
+	if (active)
+		ImGui::PopStyleColor();
+	ImGui::SetItemTooltip("%s", tooltip);
+	ImGui::PopID();
+	return changed;
+}
+
 static const char* ScriptUIName(const EqString& name)
 {
 	return name.Length() ? name.ToCString() : "(unnamed)";
@@ -620,6 +641,16 @@ static bool ScriptUISkins(EGFManModelScript& script, const Array<EqString>& mode
 	return changed;
 }
 
+// the bones of the source models; the text of an unknown bone, nullptr when a source model is not loaded
+static const char* ScriptUISourceBones(const ModelScriptDesc& script, const Array<EqString>& modelNames, const EGFManScriptRefs& refs, Array<EqString>& bones)
+{
+	const bool loaded = ScriptUIForEachSourceModel(script, refs, modelNames, [&bones](const EGFManSourceModel& sourceModel) {
+		for (const EqString& bone : sourceModel.bones)
+			EGFManAddUniqueName(bones, bone);
+	});
+	return loaded ? "No such bone in the source models" : nullptr;
+}
+
 static bool ScriptUIIKChains(EGFManModelScript& script, const Array<EqString>& modelNames, const EGFManScriptRefs& refs)
 {
 	static const char* const s_dampingColumns[] = { "Bone", "Damping" };
@@ -627,11 +658,7 @@ static bool ScriptUIIKChains(EGFManModelScript& script, const Array<EqString>& m
 	const Array<EGFIKChainDesc>& base = refs.base.ikChains;
 
 	Array<EqString> bones(PP_SL);
-	const bool loaded = ScriptUIForEachSourceModel(script, refs, modelNames, [&bones](const EGFManSourceModel& sourceModel) {
-		for (const EqString& bone : sourceModel.bones)
-			EGFManAddUniqueName(bones, bone);
-	});
-	const char* unknownBone = loaded ? "No such bone in the source models" : nullptr;
+	const char* unknownBone = ScriptUISourceBones(script, modelNames, refs, bones);
 
 	return ScriptUITreeList("##ikChains", script.ikChains,
 		[](EGFIKChainDesc& ikChain, int) { return ImGui::TreeNodeEx("##ikChain", s_scriptUITreeFlags, "%s", ScriptUIName(ikChain.name)); },
@@ -667,6 +694,54 @@ static bool ScriptUIIKChains(EGFManModelScript& script, const Array<EqString>& m
 		[&](const EGFIKChainDesc& ikChain) { return ScriptUIInBase(base, &EGFIKChainDesc::name, ikChain) ? s_scriptUIInherited : nullptr; });
 }
 
+// the attachments: a transform in the model space ("none") or in the space of a bone; the viewer
+// gizmo sets the position and rotation of the attachment of the shown transform
+static bool ScriptUIAttachments(EGFManModelScript& script, const Array<EqString>& modelNames, const EGFManScriptRefs& refs)
+{
+	const Array<EGFAttachmentDesc>& base = refs.base.attachments;
+
+	Array<EqString> bones(PP_SL);
+	bones.append("none");
+	const char* unknownBone = ScriptUISourceBones(script, modelNames, refs, bones);
+
+	EGFManScriptGizmo& gizmo = refs.gizmo;
+	const int numAttachments = script.attachments.numElem();
+	const bool changed = ScriptUITreeList("##attachments", script.attachments,
+		[](EGFAttachmentDesc& attachment, int) { return ImGui::TreeNodeEx("##attachment", s_scriptUITreeFlags, "%s", ScriptUIName(attachment.name)); },
+		[&](EGFAttachmentDesc& attachment, int) {
+			bool fieldsChanged = false;
+			if (ScriptUIBeginTable("##fields"))
+			{
+				fieldsChanged |= ScriptUIField("Name", attachment.name, ScriptUIInBase(base, &EGFAttachmentDesc::name, attachment));
+				fieldsChanged |= ScriptUIRefField("Bone", attachment.bone, bones, unknownBone);
+
+				// the gizmo on the transform of the attachment in the shown model (a new one after the preview)
+				const bool shown = attachment.name.Length() && !gizmo.attachment.CompareCaseIns(attachment.name);
+				const EGizmoMode modes[] = { EGizmoMode::TRANSLATE, EGizmoMode::ROTATE };
+				bool pressed[2];
+				fieldsChanged |= ScriptUIGizmoField("Position", attachment.position, "G", shown && gizmo.mode == modes[0], "Move the attachment with the gizmo", pressed[0]);
+				fieldsChanged |= ScriptUIGizmoField("Rotation", attachment.rotation, "R", shown && gizmo.mode == modes[1], "Rotate the attachment with the gizmo", pressed[1]);
+				for (int i = 0; i < 2; ++i)
+				{
+					if (!pressed[i])
+						continue;
+					const bool active = shown && gizmo.mode == modes[i];
+					gizmo.attachment = active ? EqString::EmptyStr : attachment.name;
+					gizmo.globalOffset = false;
+					gizmo.mode = modes[i];
+				}
+				ImGui::EndTable();
+			}
+			return fieldsChanged;
+		},
+		[&](const EGFAttachmentDesc& attachment) { return ScriptUIInBase(base, &EGFAttachmentDesc::name, attachment) ? s_scriptUIInherited : nullptr; });
+
+	// a new attachment is in the model space
+	if (script.attachments.numElem() > numAttachments)
+		script.attachments.back().bone = "none";
+	return changed;
+}
+
 //-------------------------------------------------------------------------------------------------
 
 bool EGFManModelScript::DrawUI(const EGFManScriptRefs& refs)
@@ -679,7 +754,14 @@ bool EGFManModelScript::DrawUI(const EGFManScriptRefs& refs)
 		changed |= ScriptUIField("Model file", modelFileName);
 		changed |= ScriptUIField("Source path", sourcePath);
 		changed |= ScriptUIField("Global scale", globalScale);
-		changed |= ScriptUIField("Global offset", globalOffset);
+		bool offsetGizmo = false;
+		changed |= ScriptUIGizmoField("Global offset", globalOffset, "G", refs.gizmo.globalOffset, "Move global_offset with the gizmo, the model moves after the preview", offsetGizmo);
+		if (offsetGizmo)
+		{
+			refs.gizmo.globalOffset = !refs.gizmo.globalOffset;
+			refs.gizmo.attachment.Clear();
+			refs.gizmo.mode = EGizmoMode::TRANSLATE;
+		}
 		changed |= ScriptUIOptionalBool("No textures", noTextures);
 		changed |= ScriptUIOptionalBool("No materials", noMaterials);
 		ImGui::EndTable();
@@ -711,6 +793,9 @@ bool EGFManModelScript::DrawUI(const EGFManScriptRefs& refs)
 
 	if (ImGui::CollapsingHeader("IK chains"))
 		changed |= ScriptUIIKChains(*this, modelNames, refs);
+
+	if (ImGui::CollapsingHeader("Attachments"))
+		changed |= ScriptUIAttachments(*this, modelNames, refs);
 
 	if (ImGui::CollapsingHeader("Physics"))
 	{

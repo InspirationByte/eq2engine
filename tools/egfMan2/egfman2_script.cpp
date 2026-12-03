@@ -10,6 +10,42 @@
 #include "egf/ScriptBatch.h"
 #include "egfman2_script.h"
 
+Vector3D EGFManRotationAngles(const Matrix3x3& rotation)
+{
+	// setRotation: rows[0] = (cy cz, cy sz, -sy), rows[1].z = sx cy, rows[2].z = cx cy
+	const float sinY = clamp(-rotation.rows[0][2], -1.0f, 1.0f);
+	Vector3D angles(0.0f, asinf(sinY), 0.0f);
+	if (fabsf(sinY) < 0.99999f)
+	{
+		angles.x = atan2f(rotation.rows[1][2], rotation.rows[2][2]);
+		angles.z = atan2f(rotation.rows[0][1], rotation.rows[0][0]);
+	}
+	else
+	{
+		// gimbal lock, z is 0: rows[1].y = cx, rows[2].y = -sx
+		angles.x = atan2f(-rotation.rows[2][1], rotation.rows[1][1]);
+	}
+	return angles * M_RAD2DEG;
+}
+
+int EGFManModelScript::FindAttachment(const char* name) const
+{
+	// the compiler keeps the first attachment of a name
+	return arrayFindIndexF(attachments, [name](const EGFAttachmentDesc& attachment) { return !attachment.name.CompareCaseIns(name); });
+}
+
+void EGFManModelScript::SetAttachmentTransform(int attachmentIdx, const Matrix4x4& transform)
+{
+	// the inverse of CEGFGenerator::LoadAttachments
+	EGFAttachmentDesc& attachment = attachments[attachmentIdx];
+	const bool onBone = attachment.bone.CompareCaseIns("none") != 0;
+	const Vector3D translation = transform.rows[3].xyz() - (onBone ? vec3_zero : globalOffset);
+
+	for (int i = 0; i < 3; ++i)
+		attachment.position[i] = fabsf(globalScale[i]) > F_EPS ? translation[i] / globalScale[i] : translation[i];
+	attachment.rotation = EGFManRotationAngles(Matrix3x3(normalize(transform.rows[0].xyz()), normalize(transform.rows[1].xyz()), normalize(transform.rows[2].xyz())));
+}
+
 bool EGFManScript::IsMotion() const
 {
 	return !fnmPathExtractExt(fileName).CompareCaseIns("asc");
@@ -85,7 +121,7 @@ bool EGFManScript::Compile(Array<EGFScriptOutputFile>& outputFiles) const
 	return EGFCompileModelScript(model, sourcePath, outputFiles);
 }
 
-bool EGFManScript::DrawUI()
+bool EGFManScript::DrawUI(EGFManScriptGizmo& gizmo)
 {
 	if (IsMotion())
 	{
@@ -94,7 +130,7 @@ bool EGFManScript::DrawUI()
 		return changed;
 	}
 
-	const EGFManScriptRefs refs{ baseModel, EqString(fnmPathCombine(fnmPathStripName(fileName), model.sourcePath)), sources };
+	const EGFManScriptRefs refs{ baseModel, EqString(fnmPathCombine(fnmPathStripName(fileName), model.sourcePath)), sources, gizmo };
 	const bool changed = model.DrawUI(refs);
 	modified |= changed;
 	return changed;

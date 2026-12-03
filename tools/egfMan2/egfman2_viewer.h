@@ -101,6 +101,18 @@ private:
 	// the gizmo of the selected transform, active while physics does not run
 	void		InitTransformGizmo();
 	bool		UpdateTransformGizmo();
+
+	// a changed script description: modified, previewed after a delay with the auto preview
+	void		ScriptEdited();
+
+	// the shown model is the model of the open model script, from the game files or the preview
+	bool		IsScriptModelShown() const;
+
+	// the name of the selected transform of the shown model, empty if none
+	EqString	GetSelectedTransformName() const;
+
+	// puts the gizmo where the G / R buttons of the script editors put it
+	void		SetScriptGizmo(const EGFManScriptGizmo& gizmo);
 	void		WrapCursor(int x, int y);
 	void		RenderFloor(IGPURenderPassRecorder* rendPassRecorder);
 	void		ShowFPS(float frameTime);
@@ -163,6 +175,8 @@ private:
 	// moves or rotates the selected transform, model space
 	CEditGizmo	m_transformGizmo;
 	Matrix4x4	m_gizmoDragStart{ identity4 };
+	bool		m_gizmoGlobalOffset{ false };	// the gizmo moves global_offset of the open script
+	Vector3D	m_gizmoOffsetStart{ vec3_zero };
 
 	// View menu toggles are archived egfman_* ConVars (cfg/egfman2.cfg)
 	IMaterialPtr	m_impostorWireMaterial;	// the impostor material with Wireframe
