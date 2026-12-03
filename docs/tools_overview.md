@@ -64,6 +64,15 @@ animca <script.asc | directory> [<...>] [-outputDir <dir>]
   [keyvalues.md](keyvalues.md); `CMotionPackageGenerator::Generate` builds the package from the
   description, so a tool can make or edit the description and write it back with
   `KeyValues::WriteDesc`.
+- Animations are loaded in this order. The FBX source (looked up in the `anims` directory of the
+  script first) gives its animation stacks, resampled at the scene frame rate (30 when the file has
+  none), only when the mesh filter mesh has bones. Then the `animation` keys in the file order:
+  the path names an animation loaded before (case insensitive), else an ESA file
+  `anims/<path>.esa`, then `<path>.esa`.
+- `crop <first> <last>` keeps the frames from first to last (-1: to the last frame; a single frame
+  becomes two), `customLength <frames>` then resamples the animation to that many frames.
+- A sequence with `weights` blends them by its pose parameter instead of its animation; the
+  weights are spread evenly over the pose parameter range in their order.
 - Scripts can override a base script, see [Base scripts](#base-scripts-egfca-and-animca).
 
 ## Base scripts (egfCA and animCA)
@@ -150,7 +159,8 @@ skeleton, animations and sequences, physics objects. Built on `sysLib` with an I
 [physics_overview.md](physics_overview.md)), `renderUtilLib`, `animatingLib`; native file dialogs
 come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
 
-- `-model <path>` opens a model on start.
+- `-model <path>` opens a model on start. The window starts maximized (`vid_maximized 1` before the
+  egfMan2 configuration `cfg/egfman2.cfg`, which keeps the last state).
 - `egfMan2 <script.esc | script.asc | directory> [<...>] [-outputDir <dir>]` compiles the scripts
   like egfCA and animCA (see [Script batches](#script-batches-egfca-and-animca); directories give
   their `.asc` scripts, then their `.esc` scripts) and exits without opening the viewer; the exit
@@ -169,10 +179,11 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   - Model: the summary (bounds, counts, what the drawn LOD draws), the body groups (on / off) with
     the mesh group of each LOD (distance, manual flag; the drawn one highlighted), the LOD override,
     the skin (a list of the skins with their `.skin` names; showing the script model again keeps
-    it, opening a script shows the default one), the mesh groups and their meshes (material, vertices, triangles, strip or list, vertex
-    streams), the materials of the skin (EGF name, the loaded material or not found) and their search
-    paths. A selected mesh group or mesh is outlined in the scene, whatever the LOD. A mesh group
-    placed by a transform (`studioMeshGroupDesc_t::transformIdx`, not written by egfCA yet) names it.
+    it, opening a script shows the default one), the mesh groups and their meshes (material,
+    vertices, triangles, strip or list, vertex streams), the materials of the skin (EGF name, the
+    loaded material or not found) and their search paths. A selected mesh group or mesh is outlined
+    in the scene, whatever the LOD. A mesh group placed by a transform
+    (`studioMeshGroupDesc_t::transformIdx`, not written by egfCA yet) names it.
   - Skeleton: the bone tree (position, rotation, IK link of the selected bone), the transforms and
     the IK chains with their links. A transform on a bone is an attachment, the others are in the
     model space. The selected bone (yellow) and transform are drawn also when View > Show bones /
@@ -237,45 +248,41 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   (`baseModel`, `baseMotion`) and writes the difference from it. A derived script can't remove what
   a base script adds (see [keyvalues.md](keyvalues.md#overlay-and-difference-writing)), so the
   elements a base adds by id (FBX sources and their models, models, body groups, IK chains,
-  attachments) keep
-  their id and can't be removed, and a list a base sets (LODs, skins, material paths, motion
-  packages) can't be made empty; the disabled Remove button tells why.
+  attachments) keep their id and can't be removed, and a list a base sets (LODs, skins, material
+  paths, motion packages) can't be made empty; the disabled Remove button tells why.
 - The animation script sections: General (package, model, FBX source and its mesh filter),
   Animations, Pose parameters, Sequences (animation or weights, activity, pose and time parameters,
   layers, events). Animations, pose parameters and sequences a base script adds keep their name and
   can't be removed; the weights, layers and events of a sequence a base sets can't be made empty.
-  The animation names come from the FBX source and the script: the FBX animations are listed only
-  when the mesh filter mesh has bones, as the compiler makes them for its skeleton (`LoadFBX`
-  lists the animation stacks); the FBX source is looked up in the `anims` directory of the script
-  first. Crop and Custom length of an animation are switched on by a checkbox and start from the
-  frames of the source animation: crop the whole animation, custom length the cropped length
-  (`LoadFBX` gives the frames of an FBX animation as `CollectFBXAnimations` resamples it, a script
-  animation it duplicates has its own crop and custom length applied; the frames of an ESA file are
-  not known). An animation path, a sequence animation or a weight the lists don't have is not red when
-  the compiler loads it from an ESA file (`anims/<name>.esa`, then `<name>.esa`). Activities come
-  from `anim_activity.h`, the sequence animation is not checked while the weights replace it. The
-  weights are reordered by dragging a row (its `=` handle) onto another row and show the pose
-  parameter value of each weight: the weights are spread evenly over the pose parameter range in
-  their order.
+  The animation names are found as the compiler finds them (see
+  [animCA](#animca--motion-package-compiler-toolsanimca)): the FBX animations (`LoadFBX` lists the
+  animation stacks with their frames) when the mesh filter mesh has bones, the animations of the
+  script, and an ESA file for a name the lists don't have (then the name is not red). Crop and
+  Custom length of an animation are switched on by a checkbox and start from the frames of the
+  source animation: crop the whole animation, custom length the cropped length (the frames of an
+  ESA file are not known; a script animation of another has its crop and custom length applied).
+  Activities come from `anim_activity.h`, the activity slot is a slider over the
+  `MAX_SEQUENCE_TIMERS` slots, the sequence animation is disabled while the weights replace it.
+  The weights are reordered by dragging a row (its `=` handle) onto another row and show the pose
+  parameter value of each weight.
 - The G (move) and R (rotate) buttons next to a vector field put the viewer gizmo on it in the shown
   script model: Position and Rotation of an attachment select its transform (a new attachment after
   the preview), G of Global offset moves `global_offset` (the value changes during the drag, the
   model moves after the preview). A highlighted button shows where the gizmo is, pressing it again
-  removes the gizmo. `EGFManScriptGizmo` passes the gizmo state of the viewer to the editors and back; selecting
-  a transform in the Skeleton tab moves the gizmo off the offset.
+  removes the gizmo. `EGFManScriptGizmo` passes the gizmo state of the viewer to the editors and
+  back; selecting a transform in the Skeleton tab moves the gizmo off the offset.
 - A field that references a name has a dropdown of the known names and shows an unknown name red
   with the reason in the tooltip; the dropdown of an optional reference (shape by, subtract, pose
-  and time parameters) starts with None, it clears the value: model names (LOD targets, body groups, physics) come from the
-  models and the FBX source models of the description; FBX models, shape keys, bones (IK chains,
-  attachments)
-  and materials (skins) come from the source models. `EGFManSourceCache` (`egfman2_sources.h`)
-  loads a source file as the compiler does (`LoadFBX`, `LoadESXShapes`, `LoadSharedModel`) when it
-  is first drawn, relative to the script directory and `source_path`, and loads it again when its
-  modification time changes (checked once a second). A source file field is red when the file
-  can't be loaded; its `...` button opens a file dialog and keeps the path relative to the source
-  directory. The Skins section shows the default skin: the materials of the source models in the
-  order the compiler finds them (FBX sources, models, LOD replacement files); a new skin starts as
-  its copy, and a skin with another material count is red.
+  and time parameters) starts with None, it clears the value. Model names (LOD targets, body groups,
+  physics) come from the models and the FBX source models of the description; FBX models, shape
+  keys, bones (IK chains, attachments) and materials (skins) come from the source models.
+  `EGFManSourceCache` (`egfman2_sources.h`) loads a source file as the compiler does (`LoadFBX`,
+  `LoadESXShapes`, `LoadSharedModel`) when it is first drawn, relative to the script directory and
+  `source_path`, and loads it again when its modification time changes (checked once a second). A
+  source file field is red when the file can't be loaded; its `...` button opens a file dialog and
+  keeps the path relative to the source directory. The Skins section shows the default skin: the
+  materials of the source models in the order the compiler finds them (FBX sources, models, LOD
+  replacement files); a new skin starts as its copy, and a skin with another material count is red.
 - File → Preview script (F5) compiles the description as it is edited into memory and shows the
   model from there, nothing is written. The reloaded model keeps the skin, the selected transform,
   the sequences of the timers with their frames, weights and playback state and the pose controller
