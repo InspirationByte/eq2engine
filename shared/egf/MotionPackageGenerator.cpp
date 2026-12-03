@@ -950,9 +950,10 @@ void CMotionPackageGenerator::LoadSequence(const MotionSequenceDesc& seqDesc)
 	for (int i = 0; i < seqDesc.events.numElem(); ++i)
 	{
 		const MotionEventDesc& eventDesc = seqDesc.events[i];
-		if (eventDesc.command.Length() == 0 || eventDesc.options.Length() == 0)
+		// options are optional (EV_MUZZLEFLASH has none)
+		if (eventDesc.command.Length() == 0)
 		{
-			MsgWarning("Event %d for sequence %s missing command and options\n", i, desc.name);
+			MsgWarning("Event %d for sequence %s has no command\n", i, desc.name);
 			continue;
 		}
 
