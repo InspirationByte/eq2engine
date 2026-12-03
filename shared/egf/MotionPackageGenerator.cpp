@@ -635,13 +635,11 @@ int CMotionPackageGenerator::LoadAnimationFromESA(const char* animName)
 		return -1;
 	}
 
-	EqString finalFileName = fnmPathCombine(m_animPath, "anims", animName);
+	EqString finalFileName = fnmPathApplyExt(fnmPathCombine(m_animPath, "anims", animName), "esa");
 
 	// load from exporter-supported path
 	if(!g_fileSystem->FileExist(finalFileName))
-		finalFileName = fnmPathCombine(m_animPath, animName);
-
-	finalFileName = fnmPathApplyExt(finalFileName, ".esa");
+		finalFileName = fnmPathApplyExt(fnmPathCombine(m_animPath, animName), "esa");
 
 	Tokenizer tok;
 	{
