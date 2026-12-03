@@ -125,7 +125,8 @@ bool EGFManScript::DrawUI(EGFManScriptGizmo& gizmo)
 {
 	if (IsMotion())
 	{
-		const bool changed = motion.DrawUI();
+		const EGFManMotionScriptRefs refs{ baseMotion, EqString(fnmPathStripName(fileName)), sources };
+		const bool changed = motion.DrawUI(refs);
 		modified |= changed;
 		return changed;
 	}

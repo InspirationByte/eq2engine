@@ -64,12 +64,13 @@ static void SourceReadModel(EGFManSourceModel& out, const DSModel& model, const 
 static bool SourceLoad(EGFManSourceFile& file, const char* refsDir)
 {
 	file.models.clear();
+	file.animations.clear();
 
 	const EqString ext(fnmPathExtractExt(file.path));
 	if (!ext.CompareCaseIns("fbx"))
 	{
 		Array<DSModelContainer> containers(PP_SL);
-		if (!LoadFBX(containers, file.path))
+		if (!LoadFBX(containers, file.path, &file.animations))
 			return false;
 
 		for (const DSModelContainer& container : containers)

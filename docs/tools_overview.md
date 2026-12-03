@@ -236,6 +236,19 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   attachments) keep
   their id and can't be removed, and a list a base sets (LODs, skins, material paths, motion
   packages) can't be made empty; the disabled Remove button tells why.
+- The animation script sections: General (package, model, FBX source and its mesh filter),
+  Animations, Pose parameters, Sequences (animation or weights, activity, pose and time parameters,
+  layers, events). Animations, pose parameters and sequences a base script adds keep their name and
+  can't be removed; the weights, layers and events of a sequence a base sets can't be made empty.
+  The animation names come from the FBX source and the script: the FBX animations are listed only
+  when the mesh filter mesh has bones, as the compiler makes them for its skeleton (`LoadFBX`
+  lists the animation stacks); the FBX source is looked up in the `anims` directory of the script
+  first. An animation path, a sequence animation or a weight the lists don't have is not red when
+  the compiler loads it from an ESA file (`anims/<name>.esa`, then `<name>.esa`). Activities come
+  from `anim_activity.h`, the sequence animation is not checked while the weights replace it. The
+  weights are reordered by dragging a row (its `=` handle) onto another row and show the pose
+  parameter value of each weight: the weights are spread evenly over the pose parameter range in
+  their order.
 - The G (move) and R (rotate) buttons next to a vector field put the viewer gizmo on it in the shown
   script model: Position and Rotation of an attachment select its transform (a new attachment after
   the preview), G of Global offset moves `global_offset` (the value changes during the drag, the
@@ -243,7 +256,8 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   removes the gizmo. `EGFManScriptGizmo` passes the gizmo state of the viewer to the editors and back; selecting
   a transform in the Skeleton tab moves the gizmo off the offset.
 - A field that references a name has a dropdown of the known names and shows an unknown name red
-  with the reason in the tooltip: model names (LOD targets, body groups, physics) come from the
+  with the reason in the tooltip; the dropdown of an optional reference (shape by, subtract, pose
+  and time parameters) starts with None, it clears the value: model names (LOD targets, body groups, physics) come from the
   models and the FBX source models of the description; FBX models, shape keys, bones (IK chains,
   attachments)
   and materials (skins) come from the source models. `EGFManSourceCache` (`egfman2_sources.h`)
@@ -255,7 +269,8 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   order the compiler finds them (FBX sources, models, LOD replacement files); a new skin starts as
   its copy, and a skin with another material count is red.
 - File → Preview script (F5) compiles the description as it is edited into memory and shows the
-  model from there, nothing is written. With Auto update checked on the Script tab (`egfman_autoPreview`,
+  model from there, nothing is written. The reloaded model keeps the skin, the selected transform,
+  the played sequence with its frame and playback state and the pose controller values (by name). With Auto update checked on the Script tab (`egfman_autoPreview`,
   saved in the egfMan2 configuration) the preview is compiled 0.5 s after the last edit; a failed
   compile is reported in the console instead of a message box. The preview package (`CPreviewPackageReader`,
   `egfman2_preview.h`) is added to the file system (`SP_MOD`) while the viewer runs: a path under

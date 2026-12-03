@@ -22,8 +22,8 @@ struct DSModelContainer
 	Matrix4x4		transform{ identity4 };
 };
 
-// loads multiple FBX geometries
-bool LoadFBX(Array<DSModelContainer>& modelContainerList, const char* filename);
+// loads multiple FBX geometries; animationNames gets the animations LoadFBXAnimations can make
+bool LoadFBX(Array<DSModelContainer>& modelContainerList, const char* filename, Array<EqString>* animationNames = nullptr);
 bool LoadFBXAnimations(Array<DSAnimData>& animations, const char* filename, const char* meshFilter);
 
 // Loads FBX as a single model. For editor use.

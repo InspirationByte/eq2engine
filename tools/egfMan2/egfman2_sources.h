@@ -26,6 +26,7 @@ struct EGFManSourceFile
 	double						checkTime{ -1.0 };
 	bool						loaded{ false };
 	Array<EGFManSourceModel>	models{ PP_SL };
+	Array<EqString>				animations{ PP_SL };	// the animations of an FBX file
 };
 
 // Source files are loaded when they are first asked for and loaded again when their modification

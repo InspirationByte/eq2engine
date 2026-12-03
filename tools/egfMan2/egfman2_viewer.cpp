@@ -468,17 +468,58 @@ void CState_EGFViewer::CloseScript()
 // the model of the script, from the preview package or from the game files
 void CState_EGFViewer::ShowScriptModel(bool preview)
 {
-	// the shown skin and the selected transform stay when the script model is shown again
+	// the shown skin, the selected transform, the played sequence and the pose controller values
+	// stay when the script model is shown again, they are found by name
 	const int skinIdx = g_viewerModel.m_skinIdx;
 	const EqString selectedTransform = GetSelectedTransformName();
+	const EqString sequenceName = m_motionItems.inRange(m_motionSelection) ? m_motionItems[m_motionSelection].name : EqString::EmptyStr;
+	const AnimSequenceTimer sequenceTimer = g_viewerModel.GetSequenceTimer(0);
+	const bool sequencePlaying = g_viewerModel.IsSequencePlaying(0);
+
+	ArrayCRef<AnimPoseController> poseControllers = g_viewerModel.GetPoseControllers();
+	const EqString selectedPoseController = poseControllers.inRange(m_poseControllerSelection) ? poseControllers[m_poseControllerSelection].desc->name : "";
+	struct PoseValue
+	{
+		EqString	name;
+		float		value;
+	};
+	Array<PoseValue> poseValues(PP_SL);
+	for (const AnimPoseController& poseController : poseControllers)
+		poseValues.append(PoseValue{ poseController.desc->name, poseController.value });
 
 	const EqString& modelPath = m_script.GetModelFileName();
 	LoadModel(preview ? PreviewPath(modelPath) : modelPath);
 	g_matSystem->PreloadNewMaterials();
 	RefreshGUI();
 	g_viewerModel.m_skinIdx = skinIdx;
-	if (g_viewerModel.m_model && selectedTransform.Length())
+	if (!g_viewerModel.m_model)
+		return;
+
+	if (selectedTransform.Length())
 		g_viewerModel.m_selectedAttachment = Studio_FindTransformId(&g_viewerModel.m_model->GetStudioHdr(), selectedTransform);
+
+	for (const PoseValue& poseValue : poseValues)
+	{
+		const int poseControllerIdx = g_viewerModel.FindPoseController(poseValue.name);
+		if (poseControllerIdx != -1)
+			g_viewerModel.SetPoseControllerValue(poseControllerIdx, poseValue.value);
+	}
+
+	if (selectedPoseController.Length())
+	{
+		m_poseControllerSelection = g_viewerModel.FindPoseController(selectedPoseController);
+		OnPoseControllerSelected();
+	}
+
+	m_motionSelection = sequenceName.Length() ? arrayFindIndexF(m_motionItems, [&](const MotionItem& item) { return item.name == sequenceName; }) : -1;
+	if (m_motionSelection != -1)
+	{
+		OnSequenceSelected();
+		g_viewerModel.SetSequenceTime(sequenceTimer.seqTime, 0);
+		g_viewerModel.SetPlaybackSpeedScale(sequenceTimer.playbackSpeedScale, 0);
+		if (!sequencePlaying)
+			g_viewerModel.StopSequence(0);
+	}
 }
 
 void CState_EGFViewer::SaveScript()

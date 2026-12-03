@@ -50,9 +50,17 @@ struct EGFManModelScript : ModelScriptDesc
 // the rotation angles in degrees that Matrix4x4::setRotation makes the rotation from, as the scripts write them
 Vector3D EGFManRotationAngles(const Matrix3x3& rotation);
 
+// what the reference lists of the motion script editors are made of
+struct EGFManMotionScriptRefs
+{
+	const MotionScriptDesc&	base;		// the description of the base scripts
+	EqString				refsDir;	// the script directory, the compiler looks the sources up in it and in its anims directory
+	EGFManSourceCache&		sources;
+};
+
 struct EGFManMotionScript : MotionScriptDesc
 {
-	bool				DrawUI();
+	bool				DrawUI(const EGFManMotionScriptRefs& refs);
 };
 
 // a model (.esc) or motion (.asc) script with its base scripts, parsed into the description the
