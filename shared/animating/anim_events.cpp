@@ -8,38 +8,42 @@
 #include "core/core_common.h"
 #include "anim_events.h"
 
-#define REGISTER_EVENT(ev) {#ev, ev}
+#define ANIMATION_EVENT_NAME(event) { #event, event }
 
-anim_event_t anim_event_register[EV_COUNT] = 
+static const AnimationEventName s_animationEventNames[] =
 {
-	REGISTER_EVENT( EV_SOUND ),
-	REGISTER_EVENT( EV_MUZZLEFLASH ),
-	REGISTER_EVENT( EV_IK_WORLDATTACH ),
-	REGISTER_EVENT( EV_IK_LOCALATTACH ),
-	REGISTER_EVENT( EV_IK_GROUNDATTACH ),
-	REGISTER_EVENT( EV_IK_DETACH),
+	ANIMATION_EVENT_NAME(EV_SOUND),
+	ANIMATION_EVENT_NAME(EV_MUZZLEFLASH),
+	ANIMATION_EVENT_NAME(EV_IK_WORLDATTACH),
+	ANIMATION_EVENT_NAME(EV_IK_LOCALATTACH),
+	ANIMATION_EVENT_NAME(EV_IK_GROUNDATTACH),
+	ANIMATION_EVENT_NAME(EV_IK_DETACH),
 };
+
+#undef ANIMATION_EVENT_NAME
+
+ArrayCRef<AnimationEventName> GetAnimationEventNames()
+{
+	return s_animationEventNames;
+}
 
 AnimationEvent GetEventByName(const char* name)
 {
-	for(int i = 0; i < EV_COUNT; i++)
+	for (const AnimationEventName& eventName : s_animationEventNames)
 	{
-		if(!anim_event_register[i].name)
-			continue;
-
-		if(!CString::CompareCaseIns(anim_event_register[i].name, name))
-			return anim_event_register[i].ev;
+		if (!CString::CompareCaseIns(eventName.name, name))
+			return eventName.event;
 	}
 
 	return EV_INVALID;
 }
 
-const char* GetEventName(AnimationEvent ev)
+const char* GetEventName(AnimationEvent event)
 {
-	for(int i = 0; i < EV_COUNT; i++)
+	for (const AnimationEventName& eventName : s_animationEventNames)
 	{
-		if(anim_event_register[i].ev == ev)
-			return anim_event_register[i].name;
+		if (eventName.event == event)
+			return eventName.name;
 	}
 
 	return "EV_INVALID";

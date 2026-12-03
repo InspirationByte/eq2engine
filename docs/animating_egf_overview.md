@@ -11,7 +11,7 @@ solver. The result is an array of bone matrices used to draw the model with skin
 | `Animating.h/.cpp` | `CAnimatingEGF` — the animation component |
 | `BoneSetup.h/.cpp` | Runtime structures: `AnimSequence`, `AnimSequenceTimer`, `AnimPoseController`, `AnimIkChain`, `AnimFrame` |
 | `anim_activity.h/.cpp` | `Activity` enum, `GetActivityByName`, `GetActivityName` |
-| `anim_events.h/.cpp` | `AnimationEvent` enum, `GetEventByName`, `GetEventName` |
+| `anim_events.h/.cpp` | `AnimationEvent` enum, `GetEventByName`, `GetEventName`, `GetAnimationEventNames` |
 
 ## Usage
 
@@ -133,7 +133,8 @@ void CPedestrian::HandleAnimatingEvent(AnimationEvent event, const char* options
 }
 ```
 
-To add an event type, extend `AnimationEvent` and `anim_event_register` in `anim_events.cpp`.
+To add an event type, extend `AnimationEvent` and the name table `s_animationEventNames` in
+`anim_events.cpp`.
 
 ## Inverse kinematics
 

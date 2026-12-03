@@ -22,13 +22,14 @@ enum AnimationEvent
 	EV_COUNT,
 };
 
-struct anim_event_t
+// the name of an event in motion scripts (sequence event commands)
+struct AnimationEventName
 {
-	char*			name;
-	AnimationEvent	ev;
+	const char*		name;
+	AnimationEvent	event;
 };
 
-extern anim_event_t anim_event_register[EV_COUNT];
+ArrayCRef<AnimationEventName>	GetAnimationEventNames();
 
 AnimationEvent	GetEventByName(const char* name);
-const char*		GetEventName(AnimationEvent ev);
+const char*		GetEventName(AnimationEvent event);
