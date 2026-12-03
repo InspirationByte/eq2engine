@@ -373,6 +373,7 @@ void CState_EGFViewer::OpenScript(const char* scriptFileName)
 	m_selectScriptTab = true;
 	m_selectMotionTab = false;
 	m_autoPreviewTimer = -1.0f;
+	g_viewerModel.m_skinIdx = 0;
 	s_previewPackage->Clear();
 
 	if (m_script.IsBase())
@@ -443,10 +444,14 @@ void CState_EGFViewer::CloseScript()
 // the model of the script, from the preview package or from the game files
 void CState_EGFViewer::ShowScriptModel(bool preview)
 {
+	// the shown skin stays when the script model is shown again
+	const int skinIdx = g_viewerModel.m_skinIdx;
+
 	const EqString& modelPath = m_script.GetModelFileName();
 	LoadModel(preview ? PreviewPath(modelPath) : modelPath);
 	g_matSystem->PreloadNewMaterials();
 	RefreshGUI();
+	g_viewerModel.m_skinIdx = skinIdx;
 }
 
 void CState_EGFViewer::SaveScript()

@@ -79,6 +79,7 @@ public:
 
 	int						GetSkinCount() const;
 	int						GetSkinIdx(const char* name) const;
+	const char*				GetSkinName(int skinIdx) const;		// the name from the .skin file, nullptr for other skins
 
 	void					QueueMaterialsLoading() const;
 
@@ -124,7 +125,7 @@ private:
 	Future<bool>			m_loadingFuture;
 
 	Array<IMaterialPtr>		m_materials{ PP_SL };	
-	Map<int, int>			m_skinNameIds{ PP_SL };		// map of names to skin IDs
+	Array<EqString>			m_skinNames{ PP_SL };		// per skin index, empty for the skins without a name
 	int						m_materialCount{ 0 };
 
 	MotionDataList			m_motionData;

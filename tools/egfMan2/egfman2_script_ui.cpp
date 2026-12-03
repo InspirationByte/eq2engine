@@ -566,7 +566,7 @@ static bool ScriptUISkins(EGFManModelScript& script, const Array<EqString>& mode
 	static const char* const s_columns[] = { "##material" };
 
 	// the default skin: the materials of the source models in the order the compiler finds them;
-	// a skin replaces them one by one
+	// a skin replaces them one by one, the compiler writes the skins into the .skin file of the model
 	Array<EqString> materials(PP_SL);
 	const bool loaded = ScriptUIForEachSourceModel(script, refs, modelNames, [&materials](const EGFManSourceModel& sourceModel) {
 		for (const EqString& material : sourceModel.materials)
@@ -581,14 +581,14 @@ static bool ScriptUISkins(EGFManModelScript& script, const Array<EqString>& mode
 		ImGui::TreePop();
 	}
 
-	Array<Array<EqString>>& skins = script.materialGroups;
+	Array<EGFSkinDesc>& skins = script.skins;
 	const int numSkins = skins.numElem();
 	const bool changed = ScriptUITreeList("##skins", skins,
-		[&](Array<EqString>& skin, int index) {
-			const bool countMismatch = loaded && skin.numElem() != materials.numElem();
+		[&](EGFSkinDesc& skin, int index) {
+			const bool countMismatch = loaded && skin.materials.numElem() != materials.numElem();
 			if (countMismatch)
 				ImGui::PushStyleColor(ImGuiCol_Text, s_scriptUIErrorColor);
-			const bool open = ImGui::TreeNodeEx("##skin", s_scriptUITreeFlags, "Skin %d (%d materials)", index + 1, skin.numElem());
+			const bool open = ImGui::TreeNodeEx("##skin", s_scriptUITreeFlags, "Skin %d: %s (%d materials)", index + 1, ScriptUIName(skin.name), skin.materials.numElem());
 			if (countMismatch)
 			{
 				ImGui::PopStyleColor();
@@ -596,16 +596,27 @@ static bool ScriptUISkins(EGFManModelScript& script, const Array<EqString>& mode
 			}
 			return open;
 		},
-		[&](Array<EqString>& skin, int) {
-			return ScriptUIRowList("##materials", skin, s_columns,
+		[&](EGFSkinDesc& skin, int) {
+			bool skinChanged = false;
+			if (ScriptUIBeginTable("##fields"))
+			{
+				skinChanged |= ScriptUIField("Name", skin.name);
+				ImGui::EndTable();
+			}
+
+			skinChanged |= ScriptUIRowList("##materials", skin.materials, s_columns,
 				[&](EqString& material, int) { return ScriptUIRefCell("##material", material, materials, nullptr); },
 				[](const EqString&) { return nullptr; });
+			return skinChanged;
 		},
-		[&](const Array<EqString>&) { return ScriptUIListRemoveReason(skins, refs.base.materialGroups); });
+		[&](const EGFSkinDesc&) { return ScriptUIListRemoveReason(skins, refs.base.skins); });
 
-	// a new skin starts as a copy of the default one
+	// a new skin starts as a copy of the default one, named by its index
 	if (skins.numElem() > numSkins)
-		skins.back() = materials;
+	{
+		skins.back().name = EqString::Format("skin%d", skins.numElem());
+		skins.back().materials = materials;
+	}
 	return changed;
 }
 

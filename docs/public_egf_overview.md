@@ -14,7 +14,7 @@ Include `egf/model.h`, which pulls in all format headers.
 | `.egf` | `s_egfGeomExt` | `studiomodel.h` | Model: meshes, LODs, body groups, materials, bones, attachments, IK chains | `tools/egfca` |
 | `.mop` | `s_egfMotionPackageExt` | `motionpackage.h` | Motion package: animations, sequences, events, pose controllers | `tools/animca` |
 | `.pod` | `s_egfPhysicsObjectExt` | `physmodel.h` | POD (Physics Object Data): collision shapes, objects, joints | `tools/egfca` |
-| `.skin` | `s_egfSkinExt` | — | Optional text KeyValues file next to the model with additional skins (material groups) | hand-written (compiler support planned) |
+| `.skin` | `s_egfSkinExt` | — | Text KeyValues file next to the model with its skins (material groups) | `tools/egfca` (the script skins), or hand-written |
 
 Tools:
 
@@ -25,8 +25,11 @@ Tools:
 | `tools/egfMan2` | Model viewer (Windows, sysLib + ImGui) |
 
 Companion files are found by the model name: `models/car.egf` automatically uses
-`models/car.mop` (if it exists) and `models/car.skin`. Skins defined in the `egfca` script are
-stored inside the `.egf` itself; a `.skin` file adds more skins without recompiling:
+`models/car.mop` (if it exists) and `models/car.skin`. The compiler writes the skins of the
+`egfca` script (`skin <name> <materials>`, `materialGroup <materials>` named `skin<index>`) into the
+`.skin` file, with the material paths of the script; models compiled before kept them inside the
+`.egf`, and the skins of a `.skin` file are numbered after those. The file can be edited without
+recompiling:
 
 ```
 materialPath	"models/cars/";
@@ -34,7 +37,8 @@ red				"car_body_red" "car_glass" "car_wheels";
 blue			"car_body_blue" "car_glass" "car_wheels";
 ```
 
-Each skin lists one material per model material, in the model's material order.
+Each skin lists one material per model material, in the model's material order (the materials the
+model uses, in the EGF order).
 
 Source model formats (ESM/ESA, FBX, OBJ) are converted by the tools through `egfLib`
 (`shared/egf/`, tools only); the Blender add-on in `tools/imp-exp blender/` exports ESM/ESA.

@@ -124,18 +124,57 @@ static void WriteEGFFBXSource(KVSection& key, const EGFFBXSourceDesc& in)
 	}
 }
 
-// materialGroup <material1> <material2> ...
-static bool ParseEGFMaterialGroup(const KVSection& key, Array<EqString>& out)
+// The skins are the keys "skin <name> <material1> ..." and "materialGroup <material1> ..." (named
+// skin<index>) in the file order: a section with any of them replaces the skins. A skin with the
+// name of its index is written as materialGroup.
+static constexpr EqStringRef s_egfSkinKey = "skin";
+static constexpr EqStringRef s_egfMaterialGroupKey = "materialGroup";
+
+static EqString EGFDefaultSkinName(int skinIdx)
 {
-	for (EqStringRef materialName : key.Values<EqStringRef>())
-		out.append(materialName);
+	return EqString::Format("skin%d", skinIdx + 1);
+}
+
+static bool ParseEGFSkins(const KVSection& section, const char*, void* outPtr)
+{
+	Array<EGFSkinDesc>& skins = *reinterpret_cast<Array<EGFSkinDesc>*>(outPtr);
+
+	bool replaced = false;
+	for (const KVSection& key : section.Keys(nullptr))
+	{
+		const bool named = !s_egfSkinKey.CompareCaseIns(key.GetName());
+		if (!named && s_egfMaterialGroupKey.CompareCaseIns(key.GetName()))
+			continue;
+
+		if (!replaced)
+		{
+			skins.clear();
+			replaced = true;
+		}
+
+		EGFSkinDesc& skin = skins.append();
+		skin.name = named ? KV_GetValueString(&key, 0, "") : EGFDefaultSkinName(skins.numElem() - 1);
+		for (int i = named ? 1 : 0; i < key.ValueCount(); ++i)
+			skin.materials.append(KV_GetValueString(&key, i));
+	}
 	return true;
 }
 
-static void WriteEGFMaterialGroup(KVSection& key, const Array<EqString>& in)
+static void WriteEGFSkins(KVSection& section, const char*, const void* inPtr)
 {
-	for (const EqString& materialName : in)
-		key.AddValue(materialName);
+	const Array<EGFSkinDesc>& skins = *reinterpret_cast<const Array<EGFSkinDesc>*>(inPtr);
+	for (int i = 0; i < skins.numElem(); ++i)
+	{
+		const EGFSkinDesc& skin = skins[i];
+		const bool named = skin.name.CompareCaseIns(EGFDefaultSkinName(i)) != 0;
+
+		KVSection& key = section.CreateSection(named ? s_egfSkinKey : s_egfMaterialGroupKey);
+		if (named)
+			key.AddValue(skin.name);
+
+		for (const EqString& materialName : skin.materials)
+			key.AddValue(materialName);
+	}
 }
 
 BEGIN_KEYVALUES_DESC(EGFLodReplaceDesc)
@@ -195,7 +234,7 @@ BEGIN_KEYVALUES_DESC(ModelScriptDesc)
 	KV_DESC_REPEATED_CUSTOM_KEYED(models, "model", name, ParseEGFModelRef, WriteEGFModelRef)
 	KV_DESC_REPEATED_NAMED(lods, "lod")
 	KV_DESC_REPEATED_KEYED(bodyGroups, "bodygroup", name)
-	KV_DESC_REPEATED_CUSTOM(materialGroups, "materialGroup", ParseEGFMaterialGroup, WriteEGFMaterialGroup)
+	KVDescFieldInfo(offsetOf(DescType, skins), "skin", &ParseEGFSkins, &WriteEGFSkins),
 	KV_DESC_REPEATED_NAMED(materialPaths, "materialPath")
 	KV_DESC_REPEATED_NAMED(motionPackages, "addMotionPackage")
 	KV_DESC_REPEATED_KEYED(attachments, "attachment", name)
@@ -776,26 +815,28 @@ bool CEGFGenerator::LoadSkins(const ModelScriptDesc& script)
 		MsgInfo("%s ", gm.materialname);
 	MsgInfo("\n");
 
-	for (const Array<EqString>& materialGroup : script.materialGroups)
+	for (const EGFSkinDesc& skin : script.skins)
 	{
-		if (materialGroup.isEmpty())
+		const Array<EqString>& materialGroup = skin.materials;
+		if (skin.name.Length() == 0 || materialGroup.isEmpty())
 		{
-			MsgError("materialGroup: must have material names as values!\n");
-			MsgError("	usage: materialGroup \"<material1>\" \"<material2>\" ... \"<materialN>\"\n");
+			MsgError("skin: must have a name and material names as values!\n");
+			MsgError("	usage: skin <name> \"<material1>\" \"<material2>\" ... \"<materialN>\"\n");
 			return false;
 		}
 
 		if (materialGroup.numElem() != m_materials.numElem())
 		{
-			MsgError("materialGroup: must have same material count specified (%d)!\n", m_materials.numElem());
-			MsgError("	usage: materialGroup \"<material1>\" \"<material2>\" ... \"<materialN>\"\n");
+			MsgError("skin %s: must have same material count specified (%d)!\n", skin.name.ToCString(), m_materials.numElem());
+			MsgError("	usage: skin <name> \"<material1>\" \"<material2>\" ... \"<materialN>\"\n");
 			return false;
 		}
 
 		GenSkin* group = PPNew GenSkin();
+		group->name = skin.name;
 		m_skins.append(group);
 
-		MsgInfo("Added materialGroup: ");
+		MsgInfo("Added skin %s: ", skin.name.ToCString());
 
 		for (const EqString& materialName : materialGroup)
 		{
@@ -1138,6 +1179,29 @@ void CEGFGenerator::GeneratePOD(IFileStream* stream)
 {
 	MsgWarning("\nWriting physics objects...\n");
 	m_physModels.WriteToStream(stream);
+}
+
+// CEqStudioGeom::LoadSkinDescFile: the material paths and a key per skin with a material per model
+// material, the model materials are the used ones in the EGF order
+void CEGFGenerator::GenerateSkins(IFileStream* stream)
+{
+	MsgWarning("\nWriting skins...\n");
+
+	KVSection section;
+	for (const materialPathDesc_t& matPath : m_matPaths)
+		section.CreateSection("materialPath", matPath.searchPath);
+
+	for (const GenSkin* skin : m_skins)
+	{
+		KVSection& skinKey = section.CreateSection(skin->name);
+		for (const GenMaterialDesc* usedMaterial : m_usedMaterials)
+		{
+			const int materialIdx = usedMaterial - m_materials.ptr();
+			skinKey.AddValue(EqString(fnmPathStripExt(skin->materials[materialIdx].materialname)));
+		}
+	}
+
+	KeyValues::WriteText(stream, section);
 }
 
 void CEGFGenerator::Cleanup()

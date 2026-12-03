@@ -11,7 +11,7 @@ commands and ConVars can be passed with `+name value` on the command line.
 
 | Tool | Kind | Input | Output |
 |---|---|---|---|
-| `egfca` | console | `.esc` model compile scripts + source models | `.egf` models, `.pod` physics object data |
+| `egfca` | console | `.esc` model compile scripts + source models | `.egf` models, `.pod` physics object data, `.skin` skins |
 | `animca` | console | `.asc` animation compile scripts + source animations | `.mop` motion packages |
 | `egfMan2` | GUI (sysLib + ImGui, Windows) | `.egf`, `.mop`, `.pod` | — (viewer) |
 | `fcompress` | console | `PackageCooker.CONFIG` | `.epk` packages |
@@ -95,8 +95,12 @@ FBXSource "corvette.fbx" { body1 "car_model_clean_hi" shapeby "damage"; headligh
   `model`, `bodygroup`, `attachment`, `ikchain`, `physics`; `FBXSource` by the file, and its models
   by their names; `animation`, `poseParameter` and `sequence` of animation scripts (a sequence
   override can change one key, such as `framerate`). A `model` key or an FBX model replaces the
-  base one whole. Other repeated keys (`lod`, `materialPath`, `materialGroup`, `addMotionPackage`)
-  replace the base list when the script has any of them.
+  base one whole. Other repeated keys (`lod`, `materialPath`, `skin` and `materialGroup`,
+  `addMotionPackage`) replace the base list when the script has any of them.
+- Skins: `skin <name> <material1> ... <materialN>;` or `materialGroup <material1> ... <materialN>;`
+  (named `skin<index>`, the skin index of the model) in the file order (`EGFSkinDesc`); a skin named
+  by its index is written back as `materialGroup`. The compiler writes them into the `.skin` file of
+  the model, the `.egf` has the default skin only.
 - A script cannot remove what its base defines, so variants that differ by removed parts share a
   common base without those parts.
 - A script without outputs (no `modelfilename`; no `Package`) is a base script: the batch skips it.
@@ -111,7 +115,9 @@ a script writes, `EGFModelScriptOutputs` / `EGFMotionScriptOutputs` those of a p
 so a tool can compile scripts in its own process. Compiling and writing are
 separate steps: `EGFCompileScriptFiles` (or `EGFCompileModelScript` / `EGFCompileMotionScript` for
 a parsed description) compiles into memory, a list of `EGFScriptOutputFile` (the game path and a
-`CMemoryStream`), and `EGFWriteScriptFiles` writes them; a failed script writes nothing.
+`CMemoryStream`), and `EGFWriteScriptFiles` writes them; a failed script writes nothing. A model
+compiled without physics objects or skins removes its `.pod` or `.skin` left from an earlier compile
+(`FileRemove`, with source control).
 
 - Arguments are script files with the tool extension and directories, searched with their
   subdirectories for such scripts. A directory right after an option (`-devAddon <dir>`) is the
@@ -122,8 +128,9 @@ a parsed description) compiles into memory, a list of `EGFScriptOutputFile` (the
   first).
 - Source control (`egfCa`, `animCa`, `egfMan2` in `Applications`, see
   [public_filesystem.md](public_filesystem.md#source-control)): the batch is one `+auto $APP_NAME$`
-  changelist scope. Before compiling, the outputs of all scripts (`modelfilename` and its `.pod` when
-  the script has `physics`; the `Package` of an animation script) are prepared with
+  changelist scope. Before compiling, the outputs of all scripts (`modelfilename`, its `.pod` when
+  the script has `physics` and its `.skin` when it has skins; the `Package` of an animation script)
+  are prepared with
   `PrepareSourceControlFiles`: one `p4 fstat` and one `p4 edit`. New files are added and files
   written without changes reverted by one command each when the batch ends; compiling unchanged
   sources leaves nothing in the changelist, since the output bytes are the same.
@@ -156,7 +163,8 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
     the description.
   - Model: the summary (bounds, counts, what the drawn LOD draws), the body groups (on / off) with
     the mesh group of each LOD (distance, manual flag; the drawn one highlighted), the LOD override,
-    the skin, the mesh groups and their meshes (material, vertices, triangles, strip or list, vertex
+    the skin (a list of the skins with their `.skin` names; showing the script model again keeps
+    it, opening a script shows the default one), the mesh groups and their meshes (material, vertices, triangles, strip or list, vertex
     streams), the materials of the skin (EGF name, the loaded material or not found) and their search
     paths. A selected mesh group or mesh is outlined in the scene, whatever the LOD. A mesh group
     placed by a transform (`studioMeshGroupDesc_t::transformIdx`, not written by egfCA yet) names it.
@@ -208,7 +216,7 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   script modified until it is saved. Opening another script, File → Reload script (reads the script
   files again) and closing the script ask to save or discard unsaved edits.
 - The model script sections: General, FBX sources, Models, LODs, Body groups, Skins
-  (`materialGroup`), Material paths, Motion packages, IK chains; Physics lists the physics objects,
+  (named, `skin` / `materialGroup`), Material paths, Motion packages, IK chains; Physics lists the physics objects,
   which are edited in the script file. `EGFManScript` keeps the description of the base scripts
   (`baseModel`, `baseMotion`) and writes the difference from it. A derived script can't remove what
   a base script adds (see [keyvalues.md](keyvalues.md#overlay-and-difference-writing)), so the

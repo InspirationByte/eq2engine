@@ -193,7 +193,7 @@ void CEqStudioGeom::DestroyModel()
 	m_motionData.clear();
 	m_materials.clear(true);
 	m_impostor = {};
-	m_skinNameIds.clear(true);
+	m_skinNames.clear(true);
 	m_materialCount = 0;
 	m_boundingBox.Reset();
 
@@ -770,9 +770,14 @@ int CEqStudioGeom::GetSkinCount() const
 
 int	CEqStudioGeom::GetSkinIdx(const char* name) const
 {
-	const int nameHash = StringId24(name, true);
-	auto it = m_skinNameIds.find(nameHash);
-	return it.atEnd() ? -1 : it.value();
+	return arrayFindIndexF(m_skinNames, [name](const EqString& skinName) { return skinName.Length() && !skinName.CompareCaseIns(name); });
+}
+
+const char* CEqStudioGeom::GetSkinName(int skinIdx) const
+{
+	if (!m_skinNames.inRange(skinIdx) || !m_skinNames[skinIdx].Length())
+		return nullptr;
+	return m_skinNames[skinIdx];
 }
 
 bool CEqStudioGeom::LoadSkinDescFile()
@@ -818,8 +823,9 @@ bool CEqStudioGeom::LoadSkinDescFile()
 		for (EqStringRef strValues : skinSec.Values<EqStringRef>())
 			materialNames.append(strValues);
 
-		const int nameHash = StringId24(skinSec.GetName(), true);
-		m_skinNameIds.insert(nameHash, GetSkinCount());
+		// the skins before have no names
+		m_skinNames.setNum(GetSkinCount());
+		m_skinNames.append(skinSec.GetName());
 
 		// add skin materials
 		LoadMaterials(materialNames, materialSearchPaths);

@@ -91,9 +91,11 @@ combine the EGF layouts they need with their own streams (for example an instanc
   They are requested with the instance format set by `CEqStudioGeom::SetInstanceFormatId` (`0` by
   default, see [rendering_matsystem_shaders_overview.md](rendering_matsystem_shaders_overview.md)).
   A material whose shader does not set `MATERIAL_FLAG_SKINNED` produces a warning.
-- Skins are material sets: skins compiled into the EGF are numbered after the base skin; a
-  `<model>.skin` file adds named skins (see [public_egf_overview.md](public_egf_overview.md)).
-  `GetSkinCount()`, `GetSkinIdx(name)` (only skins from the `.skin` file have names),
+- Skins are material sets numbered after the base skin: the named skins of the `<model>.skin`
+  file the compiler writes (see [public_egf_overview.md](public_egf_overview.md)), after the skins
+  that models compiled before it keep inside the EGF.
+  `GetSkinCount()`, `GetSkinIdx(name)` and `GetSkinName(skinIdx)` (only skins from the `.skin`
+  file have names),
   `GetMaterial(materialIdx, skinIdx)`, `GetMaterials(skinIdx)`.
 - `QueueMaterialsLoading()` starts loading all materials of the model.
 

@@ -271,7 +271,12 @@ void CState_EGFViewer::DrawModelTab()
 
 		// a column per LOD: the mesh group of each body group, the drawn one highlighted
 		const int numLods = clamp(static_cast<int>(studio.numLodParams), 1, MAX_MODEL_LODS);
-		if (ImGui::BeginTable("##bodyGroups", numLods + 1, s_inspectorTableFlags | ImGuiTableFlags_ScrollX))
+
+		// a scrolling table without a height fills the window: the header, the rows and the scroll bar
+		const ImGuiStyle& style = ImGui::GetStyle();
+		const float rowHeight = ImGui::GetFrameHeight() + style.CellPadding.y * 2.0f;
+		const ImVec2 tableSize(0.0f, rowHeight * (studio.numBodyGroups + 1) + style.ScrollbarSize);
+		if (ImGui::BeginTable("##bodyGroups", numLods + 1, s_inspectorTableFlags | ImGuiTableFlags_ScrollX, tableSize))
 		{
 			ImGui::TableSetupColumn("Body group", ImGuiTableColumnFlags_WidthFixed);
 			for (int j = 0; j < numLods; ++j)
@@ -330,14 +335,26 @@ void CState_EGFViewer::DrawModelTab()
 
 		if (geom.GetSkinCount() > 1)
 		{
+			// skin 0 is the default one, the named skins come from the .skin file
+			auto skinLabel = [&geom](int skinIdx) {
+				const char* name = geom.GetSkinName(skinIdx);
+				return EqString(skinIdx == 0 ? "0: default" : name ? EqString::Format("%d: %s", skinIdx, name) : EqString::Format("%d", skinIdx));
+			};
+
+			const int skinIdx = clamp(g_viewerModel.m_skinIdx, 0, geom.GetSkinCount() - 1);
 			ImGui::AlignTextToFramePadding();
 			ImGui::TextUnformatted("Skin");
 			ImGui::SameLine();
-			ImGui::SetNextItemWidth(120.0f);
-			if (ImGui::InputInt("##skin", &g_viewerModel.m_skinIdx))
-				g_viewerModel.m_skinIdx = clamp(g_viewerModel.m_skinIdx, 0, geom.GetSkinCount() - 1);
-			ImGui::SameLine();
-			ImGui::TextDisabled("of %d", geom.GetSkinCount());
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			if (ImGui::BeginCombo("##skin", skinLabel(skinIdx)))
+			{
+				for (int i = 0; i < geom.GetSkinCount(); ++i)
+				{
+					if (ImGui::Selectable(skinLabel(i), i == skinIdx))
+						g_viewerModel.m_skinIdx = i;
+				}
+				ImGui::EndCombo();
+			}
 		}
 	}
 

@@ -86,6 +86,14 @@ struct EGFBodyGroupDesc
 	Array<EqString>	models{ PP_SL };		// bodygroup <name> { model ...; }, not supported yet
 };
 
+// skin <name> <material1> ... <materialN>; or materialGroup <material1> ... <materialN>; named skin<index>
+// (the skin index of the model, the default skin is 0); one material per model material
+struct EGFSkinDesc
+{
+	EqString		name;
+	Array<EqString>	materials{ PP_SL };
+};
+
 // attachment <name> <bone or none> <rotation x y z> <position x y z>;
 struct EGFAttachmentDesc
 {
@@ -134,7 +142,7 @@ struct ModelScriptDesc
 	Array<EGFModelRefDesc>		models{ PP_SL };
 	Array<EGFLodDesc>			lods{ PP_SL };
 	Array<EGFBodyGroupDesc>		bodyGroups{ PP_SL };
-	Array<Array<EqString>>		materialGroups{ PP_SL };	// skins, one material per model material
+	Array<EGFSkinDesc>			skins{ PP_SL };				// written into the .skin file of the model
 	Array<EqString>				materialPaths{ PP_SL };
 	Array<EqString>				motionPackages{ PP_SL };
 	Array<EGFAttachmentDesc>	attachments{ PP_SL };
@@ -172,6 +180,10 @@ public:
 	// physics objects of the model (.pod), written into the stream
 	bool		HasPhysics() const { return m_physModels.HasObjects(); }
 	void		GeneratePOD(IFileStream* stream);
+
+	// skins of the model (.skin key values the model loads with it), written after GenerateEGF
+	bool		HasSkins() const { return m_skins.numElem() > 0; }
+	void		GenerateSkins(IFileStream* stream);
 
 protected:
 	struct GenLODList;
@@ -311,5 +323,6 @@ struct CEGFGenerator::GenMaterialDesc
 
 struct CEGFGenerator::GenSkin
 {
-	Array<GenMaterialDesc> materials{ PP_SL };
+	EqString				name;
+	Array<GenMaterialDesc>	materials{ PP_SL };		// one per m_materials element
 };

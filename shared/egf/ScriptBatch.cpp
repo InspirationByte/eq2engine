@@ -74,12 +74,14 @@ static bool IsMotionScript(const char* scriptFileName)
 
 void EGFModelScriptOutputs(const ModelScriptDesc& script, Array<EqString>& outputFiles)
 {
-	// the model and, with physics objects, its physics data
+	// the model and, with physics objects, its physics data, with skins the skins
 	if (script.modelFileName.Length())
 	{
 		outputFiles.append(script.modelFileName);
 		if (script.physics.numElem())
 			outputFiles.append(fnmPathApplyExt(script.modelFileName, s_egfPhysicsObjectExt));
+		if (script.skins.numElem())
+			outputFiles.append(fnmPathApplyExt(script.modelFileName, s_egfSkinExt));
 	}
 }
 
@@ -130,6 +132,9 @@ bool EGFCompileModelScript(const ModelScriptDesc& script, const char* sourcePath
 
 	if (generator.HasPhysics())
 		generator.GeneratePOD(&ScriptOutputFile(outputFiles, fnmPathApplyExt(generator.GetOutputFilename(), s_egfPhysicsObjectExt)));
+
+	if (generator.HasSkins())
+		generator.GenerateSkins(&ScriptOutputFile(outputFiles, fnmPathApplyExt(generator.GetOutputFilename(), s_egfSkinExt)));
 	return true;
 }
 
@@ -156,19 +161,57 @@ bool EGFCompileScriptFiles(const char* scriptFileName, Array<EGFScriptOutputFile
 	return EGFLoadScriptDesc(scriptFileName, script) && EGFCompileModelScript(script, sourcePath, outputFiles);
 }
 
+// the path of an output file in the game files or in outputDir
+static ESearchPath ScriptOutputPath(const char* fileName, const char* outputDir, EqString& filePath)
+{
+	filePath = fileName;
+	if (!outputDir)
+		return SP_MOD;
+
+	filePath = fnmPathCombine(outputDir, fileName);
+	fnmPathFixSeparators(filePath);
+	return SP_DIRECT;
+}
+
+// a model compiled without physics objects or skins has no .pod or .skin: the files of an earlier
+// compile are removed (with source control)
+static void ScriptRemoveUnusedOutputs(ArrayCRef<EGFScriptOutputFile> outputFiles, const char* outputDir)
+{
+	const EqStringRef optionalExts[] = { s_egfPhysicsObjectExt, s_egfSkinExt };
+
+	// the model is the first output of a model script; the paths are compared with the same separators
+	auto samePath = [](const char* pathA, const char* pathB) {
+		EqString fixedA(pathA), fixedB(pathB);
+		fnmPathFixSeparators(fixedA);
+		fnmPathFixSeparators(fixedB);
+		return !fixedA.CompareCaseIns(fixedB);
+	};
+
+	const EqString modelFileName = outputFiles[0].fileName;
+	for (const EqStringRef ext : optionalExts)
+	{
+		const EqString fileName(fnmPathApplyExt(modelFileName, ext));
+		if (arrayFindIndexF(outputFiles, [&](const EGFScriptOutputFile& outputFile) { return samePath(outputFile.fileName, fileName); }) != -1)
+			continue;
+
+		EqString filePath;
+		const ESearchPath searchPath = ScriptOutputPath(fileName, outputDir, filePath);
+		if (!g_fileSystem->FileExist(filePath, searchPath))
+			continue;
+
+		MsgWarning("Removing '%s', the script doesn't write it\n", filePath.ToCString());
+		if (!g_fileSystem->FileRemove(filePath, searchPath))
+			MsgError("Can't remove '%s'\n", filePath.ToCString());
+	}
+}
+
 bool EGFWriteScriptFiles(ArrayCRef<EGFScriptOutputFile> outputFiles, const char* outputDir)
 {
 	bool result = true;
 	for (const EGFScriptOutputFile& outputFile : outputFiles)
 	{
-		EqString filePath = outputFile.fileName;
-		ESearchPath searchPath = SP_MOD;
-		if (outputDir)
-		{
-			filePath = fnmPathCombine(outputDir, outputFile.fileName);
-			fnmPathFixSeparators(filePath);
-			searchPath = SP_DIRECT;
-		}
+		EqString filePath;
+		const ESearchPath searchPath = ScriptOutputPath(outputFile.fileName, outputDir, filePath);
 
 		g_fileSystem->MakeDir(fnmPathStripName(filePath), searchPath);
 		IFileStreamPtr file = g_fileSystem->Open(filePath, FS_OPEN_WRITE, searchPath);
@@ -188,7 +231,12 @@ bool EGFWriteScriptFiles(ArrayCRef<EGFScriptOutputFile> outputFiles, const char*
 bool EGFCompileScript(const char* scriptFileName, const char* outputDir)
 {
 	Array<EGFScriptOutputFile> outputFiles(PP_SL);
-	return EGFCompileScriptFiles(scriptFileName, outputFiles) && EGFWriteScriptFiles(outputFiles, outputDir);
+	if (!EGFCompileScriptFiles(scriptFileName, outputFiles) || !EGFWriteScriptFiles(outputFiles, outputDir))
+		return false;
+
+	if (!IsMotionScript(scriptFileName))
+		ScriptRemoveUnusedOutputs(outputFiles, outputDir);
+	return true;
 }
 
 static void ScriptBatchCollectDir(const EqString& dirPath, EqStringRef ext, Array<EqString>& scripts)

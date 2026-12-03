@@ -580,32 +580,8 @@ void CEGFGenerator::WriteMaterialDescs(studioHdr_t* header, IFileStream* stream)
 		studioMaterialDesc_t* matDesc = header->pMaterial(i);
 		strcpy(matDesc->materialname, fnmPathStripExt(mat->materialname));
 	}
-	
 
-	// write material groups
-	for (int i = 0; i < m_skins.numElem(); i++)
-	{
-		GenSkin* grp = m_skins[i];
-		int skinStart = header->numMaterials;
-
-		for (int j = 0; j < grp->materials.numElem(); j++)
-		{
-			GenMaterialDesc& baseMat = m_materials[j];
-
-			if (!baseMat.used)
-				continue;
-
-			int usedMaterialIdx = arrayFindIndex(m_usedMaterials, &baseMat);
-			GenMaterialDesc& mat = grp->materials[usedMaterialIdx];
-
-			header->numMaterials++;
-
-			studioMaterialDesc_t* matDesc = header->pMaterial(skinStart + j);
-			strcpy(matDesc->materialname, fnmPathStripExt(mat.materialname));
-
-			WRITE_RESERVE(studioMaterialDesc_t);
-		}
-	}
+	// the skins are written into the .skin file (GenerateSkins)
 }
 
 //************************************
