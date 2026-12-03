@@ -224,7 +224,8 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   derive from `ModelScriptDesc` and `MotionScriptDesc` and draw their editors (`DrawUI`,
   `egfman2_script_ui.cpp`), parsing and writing stay in the base descriptions. An edit marks the
   script modified until it is saved. Opening another script, File → Reload script (reads the script
-  files again) and closing the script ask to save or discard unsaved edits.
+  files again) and closing the script ask to save or discard unsaved edits; closing the egfMan2
+  window asks whether to save them (Yes / No, closing can't be cancelled).
 - The model script sections: General, FBX sources, Models, LODs, Body groups, Skins
   (named, `skin` / `materialGroup`), Material paths, Motion packages, IK chains, Attachments (a new
   one is in the model space, `none`); Physics lists the physics objects,

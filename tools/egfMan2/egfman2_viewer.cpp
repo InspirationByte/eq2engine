@@ -6,6 +6,7 @@
 //////////////////////////////////////////////////////////////////////////////////
 
 #include <SDL_keyboard.h>
+#include <SDL_messagebox.h>
 #include <SDL_mouse.h>
 #include <imgui.h>
 
@@ -158,6 +159,27 @@ void CState_EGFViewer::OnEnter(CAppStateBase* from)
 
 void CState_EGFViewer::OnLeave(CAppStateBase* to)
 {
+	// the window is closed, closing can't be cancelled
+	if (m_script.modified)
+	{
+		const EqString message(EqString::Format("%s has unsaved changes, do you want to save it?", fnmPathExtractName(m_script.fileName).ToCString()));
+		const SDL_MessageBoxButtonData buttons[] = {
+			{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Yes" },
+			{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "No" },
+		};
+
+		SDL_MessageBoxData msgBox{};
+		msgBox.flags = SDL_MESSAGEBOX_WARNING;
+		msgBox.title = "Unsaved script";
+		msgBox.message = message.ToCString();
+		msgBox.numbuttons = elementsOf(buttons);
+		msgBox.buttons = buttons;
+
+		int buttonId = 0;
+		if (SDL_ShowMessageBox(&msgBox, &buttonId) == 0 && buttonId == 1)
+			SaveScript();
+	}
+
 	m_transformGizmo.Cancel();
 	m_dragObj = nullptr;
 	g_viewerModel.SetModel(nullptr);
