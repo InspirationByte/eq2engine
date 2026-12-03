@@ -58,8 +58,8 @@ public:
 	bool						IsPhysicsEnabled() const { return m_physicsEnable; }
 	void						ResetPhysics();
 
-	int							GetCurrentAnimationFrame() const;
-	int							GetCurrentAnimationDurationInFrames() const;
+	int							GetCurrentAnimationFrame(int slot = 0) const;
+	int							GetCurrentAnimationDurationInFrames(int slot = 0) const;
 
 protected:
 

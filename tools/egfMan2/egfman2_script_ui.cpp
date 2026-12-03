@@ -926,16 +926,45 @@ static const T* ScriptUIBaseElement(const Array<T>& base, const EqString& name)
 	return baseIdx != -1 ? &base[baseIdx] : nullptr;
 }
 
-static bool ScriptUIMotionAnimationList(Array<MotionAnimationDesc>& animations, const Array<EqString>& names, const EGFManMotionScriptRefs& refs)
+// the frames of the animation the compiler finds for the name when it loads the animation with the
+// index: an FBX animation, then a script animation before it with its crop and custom length; -1 when
+// it is not known (an ESA file)
+static int ScriptUIAnimationFrames(const Array<MotionAnimationDesc>& animations, const Array<SharedModel::FBXAnimationInfo>& fbxAnimations, const EqString& name, int animationIdx)
+{
+	const int fbxIdx = arrayFindIndexF(fbxAnimations, [&](const SharedModel::FBXAnimationInfo& fbxAnimation) { return !fbxAnimation.name.CompareCaseIns(name); });
+	if (fbxIdx != -1)
+		return fbxAnimations[fbxIdx].numFrames;
+
+	for (int i = 0; i < animationIdx; ++i)
+	{
+		const MotionAnimationDesc& animation = animations[i];
+		if (animation.name.CompareCaseIns(name))
+			continue;
+
+		int numFrames = ScriptUIAnimationFrames(animations, fbxAnimations, animation.externalFile.Length() ? animation.externalFile : animation.path, i);
+		if (numFrames != -1 && animation.crop[0] >= 0)
+		{
+			const int cropEnd = animation.crop[1] == -1 ? numFrames - 1 : animation.crop[1];
+			numFrames = animation.crop[0] == cropEnd ? 2 : cropEnd - animation.crop[0] + 1;
+		}
+		return animation.customLength > 0 ? animation.customLength : numFrames;
+	}
+	return -1;
+}
+
+static bool ScriptUIMotionAnimationList(Array<MotionAnimationDesc>& animations, const Array<EqString>& names, const Array<SharedModel::FBXAnimationInfo>& fbxAnimations, const EGFManMotionScriptRefs& refs)
 {
 	const Array<MotionAnimationDesc>& base = refs.base.animations;
 
 	return ScriptUITreeList("##animations", animations,
 		[](MotionAnimationDesc& animation, int) { return ImGui::TreeNodeEx("##animation", s_scriptUITreeFlags, "%s", ScriptUIName(animation.name)); },
-		[&](MotionAnimationDesc& animation, int) {
+		[&](MotionAnimationDesc& animation, int index) {
 			bool changed = false;
 			if (ScriptUIBeginTable("##fields"))
 			{
+				// the frames of the source animation, -1 when not known
+				const int sourceFrames = ScriptUIAnimationFrames(animations, fbxAnimations, animation.externalFile.Length() ? animation.externalFile : animation.path, index);
+
 				changed |= ScriptUIField("Name", animation.name, ScriptUIInBase(base, &MotionAnimationDesc::name, animation));
 				changed |= ScriptUIRefField("Path", animation.path, names, ScriptUIUnknownESAAnimation(animation.path, names, refs.refsDir));
 				changed |= ScriptUIField("External file", animation.externalFile);
@@ -944,11 +973,45 @@ static bool ScriptUIMotionAnimationList(Array<MotionAnimationDesc>& animations, 
 				changed |= ScriptUIField("Move velocity", animation.moveVelocity.velocity);
 				changed |= ScriptUIField("Velocity rate", animation.moveVelocity.rate);
 
+				// crop: the first and the last frame, off when the first is -1; it starts as the whole animation
 				ScriptUILabel("Crop");
-				changed |= ImGui::DragInt2("##crop", animation.crop, 1.0f, -1, INT_MAX);
-				ImGui::SetItemTooltip("The first and the last frame, -1 keeps all frames");
+				bool crop = animation.crop[0] >= 0;
+				if (ImGui::Checkbox("##cropOn", &crop))
+				{
+					animation.crop[0] = crop ? 0 : -1;
+					animation.crop[1] = crop && sourceFrames > 0 ? sourceFrames - 1 : -1;
+					changed = true;
+				}
+				if (sourceFrames > 0)
+					ImGui::SetItemTooltip("The source animation has %d frames", sourceFrames);
+				ImGui::SameLine();
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				ImGui::BeginDisabled(!crop);
+				if (sourceFrames > 0 && crop)
+					changed |= ImGui::DragIntRange2("##crop", &animation.crop[0], &animation.crop[1], 0.2f, 0, sourceFrames - 1, "first %d", "last %d");
+				else
+					changed |= ImGui::DragInt2("##crop", animation.crop, 0.2f, -1, INT_MAX);
+				ImGui::EndDisabled();
 
-				changed |= ScriptUIField("Custom length", animation.customLength);
+				// custom length: the animation is resampled to the frames, off when -1; it starts as the cropped length
+				ScriptUILabel("Custom length");
+				bool customLength = animation.customLength != -1;
+				if (ImGui::Checkbox("##customLengthOn", &customLength))
+				{
+					int numFrames = sourceFrames;
+					if (numFrames > 0 && animation.crop[0] >= 0)
+					{
+						const int cropEnd = animation.crop[1] == -1 ? numFrames - 1 : animation.crop[1];
+						numFrames = animation.crop[0] == cropEnd ? 2 : cropEnd - animation.crop[0] + 1;
+					}
+					animation.customLength = customLength ? max(numFrames, 2) : -1;
+					changed = true;
+				}
+				ImGui::SameLine();
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				ImGui::BeginDisabled(!customLength);
+				changed |= ImGui::DragInt("##customLength", &animation.customLength, 0.2f, customLength ? 1 : -1, INT_MAX, "%d frames");
+				ImGui::EndDisabled();
 				changed |= ScriptUIField("Reverse", animation.reverse);
 				ImGui::EndTable();
 			}
@@ -1089,13 +1152,13 @@ bool EGFManMotionScript::DrawUI(const EGFManMotionScriptRefs& refs)
 	}
 
 	// the compiler makes the FBX animations for the skeleton of the mesh filter
-	Array<EqString> animationNames(PP_SL);
+	const Array<SharedModel::FBXAnimationInfo> noAnimations(PP_SL);
 	const int filterIdx = fbxFile ? arrayFindIndexF(fbxFile->models, [this](const EGFManSourceModel& sourceModel) { return !sourceModel.name.CompareCaseIns(fbxSource.meshFilter); }) : -1;
-	if (filterIdx != -1 && fbxFile->models[filterIdx].bones.numElem())
-	{
-		for (const EqString& name : fbxFile->animations)
-			EGFManAddUniqueName(animationNames, name);
-	}
+	const Array<SharedModel::FBXAnimationInfo>& fbxAnimations = filterIdx != -1 && fbxFile->models[filterIdx].bones.numElem() ? fbxFile->animations : noAnimations;
+
+	Array<EqString> animationNames(PP_SL);
+	for (const SharedModel::FBXAnimationInfo& fbxAnimation : fbxAnimations)
+		EGFManAddUniqueName(animationNames, fbxAnimation.name);
 	for (const MotionAnimationDesc& animation : animations)
 		EGFManAddUniqueName(animationNames, animation.name);
 
@@ -1104,7 +1167,7 @@ bool EGFManMotionScript::DrawUI(const EGFManMotionScriptRefs& refs)
 		EGFManAddUniqueName(poseParamNames, poseParam.name);
 
 	if (ImGui::CollapsingHeader("Animations"))
-		changed |= ScriptUIMotionAnimationList(animations, animationNames, refs);
+		changed |= ScriptUIMotionAnimationList(animations, animationNames, fbxAnimations, refs);
 
 	if (ImGui::CollapsingHeader("Pose parameters"))
 		changed |= ScriptUIMotionPoseParams(poseParameters, refs);

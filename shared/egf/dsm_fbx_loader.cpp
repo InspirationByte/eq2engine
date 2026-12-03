@@ -410,7 +410,7 @@ static void ConvertFBXMeshToDSM(int meshId, DSModel& model, DSShapeData* shapeDa
 		TransformShapeDataGeom(shapeData, transform);
 }
 
-bool LoadFBX(Array<DSModelContainer>& modelContainerList, const char* filename, Array<EqString>* animationNames)
+bool LoadFBX(Array<DSModelContainer>& modelContainerList, const char* filename, Array<FBXAnimationInfo>* animations)
 {
 	VSSize fileSize = 0;
 	ubyte* fileBuffer = g_fileSystem->GetFileBuffer(filename, &fileSize);
@@ -474,14 +474,22 @@ bool LoadFBX(Array<DSModelContainer>& modelContainerList, const char* filename, 
 				container.shapeData = nullptr;
 		}
 
-		// the animation stacks CollectFBXAnimations takes
-		const int animCount = animationNames ? scene->getAnimationStackCount() : 0;
+		// the animation stacks CollectFBXAnimations takes, with the frames it resamples them to
+		float frameRate = scene->getSceneFrameRate();
+		if (frameRate <= 0)
+			frameRate = 30.0f;
+
+		const int animCount = animations ? scene->getAnimationStackCount() : 0;
 		for (int i = 0; i < animCount; ++i)
 		{
 			const ofbx::AnimationStack* stack = scene->getAnimationStack(i);
 			const ofbx::TakeInfo* takeInfo = scene->getTakeInfo(stack->name);
-			if (takeInfo && takeInfo->local_time_to - takeInfo->local_time_from > F_EPS)
-				animationNames->append(stack->name);
+			if (!takeInfo)
+				continue;
+
+			const float localDuration = takeInfo->local_time_to - takeInfo->local_time_from;
+			if (localDuration > F_EPS)
+				animations->append(FBXAnimationInfo{ stack->name, max(int(localDuration * frameRate + 0.5f), 2) });
 		}
 	}
 

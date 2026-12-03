@@ -468,16 +468,31 @@ void CState_EGFViewer::CloseScript()
 // the model of the script, from the preview package or from the game files
 void CState_EGFViewer::ShowScriptModel(bool preview)
 {
-	// the shown skin, the selected transform, the played sequence and the pose controller values
+	// the shown skin, the selected transform, the played sequences and the pose controller values
 	// stay when the script model is shown again, they are found by name
 	const int skinIdx = g_viewerModel.m_skinIdx;
 	const EqString selectedTransform = GetSelectedTransformName();
-	const EqString sequenceName = m_motionItems.inRange(m_motionSelection) ? m_motionItems[m_motionSelection].name : EqString::EmptyStr;
-	const AnimSequenceTimer sequenceTimer = g_viewerModel.GetSequenceTimer(0);
-	const bool sequencePlaying = g_viewerModel.IsSequencePlaying(0);
+
+	struct TimerState
+	{
+		EqString			sequenceName;
+		AnimSequenceTimer	timer;
+		MotionTimer			motion;
+		bool				playing{ false };
+	};
+	TimerState timerStates[MAX_SEQUENCE_TIMERS];
+	for (int slot = 0; slot < MAX_SEQUENCE_TIMERS; ++slot)
+	{
+		TimerState& state = timerStates[slot];
+		state.motion = m_motionTimers[slot];
+		if (!m_motionItems.inRange(state.motion.selection))
+			continue;
+		state.sequenceName = m_motionItems[state.motion.selection].name;
+		state.timer = g_viewerModel.GetSequenceTimer(slot);
+		state.playing = g_viewerModel.IsSequencePlaying(slot);
+	}
 
 	ArrayCRef<AnimPoseController> poseControllers = g_viewerModel.GetPoseControllers();
-	const EqString selectedPoseController = poseControllers.inRange(m_poseControllerSelection) ? poseControllers[m_poseControllerSelection].desc->name : "";
 	struct PoseValue
 	{
 		EqString	name;
@@ -505,20 +520,21 @@ void CState_EGFViewer::ShowScriptModel(bool preview)
 			g_viewerModel.SetPoseControllerValue(poseControllerIdx, poseValue.value);
 	}
 
-	if (selectedPoseController.Length())
+	for (int slot = 0; slot < MAX_SEQUENCE_TIMERS; ++slot)
 	{
-		m_poseControllerSelection = g_viewerModel.FindPoseController(selectedPoseController);
-		OnPoseControllerSelected();
-	}
+		const TimerState& state = timerStates[slot];
+		MotionTimer& motionTimer = m_motionTimers[slot];
+		motionTimer.weight = state.motion.weight;
+		motionTimer.selection = state.sequenceName.Length() ? arrayFindIndexF(m_motionItems, [&](const MotionItem& item) { return item.name == state.sequenceName; }) : -1;
+		if (motionTimer.selection == -1)
+			continue;
 
-	m_motionSelection = sequenceName.Length() ? arrayFindIndexF(m_motionItems, [&](const MotionItem& item) { return item.name == sequenceName; }) : -1;
-	if (m_motionSelection != -1)
-	{
-		OnSequenceSelected();
-		g_viewerModel.SetSequenceTime(sequenceTimer.seqTime, 0);
-		g_viewerModel.SetPlaybackSpeedScale(sequenceTimer.playbackSpeedScale, 0);
-		if (!sequencePlaying)
-			g_viewerModel.StopSequence(0);
+		OnSequenceSelected(slot);
+		CString::PrintF(motionTimer.framerate, sizeof(motionTimer.framerate), "%s", state.motion.framerate);
+		g_viewerModel.SetSequenceTime(state.timer.seqTime, slot);
+		g_viewerModel.SetPlaybackSpeedScale(state.timer.playbackSpeedScale, slot);
+		if (!state.playing)
+			g_viewerModel.StopSequence(slot);
 	}
 }
 
@@ -549,8 +565,8 @@ void CState_EGFViewer::SetOptimalCameraDistance()
 void CState_EGFViewer::RefreshGUI()
 {
 	m_motionItems.clear();
-	m_motionSelection = -1;
-	m_poseControllerSelection = -1;
+	for (MotionTimer& motionTimer : m_motionTimers)
+		motionTimer = MotionTimer{};
 	m_selectedMeshGroup = -1;
 	m_selectedMesh = -1;
 	g_viewerModel.m_bodyGroupFlags = 0xFFFFFFFF;
@@ -574,29 +590,28 @@ void CState_EGFViewer::RefreshGUI()
 	// TODO: animation mode is not supported yet
 }
 
-void CState_EGFViewer::OnSequenceSelected()
+void CState_EGFViewer::OnSequenceSelected(int slot)
 {
-	if (m_motionSelection == -1)
+	MotionTimer& motionTimer = m_motionTimers[slot];
+	if (motionTimer.selection == -1)
+	{
+		// the timer plays nothing
+		g_viewerModel.SetSequence(-1, slot);
+		g_viewerModel.StopSequence(slot);
 		return;
+	}
 
-	g_viewerModel.SetSequence(m_motionItems[m_motionSelection].sequenceId, 0);
-	g_viewerModel.ResetSequenceTime(0);
-	g_viewerModel.PlaySequence(0);
+	g_viewerModel.SetSequence(m_motionItems[motionTimer.selection].sequenceId, slot);
+	g_viewerModel.ResetSequenceTime(slot);
+	g_viewerModel.PlaySequence(slot);
+	g_viewerModel.SetSequenceBlending(motionTimer.weight, slot);
 
-	const AnimSequence* seq = g_viewerModel.m_sequencesList[m_motionSelection];
-	CString::PrintF(m_animFramerate, sizeof(m_animFramerate), "%g", seq->desc->framerate);
+	const AnimSequence* seq = g_viewerModel.m_sequencesList[motionTimer.selection];
+	CString::PrintF(motionTimer.framerate, sizeof(motionTimer.framerate), "%g", seq->desc->framerate);
 
-	m_timelineMax = g_viewerModel.GetCurrentAnimationDurationInFrames() - 1;
-	g_viewerModel.SetPlaybackSpeedScale(1.0f, 0);
-}
-
-void CState_EGFViewer::OnPoseControllerSelected()
-{
-	if (m_poseControllerSelection == -1)
-		return;
-
-	g_viewerModel.GetPoseControllerRange(m_poseControllerSelection, m_poseValueMin, m_poseValueMax);
-	m_poseValue = g_viewerModel.GetPoseControllerValue(m_poseControllerSelection);
+	motionTimer.frame = 0;
+	motionTimer.frameMax = g_viewerModel.GetCurrentAnimationDurationInFrames(slot) - 1;
+	g_viewerModel.SetPlaybackSpeedScale(1.0f, slot);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -844,15 +859,18 @@ bool CState_EGFViewer::Update(float fDt)
 	PhysicsSimulate(fDt * m_simTimescale);
 	g_viewerModel.Update(fDt);
 
-	if (g_viewerModel.IsSequencePlaying() && m_motionSelection != -1)
+	for (int slot = 0; slot < MAX_SEQUENCE_TIMERS; ++slot)
 	{
-		const AnimSequence* seq = g_viewerModel.m_sequencesList[m_motionSelection];
+		MotionTimer& motionTimer = m_motionTimers[slot];
+		if (motionTimer.selection == -1 || !g_viewerModel.IsSequencePlaying(slot))
+			continue;
 
-		const float setFrameRate = atoi(m_animFramerate);
+		const AnimSequence* seq = g_viewerModel.m_sequencesList[motionTimer.selection];
+		const float setFrameRate = atoi(motionTimer.framerate);
 		if (setFrameRate > 0)
-			g_viewerModel.SetPlaybackSpeedScale(setFrameRate / seq->desc->framerate, 0);
+			g_viewerModel.SetPlaybackSpeedScale(setFrameRate / seq->desc->framerate, slot);
 
-		m_timelineFrame = g_viewerModel.GetCurrentAnimationFrame();
+		motionTimer.frame = g_viewerModel.GetCurrentAnimationFrame(slot);
 	}
 
 	int renderFlags = 0;

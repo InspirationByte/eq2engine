@@ -283,17 +283,17 @@ void CAnimatedModel::RenderPhysModel(IGPURenderPassRecorder* rendPassRecorder)
 	}
 }
 
-int CAnimatedModel::GetCurrentAnimationFrame() const
+int CAnimatedModel::GetCurrentAnimationFrame(int slot) const
 {
-	return m_sequenceTimers[0].currFrame;
+	return m_sequenceTimers[slot].currFrame;
 }
 
-int CAnimatedModel::GetCurrentAnimationDurationInFrames() const
+int CAnimatedModel::GetCurrentAnimationDurationInFrames(int slot) const
 {
-	if (!m_sequenceTimers[0].seq)
+	if (!m_sequenceTimers[slot].seq)
 		return 1;
 
-	return m_sequenceTimers[0].seq->animations[0]->numFrames;
+	return m_sequenceTimers[slot].seq->animations[0]->numFrames;
 }
 
 // renders model

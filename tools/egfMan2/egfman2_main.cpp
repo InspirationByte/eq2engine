@@ -9,6 +9,7 @@
 #include "core/IEqParallelJobs.h"
 #include "core/ICommandLine.h"
 #include "core/ConVar.h"
+#include "core/IConsoleCommands.h"
 
 #ifdef PLAT_WIN
 #include <Windows.h>
@@ -70,6 +71,10 @@ bool InitAppStates()
 	// don't overwrite game user configuration on exit
 	if (g_cmdLine->Find("-user_cfg") == -1)
 		user_cfg.SetValue(EGFMAN2_USER_CFG);
+
+	// the window starts maximized by default, the user configuration (executed after) overrides it
+	g_consoleCommands->AppendToCommandBuffer("vid_maximized 1\n");
+	g_consoleCommands->ExecuteCommandBuffer();
 
 	s_appStates[APP_STATE_VIEWER] = g_stateViewer;
 

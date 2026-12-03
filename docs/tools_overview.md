@@ -185,7 +185,11 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
     a preview that is not saved. The rotation is shown as the script writes it
     (`EGFManRotationAngles`). The selected transform stays selected when the script model is
     shown again (preview, compile).
-  - Motion: the sequence, the frame, the playback rate, the pose controllers; the selected sequence
+  - Motion: the sequence timers (`MAX_SEQUENCE_TIMERS`) play their sequences at once, a row per
+    timer with its sequence (None stops the timer) and blend weight (`SetSequenceBlending`; slot 0
+    always plays with the weight 1, the other slots are blended over it; `>` marks a playing one).
+    A row selects the timer of the frame, the playback rate and Play / Stop below it. All pose
+    controllers are listed with a value slider each. The sequence of the selected timer
     (activity and slot, flags, frame rate, transition, time and pose controllers, the animations, the
     layers, the events: clicking one goes to its frame) and the motion packages.
   - Physics: the usage, the objects (mass, surface, shapes; the selected one is drawn brighter than
@@ -243,7 +247,11 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   The animation names come from the FBX source and the script: the FBX animations are listed only
   when the mesh filter mesh has bones, as the compiler makes them for its skeleton (`LoadFBX`
   lists the animation stacks); the FBX source is looked up in the `anims` directory of the script
-  first. An animation path, a sequence animation or a weight the lists don't have is not red when
+  first. Crop and Custom length of an animation are switched on by a checkbox and start from the
+  frames of the source animation: crop the whole animation, custom length the cropped length
+  (`LoadFBX` gives the frames of an FBX animation as `CollectFBXAnimations` resamples it, a script
+  animation it duplicates has its own crop and custom length applied; the frames of an ESA file are
+  not known). An animation path, a sequence animation or a weight the lists don't have is not red when
   the compiler loads it from an ESA file (`anims/<name>.esa`, then `<name>.esa`). Activities come
   from `anim_activity.h`, the sequence animation is not checked while the weights replace it. The
   weights are reordered by dragging a row (its `=` handle) onto another row and show the pose
@@ -270,9 +278,10 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   its copy, and a skin with another material count is red.
 - File → Preview script (F5) compiles the description as it is edited into memory and shows the
   model from there, nothing is written. The reloaded model keeps the skin, the selected transform,
-  the played sequence with its frame and playback state and the pose controller values (by name). With Auto update checked on the Script tab (`egfman_autoPreview`,
-  saved in the egfMan2 configuration) the preview is compiled 0.5 s after the last edit; a failed
-  compile is reported in the console instead of a message box. The preview package (`CPreviewPackageReader`,
+  the sequences of the timers with their frames, weights and playback state and the pose controller
+  values (by name). With Auto update checked on the Script tab (`egfman_autoPreview`, saved in the
+  egfMan2 configuration) the preview is compiled 0.5 s after the last edit; a failed compile is
+  reported in the console instead of a message box. The preview package (`CPreviewPackageReader`,
   `egfman2_preview.h`) is added to the file system (`SP_MOD`) while the viewer runs: a path under
   `$preview$/` (not a directory on disk, so the file system looks it up in the packages) opens the
   compiled file, or the game file when no preview compile made it. The model is opened as

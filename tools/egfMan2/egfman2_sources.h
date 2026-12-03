@@ -7,6 +7,7 @@
 
 #pragma once
 #include "core/platform/eqtimer.h"
+#include "egf/dsm_fbx_loader.h"
 
 // the names a source model (DSM) has
 struct EGFManSourceModel
@@ -26,7 +27,7 @@ struct EGFManSourceFile
 	double						checkTime{ -1.0 };
 	bool						loaded{ false };
 	Array<EGFManSourceModel>	models{ PP_SL };
-	Array<EqString>				animations{ PP_SL };	// the animations of an FBX file
+	Array<SharedModel::FBXAnimationInfo>	animations{ PP_SL };	// the animations of an FBX file
 };
 
 // Source files are loaded when they are first asked for and loaded again when their modification

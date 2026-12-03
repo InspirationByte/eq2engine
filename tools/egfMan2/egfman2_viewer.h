@@ -9,6 +9,7 @@
 #include "sys/sys_state.h"
 #include "sys/sys_viewport.h"
 #include "input/EditGizmo.h"
+#include "animating/Animating.h"
 #include "egfman2_script.h"
 
 class CEqRigidBody;
@@ -56,6 +57,16 @@ private:
 	{
 		EqString	name;
 		int			sequenceId{ -1 };
+	};
+
+	// a sequence timer of the model: slot 0 plays with the weight 1, the others are blended over it
+	struct MotionTimer
+	{
+		int			selection{ -1 };		// m_motionItems
+		char		framerate[32]{};
+		int			frame{ 0 };
+		int			frameMax{ 0 };
+		float		weight{ 1.0f };
 	};
 
 	struct BrowserFile
@@ -149,8 +160,8 @@ private:
 	// slice quads of the drawn impostor LOD (View menu)
 	void		RenderImpostorSlices(IGPURenderPassRecorder* rendPassRecorder);
 
-	void		OnSequenceSelected();
-	void		OnPoseControllerSelected();
+	// sets the selected sequence of the timer and plays it
+	void		OnSequenceSelected(int slot);
 
 	CHostViewport	m_viewport{ "egfman2_scene" };
 
@@ -200,15 +211,9 @@ private:
 
 	// Motion tab
 	Array<MotionItem>	m_motionItems{ PP_SL };
-	int			m_motionSelection{ -1 };
-	char		m_animFramerate[32]{};
-	int			m_timelineFrame{ 0 };
-	int			m_timelineMax{ 25 };
+	MotionTimer	m_motionTimers[MAX_SEQUENCE_TIMERS];
+	int			m_motionSlot{ 0 };		// the timer the Motion tab edits
 	int			m_animMode{ 0 };
-	int			m_poseControllerSelection{ -1 };
-	float		m_poseValue{ 0.0f };
-	float		m_poseValueMin{ 0.0f };
-	float		m_poseValueMax{ 1.0f };
 
 	// Physics tab
 	float		m_simTimescale{ 1.0f };

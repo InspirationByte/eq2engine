@@ -652,7 +652,73 @@ void CState_EGFViewer::DrawBoneTree(int boneIdx)
 
 void CState_EGFViewer::DrawMotionTab()
 {
-	if (ImGui::BeginTable("##motion", 2, ImGuiTableFlags_SizingStretchProp))
+	// the sequence timers play their sequences at once: slot 0 with the weight 1
+	// (CAnimatingEGF::RecalcBoneTransforms), the others are blended over it by their weights
+	if (ImGui::CollapsingHeader("Sequence timers", ImGuiTreeNodeFlags_DefaultOpen) && ImGui::BeginTable("##timers", 3, s_inspectorTableFlags))
+	{
+		ImGui::TableSetupColumn("##slot", ImGuiTableColumnFlags_WidthFixed);
+		ImGui::TableSetupColumn("Sequence", ImGuiTableColumnFlags_WidthStretch, 2.0f);
+		ImGui::TableSetupColumn("Weight", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+		ImGui::TableHeadersRow();
+
+		for (int slot = 0; slot < MAX_SEQUENCE_TIMERS; ++slot)
+		{
+			MotionTimer& motionTimer = m_motionTimers[slot];
+			ImGui::PushID(slot);
+			ImGui::TableNextRow();
+
+			// the row selects the timer of the frame and the playback rate
+			ImGui::TableNextColumn();
+			ImGui::AlignTextToFramePadding();
+			const bool playing = motionTimer.selection != -1 && g_viewerModel.IsSequencePlaying(slot);
+			if (ImGui::Selectable(EqString::Format("%d%s", slot, playing ? " >" : ""), m_motionSlot == slot, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap))
+				m_motionSlot = slot;
+
+			ImGui::TableNextColumn();
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			if (ImGui::BeginCombo("##sequence", motionTimer.selection != -1 ? m_motionItems[motionTimer.selection].name.ToCString() : "None"))
+			{
+				int selection = motionTimer.selection;
+				if (ImGui::Selectable("None", selection == -1))
+					selection = -1;
+
+				for (int i = 0; i < m_motionItems.numElem(); ++i)
+				{
+					ImGui::PushID(i);
+					if (ImGui::Selectable(m_motionItems[i].name.ToCString(), i == motionTimer.selection))
+						selection = i;
+					ImGui::PopID();
+				}
+				ImGui::EndCombo();
+
+				if (selection != motionTimer.selection)
+				{
+					motionTimer.selection = selection;
+					m_motionSlot = slot;
+					OnSequenceSelected(slot);
+				}
+			}
+
+			ImGui::TableNextColumn();
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			float slot0Weight = 1.0f;
+			ImGui::BeginDisabled(slot == 0 || motionTimer.selection == -1);
+			if (ImGui::SliderFloat("##weight", slot == 0 ? &slot0Weight : &motionTimer.weight, 0.0f, 1.0f, "%.2f"))
+				g_viewerModel.SetSequenceBlending(motionTimer.weight, slot);
+			ImGui::EndDisabled();
+			if (slot == 0 && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+				ImGui::SetTooltip("Slot 0 always plays with the weight 1");
+
+			ImGui::PopID();
+		}
+		ImGui::EndTable();
+	}
+
+	// the frame and the playback rate of the selected timer
+	const int slot = m_motionSlot;
+	MotionTimer& motionTimer = m_motionTimers[slot];
+	ImGui::BeginDisabled(motionTimer.selection == -1);
+	if (ImGui::BeginTable("##playback", 2, ImGuiTableFlags_SizingStretchProp))
 	{
 		ImGui::TableSetupColumn("##label", ImGuiTableColumnFlags_WidthFixed);
 		ImGui::TableSetupColumn("##value");
@@ -660,33 +726,11 @@ void CState_EGFViewer::DrawMotionTab()
 		ImGui::TableNextRow();
 		ImGui::TableNextColumn();
 		ImGui::AlignTextToFramePadding();
-		ImGui::TextUnformatted("Sequence");
+		ImGui::Text("Frame (%d)", slot);
 		ImGui::TableNextColumn();
 		ImGui::SetNextItemWidth(-FLT_MIN);
-		const char* motionPreview = m_motionSelection != -1 ? m_motionItems[m_motionSelection].name.ToCString() : "select sequence...";
-		if (ImGui::BeginCombo("##motion", motionPreview))
-		{
-			for (int i = 0; i < m_motionItems.numElem(); ++i)
-			{
-				ImGui::PushID(i);
-				if (ImGui::Selectable(m_motionItems[i].name.ToCString(), i == m_motionSelection))
-				{
-					m_motionSelection = i;
-					OnSequenceSelected();
-				}
-				ImGui::PopID();
-			}
-			ImGui::EndCombo();
-		}
-
-		ImGui::TableNextRow();
-		ImGui::TableNextColumn();
-		ImGui::AlignTextToFramePadding();
-		ImGui::TextUnformatted("Frame");
-		ImGui::TableNextColumn();
-		ImGui::SetNextItemWidth(-FLT_MIN);
-		if (ImGui::SliderInt("##timeline", &m_timelineFrame, 0, max(m_timelineMax, 0)))
-			g_viewerModel.SetSequenceTime(m_timelineFrame, 0);
+		if (ImGui::SliderInt("##timeline", &motionTimer.frame, 0, max(motionTimer.frameMax, 0)))
+			g_viewerModel.SetSequenceTime(motionTimer.frame, slot);
 
 		ImGui::TableNextRow();
 		ImGui::TableNextColumn();
@@ -694,54 +738,45 @@ void CState_EGFViewer::DrawMotionTab()
 		ImGui::TextUnformatted("FPS");
 		ImGui::TableNextColumn();
 		ImGui::SetNextItemWidth(60.0f);
-		ImGui::InputText("##fps", m_animFramerate, sizeof(m_animFramerate), ImGuiInputTextFlags_CharsDecimal);
+		ImGui::InputText("##fps", motionTimer.framerate, sizeof(motionTimer.framerate), ImGuiInputTextFlags_CharsDecimal);
 		ImGui::SameLine();
 		if (ImGui::Button("Play"))
 		{
-			g_viewerModel.ResetSequenceTime(0);
-			g_viewerModel.PlaySequence(0);
+			g_viewerModel.ResetSequenceTime(slot);
+			g_viewerModel.PlaySequence(slot);
 		}
 		ImGui::SameLine();
 		if (ImGui::Button("Stop"))
-			g_viewerModel.StopSequence(0);
-
-		ArrayCRef<AnimPoseController> poseControllers = g_viewerModel.GetPoseControllers();
-
-		ImGui::TableNextRow();
-		ImGui::TableNextColumn();
-		ImGui::AlignTextToFramePadding();
-		ImGui::TextUnformatted("Pose controller");
-		ImGui::TableNextColumn();
-		ImGui::SetNextItemWidth(-FLT_MIN);
-		const char* posePreview = poseControllers.inRange(m_poseControllerSelection) ? poseControllers[m_poseControllerSelection].desc->name : "select controller...";
-		if (ImGui::BeginCombo("##poseController", posePreview))
-		{
-			for (int i = 0; i < poseControllers.numElem(); ++i)
-			{
-				ImGui::PushID(i);
-				if (ImGui::Selectable(poseControllers[i].desc->name, i == m_poseControllerSelection))
-				{
-					m_poseControllerSelection = i;
-					OnPoseControllerSelected();
-				}
-				ImGui::PopID();
-			}
-			ImGui::EndCombo();
-		}
-
-		ImGui::TableNextRow();
-		ImGui::TableNextColumn();
-		ImGui::AlignTextToFramePadding();
-		ImGui::TextUnformatted("Value");
-		ImGui::TableNextColumn();
-		ImGui::SetNextItemWidth(-FLT_MIN);
-		if (ImGui::SliderFloat("##poseValue", &m_poseValue, m_poseValueMin, m_poseValueMax) && m_poseControllerSelection != -1)
-			g_viewerModel.SetPoseControllerValue(m_poseControllerSelection, m_poseValue);
+			g_viewerModel.StopSequence(slot);
 
 		ImGui::EndTable();
 	}
+	ImGui::EndDisabled();
 
-	if (m_motionSelection != -1 && ImGui::CollapsingHeader("Sequence", ImGuiTreeNodeFlags_DefaultOpen))
+	ArrayCRef<AnimPoseController> poseControllers = g_viewerModel.GetPoseControllers();
+	if (poseControllers.numElem() && ImGui::CollapsingHeader("Pose controllers", ImGuiTreeNodeFlags_DefaultOpen) && ImGui::BeginTable("##poseControllers", 2, s_inspectorTableFlags))
+	{
+		ImGui::TableSetupColumn("##name", ImGuiTableColumnFlags_WidthFixed);
+		ImGui::TableSetupColumn("##value", ImGuiTableColumnFlags_WidthStretch);
+		for (int i = 0; i < poseControllers.numElem(); ++i)
+		{
+			const posecontroller_t& desc = *poseControllers[i].desc;
+			ImGui::PushID(i);
+			ImGui::TableNextRow();
+			ImGui::TableNextColumn();
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextUnformatted(desc.name);
+			ImGui::TableNextColumn();
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			float value = poseControllers[i].value;
+			if (ImGui::SliderFloat("##value", &value, desc.blendRange[0], desc.blendRange[1]))
+				g_viewerModel.SetPoseControllerValue(i, value);
+			ImGui::PopID();
+		}
+		ImGui::EndTable();
+	}
+
+	if (m_motionTimers[m_motionSlot].selection != -1 && ImGui::CollapsingHeader("Sequence", ImGuiTreeNodeFlags_DefaultOpen))
 		DrawSequenceInfo();
 
 	if (ImGui::CollapsingHeader("Motion packages"))
@@ -757,7 +792,9 @@ void CState_EGFViewer::DrawMotionTab()
 
 void CState_EGFViewer::DrawSequenceInfo()
 {
-	const AnimSequence* seq = g_viewerModel.m_sequencesList[m_motionSelection];
+	const int slot = m_motionSlot;
+	MotionTimer& motionTimer = m_motionTimers[slot];
+	const AnimSequence* seq = g_viewerModel.m_sequencesList[motionTimer.selection];
 	const sequencedesc_t* desc = seq->desc;
 	ArrayCRef<AnimPoseController> poseControllers = g_viewerModel.GetPoseControllers();
 
@@ -814,10 +851,10 @@ void CState_EGFViewer::DrawSequenceInfo()
 
 			ImGui::TableNextRow();
 			ImGui::TableNextColumn();
-			if (ImGui::Selectable(EqString::Format("%g##event%d", event->frame, i), static_cast<int>(event->frame) == m_timelineFrame, ImGuiSelectableFlags_SpanAllColumns))
+			if (ImGui::Selectable(EqString::Format("%g##event%d", event->frame, i), static_cast<int>(event->frame) == motionTimer.frame, ImGuiSelectableFlags_SpanAllColumns))
 			{
-				m_timelineFrame = static_cast<int>(event->frame);
-				g_viewerModel.SetSequenceTime(event->frame, 0);
+				motionTimer.frame = static_cast<int>(event->frame);
+				g_viewerModel.SetSequenceTime(event->frame, slot);
 			}
 			ImGui::TableNextColumn();
 			ImGui::TextUnformatted(event->command);
