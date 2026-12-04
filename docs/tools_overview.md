@@ -69,7 +69,8 @@ animca <script.asc | directory> [<...>] [-outputDir <dir>]
   are sampled at the scene frame rate (30 when the file has none) by the key times, linearly between
   the keys (exporters simplify the baked keys, so they are not evenly spaced). Then the `animation` keys in the file order:
   the path names an animation loaded before (case insensitive), else an ESA file
-  `anims/<path>.esa`, then `<path>.esa`. The ESA is read by `SharedModel::LoadESA`
+  `anims/<path>.esa`, then `<path>.esa` (`SharedModel::FindESAFile`; `.esa` is appended, so a name
+  may have dots like `Armature.000Action`). The ESA is read by `SharedModel::LoadESA`
   (`shared/egf/dsm_esm_loader.h`, next to the ESM and ESX loaders) into `DSAnimData` like the FBX
   animations; its bone count must match the model.
 - `crop <first> <last>` keeps the frames from first to last (-1: to the last frame; a single frame

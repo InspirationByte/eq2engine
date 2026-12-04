@@ -472,11 +472,12 @@ int CMotionPackageGenerator::LoadESA(const char* animName)
 		return -1;
 	}
 
-	EqString finalFileName = fnmPathApplyExt(fnmPathCombine(m_animPath, "anims", animName), "esa");
-
-	// load from exporter-supported path
-	if(!g_fileSystem->FileExist(finalFileName))
-		finalFileName = fnmPathApplyExt(fnmPathCombine(m_animPath, animName), "esa");
+	const EqString finalFileName = FindESAFile(m_animPath, animName);
+	if (finalFileName.Length() == 0)
+	{
+		MsgError("No ESA file of animation '%s' in '%s'\n", animName, m_animPath.ToCString());
+		return -1;
+	}
 
 	DSModel skeleton;
 	DSAnimData animData;

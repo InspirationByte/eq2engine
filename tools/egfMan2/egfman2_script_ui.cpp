@@ -12,6 +12,7 @@
 #include "animating/anim_activity.h"
 #include "animating/anim_events.h"
 #include "animating/Animating.h"
+#include "egf/dsm_esm_loader.h"
 #include "egfman2_filedialog.h"
 #include "egfman2_script.h"
 
@@ -913,8 +914,7 @@ static const char* ScriptUIUnknownESAAnimation(const EqString& name, const Array
 	if (name.Length() == 0 || EGFManHasName(names, name))
 		return s_scriptUIUnknownAnimation;
 
-	if (g_fileSystem->FileExist(fnmPathApplyExt(fnmPathCombine(refsDir, "anims", name), "esa"))
-		|| g_fileSystem->FileExist(fnmPathApplyExt(fnmPathCombine(refsDir, name), "esa")))
+	if (SharedModel::FindESAFile(refsDir, name).Length())
 		return nullptr;
 	return "No such animation in the FBX source, the script or the ESA files";
 }

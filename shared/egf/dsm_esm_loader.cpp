@@ -407,6 +407,22 @@ static bool ReadESAFrames(Tokenizer& tok, Array<Array<DSAnimFrame>>& boneFrames)
 	return true;
 }
 
+EqString FindESAFile(const char* dir, const char* animName)
+{
+	const EqString fileName = fnmPathExtractExt(animName, true) == "esa" ? EqString(animName) : EqString(animName) + ".esa";
+
+	// the exporter writes to anims
+	EqString filePath = fnmPathCombine(dir, "anims", fileName);
+	if (g_fileSystem->FileExist(filePath))
+		return filePath;
+
+	filePath = fnmPathCombine(dir, fileName);
+	if (g_fileSystem->FileExist(filePath))
+		return filePath;
+
+	return EqString::EmptyStr;
+}
+
 bool LoadESA(DSModel& skeleton, DSAnimData& animData, const char* filename)
 {
 	Tokenizer tok;

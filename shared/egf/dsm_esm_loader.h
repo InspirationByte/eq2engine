@@ -46,6 +46,10 @@ void	AssignShapeKeyVertexIndexes(DSModel& mod, const DSShapeData* shapeData);
 bool	LoadESM(DSModel& model, const char* filename);
 bool	LoadESXShapes(DSShapeData& data, const char* filename);
 
+// the ESA file of an animation name in dir: anims/<name>.esa, else <name>.esa; empty when there is none.
+// The name may have dots ("Armature.000Action"), .esa is appended unless the name ends with it
+EqString FindESAFile(const char* dir, const char* animName);
+
 // reads the bones of an ESA animation to skeleton and their frames to animData (a frame list per bone,
 // released by the caller with delete[] like the other DSAnimData)
 bool	LoadESA(DSModel& skeleton, DSAnimData& animData, const char* filename);
