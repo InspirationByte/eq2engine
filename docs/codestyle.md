@@ -160,3 +160,79 @@ The reference shows the general layout; where it disagrees with this document, t
 - Comments explain intent or non-obvious behavior (`// only delete tokens which has been added by
   the files`), not what the next line literally does.
 - Use `//` comments in code. Keep comment density similar to the surrounding code.
+
+## Lua scripts
+
+Engine and game Lua scripts (`scripts/lua/`) follow the C++ rules above where they apply (scope,
+comments in English); these rules add the Lua specifics. Scripts are in
+Perforce: files keep CRLF line endings.
+
+### Files
+
+- Every new script, except addon code, starts with the header block:
+
+  ```lua
+  --//////////////////////////////////////////////////////////////////////////////////
+  --// Copyright (C) Inspiration Byte
+  --// 2009-2025
+  --//////////////////////////////////////////////////////////////////////////////////
+
+  --------------------------------------------------------------------------------
+  -- <what the file contains>
+  --------------------------------------------------------------------------------
+  ```
+
+- ConVars of the file are created at the top, after the header:
+  `local cvar_drawStopZones = console.FindOrCreateCvar("ai_drawStopZones", "0", "Show stop zones", CV_CHEAT)`.
+  Debug ConVars are `CV_CHEAT`.
+- Logical sections are separated with a dashed comment line `------...`.
+
+### Formatting
+
+- Indent with tabs.
+- No spaces inside parentheses: `Foo(a, b)`, not `Foo( a, b )`.
+
+### Globals
+
+- Make names `local` by default: functions, constants, helper classes and tables, module state.
+- Put into the global table (`_G`) only what other files use, such as the class or table that is the
+  file's API (`PhysicsBodyMover`, `MissionManager`). Put a module's helpers inside its table
+  (`ChaseUtility.Save`) instead of making each one a global.
+- A script that returns its table (`return EventTable`) defines no globals.
+- Assigning to a name that was not declared `local` creates a global, so declare every variable.
+- Global constants are allowed only for enumeration values that other files use (`STOP_ZONE_*`).
+
+### Naming
+
+| Kind | Style | Example |
+|---|---|---|
+| Classes, module tables | PascalCase, no `C` prefix in new code | `PhysicsBodyMover`, `CheckpointGame` |
+| Methods, module functions | PascalCase | `Checkpoint:Enable`, `CheckpointGame.Init` |
+| Local variables, fields, parameters | camelCase | `playerCar`, `self.targetHandle` |
+| Constants | `local` UPPER_SNAKE_CASE | `local PLATFORM_MAX_SPEED = 5.0` |
+| ConVar handles | `cvar_` + ConVar name | `cvar_drawStopZones` |
+
+### Language usage
+
+- Classes are made with `class()` / `class(Base)` (`E2Base/scripts/lua/class.lua`); methods are
+  declared as `function Class:Method()`. A derived constructor calls the base one explicitly:
+  `Base.__init(self, ...)`.
+- Settings of a class are passed as a table to the constructor and copied over the defaults
+  (`HudItemBase`, `PhysicsBodyMover`).
+- To extend a bound C++ method, keep the original under `_Name` and call it from the replacement:
+  `CGameSessionBase._LoadCarReplay = CGameSessionBase.LoadCarReplay`.
+- Check for `nil` explicitly: `if obj ~= nil then`. Comparing with `true` / `false` is allowed.
+- `iif(cond, a, b)` evaluates both values; use it only for plain values, not calls with side effects
+  or values that are invalid when the condition is false.
+- `ipairs` for arrays, `pairs` for maps.
+- Values of math types that bindings return can be references to C++ objects; keep a copy with
+  `:Clone()` (see [scripting_esl_overview.md](scripting_esl_overview.md#push-types-and-ownership)).
+- Every registered callback or handler has its cleanup: the remove callback of an object clears
+  the references to it, `Cleanup` removes handlers and debug menus.
+- Per-frame updates do nothing while `dt` is 0 (pause).
+
+### Engine facilities
+
+- Logging: `Msg`, `MsgInfo`, `MsgWarning`, `MsgError`. They take several arguments or a
+  `string.format(...)` result; the message always ends with `"\n"`.
+- Debug drawing (`Dbg*`) runs only under a cheat ConVar or a local `DEBUG` flag of the file.
