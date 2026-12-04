@@ -93,8 +93,6 @@ struct AnimSequenceTimer
 
 	int			seqId{ -1 };
 	float		seqTime{ 0.0f };
-	float		transitionRemainingTime{ 0.0f };
-	float		transitionTime{ 0.0f };
 	
 	int			nextFrame{ 0 };
 	int			currFrame{ 0 };

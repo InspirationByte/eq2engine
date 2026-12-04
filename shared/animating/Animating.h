@@ -104,13 +104,23 @@ protected:
 	virtual Activity	TranslateActivity(Activity act, int slotindex = 0) const;			// translates activity
 	virtual void		HandleAnimatingEvent(AnimationEvent nEvent, const char* options);
 
+	// the slot pose stored when the slot switched sequence, faded out over the transition time
+	struct SlotTransition
+	{
+		Array<AnimFrame>	boneFrames{ PP_SL };
+		float				time{ 0.0f };
+		float				remainingTime{ 0.0f };
+	};
+
 	using SequenceTimers = FixedArray<AnimSequenceTimer, MAX_SEQUENCE_TIMERS>;
+	using SlotTransitions = FixedArray<SlotTransition, MAX_SEQUENCE_TIMERS>;
 	using StudioTransforms = ArrayCRef<studioTransform_t>;
 
-	// transition time from previous
-	// sequence timers. first timer is main, and transitional is last
+	AnimFrame			CalculateSlotBoneFrame(int slot, int boneId) const;
+
+	// sequence timers, the first is the main one
 	SequenceTimers				m_sequenceTimers;
-	SequenceTimers				m_transitionTimers;
+	SlotTransitions				m_transitions;
 
 	CEqStudioGeom*				m_geomReference{ nullptr };
 

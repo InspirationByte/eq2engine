@@ -94,9 +94,11 @@ There are `MAX_SEQUENCE_TIMERS` (5) slots; each plays its own sequence:
 - Slot 0 is the base pose (weight always 1). Other slots are mixed in with
   `SetSequenceBlending(weight, slot)`: sequences with `SEQFLAG_SLOTBLEND` are added on top
   (scaled by the weight; e.g. upper-body gestures), others are interpolated towards by the weight.
-- When a slot switches to another sequence, the previous one keeps playing in a transition timer
-  and fades out over the new sequence's `transitiontime` (default `SEQ_DEFAULT_TRANSITION_TIME` =
-  0.15 s). `IsTransitionCompleted(slot)`.
+- When a slot switches to another sequence, `SetSequence` stores the slot's current pose per bone
+  (with an unfinished transition mixed in, so switching again during a transition continues from
+  the shown pose) and fades it out over the new sequence's `transitiontime` (default
+  `SEQ_DEFAULT_TRANSITION_TIME` = 0.15 s) with a smoothstep curve. The stored pose is frozen;
+  the pose buffer of a slot is allocated on its first transition. `IsTransitionCompleted(slot)`.
 - `SwapSequenceTimers(a, b)` swaps two slots.
 
 ### Pose controllers

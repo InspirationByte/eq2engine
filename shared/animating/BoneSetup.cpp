@@ -97,14 +97,12 @@ void AnimSequenceTimer::Reset()
 	blendWeight = 0.0f;
 
 	playbackSpeedScale = 1.0f;
-	transitionRemainingTime = 0.0f;
 
 	ResetPlayback();
 }
 
 void AnimSequenceTimer::ResetPlayback()
 {
-	transitionRemainingTime = 0.0f;
 	seqTime = 0.0f;
 	nextFrame = 0;
 	currFrame = 0;

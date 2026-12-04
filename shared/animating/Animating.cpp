@@ -213,7 +213,7 @@ static void CalculateSequenceBoneFrame(const AnimSequenceTimer& timer, int boneI
 CAnimatingEGF::CAnimatingEGF()
 {
 	m_sequenceTimers.setNum(m_sequenceTimers.numAllocated());
-	m_transitionTimers.setNum(m_transitionTimers.numAllocated());
+	m_transitions.setNum(m_transitions.numAllocated());
 }
 
 CAnimatingEGF::~CAnimatingEGF()
@@ -224,7 +224,7 @@ CAnimatingEGF::~CAnimatingEGF()
 void CAnimatingEGF::DestroyAnimating()
 {
 	m_sequenceTimers.clear();
-	m_transitionTimers.clear();
+	m_transitions.clear();
 
 	m_animData.clear(true);
 	m_nameToAnimData.clear(true);
@@ -236,7 +236,7 @@ void CAnimatingEGF::DestroyAnimating()
 	SAFE_DELETE_ARRAY(m_boneTransforms);
 
 	m_sequenceTimers.setNum(m_sequenceTimers.numAllocated());
-	m_transitionTimers.setNum(m_transitionTimers.numAllocated());
+	m_transitions.setNum(m_transitions.numAllocated());
 
 	m_geomReference = nullptr;
 }
@@ -489,30 +489,29 @@ const AnimSequence* CAnimatingEGF::GetSequenceById(int sequenceId) const
 void CAnimatingEGF::SetSequence(int sequenceId, int slot)
 {
 	AnimSequenceTimer& timer = m_sequenceTimers[slot];
-	AnimSequenceTimer oldTimer = timer;
+	SlotTransition& transition = m_transitions[slot];
 
-	// assign sequence and reset playback speed
 	// if sequence is not valid, reset it to the Default Pose
-	timer.seq = GetSequenceById(sequenceId);
-	timer.seqId = sequenceId;
-	timer.playbackSpeedScale = 1.0f;
+	const AnimSequence* newSeq = GetSequenceById(sequenceId);
+	const float transitionTime = newSeq ? newSeq->desc->transitiontime : SEQ_DEFAULT_TRANSITION_TIME;
 
-	AnimSequenceTimer& transitionTimer = m_transitionTimers[slot];
-	if (transitionTimer.transitionRemainingTime > 0.0f && transitionTimer.seq)
-		return;
-
-	if (oldTimer.seq == nullptr)
+	// store the pose the slot has now, with an unfinished transition mixed in,
+	// so a switch during the transition continues from what is shown instead of snapping
+	if ((timer.seq || transition.remainingTime > 0.0f) && transitionTime > F_EPS)
 	{
-		transitionTimer.transitionTime = 0.0f;
-		transitionTimer.transitionRemainingTime = 0.0f;
+		transition.boneFrames.setNum(m_joints.numElem());
+		for (int boneId = 0; boneId < m_joints.numElem(); ++boneId)
+			transition.boneFrames[boneId] = CalculateSlotBoneFrame(slot, boneId);
+
+		transition.time = transitionTime;
+		transition.remainingTime = transitionTime;
 	}
 	else
-	{
-		transitionTimer = oldTimer;
+		transition.remainingTime = 0.0f;
 
-		transitionTimer.transitionTime = timer.seq ? timer.seq->desc->transitiontime : SEQ_DEFAULT_TRANSITION_TIME;
-		transitionTimer.transitionRemainingTime = transitionTimer.transitionTime;	
-	}
+	timer.seq = newSeq;
+	timer.seqId = sequenceId;
+	timer.playbackSpeedScale = 1.0f;
 }
 
 Activity CAnimatingEGF::TranslateActivity(Activity act, int slot) const
@@ -611,7 +610,7 @@ const Vector3D& CAnimatingEGF::GetLocalBoneDirection(int nBone) const
 
 bool CAnimatingEGF::IsTransitionCompleted(int slot) const
 {
-	return m_transitionTimers[slot].transitionRemainingTime <= 0.0f;
+	return m_transitions[slot].remainingTime <= 0.0f;
 }
 
 int CAnimatingEGF::GetCurrentAnimationFrameCount(int slot) const
@@ -696,15 +695,15 @@ void CAnimatingEGF::AdvanceFrame(float frameTime)
 		}
 	}
 
-	for (AnimSequenceTimer& transitionTimer : m_transitionTimers)
+	for (SlotTransition& transition : m_transitions)
 	{
-		const float oldTransitionTime = transitionTimer.transitionRemainingTime;
+		const float oldTransitionTime = transition.remainingTime;
 		const float newTransitionTime = max(oldTransitionTime - frameTime, 0.0f);
 
 		if (abs(newTransitionTime - oldTransitionTime) > F_EPS)
 			didUpdate = TRUE;
 
-		transitionTimer.transitionRemainingTime = newTransitionTime;
+		transition.remainingTime = newTransitionTime;
 	}
 
 	// update timers and raise events
@@ -806,6 +805,24 @@ void CAnimatingEGF::GetPoseControllerRange(int nPoseCtrl, float& rMin, float& rM
 	rMax = poseCtrl.desc->blendRange[1];
 }
 
+// slot sequence frame with the stored pose of the transition mixed in
+AnimFrame CAnimatingEGF::CalculateSlotBoneFrame(int slot, int boneId) const
+{
+	AnimFrame slotFrame;
+	CalculateSequenceBoneFrame(m_sequenceTimers[slot], boneId, slotFrame);
+
+	const SlotTransition& transition = m_transitions[slot];
+	if (transition.remainingTime > 0.0f)
+	{
+		// eased, the bones don't change speed abruptly when the transition starts and ends
+		const float remaining = transition.remainingTime / transition.time;
+		const float storedWeight = remaining * remaining * (3.0f - 2.0f * remaining);
+		slotFrame = InterpolateFrameTransform(slotFrame, transition.boneFrames[boneId], storedWeight);
+	}
+
+	return slotFrame;
+}
+
 // updates bones
 bool CAnimatingEGF::RecalcBoneTransforms()
 {
@@ -823,23 +840,7 @@ bool CAnimatingEGF::RecalcBoneTransforms()
 	{
 		AnimFrame finalBoneFrame;
 		for (int i = 0; i < m_sequenceTimers.numElem(); ++i)
-		{
-			AnimFrame timerFrame;
-			CalculateSequenceBoneFrame(m_sequenceTimers[i], boneId, timerFrame);
-
-			const AnimSequenceTimer& transitionTimer = m_transitionTimers[i];
-			if (transitionTimer.transitionRemainingTime > 0.0f && transitionTimer.transitionTime > F_EPS)
-			{
-				// mix in the transition
-				AnimFrame transitionFrame;
-				CalculateSequenceBoneFrame(transitionTimer, boneId, transitionFrame);
-
-				const float transitionFactor = transitionTimer.transitionRemainingTime / transitionTimer.transitionTime;
-				timerFrame = InterpolateFrameTransform(timerFrame, transitionFrame, transitionFactor);
-			}
-
-			finalBoneFrame = AddFrameTransform(finalBoneFrame, timerFrame);
-		}
+			finalBoneFrame = AddFrameTransform(finalBoneFrame, CalculateSlotBoneFrame(i, boneId));
 
 		ASSERT(vecIsValid(finalBoneFrame.vecBonePosition));
 		ASSERT(finalBoneFrame.angBoneAngles.isValid());
