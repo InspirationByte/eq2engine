@@ -1412,5 +1412,13 @@ TEST(STRING_UTILS, FilenameUtils)
 	EXPECT_TRUE(fnmPathStripPath(testPathStringExt) == "filename.test");
 
 	EXPECT_TRUE(fnmPathCombine("test", "newpath") == ("test" _CORRECT_PATH_SEPARATOR_STR "newpath"));
+
+	// the dots in the directories are not an extension
+	const char* testPathDotDirs = "../dir.v2\\filename";
+	EXPECT_FALSE(fnmPathHasExt(testPathDotDirs));
+	EXPECT_TRUE(fnmPathApplyExt(testPathDotDirs, "ext") == "../dir.v2\\filename.ext");
+	EXPECT_TRUE(fnmPathStripExt(testPathDotDirs) == testPathDotDirs);
+	EXPECT_TRUE(fnmPathExtractExt(testPathDotDirs).Length() == 0);
+	EXPECT_TRUE(fnmPathExtractExt("../dir.v2/filename.TeSt", true) == "test");
 }
 
