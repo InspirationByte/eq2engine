@@ -471,8 +471,10 @@ Quaternion slerp(const Quaternion &x, const Quaternion &y, const float a)
 
 	if (fabs(1.0f - cosTheta) < F_EPS)
 	{
-		// perform linear interpolation
-		return x * (1.0 - a) + y * a;
+		// perform linear interpolation, towards the negated one too (y close to -x is the same rotation)
+		Quaternion result = x * (1.0 - a) + z * a;
+		result.normalize();
+		return result;
 	}
 	else
 	{
