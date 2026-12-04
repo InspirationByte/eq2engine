@@ -11,6 +11,7 @@ class Tokenizer;
 namespace SharedModel
 {
 struct DSModel;
+struct DSAnimData;
 
 struct DSShapeVert
 {
@@ -44,5 +45,9 @@ void	AssignShapeKeyVertexIndexes(DSModel& mod, const DSShapeData* shapeData);
 
 bool	LoadESM(DSModel& model, const char* filename);
 bool	LoadESXShapes(DSShapeData& data, const char* filename);
+
+// reads the bones of an ESA animation to skeleton and their frames to animData (a frame list per bone,
+// released by the caller with delete[] like the other DSAnimData)
+bool	LoadESA(DSModel& skeleton, DSAnimData& animData, const char* filename);
 
 } // namespace

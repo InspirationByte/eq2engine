@@ -2,7 +2,7 @@
 // Copyright (C) Inspiration Byte
 // 2009-2020
 //////////////////////////////////////////////////////////////////////////////////
-// Description: ESM model loader
+// Description: ESM model, ESX shape key and ESA animation loaders
 //////////////////////////////////////////////////////////////////////////////////
 
 #include "core/core_common.h"
@@ -332,6 +332,130 @@ bool LoadESXShapes( DSShapeData& data, const char* filename )
 		}
 			
 		tok.goToNextLine();
+	}
+
+	return true;
+}
+
+// reads one frame: a line per bone with its index, position and angles
+static bool ReadESAFrame(Tokenizer& tok, Array<Array<DSAnimFrame>>& boneFrames)
+{
+	char* str;
+	bool couldRead = false;
+
+	while ((str = tok.next()) != nullptr)
+	{
+		if (str[0] == '{')
+		{
+			couldRead = true;
+		}
+		else if (str[0] == '}')
+		{
+			return true;
+		}
+		else if (couldRead)
+		{
+			const int boneIdx = atoi(str);
+			if (!boneFrames.inRange(boneIdx))
+			{
+				MsgError("ESA parse error, frame of bone %d which is not in the bones\n", boneIdx);
+				return false;
+			}
+
+			DSAnimFrame& frame = boneFrames[boneIdx].append();
+			frame.position.x = readFloat(tok);
+			frame.position.y = readFloat(tok);
+			frame.position.z = readFloat(tok);
+
+			frame.angles.x = readFloat(tok);
+			frame.angles.y = readFloat(tok);
+			frame.angles.z = readFloat(tok);
+		}
+		else
+			tok.goToNextLine();
+	}
+
+	return false;
+}
+
+// reads the frames section: a frame time followed by the frame in braces
+static bool ReadESAFrames(Tokenizer& tok, Array<Array<DSAnimFrame>>& boneFrames)
+{
+	char* str;
+	bool couldRead = false;
+
+	while ((str = tok.next()) != nullptr)
+	{
+		if (str[0] == '{')
+		{
+			couldRead = true;
+		}
+		else if (str[0] == '}')
+		{
+			return true;
+		}
+		else if (couldRead)
+		{
+			// the frame time is not used, the frames go in order
+			if (!ReadESAFrame(tok, boneFrames))
+				return false;
+		}
+		else
+			tok.goToNextLine();
+	}
+
+	return true;
+}
+
+bool LoadESA(DSModel& skeleton, DSAnimData& animData, const char* filename)
+{
+	Tokenizer tok;
+	{
+		IFileStreamPtr pFile = g_fileSystem->Open(filename, FS_OPEN_READ);
+		if (!pFile)
+		{
+			MsgError("Failed to open ESA '%s'\n", filename);
+			return false;
+		}
+		tok.setFile(pFile);
+	}
+
+	Array<Array<DSAnimFrame>> boneFrames(PP_SL);
+	bool hasFrames = false;
+
+	char* str;
+	while ((str = tok.next()) != nullptr)
+	{
+		if (!CString::CompareCaseIns(str, "bones"))
+		{
+			if (!ReadBones(tok, skeleton))
+				return false;
+		}
+		else if (!CString::CompareCaseIns(str, "frames"))
+		{
+			boneFrames.setNum(skeleton.bones.numElem());
+			if (!ReadESAFrames(tok, boneFrames))
+				return false;
+
+			hasFrames = true;
+		}
+		else
+			tok.goToNextLine();
+	}
+
+	if (!hasFrames)
+	{
+		MsgError("ESA '%s' has no frames\n", filename);
+		return false;
+	}
+
+	animData.bones = PPNew DSBoneFrames[boneFrames.numElem()];
+	for (int i = 0; i < boneFrames.numElem(); ++i)
+	{
+		DSBoneFrames& bone = animData.bones[i];
+		bone.numFrames = boneFrames[i].numElem();
+		bone.keyFrames = PPNew DSAnimFrame[bone.numFrames];
+		memcpy(bone.keyFrames, boneFrames[i].ptr(), bone.numFrames * sizeof(DSAnimFrame));
 	}
 
 	return true;

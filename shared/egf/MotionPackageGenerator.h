@@ -13,7 +13,6 @@
 
 struct KVSection;
 enum ESearchPath : int;
-struct animCaBoneFrames_t;
 
 // animCa script (.asc) description: a motion package of an EGF model
 
@@ -111,8 +110,6 @@ public:
 	bool Generate(const MotionScriptDesc& script, const char* sourcePath);
 	void WriteAnimationPackage(IFileStream* stream);
 
-	// Setups ESA bones for conversion
-	void SetupESABones(SharedModel::DSModel& model, ArrayRef<animCaBoneFrames_t> bones);
 
 private:
 
@@ -130,8 +127,8 @@ private:
 	// Loads all animations from FBX
 	void LoadFBXAnimations(const MotionFBXSourceDesc& fbxSource);
 
-	// Loads animation from file
-	int LoadAnimationFromESA(const char* filename);
+	// Loads animation from ESA file
+	int LoadESA(const char* animName);
 
 	// duplicates the animation for further processing. Returns new index
 	int DuplicateAnimationByIndex(int animIndex, const char* newName);

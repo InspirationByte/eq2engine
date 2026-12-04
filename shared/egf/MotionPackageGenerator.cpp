@@ -11,7 +11,6 @@
 #include "core/IFileSystem.h"
 #include "core/ICommandLine.h"
 #include "utils/KeyValues.h"
-#include "utils/Tokenizer.h"
 
 #include "MotionPackageGenerator.h"
 
@@ -23,10 +22,6 @@
 
 #define MIN_MOTIONPACKAGE_SIZE		(16 * 1024 * 1024)
 #define BONE_NOT_SET				(65536)
-
-namespace SharedModel {
-	extern float readFloat(Tokenizer& tok);
-}
 
 using namespace SharedModel;
 
@@ -125,13 +120,6 @@ static void FreeAnimationData(DSAnimData* anim, int numBones)
 	}
 	delete [] anim->bones;
 }
-
-struct animCaBoneFrames_t
-{
-	Array<animframe_t> frames{ PP_SL };
-	Matrix4x4 bonematrix;
-	int nParentBone;
-};
 
 
 CMotionPackageGenerator::~CMotionPackageGenerator()
@@ -462,157 +450,6 @@ void CMotionPackageGenerator::RemapAnimationLength(DSAnimData& animData, int new
 		RemapBoneFrames(animData.bones[i], newLength);
 }
 
-//************************************
-// Setups ESA bones for conversion
-//************************************
-
-void CMotionPackageGenerator::SetupESABones(DSModel& model, ArrayRef<animCaBoneFrames_t> bones)
-{/*
-	// setup each bone's transformation
-	for(int8 i = 0; i < model.bones.numElem(); i++)
-	{
-		DSBone* bone = model.bones[i];
-
-		// setup transformation
-		Matrix4x4 localTrans = identity4;
-
-		bones[i].nParentBone = bone->parentIdx;
-
-		localTrans.setRotation(bone->angles);
-		localTrans.setTranslation(bone->position);
-
-		bones[i].bonematrix	= localTrans;
-		bones[i].quat = Quaternion(bone->angles.x, bone->angles.y, bone->angles.z);
-	}
-	*/
-	// NOTE: here we taking reference model bones from studiohdr
-	// because I'm not sure that the bones in ESA file are valid
-
-	// setup each bone's transformation
-	for(int8 i = 0; i < m_model->numBones; i++)
-	{
-		studioBoneDesc_t* bone = m_model->pBone(i);
-
-		// setup transformation
-		Matrix4x4 localTrans = identity4;
-
-		bones[i].nParentBone = bone->parent;
-
-		localTrans.setRotation(bone->rotation);
-		localTrans.setTranslation(bone->position);
-
-		bones[i].bonematrix	= localTrans;
-	}
-}
-
-//************************************
-// Loads DSA frames
-//************************************
-static bool ReadFramesForBone(Tokenizer& tok, Array<animCaBoneFrames_t>& bones)
-{
-	char *str;
-
-	bool bCouldRead = false;
-
-	while ((str = tok.next()) != nullptr)
-	{
-		if(str[0] == '{')
-		{
-			bCouldRead = true;
-		}
-		else if(str[0] == '}')
-		{
-			// frame done, go read next
-			return true;
-		}
-		else if(bCouldRead)
-		{
-			// read time
-			int nBone = atoi(str);
-
-			//Msg("bone index: %d\n", nBone);
-
-			animframe_t frame;
-			frame.vecBonePosition.x = readFloat(tok);
-			frame.vecBonePosition.y = readFloat(tok);
-			frame.vecBonePosition.z = readFloat(tok);
-
-			frame.angBoneAngles.x = readFloat(tok);
-			frame.angBoneAngles.y = readFloat(tok);
-			frame.angBoneAngles.z = readFloat(tok);
-
-			bones[nBone].frames.append( frame );
-			// next bone
-		}
-		else
-			tok.goToNextLine();
-	}
-
-	return false;
-}
-
-static bool ReadFrames(CMotionPackageGenerator& generator, Tokenizer& tok, DSModel& model, DSAnimData& animData)
-{
-	char *str;
-
-	bool bCouldRead = false;
-
-	int nFrameIndex = 0;
-
-	Array<animCaBoneFrames_t> bones(PP_SL);
-	bones.setNum(model.bones.numElem() );
-
-	// FIXME: do it after ReadBones, not here
-	generator.SetupESABones(model, bones);
-
-	while ((str = tok.next()) != nullptr)
-	{
-		if(str[0] == '{')
-		{
-			bCouldRead = true;
-		}
-		else if(str[0] == '}')
-		{
-			break;
-		}
-		else if(bCouldRead)
-		{
-
-			// read time
-			float fFrameTime = atof(str);
-
-			//Msg("frame %g read\n", fFrameTime);
-
-			if(!ReadFramesForBone(tok, bones))
-				return false;
-
-			nFrameIndex++;
-		}
-		else
-			tok.goToNextLine();
-	}
-
-	// copy all data
-	for(int i = 0; i < bones.numElem(); i++)
-	{
-		const int numFrames = bones[i].frames.numElem();
-		animData.bones[i].numFrames = numFrames;
-		animData.bones[i].keyFrames = PPNew DSAnimFrame[numFrames];
-
-		// copy frames
-		memcpy(animData.bones[i].keyFrames, bones[i].frames.ptr(), numFrames * sizeof(DSAnimFrame));
-
-		// try fix and iterpolate
-		//InterpolateBoneAnimationFrames( &currentAnim->bones[i] );
-
-		// convert rotations to local
-
-	}
-
-	return true;
-}
-
-
 void CMotionPackageGenerator::LoadFBXAnimations(const MotionFBXSourceDesc& fbxSource)
 {
 	EqString finalFileName = fnmPathCombine(m_animPath, "anims", fbxSource.file);
@@ -625,13 +462,13 @@ void CMotionPackageGenerator::LoadFBXAnimations(const MotionFBXSourceDesc& fbxSo
 }
 
 //************************************
-// Loads animation from file
+// Loads animation from ESA file
 //************************************
-int CMotionPackageGenerator::LoadAnimationFromESA(const char* animName)
+int CMotionPackageGenerator::LoadESA(const char* animName)
 {
 	if (GetAnimationIndex(animName) != -1)
 	{
-		MsgError("LoadAnimationFromESA: animation was %s already loaded\n", animName);
+		MsgError("LoadESA: animation was %s already loaded\n", animName);
 		return -1;
 	}
 
@@ -641,55 +478,23 @@ int CMotionPackageGenerator::LoadAnimationFromESA(const char* animName)
 	if(!g_fileSystem->FileExist(finalFileName))
 		finalFileName = fnmPathApplyExt(fnmPathCombine(m_animPath, animName), "esa");
 
-	Tokenizer tok;
+	DSModel skeleton;
+	DSAnimData animData;
+	if (!SharedModel::LoadESA(skeleton, animData, finalFileName))
 	{
-		IFileStreamPtr pFile = g_fileSystem->Open(finalFileName, FS_OPEN_READ);
-		if (!pFile)
-		{
-			MsgError("Failed to open '%s'\n", finalFileName.ToCString());
-			return -1;
-		}
-		tok.setFile(pFile);
+		FreeAnimationData(&animData, skeleton.bones.numElem());
+		return -1;
 	}
 
-	// make new model animation
-	const int newAnimIndex = m_animations.numElem();
-	DSAnimData& modelAnim = m_animations.append();
-	modelAnim.name = animName;
-
-	DSModel tempDSM;
-
-	char* str;
-	while ((str = tok.next()) != nullptr)
+	if (m_model->numBones != skeleton.bones.numElem())
 	{
-		if(!CString::CompareCaseIns(str, "bones"))
-		{
-			if(!ReadBones(tok, tempDSM))
-				return -1;
-		}
-		else if(!CString::CompareCaseIns(str, "frames"))
-		{
-			if(m_model->numBones != tempDSM.bones.numElem())
-			{
-				MsgError("Invalid bones! Please re-export model!\n");
-				FreeAnimationData(&modelAnim, m_model->numBones);
-				m_animations.removeIndex(newAnimIndex);
-				return -1;
-			}
-
-			modelAnim.bones = PPNew DSBoneFrames[m_model->numBones];
-
-			if(!ReadFrames(*this, tok, tempDSM, modelAnim))
-			{
-				FreeAnimationData(&modelAnim, m_model->numBones);
-				m_animations.removeIndex(newAnimIndex);
-				return -1;
-			}
-		}
-		else
-			tok.goToNextLine();
+		MsgError("Invalid bones! Please re-export model!\n");
+		FreeAnimationData(&animData, skeleton.bones.numElem());
+		return -1;
 	}
-	return newAnimIndex;
+
+	animData.name = animName;
+	return m_animations.append(animData);
 }
 
 // duplicates the animation for further processing. Returns new index
@@ -747,7 +552,7 @@ void CMotionPackageGenerator::LoadAnimation(const MotionAnimationDesc& animDesc)
 		animIdx = DuplicateAnimationByIndex(animIdx, animDesc.name);
 
 	if (animIdx == -1) // try to load new one if not found
-		animIdx = LoadAnimationFromESA(animName);
+		animIdx = LoadESA(animName);
 
 	if(animIdx == -1)
 	{
@@ -861,7 +666,7 @@ void CMotionPackageGenerator::LoadSequence(const MotionSequenceDesc& seqDesc)
 		{
 			int animIdx = GetAnimationIndex(animName);
 			if(animIdx == -1) // try to load new one if not found
-				animIdx = LoadAnimationFromESA(animName);
+				animIdx = LoadESA(animName);
 
 			if(animIdx == -1)
 			{
@@ -926,7 +731,7 @@ void CMotionPackageGenerator::LoadSequence(const MotionSequenceDesc& seqDesc)
 
 		int animIdx = GetAnimationIndex(seqDesc.animation);
 		if(animIdx == -1) // try to load new one if not found
-			animIdx = LoadAnimationFromESA(seqDesc.animation);
+			animIdx = LoadESA(seqDesc.animation);
 
 		if(animIdx == -1)
 		{
