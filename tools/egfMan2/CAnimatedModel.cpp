@@ -165,42 +165,32 @@ void CAnimatedModel::HandleAnimatingEvent(AnimationEvent nEvent, const char* opt
 	// handle some internal events here
 	switch(nEvent)
 	{
-		case EV_SOUND:
-			// TODO: callback!
-			// EmitSound( options );
-			break;
-
-		case EV_MUZZLEFLASH:
-
-			break;
-
 		case EV_IK_WORLDATTACH:
-			{
-				int ik_chain_id = FindIKChain(options);
-				AttachIKChain(ik_chain_id, IK_ATTACH_WORLD);
-			}
+		{
+			int ik_chain_id = FindIKChain(options);
+			AttachIKChain(ik_chain_id, IK_ATTACH_WORLD);
 			break;
-
+		}
 		case EV_IK_LOCALATTACH:
-			{
-				int ik_chain_id = FindIKChain(options);
-				AttachIKChain(ik_chain_id, IK_ATTACH_LOCAL);
-			}
+		{
+			int ik_chain_id = FindIKChain(options);
+			AttachIKChain(ik_chain_id, IK_ATTACH_LOCAL);
 			break;
-
+		}
 		case EV_IK_GROUNDATTACH:
-			{
-				int ik_chain_id = FindIKChain(options);
-				AttachIKChain(ik_chain_id, IK_ATTACH_GROUND);
-			}
+		{
+			int ik_chain_id = FindIKChain(options);
+			AttachIKChain(ik_chain_id, IK_ATTACH_GROUND);
 			break;
-
+		}
 		case EV_IK_DETACH:
-			{
-				int ik_chain_id = FindIKChain(options);
-				SetIKChainEnabled(ik_chain_id, false);
-			}
+		{
+			int ik_chain_id = FindIKChain(options);
+			SetIKChainEnabled(ik_chain_id, false);
 			break;
+		}
+		default:
+			MsgError("Unhandled animation event %s %s\n", GetEventName(nEvent), options);
 	}
 }
 

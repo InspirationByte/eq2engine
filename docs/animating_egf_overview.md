@@ -119,19 +119,22 @@ SetPoseControllerValue(steerCtrl, steerAngle);
 
 Sequences carry events at frames (`command` + `parameter` strings in the `.asc` script). When the
 timer passes the event frame, `HandleAnimatingEvent(event, parameter)` is called with the
-`AnimationEvent` resolved by name (`EV_SOUND`, `EV_MUZZLEFLASH`, `EV_IK_*`) or, if the name is
-unknown, by number (`atoi(command)`). Override it in the game object, e.g. to play a sound:
+`AnimationEvent` resolved by name (`EV_EVENT`, `EV_SOUND`, `EV_IK_*`) or, if the name is
+unknown, by number (`atoi(command)`). Override it in the animating object, e.g. to play a sound:
 
 ```cpp
-void CPedestrian::HandleAnimatingEvent(AnimationEvent event, const char* options)
+void AnimationComponent::HandleAnimatingEvent(AnimationEvent event, const char* options)
 {
 	if (event == EV_SOUND)
 	{
-		EmitParams ep(options, GetOrigin());
-		EmitSound(CSoundingObject::ID_RANDOM, &ep);	// object is also a CSoundingObject
+		EmitParams ep(options, m_host->GetOrigin());
+		m_host->GetSoundObject()->EmitSound(CSoundingObject::ID_RANDOM, &ep);
 	}
 }
 ```
+
+`EV_EVENT` is a generic event whose meaning is given by the parameter; `EV_SOUND` plays the sound
+script named by the parameter.
 
 To add an event type, extend `AnimationEvent` and the name table `s_animationEventNames` in
 `anim_events.cpp`.
