@@ -339,7 +339,7 @@ void CEqRigidBody::AccumulateForces(float time)
 	ASSERT(angVelSpinning.isValid());
 
 	orientation += (angVelSpinning * time);
-	orientation.fastNormalize();
+	orientation.normalize();
 	m_orientation = orientation;
 
 	// move by computed linear velocity
