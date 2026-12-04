@@ -65,8 +65,9 @@ animca <script.asc | directory> [<...>] [-outputDir <dir>]
   description, so a tool can make or edit the description and write it back with
   `KeyValues::WriteDesc`.
 - Animations are loaded in this order. The FBX source (looked up in the `anims` directory of the
-  script first) gives its animation stacks, resampled at the scene frame rate (30 when the file has
-  none), only when the mesh filter mesh has bones. Then the `animation` keys in the file order:
+  script first) gives its animation stacks, only when the mesh filter mesh has bones: the curves
+  are sampled at the scene frame rate (30 when the file has none) by the key times, linearly between
+  the keys (exporters simplify the baked keys, so they are not evenly spaced). Then the `animation` keys in the file order:
   the path names an animation loaded before (case insensitive), else an ESA file
   `anims/<path>.esa`, then `<path>.esa`.
 - `crop <first> <last>` keeps the frames from first to last (-1: to the last frame; a single frame

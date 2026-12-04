@@ -600,152 +600,17 @@ bool LoadFBXShapes(DSModelContainer& modelContainer, const char* filename)
 
 //-------------------------------------------------------------
 
-enum EInterpType : int
+// Samples the curves of the node at the frames of the animation, spread evenly over the take, by the key
+// times: OpenFBX interpolates between the keys linearly, a missing curve gives the default value of the
+// property. Exporters (Blender) simplify the baked keys, so they are not evenly spaced.
+static void GetFBXCurveAsKeyFrames(const ofbx::AnimationCurveNode* curveNode, Array<Vector3D>& keyFrames, int numFrames, double timeFrom, double duration)
 {
-	INTERP_POSITION = 0,
-	INTERP_ANGLES,
-};
-
-template<typename T, EInterpType TYPE>
-T InterpVec(const Array<T>& src, float x, int n);
-
-template<>
-Vector3D InterpVec<Vector3D, INTERP_POSITION>(const Array<Vector3D>& src, float x, int n)
-{
-	if (x <= 0)
-		return src[0];
-
-	if (x >= n - 1)
-		return src[n - 1];
-
-	const int j = int(x);
-	return lerp(src[j], src[j + 1], x - float(j));
-}
-
-template<>
-Vector3D InterpVec<Vector3D, INTERP_ANGLES>(const Array<Vector3D>& src, float x, int n)
-{
-	if (x <= 0)
-		return src[0];
-
-	if (x >= n - 1)
-		return src[n - 1];
-
-	const int j = int(x);
-	Quaternion a1 = rotateXYZ(DEG2RAD(src[j].x), DEG2RAD(src[j].y), DEG2RAD(src[j].z));
-	Quaternion a2 = rotateXYZ(DEG2RAD(src[j+1].x), DEG2RAD(src[j+1].y), DEG2RAD(src[j+1].z));
-	Quaternion r = slerp(a1, a2, x - float(j));
-	return eulersXYZ(r) * M_RAD2DEG;
-}
-
-template<class T, EInterpType TYPE>
-void ZoomArray(const Array<T>& src, Array<T>& dest, int newLength)
-{
-	dest.setNum(newLength);
-	const int oldLength = src.numElem();
-	const float step = float(oldLength - 1) / (newLength - 1);
-
-	for (int j = 0; j < newLength; ++j)
-		dest[j] = InterpVec<T, TYPE>(src, float(j) * step, oldLength);
-}
-
-void GetFBXCurveAsInterpKeyFrames(const ofbx::AnimationCurveNode* curveNode, Array<Vector3D>& keyFrames, int animationDuration, float localDuration, bool isAngles)
-{
-	const ofbx::AnimationCurve* nodeX = curveNode->getCurve(0);
-	const ofbx::AnimationCurve* nodeY = curveNode->getCurve(1);
-	const ofbx::AnimationCurve* nodeZ = curveNode->getCurve(2);
-
-	if (!nodeX || !nodeY || !nodeZ)
+	keyFrames.setNum(numFrames);
+	for (int i = 0; i < numFrames; ++i)
 	{
-		MsgWarning("GetFBXCurveAsInterpKeyFrames error - not enough curves\n");
+		const ofbx::DVec3 value = curveNode->getNodeLocalTransform(timeFrom + duration * i / (numFrames - 1));
+		keyFrames[i] = Vector3D(static_cast<float>(value.x), static_cast<float>(value.y), static_cast<float>(value.z));
 	}
-
-	Map<ofbx::i64, float> valueX(PP_SL);
-	Map<ofbx::i64, float> valueY(PP_SL);
-	Map<ofbx::i64, float> valueZ(PP_SL);
-
-	Set<ofbx::i64> allTimes(PP_SL);
-
-	int maxFrameCount = 0;
-
-	auto insertFrames = [&](const ofbx::AnimationCurve* curve, Map<ofbx::i64, float>& destVal)
-	{
-		if (!curve)
-		{
-			destVal[0] = 0.0f;
-			allTimes.insert(0);
-			return;
-		}
-		const ofbx::i64* times = curve->getKeyTime();
-		const float* values = curve->getKeyValue();
-		const int keyCount = curve->getKeyCount();
-
-		maxFrameCount = max(maxFrameCount, keyCount);
-
-		for (int i = 0; i < keyCount; ++i)
-		{
-			destVal[times[i]] = values[i];
-			allTimes.insert(times[i]);
-		}
-	};
-
-	insertFrames(nodeX, valueX);
-	insertFrames(nodeY, valueY);
-	insertFrames(nodeZ, valueZ);
-
-	// convert frames
-	int keyframeCounter = 0;
-	IVector3D lastKeyframes(0);
-
-	Array<Vector3D> intermediateKeyFrames(PP_SL);
-	intermediateKeyFrames.resize(maxFrameCount);
-
-	auto interpKeyFrames = [&intermediateKeyFrames](int from, int to, int axis) {
-		const float fromValue = intermediateKeyFrames[from][axis];
-		const float toValue = intermediateKeyFrames[to][axis];
-		for (int i = from; i < to; ++i)
-		{
-			const float percentage = RemapVal(i, from, to, 0.0f, 1.0f);
-			intermediateKeyFrames[i][axis] = lerp(fromValue, toValue, percentage);
-		}
-	};
-
-	for (auto it = allTimes.begin(); !it.atEnd(); ++it, ++keyframeCounter)
-	{
-		Vector3D& vecValue = intermediateKeyFrames.append();
-		vecValue = F_UNDEF;
-		auto fx = valueX.find(it.key());
-		auto fy = valueY.find(it.key());
-		auto fz = valueZ.find(it.key());
-
-		// interpolate previous frames from last keyframe to this new one
-
-		if (!fx.atEnd())
-		{
-			vecValue.x = *fx;
-			interpKeyFrames(lastKeyframes.x, keyframeCounter, 0);
-			lastKeyframes.x = keyframeCounter;
-		}
-
-		if (!fy.atEnd())
-		{
-			vecValue.y = *fy;
-			interpKeyFrames(lastKeyframes.y, keyframeCounter, 1);
-			lastKeyframes.y = keyframeCounter;
-		}
-
-		if (!fz.atEnd())
-		{
-			vecValue.z = *fz;
-			interpKeyFrames(lastKeyframes.z, keyframeCounter, 2);
-			lastKeyframes.z = keyframeCounter;
-		}
-	}
-
-	if(isAngles)
-		ZoomArray<Vector3D, INTERP_ANGLES>(intermediateKeyFrames, keyFrames, max(animationDuration, 2));
-	else
-		ZoomArray<Vector3D, INTERP_POSITION>(intermediateKeyFrames, keyFrames, max(animationDuration, 2));
 }
 
 void CollectFBXAnimations(Array<DSAnimData>& animations, ofbx::IScene* scene, const char* meshFilter)
@@ -819,6 +684,7 @@ void CollectFBXAnimations(Array<DSAnimData>& animations, ofbx::IScene* scene, co
 		}
 
 		const int animationDuration = int(localDuration * frameRate + 0.5f);
+		const int numAnimFrames = max(animationDuration, 2);
 		const ofbx::AnimationLayer* layer = stack->getLayer(0);
 
 		for (ObjectData& objData : objectDatas)
@@ -837,11 +703,11 @@ void CollectFBXAnimations(Array<DSAnimData>& animations, ofbx::IScene* scene, co
 
 				// keyframes are going to be interpolated and resampled in order to restore original keyframing
 				if (rootTranslationNode)
-					GetFBXCurveAsInterpKeyFrames(rootTranslationNode, rootAnimation.translations, animationDuration, localDuration, false);
+					GetFBXCurveAsKeyFrames(rootTranslationNode, rootAnimation.translations, numAnimFrames, takeInfo->local_time_from, localDuration);
 				if (rootRotationNode)
-					GetFBXCurveAsInterpKeyFrames(rootRotationNode, rootAnimation.rotations, animationDuration, localDuration, true);
+					GetFBXCurveAsKeyFrames(rootRotationNode, rootAnimation.rotations, numAnimFrames, takeInfo->local_time_from, localDuration);
 				if (rootScalingNode)
-					GetFBXCurveAsInterpKeyFrames(rootScalingNode, rootAnimation.scales, animationDuration, localDuration, false);
+					GetFBXCurveAsKeyFrames(rootScalingNode, rootAnimation.scales, numAnimFrames, takeInfo->local_time_from, localDuration);
 			}
 
 			const int boneCount = objData.weightData.numElem();
@@ -876,11 +742,11 @@ void CollectFBXAnimations(Array<DSAnimData>& animations, ofbx::IScene* scene, co
 
 					// keyframes are going to be interpolated and resampled in order to restore original keyframing
 					if (translationNode)
-						GetFBXCurveAsInterpKeyFrames(translationNode, boneAnimation.translations, animationDuration, localDuration, false);
+						GetFBXCurveAsKeyFrames(translationNode, boneAnimation.translations, numAnimFrames, takeInfo->local_time_from, localDuration);
 					if (rotationNode)
-						GetFBXCurveAsInterpKeyFrames(rotationNode, boneAnimation.rotations, animationDuration, localDuration, true);
+						GetFBXCurveAsKeyFrames(rotationNode, boneAnimation.rotations, numAnimFrames, takeInfo->local_time_from, localDuration);
 					if (scalingNode)
-						GetFBXCurveAsInterpKeyFrames(scalingNode, boneAnimation.scales, animationDuration, localDuration, false);
+						GetFBXCurveAsKeyFrames(scalingNode, boneAnimation.scales, numAnimFrames, takeInfo->local_time_from, localDuration);
 				}
 
 				ASSERT_MSG(boneAnimation.translations.numElem() <= MaxFramesPerAnimation, "Too many frames in animation (%d, limit is %d)", boneAnimation.translations.numElem(), MaxFramesPerAnimation);
