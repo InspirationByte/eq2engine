@@ -153,7 +153,11 @@ static bool ParseEGFSkins(const KVSection& section, const char*, void* outPtr)
 		}
 
 		EGFSkinDesc& skin = skins.append();
-		skin.name = named ? KV_GetValueString(&key, 0, "") : EGFDefaultSkinName(skins.numElem() - 1);
+		if (named)
+			key.GetValues(skin.name);
+		else
+			skin.name = EGFDefaultSkinName(skins.numElem() - 1);
+
 		for (int i = named ? 1 : 0; i < key.ValueCount(); ++i)
 			skin.materials.append(KV_GetValueString(&key, i));
 	}
