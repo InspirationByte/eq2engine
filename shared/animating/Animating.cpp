@@ -74,7 +74,8 @@ static AnimFrame AddFrameTransform(const AnimFrame& frame1, const AnimFrame& fra
 {
 	AnimFrame out;
 	out.angBoneAngles = frame1.angBoneAngles * frame2.angBoneAngles;
-	out.angBoneAngles.fastNormalize();
+	// not fastNormalize: rsqrtf shortens a unit quaternion by ~0.2%, the bone matrices got scaled down the hierarchy
+	out.angBoneAngles.normalize();
 	out.vecBonePosition = frame1.vecBonePosition + frame2.vecBonePosition;
 
 	return out;

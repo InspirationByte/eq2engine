@@ -110,6 +110,9 @@ int CEqStudioGeom::ConvertBoneMatricesToQuaternions(const Matrix4x4* boneMatrice
 		// cast matrices to quaternions
 		// note that quaternions uses transposes matrix set.
 		bquats[i].quat = Quaternion(transform.getRotationComponentTransposed());
+		// the shader rotates by the quaternion as it is: a non-unit one (the matrix is never exactly
+		// orthonormal in floats) scales the vertices
+		bquats[i].quat.normalize();
 		bquats[i].origin = Vector4D(transform.getTranslationComponent(), 1);
 	}
 
