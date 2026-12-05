@@ -425,11 +425,9 @@ bool CEGFGenerator::PostProcessDSM(GenModel& mod)
 
 		for (DSShapeKey* shapeKey : mod.shapeData->shapes)
 		{
+			// the shape positions are differences from the vertices, they are scaled, not moved
 			for (DSShapeVert& shapeVert : shapeKey->verts)
-			{
 				shapeVert.position *= m_modelScale;
-				shapeVert.position += m_modelOffset;
-			}
 		}
 	}
 

@@ -93,6 +93,12 @@ OBJ loaders fill too.
 - Two formats per file, told by the first bytes: the old text format (`ESM1` / text, read with
   `Tokenizer`; read only, nothing writes it) and the binary `ESM2` / `ESX2` / `ESA2`.
   `LoadSharedModel` (`.esm`), `LoadESXShapes` and `LoadESA` read both.
+- A shape key vertex holds the differences of the position and normal from the mesh vertex (the FBX
+  loader and the binary ESX give them so; the generator adds them to the vertex and scales them by
+  `global_scale`, `global_offset` does not move them). The text ESX holds the shape positions and
+  normals with the mesh ones in its first key (basis): `LoadESXShapes` makes the other keys
+  differences from it and keeps the basis, by which the generator finds the mesh vertex of a shape
+  vertex (`AssignShapeKeyVertexIndexes`).
 - The binary format is the transfer format of the Blender link and the format the tools save:
   `WriteESM` / `ReadESM` (and ESX, ESA) on an `IFileStream` (a file, the link payload),
   `SaveSharedModel` (`.esm`), `SaveSharedShapes`, `SaveSharedAnimation` to files.

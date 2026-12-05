@@ -803,6 +803,34 @@ bool LoadESM(DSModel& model, const char* filename)
 	return true;
 }
 
+// The text ESX keys hold the shape positions and normals, the first key (basis) those of the mesh. The keys
+// after it become differences from the basis as the other sources give them; the basis stays, the EGF
+// generator finds the mesh vertex of a shape vertex by it (AssignShapeKeyVertexIndexes).
+static void ShapesToDifferences(DSShapeData& data)
+{
+	if (data.shapes.numElem() <= 1)
+		return;
+
+	const DSShapeKey& basis = *data.shapes[0];
+	Map<int, int> basisVerts(PP_SL);
+	for (int i = 0; i < basis.verts.numElem(); ++i)
+		basisVerts.insert(basis.verts[i].vertexId, i);
+
+	for (int i = 1; i < data.shapes.numElem(); ++i)
+	{
+		for (DSShapeVert& vert : data.shapes[i]->verts)
+		{
+			auto it = basisVerts.find(vert.vertexId);
+			if (it.atEnd())
+				continue;
+
+			const DSShapeVert& basisVert = basis.verts[*it];
+			vert.position -= basisVert.position;
+			vert.normal -= basisVert.normal;
+		}
+	}
+}
+
 bool LoadESXShapes( DSShapeData& data, const char* filename )
 {
 	CMemoryStream file(PP_SL);
@@ -833,6 +861,7 @@ bool LoadESXShapes( DSShapeData& data, const char* filename )
 		tok.goToNextLine();
 	}
 
+	ShapesToDifferences(data);
 	return true;
 }
 
