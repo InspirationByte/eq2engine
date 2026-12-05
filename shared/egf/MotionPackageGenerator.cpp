@@ -13,6 +13,7 @@
 #include "utils/KeyValues.h"
 
 #include "MotionPackageGenerator.h"
+#include "EGFScriptErrors.h"
 
 #include "egf/dsm_loader.h"
 #include "egf/dsm_esm_loader.h"
@@ -264,10 +265,10 @@ void CMotionPackageGenerator::InterpolateBoneAnimationFrames(DSBoneFrames& bone)
 			else
 			{
 				if(IsEmptyKeyframe(*lastKeyFrame))
-					MsgError("Can't interpolate when start frame is NULL\n");
+					EGFScriptErrorMsg(nullptr, nullptr, nullptr, "Can't interpolate when start frame is NULL");
 
 				if(IsEmptyKeyframe(*nextInterpKeyFrame))
-					MsgError("Can't interpolate when end frame is NULL\n");
+					EGFScriptErrorMsg(nullptr, nullptr, nullptr, "Can't interpolate when end frame is NULL");
 
 				// do basic interpolation
 				bone.keyFrames[i].position = lerp(lastKeyFrame->position, nextInterpKeyFrame->position, (float)(i - lastKeyframeTime) / (float)(nextKeyframeTime - lastKeyframeTime));
@@ -317,7 +318,7 @@ void CMotionPackageGenerator::CropAnimationBoneFrames(DSBoneFrames& bone, int ne
 {
 	if(newStart >= bone.numFrames)
 	{
-		MsgError("Crop error: newStart (%d) >= numFrames (%d)\n", newStart, bone.numFrames);
+		EGFScriptErrorMsg(nullptr, nullptr, nullptr, "Crop error: the first frame %d >= the frame count %d", newStart, bone.numFrames);
 		return;
 	}
 
@@ -327,7 +328,7 @@ void CMotionPackageGenerator::CropAnimationBoneFrames(DSBoneFrames& bone, int ne
 
 	if (newEnd >= bone.numFrames)
 	{
-		MsgError("Crop error: newEnd (%d) >= numFrames (%d)\n", newEnd, bone.numFrames);
+		EGFScriptErrorMsg(nullptr, nullptr, nullptr, "Crop error: the last frame %d >= the frame count %d", newEnd, bone.numFrames);
 		return;
 	}
 
@@ -468,14 +469,14 @@ int CMotionPackageGenerator::LoadESA(const char* animName)
 {
 	if (GetAnimationIndex(animName) != -1)
 	{
-		MsgError("LoadESA: animation was %s already loaded\n", animName);
+		EGFScriptErrorMsg(nullptr, nullptr, nullptr, "LoadESA: animation %s was already loaded", animName);
 		return -1;
 	}
 
 	const EqString finalFileName = FindESAFile(m_animPath, animName);
 	if (finalFileName.Length() == 0)
 	{
-		MsgError("No ESA file of animation '%s' in '%s'\n", animName, m_animPath.ToCString());
+		EGFScriptErrorMsg(nullptr, nullptr, nullptr, "No ESA file of animation '%s' in '%s'", animName, m_animPath.ToCString());
 		return -1;
 	}
 
@@ -489,7 +490,7 @@ int CMotionPackageGenerator::LoadESA(const char* animName)
 
 	if (m_model->numBones != skeleton.bones.numElem())
 	{
-		MsgError("Invalid bones! Please re-export model!\n");
+		EGFScriptErrorMsg(nullptr, nullptr, nullptr, "ESA file of animation '%s' has %d bones, the model has %d: re-export it", animName, skeleton.bones.numElem(), m_model->numBones);
 		FreeAnimationData(&animData, skeleton.bones.numElem());
 		return -1;
 	}
@@ -505,7 +506,7 @@ int CMotionPackageGenerator::DuplicateAnimationByIndex(int animIndex, const char
 
 	if(GetAnimationIndex(newName) != -1)
 	{
-		MsgError("DuplicateAnimation: animation was %s already created\n", newName);
+		EGFScriptErrorMsg(nullptr, nullptr, nullptr, "DuplicateAnimation: animation %s was already created", newName);
 		return -1;
 	}
 
@@ -541,9 +542,10 @@ int CMotionPackageGenerator::DuplicateAnimationByIndex(int animIndex, const char
 //************************************
 void CMotionPackageGenerator::LoadAnimation(const MotionAnimationDesc& animDesc)
 {
+	const EGFScriptErrorPlace place("animation", animDesc.name, animDesc.externalFile.Length() ? "externalFile" : "path");
 	if(animDesc.path.Length() == 0)
 	{
-		MsgError("Animation script error! Parameter 'path' in section 'animation' is missing\n");
+		EGFScriptErrorMsg(nullptr, nullptr, nullptr, "Parameter 'path' of the animation is missing");
 		return;
 	}
 
@@ -560,7 +562,7 @@ void CMotionPackageGenerator::LoadAnimation(const MotionAnimationDesc& animDesc)
 
 	if(animIdx == -1)
 	{
-		MsgError("ERROR: Cannot open animation file '%s'!\n", animName);
+		EGFScriptErrorMsg(nullptr, nullptr, nullptr, "Cannot open animation file '%s'!", animName);
 		return;
 	}
 
@@ -592,7 +594,7 @@ void CMotionPackageGenerator::LoadAnimation(const MotionAnimationDesc& animDesc)
 		}
 		else
 		{
-			MsgError("Subtract: animation %s not found\n", animDesc.subtract.ToCString());
+			EGFScriptErrorMsg("animation", animDesc.name, "subtract", "Subtract: animation %s not found", animDesc.subtract.ToCString());
 		}
 	}
 
@@ -601,6 +603,7 @@ void CMotionPackageGenerator::LoadAnimation(const MotionAnimationDesc& animDesc)
 	if (cropFrom >= 0)
 	{
 		Msg("...cropping from [0 %d] to [%d %d]\n", currentAnim.bones[0].numFrames, cropFrom, cropTo);
+		const EGFScriptErrorPlace cropPlace("animation", animDesc.name, "crop");
 		CropAnimationDimensions(currentAnim, cropFrom, cropTo);
 
 		if (cropFrom == cropTo)
@@ -614,7 +617,7 @@ void CMotionPackageGenerator::LoadAnimation(const MotionAnimationDesc& animDesc)
 	}
 	else if (animDesc.customLength != -1)
 	{
-		MsgError("Custom length should be >= 0");
+		EGFScriptErrorMsg("animation", animDesc.name, "customLength", "Custom length should be >= 0");
 	}
 
 	if(animDesc.reverse)
@@ -630,6 +633,7 @@ void CMotionPackageGenerator::LoadAnimation(const MotionAnimationDesc& animDesc)
 void CMotionPackageGenerator::LoadSequence(const MotionSequenceDesc& seqDesc)
 {
 	const char* seqName = seqDesc.name;
+	const EGFScriptErrorPlace place("sequence", seqName, "animation");
 
 	sequencedesc_t desc;
 	memset(&desc,0,sizeof(sequencedesc_t));
@@ -642,13 +646,13 @@ void CMotionPackageGenerator::LoadSequence(const MotionSequenceDesc& seqDesc)
 		const int seqIndex = GetSequenceIndex(layerName);
 		if(seqIndex == -1)
 		{
-			MsgError("No such sequence '%s' for making layer in sequence '%s'\n", layerName.ToCString(), seqName);
+			EGFScriptErrorMsg("sequence", seqName, "sequenceLayer", "No such sequence '%s' for making layer in sequence '%s'", layerName.ToCString(), seqName);
 			return;
 		}
 
 		if (desc.numSequenceBlends >= MAX_SEQUENCE_BLENDS)
 		{
-			MsgError("Too many sequence layers in '%s' (max %d)\n", seqName, MAX_SEQUENCE_BLENDS);
+			EGFScriptErrorMsg("sequence", seqName, "sequenceLayer", "Too many sequence layers in '%s' (max %d)", seqName, MAX_SEQUENCE_BLENDS);
 			return;
 		}
 
@@ -666,6 +670,7 @@ void CMotionPackageGenerator::LoadSequence(const MotionSequenceDesc& seqDesc)
 	if(seqDesc.weights.animations.numElem())
 	{
 		desc.numAnimations = 0;
+		const EGFScriptErrorPlace weightsPlace("sequence", seqName, "weights");
 		for(const EqString& animName : seqDesc.weights.animations)
 		{
 			int animIdx = GetAnimationIndex(animName);
@@ -674,13 +679,13 @@ void CMotionPackageGenerator::LoadSequence(const MotionSequenceDesc& seqDesc)
 
 			if(animIdx == -1)
 			{
-				MsgError("No such animation '%s'\n", animName.ToCString());
+				EGFScriptErrorMsg(nullptr, nullptr, nullptr, "No such animation '%s'", animName.ToCString());
 				return;
 			}
 
 			if (desc.numAnimations >= MAX_BLEND_WIDTH)
 			{
-				MsgError("Too many weights in animation '%s' (max %d)\n", animName.ToCString(), MAX_BLEND_WIDTH);
+				EGFScriptErrorMsg(nullptr, nullptr, nullptr, "Too many weights in animation '%s' (max %d)", animName.ToCString(), MAX_BLEND_WIDTH);
 				return;
 			}
 
@@ -712,13 +717,13 @@ void CMotionPackageGenerator::LoadSequence(const MotionSequenceDesc& seqDesc)
 				{
 					if(checkFrameCount < frameCount)
 					{
-						MsgWarning("WARNING! Animation quality reduction.\n");
+						EGFScriptWarningMsg(nullptr, nullptr, nullptr, "Animation quality reduction: animation '%s' is shortened to %d frames", m_animations[desc.animations[i]].name.ToCString(), checkFrameCount);
 					}
 
 					RemapAnimationLength(m_animations[desc.animations[i]], checkFrameCount);
 				}
 				else
-					MsgWarning("WARNING! All blending animations must use same frame count! Re-export them or use parameter 'alignlengths'\n");
+					EGFScriptWarningMsg(nullptr, nullptr, nullptr, "All blending animations must use same frame count! Re-export them or use parameter 'alignLengths'");
 			}
 		}
 
@@ -729,7 +734,7 @@ void CMotionPackageGenerator::LoadSequence(const MotionSequenceDesc& seqDesc)
 
 		if(seqDesc.animation.Length() == 0)
 		{
-			MsgError("No 'animation' key.\n");
+			EGFScriptErrorMsg(nullptr, nullptr, nullptr, "No 'animation' key");
 			return;
 		}
 
@@ -739,7 +744,7 @@ void CMotionPackageGenerator::LoadSequence(const MotionSequenceDesc& seqDesc)
 
 		if(animIdx == -1)
 		{
-			MsgError("No such animation %s\n", seqDesc.animation.ToCString());
+			EGFScriptErrorMsg(nullptr, nullptr, nullptr, "No such animation %s", seqDesc.animation.ToCString());
 			return;
 		}
 
@@ -762,13 +767,13 @@ void CMotionPackageGenerator::LoadSequence(const MotionSequenceDesc& seqDesc)
 		// options are optional (EV_MUZZLEFLASH has none)
 		if (eventDesc.command.Length() == 0)
 		{
-			MsgWarning("Event %d for sequence %s has no command\n", i, desc.name);
+			EGFScriptWarningMsg("sequence", seqName, "events", "Event %d for sequence %s has no command", i, desc.name);
 			continue;
 		}
 
 		if (desc.numEvents >= MAX_EVENTS_PER_SEQ)
 		{
-			MsgError("Too many events in sequence %s (max %d)\n", seqName, MAX_EVENTS_PER_SEQ);
+			EGFScriptErrorMsg("sequence", seqName, "events", "Too many events in sequence %s (max %d)", seqName, MAX_EVENTS_PER_SEQ);
 			return;
 		}
 
@@ -789,7 +794,7 @@ void CMotionPackageGenerator::LoadSequence(const MotionSequenceDesc& seqDesc)
 	{
 		desc.posecontroller = GetPoseControllerIndex(seqDesc.poseParameter);
 		if (desc.posecontroller == -1)
-			MsgWarning("Pose parameter '%s' for sequence '%s' not found (poseParameter)\n", seqDesc.poseParameter.ToCString(), seqName);
+			EGFScriptWarningMsg("sequence", seqName, "poseParameter", "Pose parameter '%s' for sequence '%s' not found", seqDesc.poseParameter.ToCString(), seqName);
 	}
 
 	desc.timecontroller = -1;
@@ -797,7 +802,7 @@ void CMotionPackageGenerator::LoadSequence(const MotionSequenceDesc& seqDesc)
 	{
 		desc.timecontroller = GetPoseControllerIndex(seqDesc.timeParameter);
 		if (desc.timecontroller == -1)
-			MsgWarning("Pose parameter '%s' for sequence '%s' not found (timeParameter)\n", seqDesc.timeParameter.ToCString(), seqName);
+			EGFScriptWarningMsg("sequence", seqName, "timeParameter", "Pose parameter '%s' for sequence '%s' not found", seqDesc.timeParameter.ToCString(), seqName);
 	}
 
 	desc.activityslot = seqDesc.activitySlot;
@@ -866,20 +871,20 @@ bool CMotionPackageGenerator::Generate(const MotionScriptDesc& script, const cha
 {
 	if(script.package.Length() == 0)
 	{
-		MsgError("No 'Package' key specified - must be output package file name\n");
+		EGFScriptErrorMsg("package", nullptr, nullptr, "No 'Package' key specified - must be output package file name");
 		return false;
 	}
 
 	if (script.model.Length() == 0)
 	{
-		MsgError("No 'Model' key specified - must be EGF file name\n");
+		EGFScriptErrorMsg("model", nullptr, nullptr, "No 'Model' key specified - must be EGF file name");
 		return false;
 	}
 
 	m_model = Studio_LoadModel(script.model);
 	if (m_model == nullptr)
 	{
-		MsgError("Failed to load studio model '%s'\n", script.model.ToCString());
+		EGFScriptErrorMsg("model", nullptr, nullptr, "Failed to load studio model '%s'", script.model.ToCString());
 		return false;
 	}
 
@@ -900,7 +905,7 @@ bool CMotionPackageGenerator::Generate(const MotionScriptDesc& script, const cha
 	{
 		if (poseParamDesc.name.Length() == 0)
 		{
-			MsgError("Incorrect usage. Example: poseparameter <poseparam name> <min range> <max range>");
+			EGFScriptErrorMsg("poseParameter", nullptr, nullptr, "Incorrect usage. Example: poseparameter <poseparam name> <min range> <max range>");
 			continue;
 		}
 

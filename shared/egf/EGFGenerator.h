@@ -212,7 +212,7 @@ protected:
 	int						LoadModelRef(const EGFModelRefDesc& modelRef);
 
 	bool					LoadModels(const ModelScriptDesc& script);
-	void					LoadLodData(const EGFLodDesc& lodDesc, int lodIdx);
+	void					LoadLodData(const EGFLodDesc& lodDesc, int lodIdx, int scriptIdx);
 	void					LoadLods(const ModelScriptDesc& script);
 	bool					LoadBodyGroups(const ModelScriptDesc& script);
 	bool					LoadSkins(const ModelScriptDesc& script);

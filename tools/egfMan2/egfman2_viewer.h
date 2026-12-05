@@ -11,6 +11,7 @@
 #include "input/EditGizmo.h"
 #include "animating/Animating.h"
 #include "egfman2_script.h"
+#include "egfman2_blink.h"
 
 class CEqRigidBody;
 class CAnimatedModel;
@@ -91,9 +92,11 @@ private:
 	// compiles the saved script and writes the files
 	void		OpenScriptDialog();
 
-	// asks for the file of a new script, then for its base script; the new script is written and opened
+	// the New script window: the type, the base script, the model; Create... asks for the file, the
+	// new script is written and opened
 	void		NewScriptDialog();
 	void		DrawNewScriptPopup();
+	bool		CreateNewScript();
 	void		OpenScript(const char* scriptFileName);
 
 	// opens the script (nullptr or empty: closes the open one), the unsaved edits of the open script
@@ -133,6 +136,10 @@ private:
 	void		ShowFPS(float frameTime);
 
 	void		DrawMenuBar();
+	void		DrawStatusBar();
+
+	// a source file is received from Blender: the script is previewed with it
+	void		SourceReceived(const char* fileName);
 	void		DrawSceneViewport(const ImVec2& pos, const ImVec2& size, float browserWidth, float inspectorWidth);
 	void		DrawInspector(const ImVec2& pos, const ImVec2& size);
 	void		DrawModelBrowser(float panelTop, float panelHeight, float panelWidth);
@@ -149,6 +156,7 @@ private:
 	void		SelectBrowserItem(const EqString& path);
 	void		OpenBrowserContextMenu(const EqString& path);
 	void		DrawScriptTab();
+	void		DrawScriptErrors();
 	void		DrawModelTab();
 	void		DrawMeshGroups();
 	void		DrawMaterials();
@@ -205,6 +213,7 @@ private:
 	int			m_vertexDisplay{ VERTEX_DISPLAY_NONE };
 
 	EGFManScript	m_script;
+	CEGFManBlink	m_blink{ m_script };	// after m_script
 
 	// Model tab
 	int			m_lod{ 0 };
@@ -226,9 +235,17 @@ private:
 	bool		m_selectScriptTab{ false };
 	bool		m_switchScriptAsk{ false };
 	EqString	m_switchScriptTo;			// the script opened after the unsaved edits are saved or discarded
-	bool		m_newScriptAsk{ false };
-	EqString	m_newScriptFileName;		// the new script while its base is chosen
-	EqString	m_newScriptBase;			// the base script name, empty: none
+	struct NewScriptState
+	{
+		bool		ask{ false };
+		bool		motion{ false };
+		bool		addPackage{ true };		// a motion script: its package is added to the open model script
+		EqString	base;					// the absolute path of the base script, empty: none
+		EqString	model;					// the .egf the script writes or the motion script is made for
+		EqString	package;				// the .mop, empty: the model path with .mop
+		EqString	fileName;				// the created script
+	};
+	NewScriptState	m_newScript;
 	float		m_autoPreviewTimer{ -1.0f };	// time left until the edits are previewed, negative: none
 };
 

@@ -13,6 +13,7 @@
 #include "utils/KeyValues.h"
 #include "EGFGenerator.h"
 #include "ScriptBatch.h"
+#include "EGFScriptErrors.h"
 
 #include "dsm_esm_loader.h"
 #include "dsm_loader.h"
@@ -361,7 +362,7 @@ bool CEGFGenerator::LoadModel(const char* pszFileName, GenModel& mod)
 		{
 			SAFE_DELETE(mod.shapeData);
 
-			MsgError("Reference model '%s' cannot be loaded!\n", modelPath.ToCString());
+			EGFScriptErrorMsg(nullptr, nullptr, nullptr, "Reference model '%s' cannot be loaded!", modelPath.ToCString());
 			FreeModel(mod);
 			return -1;
 		}
@@ -388,14 +389,14 @@ bool CEGFGenerator::LoadModel(const char* pszFileName, GenModel& mod)
 
 		if (!LoadSharedModel(*mod.model, modelPath))
 		{
-			MsgError("Reference model '%s' cannot be loaded!\n", modelPath.ToCString());
+			EGFScriptErrorMsg(nullptr, nullptr, nullptr, "Reference model '%s' cannot be loaded!", modelPath.ToCString());
 			FreeModel(mod);
 			return false;
 		}
 	}
 	else if(!LoadSharedModel(*mod.model, modelPath))
 	{
-		MsgError("Reference model '%s' cannot be loaded!\n", modelPath.ToCString());
+		EGFScriptErrorMsg(nullptr, nullptr, nullptr, "Reference model '%s' cannot be loaded!", modelPath.ToCString());
 		FreeModel(mod);
 		return false;
 	}
@@ -414,7 +415,7 @@ bool CEGFGenerator::PostProcessDSM(GenModel& mod)
 	const int nVerts = GetTotalVertsOfDSM(*mod.model);
 	if ((float)nVerts / 3.0f != nVerts / 3)
 	{
-		MsgError("Reference model '%s' has invalid triangles (tip: vertex count must be divisible by 3 without remainder)\n", mod.model->name.ToCString());
+		EGFScriptErrorMsg(nullptr, nullptr, nullptr, "Reference model '%s' has invalid triangles (tip: vertex count must be divisible by 3 without remainder)", mod.model->name.ToCString());
 		return false;
 	}
 
@@ -456,7 +457,7 @@ bool CEGFGenerator::PostProcessDSM(GenModel& mod)
 		{
 			if (m_materials.numElem() - 1 == MAX_STUDIOMATERIALS)
 			{
-				MsgError("Exceeded used material count (MAX_STUDIOMATERIALS = %d)!", MAX_STUDIOMATERIALS);
+				EGFScriptErrorMsg(nullptr, nullptr, nullptr, "Exceeded used material count (MAX_STUDIOMATERIALS = %d)!", MAX_STUDIOMATERIALS);
 				break;
 			}
 			GenMaterialDesc& desc = m_materials.append();
@@ -484,16 +485,23 @@ void CEGFGenerator::LoadModelsFromFBX(const EGFFBXSourceDesc& fbxSource)
 
 	Array<DSModelContainer> fbxModels(PP_SL);
 	if (!LoadFBX(fbxModels, modelPath))
+	{
+		EGFScriptErrorMsg("FBXSource", fbxSource.file, nullptr, "FBX source '%s' cannot be loaded!", modelPath.ToCString());
 		return;
+	}
 
 	for (const EGFFBXModelDesc& modelDesc : fbxSource.models)
 	{
+		const EGFScriptErrorPlace place("FBXSource", fbxSource.file, modelDesc.name);
 		const int foundIdx = arrayFindIndexF(fbxModels, [&modelDesc](const DSModelContainer& cont) {
 			return !cont.model->name.CompareCaseIns(modelDesc.fbxModel);
 		});
 
 		if (foundIdx == -1)
+		{
+			EGFScriptErrorMsg(nullptr, nullptr, nullptr, "No model '%s' in the FBX source '%s'", modelDesc.fbxModel.ToCString(), fbxSource.file.ToCString());
 			continue;
+		}
 
 		const DSModelContainer& cont = fbxModels[foundIdx];
 
@@ -508,7 +516,7 @@ void CEGFGenerator::LoadModelsFromFBX(const EGFFBXSourceDesc& fbxSource)
 		{
 			mod.shapeIndex = FindShapeKeyIndex(*mod.shapeData, modelDesc.shapeBy);
 			if (mod.shapeIndex == -1)
-				MsgError("Error: shapeBy - Can't find shape key %s in model %s (ref %s)\n", modelDesc.shapeBy.ToCString(), mod.model->name.ToCString(), mod.name.ToCString());
+				EGFScriptErrorMsg(nullptr, nullptr, nullptr, "shapeBy - Can't find shape key %s in model %s (ref %s)", modelDesc.shapeBy.ToCString(), mod.model->name.ToCString(), mod.name.ToCString());
 		}
 
 		if (!PostProcessDSM(mod))
@@ -557,7 +565,7 @@ int CEGFGenerator::LoadModelRef(const EGFModelRefDesc& modelRef)
 		{
 			mod.shapeIndex = FindShapeKeyIndex(*mod.shapeData, modelRef.shapeBy);
 			if (mod.shapeIndex == -1)
-				MsgError("Error: shapeBy - Can't find shape key %s in model %s (ref %s)\n", modelRef.shapeBy.ToCString(), mod.model->name.ToCString(), mod.name.ToCString());
+				EGFScriptErrorMsg("model", modelRef.name, "shapeBy", "shapeBy - Can't find shape key %s in model %s (ref %s)", modelRef.shapeBy.ToCString(), mod.model->name.ToCString(), mod.name.ToCString());
 		}
 
 		// add finally
@@ -566,7 +574,7 @@ int CEGFGenerator::LoadModelRef(const EGFModelRefDesc& modelRef)
 
 	if (models.isEmpty())
 	{
-		MsgError("got model definition '%s', but nothing added\n", modelRef.name.ToCString());
+		EGFScriptErrorMsg(nullptr, nullptr, nullptr, "got model definition '%s', but nothing added", modelRef.name.ToCString());
 		return -1;
 	}
 
@@ -634,12 +642,16 @@ bool CEGFGenerator::LoadModels(const ModelScriptDesc& script)
 	for (const EGFFBXSourceDesc& fbxSource : script.fbxSources)
 		LoadModelsFromFBX(fbxSource);
 
+	// a model ref is the place of the errors of its files, a LOD replacement file is the place of the LOD
 	for (const EGFModelRefDesc& modelRef : script.models)
+	{
+		const EGFScriptErrorPlace place("model", modelRef.name, "files");
 		LoadModelRef(modelRef);
+	}
 
 	if(m_modelrefs.isEmpty())
 	{
-		MsgError("Error! Model must have at least one reference!\n");
+		EGFScriptErrorMsg("model", nullptr, nullptr, "Model must have at least one reference!");
 		MsgWarning("usage: model <part name> <*.esm|*.fbx|*.obj| path>\n");
 		return false;
 	}
@@ -661,20 +673,22 @@ bool CEGFGenerator::LoadModels(const ModelScriptDesc& script)
 //************************************
 // Loads LOD models
 //************************************
-void CEGFGenerator::LoadLodData(const EGFLodDesc& lodDesc, int lodIdx)
+void CEGFGenerator::LoadLodData(const EGFLodDesc& lodDesc, int lodIdx, int scriptIdx)
 {
+	const EqString lodElement = EqString::Format("%d", scriptIdx);
 	for (const EGFLodReplaceDesc& replace : lodDesc.replace)
 	{
+		const EGFScriptErrorPlace place("lod", lodElement, "replace");
 		if (replace.target.Length() == 0 || replace.replaceBy.Length() == 0)
 		{
-			MsgError("replace - insufficient args\n  Example: 'replace target_model replace_to'\n");
+			EGFScriptErrorMsg(nullptr, nullptr, nullptr, "replace - insufficient args. Example: 'replace target_model replace_to'");
 			continue;
 		}
 
 		GenLODList* lodgroup = FindModelLodGroupByName(replace.target);
 		if (!lodgroup)
 		{
-			MsgError("replace - no such reference named %s\n", replace.target.ToCString());
+			EGFScriptErrorMsg(nullptr, nullptr, nullptr, "replace - no such reference named %s", replace.target.ToCString());
 			continue;
 		}
 
@@ -690,7 +704,7 @@ void CEGFGenerator::LoadLodData(const EGFLodDesc& lodDesc, int lodIdx)
 
 		if (replaceByModel == -1)
 		{
-			MsgError("replace - can't replace '%s' - missing model %s\n", replace.target.ToCString(), replace.replaceBy.ToCString());
+			EGFScriptErrorMsg(nullptr, nullptr, nullptr, "replace - can't replace '%s' - missing model %s", replace.target.ToCString(), replace.replaceBy.ToCString());
 			continue;
 		}
 
@@ -699,16 +713,17 @@ void CEGFGenerator::LoadLodData(const EGFLodDesc& lodDesc, int lodIdx)
 
 	for (const EGFLodSimplifyDesc& simplify : lodDesc.simplify)
 	{
+		const EGFScriptErrorPlace place("lod", lodElement, "simplify");
 		if (simplify.target.Length() == 0)
 		{
-			MsgError("simplify - insufficient args\n  Example: 'simplify target_model 0.25'\n");
+			EGFScriptErrorMsg(nullptr, nullptr, nullptr, "simplify - insufficient args. Example: 'simplify target_model 0.25'");
 			continue;
 		}
 
 		GenLODList* lodgroup = FindModelLodGroupByName(simplify.target);
 		if (!lodgroup)
 		{
-			MsgError("simplify - no such reference named %s\n", simplify.target.ToCString());
+			EGFScriptErrorMsg(nullptr, nullptr, nullptr, "simplify - no such reference named %s", simplify.target.ToCString());
 			continue;
 		}
 
@@ -734,15 +749,17 @@ void CEGFGenerator::LoadLods(const ModelScriptDesc& script)
 	lod.flags = 0;
 	m_lodparams.append(lod);
 
-	for (const EGFLodDesc& lodDesc : script.lods)
+	for (int scriptIdx = 0; scriptIdx < script.lods.numElem(); ++scriptIdx)
 	{
+		const EGFLodDesc& lodDesc = script.lods[scriptIdx];
+
 		// lod <distance> without models
 		if (lodDesc.replace.isEmpty() && lodDesc.simplify.isEmpty())
 			continue;
 
 		if (m_lodparams.numElem() + 1 >= MAX_MODEL_LODS)
 		{
-			MsgError("Reached max lod count (MAX_MODEL_LODS = %d)!", MAX_MODEL_LODS);
+			EGFScriptErrorMsg("lod", EqString::Format("%d", scriptIdx), nullptr, "Reached max lod count (MAX_MODEL_LODS = %d)!", MAX_MODEL_LODS);
 			return;
 		}
 
@@ -755,7 +772,7 @@ void CEGFGenerator::LoadLods(const ModelScriptDesc& script)
 		if (!lodDesc.flag.CompareCaseIns("manual"))
 			newlod.flags |= STUDIO_LOD_FLAG_MANUAL;
 
-		LoadLodData(lodDesc, lodIdx);
+		LoadLodData(lodDesc, lodIdx, scriptIdx);
 
 		Msg("Added lod %d, distance: %2f\n", lodIdx, lodDesc.distance);
 	}
@@ -773,7 +790,7 @@ bool CEGFGenerator::LoadBodyGroups(const ModelScriptDesc& script)
 			const int lodIndex = FindModelLodIdGroupByName(bodyGroupDesc.model);
 			if (lodIndex == -1)
 			{
-				MsgError("reference '%s' not found for bodygroup '%s'\n", bodyGroupDesc.model.ToCString(), bodyGroupDesc.name.ToCString());
+				EGFScriptErrorMsg("bodygroup", bodyGroupDesc.name, "model", "reference '%s' not found for bodygroup '%s'", bodyGroupDesc.model.ToCString(), bodyGroupDesc.name.ToCString());
 				return false;
 			}
 
@@ -787,12 +804,12 @@ bool CEGFGenerator::LoadBodyGroups(const ModelScriptDesc& script)
 		}
 		else if (bodyGroupDesc.models.numElem())
 		{
-			MsgError("%s error - Multi-model body groups NOT YET SUPPORTED - tell a programmer!\n", bodyGroupDesc.name.ToCString());
+			EGFScriptErrorMsg("bodygroup", bodyGroupDesc.name, nullptr, "%s error - Multi-model body groups NOT YET SUPPORTED - tell a programmer!", bodyGroupDesc.name.ToCString());
 			// TODO: multi-model body groups support
 		}
 		else
 		{
-			MsgError("Invalid body group string format\n");
+			EGFScriptErrorMsg("bodygroup", bodyGroupDesc.name, "model", "Invalid body group: no model");
 			MsgWarning("usage: bodygroup \"(name)\" \"(reference)\"\n");
 			MsgWarning("	or\n");
 			MsgWarning("usage: bodygroup \"(name)\" { <references> }\n");
@@ -801,7 +818,7 @@ bool CEGFGenerator::LoadBodyGroups(const ModelScriptDesc& script)
 
 	if(m_bodygroups.isEmpty())
 	{
-		MsgError("Model must have at least one body group\n");
+		EGFScriptErrorMsg("bodygroup", nullptr, nullptr, "Model must have at least one body group");
 	}
 
 	return true;
@@ -822,14 +839,14 @@ bool CEGFGenerator::LoadSkins(const ModelScriptDesc& script)
 		const Array<EqString>& materialGroup = skin.materials;
 		if (skin.name.Length() == 0 || materialGroup.isEmpty())
 		{
-			MsgError("skin: must have a name and material names as values!\n");
+			EGFScriptErrorMsg("skin", skin.name, nullptr, "skin: must have a name and material names as values!");
 			MsgError("	usage: skin <name> \"<material1>\" \"<material2>\" ... \"<materialN>\"\n");
 			return false;
 		}
 
 		if (materialGroup.numElem() != m_materials.numElem())
 		{
-			MsgError("skin %s: must have same material count specified (%d)!\n", skin.name.ToCString(), m_materials.numElem());
+			EGFScriptErrorMsg("skin", skin.name, nullptr, "skin %s: must have same material count specified (%d)!", skin.name.ToCString(), m_materials.numElem());
 			MsgError("	usage: skin <name> \"<material1>\" \"<material2>\" ... \"<materialN>\"\n");
 			return false;
 		}
@@ -1009,7 +1026,7 @@ bool CEGFGenerator::LoadMaterialPaths(const ModelScriptDesc& script)
 
 	if(m_matPaths.isEmpty() && m_notextures == false)
 	{
-		MsgError("Error! Model must have at least one materialpath!\n");
+		EGFScriptErrorMsg("materialPath", nullptr, nullptr, "Model must have at least one materialpath!");
 		return false;
 	}
 
@@ -1029,7 +1046,7 @@ bool CEGFGenerator::LoadMotionPackagePaths(const ModelScriptDesc& script)
 		// FIXME: checks the LOD count instead of the motion package count
 		if(m_lodparams.numElem() + 1 >= MAX_MOTIONPACKAGES)
 		{
-			MsgError("Exceeded motion packages count (MAX_MOTIONPACKAGES = %d)!", MAX_MOTIONPACKAGES);
+			EGFScriptErrorMsg("addMotionPackage", nullptr, nullptr, "Exceeded motion packages count (MAX_MOTIONPACKAGES = %d)!", MAX_MOTIONPACKAGES);
 			return false;
 		}
 
@@ -1050,7 +1067,7 @@ void CEGFGenerator::LoadIKChain(const EGFIKChainDesc& chainDesc)
 {
 	if (chainDesc.name.Length() == 0 || chainDesc.effector.Length() == 0)
 	{
-		MsgError("Too few arguments for 'ikchain'\n");
+		EGFScriptErrorMsg("ikchain", chainDesc.name, nullptr, "Too few arguments for 'ikchain'");
 		MsgWarning("usage: ikchain (bone name) (effector bone name)\n");
 		return;
 	}
@@ -1058,7 +1075,7 @@ void CEGFGenerator::LoadIKChain(const EGFIKChainDesc& chainDesc)
 	GenBone* effectorBone = FindBoneByName(chainDesc.effector);
 	if (!effectorBone)
 	{
-		MsgError("ikchain: effector bone %s not found\n", chainDesc.effector.ToCString());
+		EGFScriptErrorMsg("ikchain", chainDesc.name, "effector", "ikchain: effector bone %s not found", chainDesc.effector.ToCString());
 		return;
 	}
 
@@ -1095,7 +1112,7 @@ void CEGFGenerator::LoadIKChain(const EGFIKChainDesc& chainDesc)
 		GenIKLink* link = findLink(limits.bone);
 		if (!link)
 		{
-			MsgError("link_limits: bone '%s' not found\n", limits.bone.ToCString());
+			EGFScriptErrorMsg("ikchain", chainDesc.name, "link_limits", "link_limits: bone '%s' not found", limits.bone.ToCString());
 			continue;
 		}
 
@@ -1137,7 +1154,7 @@ void CEGFGenerator::LoadAttachments(const ModelScriptDesc& script)
 	{
 		if (attachDesc.name.Length() == 0 || attachDesc.bone.Length() == 0)
 		{
-			MsgError("Invalid attachment definition\n");
+			EGFScriptErrorMsg("attachment", attachDesc.name, nullptr, "Invalid attachment definition: no name or bone");
 			MsgWarning("usage: attachment (name) (boneName or \"none\") (rotation x y z) (position x y z)\n");
 			continue;
 		}
@@ -1148,7 +1165,7 @@ void CEGFGenerator::LoadAttachments(const ModelScriptDesc& script)
 			pBone = FindBoneByName(attachDesc.bone);
 			if (!pBone)
 			{
-				MsgError("Can't find bone %s for attachment %s\n", attachDesc.bone.ToCString(), attachDesc.name.ToCString());
+				EGFScriptErrorMsg("attachment", attachDesc.name, "bone", "Can't find bone %s for attachment %s", attachDesc.bone.ToCString(), attachDesc.name.ToCString());
 				continue;
 			}
 		}
@@ -1269,7 +1286,7 @@ void CEGFGenerator::LoadPhysModels(const ModelScriptDesc& script)
 	{
 		if (physDesc.model.Length() == 0)
 		{
-			MsgError("*ERROR* no model for physics object '%s' defined\n", physDesc.name.Length() ? physDesc.name.ToCString() : "unnamed");
+			EGFScriptErrorMsg("physics", physDesc.name, "model", "no model for physics object '%s' defined", physDesc.name.Length() ? physDesc.name.ToCString() : "unnamed");
 			continue;
 		}
 
@@ -1279,17 +1296,18 @@ void CEGFGenerator::LoadPhysModels(const ModelScriptDesc& script)
 			physModel = foundRef->model;
 			if (!physModel)
 			{
-				MsgError("*ERROR* no such model '%s' for physics\n", physDesc.model.ToCString());
+				EGFScriptErrorMsg("physics", physDesc.name, "model", "no such model '%s' for physics", physDesc.model.ToCString());
 				continue;
 			}
 		}
 		else
 		{
 			// scaling already performed here
+			const EGFScriptErrorPlace place("physics", physDesc.name, "model");
 			GenModel model;
 			if (!LoadModel(physDesc.model, model))
 			{
-				MsgError("*ERROR* Cannot find model reference '%s'\n", physDesc.model.ToCString());
+				EGFScriptErrorMsg(nullptr, nullptr, nullptr, "Cannot find model reference '%s'", physDesc.model.ToCString());
 				continue;
 			}
 
@@ -1300,6 +1318,7 @@ void CEGFGenerator::LoadPhysModels(const ModelScriptDesc& script)
 		MsgWarning("\nAdding physics object %s...\n", physDesc.name.ToCString());
 
 		// append object
+		const EGFScriptErrorPlace place("physics", physDesc.name);
 		m_physModels.GenerateGeometry(physModel, physDesc, false);
 	}
 }
@@ -1318,7 +1337,7 @@ bool CEGFGenerator::InitFromDesc(const ModelScriptDesc& script)
 
 	if(m_outputFilename.Length() == 0)
 	{
-		MsgError("No output model file name specified in the script ('modelfilename')\n");
+		EGFScriptErrorMsg("modelfilename", nullptr, nullptr, "No output model file name specified in the script ('modelfilename')");
 		return false;
 	}
 

@@ -191,6 +191,21 @@ compiled without physics objects or skins removes its `.pod` or `.skin` left fro
 - `-outputDir <dir>` writes the outputs under `dir` with the game paths appended, without source
   control; used to compare the outputs of two compiler builds.
 
+### Script errors (`shared/egf/EGFScriptErrors.h`)
+
+The generators report the errors of the script data with their place in the script:
+`EGFScriptErrorMsg` / `EGFScriptWarningMsg` (key, element, field, message) write the message to the
+console as `MsgError` / `MsgWarning` and add an `EGFScriptError` to the innermost
+`EGFScriptErrorScope` of the thread, if any; an editor opens a scope around a compile and shows the
+errors at their fields. The place is the script key of the value or the list element
+(`modelfilename`, `bodygroup`, `FBXSource`, `animation`, `sequence`), the id of the element (its
+name; the index of a `lod`) and the key of its field (`model` of a `bodygroup`, `shapeBy`, `files`,
+`subtract`, `sequenceLayer`; a model of an `FBXSource` is the field named by the model). Code that
+does not know the element (a source model loaded for a model ref, a LOD replacement or a physics
+object, an ESA file loaded for an animation or a sequence) reports with a null key, and the
+innermost `EGFScriptErrorPlace` of the caller gives the place. An error repeated for every bone or
+frame is collected once. The command line tools open no scope, their output is the console as before.
+
 ## EGFMan2 — model viewer (`tools/egfMan2`)
 
 Application for inspecting EGF models: geometry, LODs and body groups, materials and skins,
@@ -266,17 +281,23 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   dimmed when it comes from a listed parent directory. Directories are scanned when first expanded, Refresh and a finished bake
   rescan them. The filter field shows a flat list of files whose names contain the text (case
   insensitive); it scans all directories under `models/`.
-- File → Compile scripts... compiles the selected scripts in the egfMan2 process with
+- The menus: File (Open model..., Reload model), Script (New..., Open..., Save, Reload, Close,
+  Preview, Compile to disk), Tools (Compile scripts..., Impostor baker...), View, BLINK.
+- Tools → Compile scripts... compiles the selected scripts in the egfMan2 process with
   `EGFCompileScripts` (`egfLib`, see [Script batches](#script-batches-egfca-and-animca)): the
   `.asc` scripts first, then the `.esc` scripts, one source control changelist (`egfMan2` in
   `Applications`); the output goes to the engine console. When a single model script was compiled
   its model is opened, otherwise the open model is reloaded with the new files.
-- File → New script... asks for the file of a new script (the save dialog; `.esc` is a model script,
-  `.asc` an animation script) and its base script (None, or a script of that type in the same
-  directory, as `EGFScriptChain` requires), writes the script with only the `base` key and opens
-  it as Open script does. Without `modelfilename` (`Package`) it is a base script until the
-  General section sets it.
-- File → Open script... opens a model or animation script (`EGFManScript`, `egfman2_script.h`): the
+- Script → New... opens the New script window: the type (model `.esc` or motion `.asc`), the base
+  script (None or a script of the type; the new script is saved in its directory, as
+  `EGFScriptChain` requires), the model file of a model script, or the model and the package of a
+  motion script (the model of the open model script by default, the package defaults to the model
+  path with `.mop`). Create... asks for the file (the name of the model by default), writes the
+  script with these keys and opens it as Open does; Add to the motion packages adds the package
+  name (`addMotionPackage`) to the open model script, which is saved or discarded when the new
+  script opens. Without `modelfilename` (`Package`) it is a base script until the General section
+  sets it.
+- Script → Open... opens a model or animation script (`EGFManScript`, `egfman2_script.h`): the
   script with its base scripts parsed into `ModelScriptDesc` or `MotionScriptDesc` with
   `EGFScriptChain`. It shows the model of the script (`modelfilename`; the `model` of an animation
   script) from the game files, a preview when the model is not compiled yet; a base script is shown
@@ -284,9 +305,10 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
 - The Script tab edits the description in memory: `EGFManModelScript` and `EGFManMotionScript`
   derive from `ModelScriptDesc` and `MotionScriptDesc` and draw their editors (`DrawUI`,
   `egfman2_script_ui.cpp`), parsing and writing stay in the base descriptions. An edit marks the
-  script modified until it is saved. Opening another script, File → Reload script (reads the script
-  files again) and closing the script ask to save or discard unsaved edits; closing the egfMan2
-  window asks whether to save them (Yes / No, closing can't be cancelled).
+  script modified until it is saved. Opening another script, Script → Reload (reads the script
+  files again) and closing the script ask to save or discard unsaved edits and unsaved source files
+  received from Blender; closing the egfMan2 window asks whether to save them (Yes / No, closing
+  can't be cancelled).
 - The model script sections: General, FBX sources, Models, LODs, Body groups, Skins
   (named, `skin` / `materialGroup`), Material paths, Motion packages, IK chains, Attachments (a new
   one is in the model space, `none`); Physics lists the physics objects,
@@ -296,6 +318,15 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   elements a base adds by id (FBX sources and their models, models, body groups, IK chains,
   attachments) keep their id and can't be removed, and a list a base sets (LODs, skins, material
   paths, motion packages) can't be made empty; the disabled Remove button tells why.
+- Add model (above the sections of a model script) adds a model of a source file with a body group
+  that shows it (the compiler draws only the models of the body groups): File... picks a file in the
+  source directory, Blender source lists the received files the script does not reference
+  (`EGFManScript::GetNewSources`; an `.esm` is left out when its `.esx` is received or used). An
+  `.esm`, `.esx` (it brings the model it references) or `.obj` becomes a model named by the file;
+  an `.fbx` asks for its models and adds them to the FBX source of the file.
+- Add animation (above the sections of a motion script) adds an animation of an ESA file (File...
+  or Blender source; the path without `anims/` and `.esa`, as `FindESAFile` finds it) or of the
+  FBX source (FBX animation lists the ones the script does not have).
 - The animation script sections: General (package, model, FBX source and its mesh filter),
   Animations, Pose parameters, Sequences (animation or weights, activity, pose and time parameters,
   layers, events). Animations, pose parameters and sequences a base script adds keep their name and
@@ -325,27 +356,52 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   keys, bones (IK chains, attachments) and materials (skins) come from the source models.
   `EGFManSourceCache` (`egfman2_sources.h`) loads a source file as the compiler does (`LoadFBX`,
   `LoadESXShapes`, `LoadSharedModel`) when it is first drawn, relative to the script directory and
-  `source_path`, and loads it again when its modification time changes (checked once a second). A
+  `source_path`, and loads it again when its modification time changes (checked once a second) or
+  another file is received from Blender for it (it is loaded through the received package). A
   source file field is red when the file can't be loaded; its `...` button opens a file dialog and
   keeps the path relative to the source directory. The Skins section shows the default skin: the
   materials of the source models in the order the compiler finds them (FBX sources, models, LOD
   replacement files); a new skin starts as its copy, and a skin with another material count is red.
-- File → Preview script (F5) compiles the description as it is edited into memory and shows the
+- Script → Preview (F5) compiles the description as it is edited into memory and shows the
   model from there, nothing is written. The reloaded model keeps the skin, the selected transform,
   the sequences of the timers with their frames, weights and playback state and the pose controller
   values (by name). With Auto update checked on the Script tab (`egfman_autoPreview`, saved in the
-  egfMan2 configuration) the preview is compiled 0.5 s after the last edit; a failed compile is
-  reported in the console instead of a message box. The preview package (`CPreviewPackageReader`,
-  `egfman2_preview.h`) is added to the file system (`SP_MOD`) while the viewer runs: a path under
-  `$preview$/` (not a directory on disk, so the file system looks it up in the packages) opens the
-  compiled file, or the game file when no preview compile made it. The model is opened as
+  egfMan2 configuration) the preview is compiled 0.5 s after the last edit. The errors of the
+  preview compile ([Script errors](#script-errors-sharedegfegfscripterrorsh), kept in
+  `EGFManScript::errors` until the next compile) are listed at the top of the Script tab with their
+  places and shown at them: the section header counts the errors of its keys (red, yellow for
+  warnings only), the tree node of the element is red with the messages at the top of the open node,
+  and a field label is red when an error names its field (the label names the key: Shape by is
+  `shapeBy`; Model file is `modelfilename`); the tooltips give the messages. A failed Preview (F5)
+  selects the Script tab instead of a message box. The preview package (`CPreviewPackageReader`
+  with the `$preview$` prefix, `egfman2_preview.h`) is added to the file system (`SP_MOD`) while the
+  viewer runs: a path under `$preview$/` (not a directory on disk, so the file system looks it up in
+  the packages) opens the compiled file, or the game file when no preview compile made it. The model is opened as
   `$preview$/<model>`, so it finds its compiled physics objects and motion packages and its other
   files (motion packages, the impostor) on disk; each preview replaces the files with the same
-  paths, a model preview after an animation script preview uses both. File → Compile script to
-  disk compiles the saved script (not available with unsaved edits) with source control like
-  Compile scripts..., clears the preview and shows the model
+  paths, a model preview after an animation script preview uses both. Script → Compile to
+  disk compiles the saved script (not available with unsaved edits or received source files) with
+  source control like Compile scripts..., clears the preview and shows the model
   from the game files; closing the script clears the preview.
-- File → Save script (Ctrl+S) rewrites the script file whole (`EGFManScript::Save`): the `base` key
+- BLINK ([blink_overview.md](blink_overview.md#egfman2-source-files-from-blender)): Blender sends
+  the source files of the open script (binary ESM2 / ESX2 / ESA2) as if it exported them. The script
+  keeps them in memory (`EGFManScript::receivedSources`, a `CPreviewPackageReader` with the `$blink$`
+  prefix, added to the file system while the viewer runs) and the preview compiles the script from
+  them: the source directory is given to the compiler as `$blink$/<absolute script directory>`, so
+  every source path the compiler makes (the `source_path` models, the model an `.esx` references,
+  `anims/<name>.esa` and `FindESAFile`) opens the received file, or the file on disk when none was
+  received. The file system gives the package paths lowercased; the files under the script directory
+  get its case back when they are opened from disk. A received file is read before it is kept, the
+  script is previewed with it at once, and the Script tab lists it (From Blender, not saved) and
+  marks the script unsaved. The BLINK menu and the BLINK item of the status bar show the server
+  state (off, waiting, connected, port busy) with Start the BLINK server (`egfman_blink`, on), the
+  listen port (`egfman_blinkPort`, 27100 like the level editor, Apply restarts the server) and
+  Restart. Blender sends with Send to egfMan2 of the level editor BLINK addon
+  ([blink_overview.md](blink_overview.md#egfman2-source-files-from-blender)).
+- Script → Save (Ctrl+S) writes the received source files (with source control, a missing
+  directory is made) and the script when it is modified; an unmodified script is not rewritten.
+  Blender is notified (`egf.ScriptChanged`) after the save.
+  The script is rewritten whole (`EGFManScript::Save`): the `base` key
   and the difference of the description from the description of its base scripts (from the
   defaults without a base), written by `KeyValues::WriteDesc` with the base (see
   [keyvalues.md](keyvalues.md#overlay-and-difference-writing)). Comments and the key order of the
@@ -359,7 +415,7 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   surface params of the model fall back to one built-in `default` param. Ragdolls
   (`ragdoll/physics_ragdoll.*`) use point and angular limit constraints with the joint limits
   from the `.pod`; ragdoll parts collide only with the floor.
-- File → Impostor baker... (`egfman2_impostor.cpp`) bakes octahedral impostors
+- Tools → Impostor baker... (`egfman2_impostor.cpp`) bakes octahedral impostors
   ([rendering_egf_overview.md](rendering_egf_overview.md#impostor-lod)) of the models listed in
   `ImpostorPaths.cfg` or
   selected in the model browser. `ImpostorPaths.cfg` (`SP_MOD` root, KeyValues, rewritten by the

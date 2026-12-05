@@ -20,18 +20,206 @@ static constexpr ImGuiTableFlags s_scriptUITableFlags = ImGuiTableFlags_RowBg | 
 static constexpr ImGuiTreeNodeFlags s_scriptUITreeFlags = ImGuiTreeNodeFlags_AllowOverlap;
 static constexpr int s_scriptUITextLength = 512;
 static const ImVec4 s_scriptUIErrorColor(1.0f, 0.4f, 0.4f, 1.0f);
+static const ImVec4 s_scriptUIWarningColor(1.0f, 0.8f, 0.3f, 1.0f);
+
+// The compile errors the editors are drawn with: a section header counts the errors of its script
+// key, a tree node of a list element is the place of its errors (ScriptUIErrorNode) until the next
+// node or header, a field label is red when an error of the place names its field.
+struct ScriptUIErrors
+{
+	const Array<EGFScriptError>*	errors{ nullptr };
+	const char*						key{ nullptr };		// nullptr: the top level of the script
+	EqString						element;
+};
+static ScriptUIErrors s_scriptUIErrors;
+
+// letters and digits lowercased: the labels name the script keys ("Shape by", shapeBy)
+static bool ScriptUIErrorNameMatch(const char* name, const char* key)
+{
+	for (;;)
+	{
+		while (*name && !CType::IsAlphaNumeric(*name))
+			++name;
+		while (*key && !CType::IsAlphaNumeric(*key))
+			++key;
+		if (!*name || !*key)
+			return !*name && !*key;
+		if (CType::LowerChar(*name) != CType::LowerChar(*key))
+			return false;
+		++name;
+		++key;
+	}
+}
+
+// the key is one of the comma-separated keys
+static bool ScriptUIKeyIn(const EqString& key, const char* keys)
+{
+	for (const char* k = keys; *k; )
+	{
+		const char* end = strchr(k, ',');
+		const int length = end ? int(end - k) : int(strlen(k));
+		if (key.Length() == length && !strnicmp(key, k, length))
+			return true;
+		if (!end)
+			break;
+		k = end + 1;
+	}
+	return false;
+}
+
+// the errors of the script keys (and the element, nullptr: of every element); warnings are counted
+// apart
+static void ScriptUICountErrors(const char* key, const char* element, int& numErrors, int& numWarnings)
+{
+	numErrors = numWarnings = 0;
+	if (!s_scriptUIErrors.errors)
+		return;
+
+	for (const EGFScriptError& error : *s_scriptUIErrors.errors)
+	{
+		if (!ScriptUIKeyIn(error.key, key) || (element && error.element.CompareCaseIns(element)))
+			continue;
+		(error.warning ? numWarnings : numErrors)++;
+	}
+}
+
+// the color of the text with the errors, false when there are none
+static bool ScriptUIPushErrorColor(int numErrors, int numWarnings)
+{
+	if (!numErrors && !numWarnings)
+		return false;
+	ImGui::PushStyleColor(ImGuiCol_Text, numErrors ? s_scriptUIErrorColor : s_scriptUIWarningColor);
+	return true;
+}
+
+// the messages of the errors at the place (field nullptr: every field) as lines of the tooltip
+static void ScriptUIErrorLines(const char* key, const char* element, const char* field)
+{
+	for (const EGFScriptError& error : *s_scriptUIErrors.errors)
+	{
+		if (key && !ScriptUIKeyIn(error.key, key))
+			continue;
+		if (element && error.element.CompareCaseIns(element))
+			continue;
+		if (field && !ScriptUIErrorNameMatch(field, error.field))
+			continue;
+		ImGui::TextColored(error.warning ? s_scriptUIWarningColor : s_scriptUIErrorColor, "%s", error.message.ToCString());
+	}
+}
+
+// a section header with the error count of its script key; the elements of the section set their places
+static bool ScriptUIHeader(const char* label, const char* key, ImGuiTreeNodeFlags flags = 0)
+{
+	s_scriptUIErrors.key = nullptr;
+	s_scriptUIErrors.element.Clear();
+
+	int numErrors, numWarnings;
+	ScriptUICountErrors(key, nullptr, numErrors, numWarnings);
+
+	EqString text(label);
+	if (numErrors)
+		text.AppendFmt(" (%d error%s)", numErrors, numErrors > 1 ? "s" : "");
+	else if (numWarnings)
+		text.AppendFmt(" (%d warning%s)", numWarnings, numWarnings > 1 ? "s" : "");
+	text.AppendFmt("###%s", label);
+
+	const bool colored = ScriptUIPushErrorColor(numErrors, numWarnings);
+	const bool open = ImGui::CollapsingHeader(text, flags);
+	if (colored)
+	{
+		ImGui::PopStyleColor();
+		if (ImGui::BeginItemTooltip())
+		{
+			ScriptUIErrorLines(key, nullptr, nullptr);
+			ImGui::EndTooltip();
+		}
+	}
+	return open;
+}
+
+// the tree node of a list element, the place of the errors of its fields; the messages of the
+// element are shown at the top of the open node
+static bool ScriptUIErrorNode(const char* id, const char* key, const char* element, const char* fmt, ...) ATTRIB_FORMAT_PRINTF(4, 5);
+static bool ScriptUIErrorNode(const char* id, const char* key, const char* element, const char* fmt, ...)
+{
+	s_scriptUIErrors.key = key;
+	s_scriptUIErrors.element = element;
+
+	int numErrors, numWarnings;
+	ScriptUICountErrors(key, element, numErrors, numWarnings);
+
+	const bool colored = ScriptUIPushErrorColor(numErrors, numWarnings);
+	va_list args;
+	va_start(args, fmt);
+	const bool open = ImGui::TreeNodeExV(id, s_scriptUITreeFlags, fmt, args);
+	va_end(args);
+	if (colored)
+	{
+		ImGui::PopStyleColor();
+		if (ImGui::BeginItemTooltip())
+		{
+			ScriptUIErrorLines(key, element, nullptr);
+			ImGui::EndTooltip();
+		}
+	}
+
+	if (open && colored)
+	{
+		ImGui::PushTextWrapPos(0.0f);
+		ScriptUIErrorLines(key, element, nullptr);
+		ImGui::PopTextWrapPos();
+	}
+	return open;
+}
 
 // why an element can't be removed (see KeyValues WriteDesc)
 static constexpr const char* s_scriptUIInherited = "Added by a base script: a derived script can't remove it";
 static constexpr const char* s_scriptUIBaseList = "A base script sets this list: a derived script can't make it empty";
 
-// the label column of a row, the next widget fills the value column
+// the label column of a row, the next widget fills the value column. "Label###key" names the
+// script key of the field when the label does not; the label is red when a compile error of the
+// place (ScriptUIErrors) names the field
 static void ScriptUILabel(const char* label)
 {
+	const char* keySeparator = strstr(label, "###");
+	const char* labelEnd = keySeparator ? keySeparator : label + strlen(label);
+	const EqString fieldKey = keySeparator ? EqString(keySeparator + 3) : EqString(label, int(labelEnd - label));
+
+	// a field of an element names the error field, a top level field the error key
+	int numErrors = 0, numWarnings = 0;
+	if (s_scriptUIErrors.errors)
+	{
+		for (const EGFScriptError& error : *s_scriptUIErrors.errors)
+		{
+			const bool match = s_scriptUIErrors.key
+				? !error.key.CompareCaseIns(s_scriptUIErrors.key) && !error.element.CompareCaseIns(s_scriptUIErrors.element) && ScriptUIErrorNameMatch(fieldKey, error.field)
+				: error.element.Length() == 0 && ScriptUIErrorNameMatch(fieldKey, error.key);
+			if (match)
+				(error.warning ? numWarnings : numErrors)++;
+		}
+	}
+
 	ImGui::TableNextRow();
 	ImGui::TableNextColumn();
 	ImGui::AlignTextToFramePadding();
-	ImGui::TextUnformatted(label);
+	const bool colored = ScriptUIPushErrorColor(numErrors, numWarnings);
+	ImGui::TextUnformatted(label, labelEnd);
+	if (colored)
+	{
+		ImGui::PopStyleColor();
+		if (ImGui::BeginItemTooltip())
+		{
+			for (const EGFScriptError& error : *s_scriptUIErrors.errors)
+			{
+				const bool match = s_scriptUIErrors.key
+					? !error.key.CompareCaseIns(s_scriptUIErrors.key) && !error.element.CompareCaseIns(s_scriptUIErrors.element) && ScriptUIErrorNameMatch(fieldKey, error.field)
+					: error.element.Length() == 0 && ScriptUIErrorNameMatch(fieldKey, error.key);
+				if (match)
+					ImGui::TextColored(error.warning ? s_scriptUIWarningColor : s_scriptUIErrorColor, "%s", error.message.ToCString());
+			}
+			ImGui::EndTooltip();
+		}
+	}
 	ImGui::TableNextColumn();
 	ImGui::SetNextItemWidth(-FLT_MIN);
 }
@@ -178,6 +366,89 @@ static bool ScriptUIRefInput(const char* id, EqString& value, const Array<EqStri
 	return changed;
 }
 
+// asks for a source file of the file types, the path relative to sourceDir (the compiler looks the
+// files up in it; a file elsewhere stays absolute)
+static bool ScriptUIPickSourceFile(EqString& value, const EqString& sourceDir, const char* fileTypes)
+{
+	const EqString refsDir(g_fileSystem->GetAbsoluteFullPath(SP_ROOT, sourceDir));
+	EqString filePath;
+	if (!FileDialogOpen(filePath, "Select source file", "Source file", fileTypes, refsDir))
+		return false;
+
+	fnmPathFixSeparators(filePath);
+	EqString refsPrefix = refsDir;
+	fnmPathFixSeparators(refsPrefix);
+	if (refsPrefix.Length() && refsPrefix[refsPrefix.Length() - 1] != CORRECT_PATH_SEPARATOR)
+		refsPrefix = EqString::Format("%s%c", refsPrefix.ToCString(), CORRECT_PATH_SEPARATOR);
+
+	if (filePath.Length() > refsPrefix.Length() && !filePath.Left(refsPrefix.Length()).CompareCaseIns(refsPrefix))
+		value = filePath.Mid(refsPrefix.Length(), filePath.Length() - refsPrefix.Length());
+	else
+	{
+		MsgWarning("%s is not in the source directory %s\n", filePath.ToCString(), refsDir.ToCString());
+		value = filePath;
+	}
+	return true;
+}
+
+// the extension of the file is one of the comma-separated file types
+static bool ScriptUIHasFileType(const char* fileName, const char* fileTypes)
+{
+	const EqString ext(fnmPathExtractExt(fileName));
+	for (const char* type = fileTypes; *type; )
+	{
+		const char* end = strchr(type, ',');
+		const int length = end ? int(end - type) : int(strlen(type));
+		if (ext.Length() == length && !strnicmp(ext, type, length))
+			return true;
+		if (!end)
+			break;
+		type = end + 1;
+	}
+	return false;
+}
+
+// the items of an Add menu: File... and Blender source with the received files of the types the
+// script does not reference; true with the file relative to sourceDir
+static bool ScriptUIAddSourceItems(EqString& file, const EqString& sourceDir, const Array<EqString>& newSources, const char* fileTypes)
+{
+	bool picked = false;
+	if (ImGui::MenuItem("File..."))
+		picked = ScriptUIPickSourceFile(file, sourceDir, fileTypes);
+
+	Array<EqString> blenderFiles(PP_SL);
+	for (const EqString& name : newSources)
+	{
+		if (ScriptUIHasFileType(name, fileTypes))
+			blenderFiles.append(name);
+	}
+
+	if (ImGui::BeginMenu("Blender source", blenderFiles.numElem() > 0))
+	{
+		for (const EqString& name : blenderFiles)
+		{
+			if (ImGui::MenuItem(name))
+			{
+				file = name;
+				picked = true;
+			}
+		}
+		ImGui::EndMenu();
+	}
+	if (!blenderFiles.numElem() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("No file received from Blender that the script does not use: Send to egfMan2 in Blender first");
+	return picked;
+}
+
+// the name, or the name with a number when the names have it
+static EqString ScriptUIUniqueName(const Array<EqString>& names, const char* name)
+{
+	EqString result(name);
+	for (int i = 2; EGFManHasName(names, result); ++i)
+		result = EqString::Format("%s_%d", name, i);
+	return result;
+}
+
 // a source file field relative to refsDir: the text input, red when the file can't be loaded, and
 // the file dialog button of the file types
 static bool ScriptUISourceFileInput(const char* id, EqString& value, const EqString& sourceDir, bool missing, const char* fileTypes)
@@ -198,28 +469,7 @@ static bool ScriptUISourceFileInput(const char* id, EqString& value, const EqStr
 
 	ImGui::SameLine();
 	if (ImGui::Button("..."))
-	{
-		const EqString refsDir(g_fileSystem->GetAbsoluteFullPath(SP_ROOT, sourceDir));
-		EqString filePath;
-		if (FileDialogOpen(filePath, "Select source model", "Source model", fileTypes, refsDir))
-		{
-			// the compiler looks the files up in the source directory
-			fnmPathFixSeparators(filePath);
-			EqString refsPrefix = refsDir;
-			fnmPathFixSeparators(refsPrefix);
-			if (refsPrefix.Length() && refsPrefix[refsPrefix.Length() - 1] != CORRECT_PATH_SEPARATOR)
-				refsPrefix = EqString::Format("%s%c", refsPrefix.ToCString(), CORRECT_PATH_SEPARATOR);
-
-			if (filePath.Length() > refsPrefix.Length() && !filePath.Left(refsPrefix.Length()).CompareCaseIns(refsPrefix))
-				value = filePath.Mid(refsPrefix.Length(), filePath.Length() - refsPrefix.Length());
-			else
-			{
-				MsgWarning("%s is not in the source directory %s\n", filePath.ToCString(), refsDir.ToCString());
-				value = filePath;
-			}
-			changed = true;
-		}
-	}
+		changed |= ScriptUIPickSourceFile(value, sourceDir, fileTypes);
 	ImGui::PopID();
 	return changed;
 }
@@ -534,7 +784,7 @@ static bool ScriptUIModels(Array<EGFModelRefDesc>& models, const EGFManScriptRef
 	const Array<EGFModelRefDesc>& base = refs.base.models;
 
 	return ScriptUITreeList("##models", models,
-		[](EGFModelRefDesc& model, int) { return ImGui::TreeNodeEx("##model", s_scriptUITreeFlags, "%s", ScriptUIName(model.name)); },
+		[](EGFModelRefDesc& model, int) { return ScriptUIErrorNode("##model", "model", model.name, "%s", ScriptUIName(model.name)); },
 		[&](EGFModelRefDesc& model, int) {
 			Array<EqString> shapeKeys(PP_SL);
 			const bool loaded = ScriptUIFileShapeKeys(model.files, refs, shapeKeys);
@@ -564,7 +814,7 @@ static bool ScriptUIFBXSources(Array<EGFFBXSourceDesc>& sources, const EGFManScr
 	const Array<EGFFBXSourceDesc>& base = refs.base.fbxSources;
 
 	return ScriptUITreeList("##fbxSources", sources,
-		[](EGFFBXSourceDesc& source, int) { return ImGui::TreeNodeEx("##source", s_scriptUITreeFlags, "%s", ScriptUIName(source.file)); },
+		[](EGFFBXSourceDesc& source, int) { return ScriptUIErrorNode("##source", "FBXSource", source.file, "%s", ScriptUIName(source.file)); },
 		[&](EGFFBXSourceDesc& source, int) {
 			// the models of a base source are merged by name
 			const int baseIdx = arrayFindIndexF(base, [&](const EGFFBXSourceDesc& baseSource) { return baseSource.file == source.file; });
@@ -603,6 +853,124 @@ static bool ScriptUIFBXSources(Array<EGFFBXSourceDesc>& sources, const EGFManScr
 		[&](const EGFFBXSourceDesc& source) { return ScriptUIInBase(base, &EGFFBXSourceDesc::file, source) ? s_scriptUIInherited : nullptr; });
 }
 
+// adds a model of each FBX model the user checks
+struct ScriptUIAddFBXState
+{
+	EqString		file;
+	Array<bool>		checked{ PP_SL };
+};
+
+// the Add model button: a model of the source file with a body group that shows it (the compiler
+// draws only the models of the body groups); an FBX file asks for its models
+static bool ScriptUIAddModel(EGFManModelScript& script, const EGFManScriptRefs& refs, bool& addedFBX)
+{
+	static ScriptUIAddFBXState s_addFBX;
+	static constexpr const char* fbxPopupName = "Add FBX models";
+
+	Array<EqString> modelNames(PP_SL);
+	ScriptUIModelNames(script, modelNames);
+	Array<EqString> bodyGroupNames(PP_SL);
+	for (const EGFBodyGroupDesc& bodyGroup : script.bodyGroups)
+		EGFManAddUniqueName(bodyGroupNames, bodyGroup.name);
+
+	auto addBodyGroup = [&](const EqString& modelName) {
+		EGFBodyGroupDesc& bodyGroup = script.bodyGroups.append();
+		bodyGroup.name = ScriptUIUniqueName(bodyGroupNames, modelName);
+		bodyGroup.model = modelName;
+		bodyGroupNames.append(bodyGroup.name);
+	};
+
+	bool changed = false;
+	if (ImGui::Button("Add model"))
+		ImGui::OpenPopup("##addModel");
+	ImGui::SetItemTooltip("Adds a model of a source file (.esm, .esx with its model, .obj, .fbx) and a body group that shows it");
+
+	EqString file;
+	if (ImGui::BeginPopup("##addModel"))
+	{
+		if (ScriptUIAddSourceItems(file, refs.refsDir, refs.newSources, "esm,esx,obj,fbx"))
+		{
+			if (!fnmPathExtractExt(file).CompareCaseIns("fbx"))
+			{
+				s_addFBX.file = file;
+				s_addFBX.checked.clear();
+			}
+			else
+			{
+				EGFModelRefDesc& model = script.models.append();
+				model.name = ScriptUIUniqueName(modelNames, fnmPathExtractName(fnmPathStripExt(file)));
+				model.files.append(file);
+				addBodyGroup(model.name);
+				changed = true;
+			}
+		}
+		ImGui::EndPopup();
+	}
+
+	if (s_addFBX.file.Length() && !ImGui::IsPopupOpen(fbxPopupName))
+		ImGui::OpenPopup(fbxPopupName);
+
+	if (ImGui::BeginPopupModal(fbxPopupName, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+	{
+		ImGui::TextUnformatted(s_addFBX.file);
+		const EGFManSourceFile* fbxFile = refs.sources.Get(refs.refsDir, s_addFBX.file);
+		const int numModels = fbxFile ? fbxFile->models.numElem() : 0;
+		if (!fbxFile)
+			ImGui::TextColored(s_scriptUIErrorColor, "Can't load the file from %s", refs.refsDir.ToCString());
+		else if (!numModels)
+			ImGui::TextDisabled("The file has no models");
+
+		if (s_addFBX.checked.numElem() != numModels)
+		{
+			s_addFBX.checked.setNum(numModels);
+			for (bool& checked : s_addFBX.checked)
+				checked = true;
+		}
+
+		for (int i = 0; i < numModels; ++i)
+			ImGui::Checkbox(fbxFile->models[i].name, &s_addFBX.checked[i]);
+
+		bool close = false;
+		ImGui::BeginDisabled(arrayFindIndex(s_addFBX.checked, true) == -1);
+		if (ImGui::Button("Add"))
+		{
+			int sourceIdx = arrayFindIndexF(script.fbxSources, [](const EGFFBXSourceDesc& source) { return source.file == s_addFBX.file; });
+			if (sourceIdx == -1)
+			{
+				sourceIdx = script.fbxSources.numElem();
+				script.fbxSources.append().file = s_addFBX.file;
+			}
+
+			for (int i = 0; i < numModels; ++i)
+			{
+				if (!s_addFBX.checked[i])
+					continue;
+
+				EGFFBXModelDesc& model = script.fbxSources[sourceIdx].models.append();
+				model.name = ScriptUIUniqueName(modelNames, fbxFile->models[i].name);
+				model.fbxModel = fbxFile->models[i].name;
+				modelNames.append(model.name);
+				addBodyGroup(model.name);
+			}
+			changed = true;
+			addedFBX = true;
+			close = true;
+		}
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		if (ImGui::Button("Cancel"))
+			close = true;
+
+		if (close)
+		{
+			s_addFBX.file.Clear();
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::EndPopup();
+	}
+	return changed;
+}
+
 static bool ScriptUILods(Array<EGFLodDesc>& lods, const Array<EqString>& modelNames, const EGFManScriptRefs& refs)
 {
 	static const char* const s_replaceColumns[] = { "Target", "Replace by" };
@@ -610,7 +978,7 @@ static bool ScriptUILods(Array<EGFLodDesc>& lods, const Array<EqString>& modelNa
 
 	// the LOD list is written whole, its nested lists are a part of it
 	return ScriptUITreeList("##lods", lods,
-		[](EGFLodDesc& lod, int index) { return ImGui::TreeNodeEx("##lod", s_scriptUITreeFlags, "LOD %d: %g", index, lod.distance); },
+		[](EGFLodDesc& lod, int index) { return ScriptUIErrorNode("##lod", "lod", EqString::Format("%d", index), "LOD %d: %g", index, lod.distance); },
 		[&](EGFLodDesc& lod, int) {
 			bool changed = false;
 			if (ScriptUIBeginTable("##fields"))
@@ -684,7 +1052,7 @@ static bool ScriptUISkins(EGFManModelScript& script, const Array<EqString>& mode
 			const bool countMismatch = loaded && skin.materials.numElem() != materials.numElem();
 			if (countMismatch)
 				ImGui::PushStyleColor(ImGuiCol_Text, s_scriptUIErrorColor);
-			const bool open = ImGui::TreeNodeEx("##skin", s_scriptUITreeFlags, "Skin %d: %s (%d materials)", index + 1, ScriptUIName(skin.name), skin.materials.numElem());
+			const bool open = ScriptUIErrorNode("##skin", "skin", skin.name, "Skin %d: %s (%d materials)", index + 1, ScriptUIName(skin.name), skin.materials.numElem());
 			if (countMismatch)
 			{
 				ImGui::PopStyleColor();
@@ -736,7 +1104,7 @@ static bool ScriptUIIKChains(EGFManModelScript& script, const Array<EqString>& m
 	const char* unknownBone = ScriptUISourceBones(script, modelNames, refs, bones);
 
 	return ScriptUITreeList("##ikChains", script.ikChains,
-		[](EGFIKChainDesc& ikChain, int) { return ImGui::TreeNodeEx("##ikChain", s_scriptUITreeFlags, "%s", ScriptUIName(ikChain.name)); },
+		[](EGFIKChainDesc& ikChain, int) { return ScriptUIErrorNode("##ikChain", "ikchain", ikChain.name, "%s", ScriptUIName(ikChain.name)); },
 		[&](EGFIKChainDesc& ikChain, int) {
 			bool changed = false;
 			if (ScriptUIBeginTable("##fields"))
@@ -782,7 +1150,7 @@ static bool ScriptUIAttachments(EGFManModelScript& script, const Array<EqString>
 	EGFManScriptGizmo& gizmo = refs.gizmo;
 	const int numAttachments = script.attachments.numElem();
 	const bool changed = ScriptUITreeList("##attachments", script.attachments,
-		[](EGFAttachmentDesc& attachment, int) { return ImGui::TreeNodeEx("##attachment", s_scriptUITreeFlags, "%s", ScriptUIName(attachment.name)); },
+		[](EGFAttachmentDesc& attachment, int) { return ScriptUIErrorNode("##attachment", "attachment", attachment.name, "%s", ScriptUIName(attachment.name)); },
 		[&](EGFAttachmentDesc& attachment, int) {
 			bool fieldsChanged = false;
 			if (ScriptUIBeginTable("##fields"))
@@ -823,10 +1191,12 @@ bool EGFManModelScript::DrawUI(const EGFManScriptRefs& refs)
 {
 	const ModelScriptDesc& base = refs.base;
 
+	s_scriptUIErrors = ScriptUIErrors{ &refs.errors };
+
 	bool changed = false;
-	if (ImGui::CollapsingHeader("General", ImGuiTreeNodeFlags_DefaultOpen) && ScriptUIBeginTable("##modelGeneral"))
+	if (ScriptUIHeader("General", "modelfilename,source_path,global_scale,global_offset,noTextures,noMaterials", ImGuiTreeNodeFlags_DefaultOpen) && ScriptUIBeginTable("##modelGeneral"))
 	{
-		changed |= ScriptUIField("Model file", modelFileName);
+		changed |= ScriptUIField("Model file###modelfilename", modelFileName);
 		changed |= ScriptUIField("Source path", sourcePath);
 		changed |= ScriptUIField("Global scale", globalScale);
 		bool offsetGizmo = false;
@@ -842,37 +1212,45 @@ bool EGFManModelScript::DrawUI(const EGFManScriptRefs& refs)
 		ImGui::EndTable();
 	}
 
+	// a new model opens its list
+	bool addedFBX = false;
+	const int numModels = models.numElem();
+	changed |= ScriptUIAddModel(*this, refs, addedFBX);
+	if (addedFBX)
+		ImGui::SetNextItemOpen(true);
+	if (ScriptUIHeader("FBX sources", "FBXSource"))
+		changed |= ScriptUIFBXSources(fbxSources, refs);
+
+	if (models.numElem() != numModels)
+		ImGui::SetNextItemOpen(true);
+	if (ScriptUIHeader("Models", "model"))
+		changed |= ScriptUIModels(models, refs);
+
 	Array<EqString> modelNames(PP_SL);
 	ScriptUIModelNames(*this, modelNames);
 
-	if (ImGui::CollapsingHeader("FBX sources"))
-		changed |= ScriptUIFBXSources(fbxSources, refs);
-
-	if (ImGui::CollapsingHeader("Models"))
-		changed |= ScriptUIModels(models, refs);
-
-	if (ImGui::CollapsingHeader("LODs"))
+	if (ScriptUIHeader("LODs", "lod"))
 		changed |= ScriptUILods(lods, modelNames, refs);
 
-	if (ImGui::CollapsingHeader("Body groups"))
+	if (ScriptUIHeader("Body groups", "bodygroup"))
 		changed |= ScriptUIBodyGroups(bodyGroups, modelNames, refs);
 
-	if (ImGui::CollapsingHeader("Skins"))
+	if (ScriptUIHeader("Skins", "skin"))
 		changed |= ScriptUISkins(*this, modelNames, refs);
 
-	if (ImGui::CollapsingHeader("Material paths"))
+	if (ScriptUIHeader("Material paths", "materialPath"))
 		changed |= ScriptUIStringList("##materialPaths", materialPaths, base.materialPaths);
 
-	if (ImGui::CollapsingHeader("Motion packages"))
+	if (ScriptUIHeader("Motion packages", "addMotionPackage"))
 		changed |= ScriptUIStringList("##motionPackages", motionPackages, base.motionPackages);
 
-	if (ImGui::CollapsingHeader("IK chains"))
+	if (ScriptUIHeader("IK chains", "ikchain"))
 		changed |= ScriptUIIKChains(*this, modelNames, refs);
 
-	if (ImGui::CollapsingHeader("Attachments"))
+	if (ScriptUIHeader("Attachments", "attachment"))
 		changed |= ScriptUIAttachments(*this, modelNames, refs);
 
-	if (ImGui::CollapsingHeader("Physics"))
+	if (ScriptUIHeader("Physics", "physics"))
 	{
 		ImGui::TextDisabled("Edited in the script file");
 		for (const PhysObjectDesc& physObject : physics)
@@ -958,7 +1336,7 @@ static bool ScriptUIMotionAnimationList(Array<MotionAnimationDesc>& animations, 
 	const Array<MotionAnimationDesc>& base = refs.base.animations;
 
 	return ScriptUITreeList("##animations", animations,
-		[](MotionAnimationDesc& animation, int) { return ImGui::TreeNodeEx("##animation", s_scriptUITreeFlags, "%s", ScriptUIName(animation.name)); },
+		[](MotionAnimationDesc& animation, int) { return ScriptUIErrorNode("##animation", "animation", animation.name, "%s", ScriptUIName(animation.name)); },
 		[&](MotionAnimationDesc& animation, int index) {
 			bool changed = false;
 			if (ScriptUIBeginTable("##fields"))
@@ -1056,7 +1434,7 @@ static bool ScriptUIMotionSequences(Array<MotionSequenceDesc>& sequences, const 
 		EGFManAddUniqueName(sequenceNames, sequence.name);
 
 	return ScriptUITreeList("##sequences", sequences,
-		[](MotionSequenceDesc& sequence, int) { return ImGui::TreeNodeEx("##sequence", s_scriptUITreeFlags, "%s (%s)", ScriptUIName(sequence.name), sequence.activity.ToCString()); },
+		[](MotionSequenceDesc& sequence, int) { return ScriptUIErrorNode("##sequence", "sequence", sequence.name, "%s (%s)", ScriptUIName(sequence.name), sequence.activity.ToCString()); },
 		[&](MotionSequenceDesc& sequence, int) {
 			// the nested lists of an inherited sequence are written whole, making one empty is lost
 			const MotionSequenceDesc* baseSequence = ScriptUIBaseElement(base, sequence.name);
@@ -1134,12 +1512,71 @@ static bool ScriptUIMotionSequences(Array<MotionSequenceDesc>& sequences, const 
 		[&](const MotionSequenceDesc& sequence) { return ScriptUIInBase(base, &MotionSequenceDesc::name, sequence) ? s_scriptUIInherited : nullptr; });
 }
 
+// the Add animation button: an ESA file (the path is found in the script directory and its anims
+// directory, FindESAFile) or an animation of the FBX source that the script does not have yet
+static bool ScriptUIAddAnimation(EGFManMotionScript& script, const Array<SharedModel::FBXAnimationInfo>& fbxAnimations, const EGFManMotionScriptRefs& refs)
+{
+	Array<EqString> names(PP_SL);
+	for (const MotionAnimationDesc& animation : script.animations)
+		EGFManAddUniqueName(names, animation.name);
+
+	if (ImGui::Button("Add animation"))
+		ImGui::OpenPopup("##addAnimation");
+	ImGui::SetItemTooltip("Adds an animation of an .esa file or of the FBX source");
+
+	if (!ImGui::BeginPopup("##addAnimation"))
+		return false;
+
+	bool changed = false;
+	EqString file;
+	if (ScriptUIAddSourceItems(file, refs.refsDir, refs.newSources, "esa"))
+	{
+		fnmPathFixSeparators(file);
+		EqString path(fnmPathStripExt(file));
+		const EqString animsPrefix(EqString::Format("anims%c", CORRECT_PATH_SEPARATOR));
+		if (path.Length() > animsPrefix.Length() && !path.Left(animsPrefix.Length()).CompareCaseIns(animsPrefix))
+			path = path.Mid(animsPrefix.Length(), path.Length() - animsPrefix.Length());
+
+		MotionAnimationDesc& animation = script.animations.append();
+		animation.name = ScriptUIUniqueName(names, fnmPathExtractName(path));
+		animation.path = path;
+		changed = true;
+	}
+
+	int numFBX = 0;
+	for (const SharedModel::FBXAnimationInfo& fbxAnimation : fbxAnimations)
+		numFBX += arrayFindIndexF(script.animations, [&](const MotionAnimationDesc& animation) { return !animation.path.CompareCaseIns(fbxAnimation.name); }) == -1;
+
+	if (ImGui::BeginMenu("FBX animation", numFBX > 0))
+	{
+		for (const SharedModel::FBXAnimationInfo& fbxAnimation : fbxAnimations)
+		{
+			const bool added = arrayFindIndexF(script.animations, [&](const MotionAnimationDesc& animation) { return !animation.path.CompareCaseIns(fbxAnimation.name); }) != -1;
+			if (!added && ImGui::MenuItem(fbxAnimation.name))
+			{
+				MotionAnimationDesc& animation = script.animations.append();
+				animation.name = ScriptUIUniqueName(names, fbxAnimation.name);
+				animation.path = fbxAnimation.name;
+				changed = true;
+			}
+		}
+		ImGui::EndMenu();
+	}
+	if (!numFBX && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("%s", script.fbxSource.file.Length() ? "The script has every animation of the FBX source" : "The script has no FBX source");
+
+	ImGui::EndPopup();
+	return changed;
+}
+
 bool EGFManMotionScript::DrawUI(const EGFManMotionScriptRefs& refs)
 {
 	const EGFManSourceFile* fbxFile = ScriptUIMotionFBX(*this, refs);
 
+	s_scriptUIErrors = ScriptUIErrors{ &refs.errors };
+
 	bool changed = false;
-	if (ImGui::CollapsingHeader("General", ImGuiTreeNodeFlags_DefaultOpen) && ScriptUIBeginTable("##motionGeneral"))
+	if (ScriptUIHeader("General", "package,model,fbxSource", ImGuiTreeNodeFlags_DefaultOpen) && ScriptUIBeginTable("##motionGeneral"))
 	{
 		changed |= ScriptUIField("Package", package);
 		changed |= ScriptUIField("Model", model);
@@ -1174,13 +1611,17 @@ bool EGFManMotionScript::DrawUI(const EGFManMotionScriptRefs& refs)
 	for (const MotionPoseParamDesc& poseParam : poseParameters)
 		EGFManAddUniqueName(poseParamNames, poseParam.name);
 
-	if (ImGui::CollapsingHeader("Animations"))
+	const int numAnimations = animations.numElem();
+	changed |= ScriptUIAddAnimation(*this, fbxAnimations, refs);
+	if (animations.numElem() != numAnimations)
+		ImGui::SetNextItemOpen(true);
+	if (ScriptUIHeader("Animations", "animation"))
 		changed |= ScriptUIMotionAnimationList(animations, animationNames, fbxAnimations, refs);
 
-	if (ImGui::CollapsingHeader("Pose parameters"))
+	if (ScriptUIHeader("Pose parameters", "poseParameter"))
 		changed |= ScriptUIMotionPoseParams(poseParameters, refs);
 
-	if (ImGui::CollapsingHeader("Sequences"))
+	if (ScriptUIHeader("Sequences", "sequence"))
 		changed |= ScriptUIMotionSequences(sequences, animationNames, poseParameters, poseParamNames, refs);
 
 	return changed;

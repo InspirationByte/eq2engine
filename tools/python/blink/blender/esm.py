@@ -1,10 +1,13 @@
 """The ESM2 / ESX2 / ESA2 data (`blink.esm`) of Blender objects, as the engine FBX loader makes it.
 
 The engine compiles EGF from `DSModel`, `DSShapeData` and `DSAnimData`; the FBX loader
-(shared/egf/dsm_fbx_loader.cpp) fills them from a file of the Blender FBX exporter with its default
-axes (forward -Z, up Y). This module fills the same data straight from the Blender scene:
+(shared/egf/dsm_fbx_loader.cpp) fills them from a file of the Blender FBX exporter with the axes the
+EGF sources are exported with: forward Z, up Y (the file has CoordAxisSign -1, the loader mirrors X).
+This module fills the same data straight from the Blender scene:
 
-- coordinates: Blender (x, y, z) is (x, z, -y), the FBX space (`AXES`), meshes in world space;
+- coordinates: Blender (x, y, z) is (-x, z, y), the FBX space of the export (`AXES`); the loader
+  mirrors X of the mesh coordinates before the object transform (`MIRROR`), reverses the triangles
+  and mirrors the bone and animation transforms (`mirror_bone`); meshes are in world space;
 - a mesh object is a Model, a ModelMesh per material, a vertex per triangle corner (the UVs, normals
   and colors stay per corner), vertex_ids are the Blender vertex indices, V is 1 - v;
 - the bones are the armature bones in their order (the FBX clusters); a bone is relative to its
@@ -28,8 +31,11 @@ import numpy
 from .. import esm
 
 
-# Blender to the FBX space of the exporter defaults: (x, y, z) -> (x, z, -y)
-AXES = numpy.array([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]])
+# Blender to the FBX space of the export with forward Z, up Y: (x, y, z) -> (-x, z, y)
+AXES = numpy.array([[-1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]])
+
+# the X mirror of the loader for CoordAxisSign -1 (FixOrient), applied to the mesh coordinates
+MIRROR = numpy.diag([-1.0, 1.0, 1.0])
 
 MAX_WEIGHTS = 4			# MAX_MODEL_VERTEX_WEIGHTS
 MIN_WEIGHT = 0.05		# SortAndBalanceBones
@@ -60,9 +66,16 @@ def euler_xyz(rows):
 
 
 def position_angles(m):
-	"""The position and angles of a Blender (column-vector) 4x4 matrix in the engine form."""
+	"""The position and angles of a Blender (column-vector) 4x4 matrix in the engine form, mirrored
+	in X as the loader mirrors the bones and the animation frames (`mirror_bone`)."""
 	m = _matrix(m)
-	return tuple(m[:3, 3]), euler_xyz(m[:3, :3].T)
+	return mirror_bone(tuple(m[:3, 3]), euler_xyz(m[:3, :3].T))
+
+
+def mirror_bone(position, angles):
+	"""The loader mirror of a bone or frame transform for CoordAxisSign -1: the position X and the
+	angles Y and Z change their sign."""
+	return (-position[0], position[1], position[2]), (angles[0], -angles[1], -angles[2])
 
 
 def balance_weights(bones, weights, max_count=MAX_WEIGHTS, min_weight=MIN_WEIGHT):
@@ -197,13 +210,15 @@ def model_from_object(obj, armature=None, depsgraph=None):
 
 	with _RestMesh(obj, depsgraph) as mesh:
 		world = _axes4() @ _matrix(obj.matrix_world)
-		linear = world[:3, :3]
-		normal_rotation = linear / numpy.linalg.norm(linear, axis=0)		# the loader normalizes the matrix rows
+		# the loader mirrors the mesh coordinates, then transforms them by the object
+		linear = world[:3, :3] @ MIRROR
+		normal_rotation = (world[:3, :3] / numpy.linalg.norm(world[:3, :3], axis=0)) @ MIRROR		# the loader normalizes the matrix rows
 
 		mesh.calc_loop_triangles()
 		num_tris = len(mesh.loop_triangles)
 		tri_loops = numpy.empty(num_tris * 3, numpy.int32)
 		mesh.loop_triangles.foreach_get("loops", tri_loops)
+		tri_loops = tri_loops.reshape(-1, 3)[:, ::-1].ravel()		# the mirror reverses the triangles
 		tri_materials = numpy.empty(num_tris, numpy.int32)
 		mesh.loop_triangles.foreach_get("material_index", tri_materials)
 

@@ -94,6 +94,7 @@ project "egfMan2"
 		"soundSystemLib", -- required by movieLib through sysLib
 		"physicsLib", "bullet2", "renderUtilLib", "animatingLib",
 		"egfLib",
+		"networkLib", "blinkLib",
 		"BaseShader",
 		"imgui",
 		"nfd"

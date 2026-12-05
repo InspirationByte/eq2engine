@@ -4,12 +4,15 @@ BLINK (Blender link) is a live link of an engine application with Blender over t
 ([network_rpc_overview.md](network_rpc_overview.md)). The engine application is the server, a
 Blender addon is the client. The core has what every such link needs: the server with one client,
 the handshake, the reconnect, the engine ↔ Blender coordinates, meshes, and the Blender menu with
-the connection; the application adds its own protocols on top. The first user is the level editor
-of the game (`docs/blender_link_design.md` of the game repository).
+the connection; the application adds its own protocols on top. The users are the level editor
+of the game (`docs/blender_link_design.md` of the game repository) and egfMan2
+([below](#egfman2-source-files-from-blender)).
 
 Status: implemented. The Python side is checked by its tests and in background Blender against a
 Python stand-in of the server; the C++ server is built into the level editor, not run against
-Blender since it moved here from the editor.
+Blender since it moved here from the editor. The egf protocol of egfMan2 was checked against an
+eqrpc client, the egf mode of the level editor addon in background Blender against a Python
+stand-in of egfMan2.
 
 | File | Contents |
 |---|---|
@@ -19,9 +22,11 @@ Blender since it moved here from the editor.
 | `tools/python/blink/client.py` | `blink.Client`: the connection, `blink.Hello`, waiting and reconnect, the state for the UI (no bpy) |
 | `tools/python/blink/coords.py` | Engine ↔ Blender coordinates of points, object transforms and meshes (no bpy) |
 | `tools/python/blink/mesh.py` | `read_mesh`: the `blink.Mesh` of a `BlinkMesh` reply, in Blender coordinates; `write_mesh`: the params and payload of a `blink.Mesh` for `BlinkMesh::Read`; `merge_meshes` (numpy) |
+| `tools/python/blink/egf.py` | `blink.egf.EgfLink`: the egf protocol of egfMan2 on a `blink.Client`, the open script (`Script`), sending source files (no bpy) |
 | `tools/python/blink/esm.py` | The binary ESM2 / ESX2 / ESA2 sources of the EGF tools: `write_esm` / `read_esm` (and ESX, ESA) of `esm.Model`, `esm.ShapeData`, `esm.Animation` (numpy, no coordinates converted); the layout is in [tools_overview.md](tools_overview.md) |
 | `tools/python/blink/rpc.py` | The `eqrpc` import: a top-level package here, a sibling package inside an addon |
 | `tools/python/blink/blender/` | The Blender part (bpy): `Addon` (preferences, Connect / Disconnect, the menu and the panel, the timer, auto-connect), `mesh.build_mesh`, `mesh.read_bpy_mesh`, `mesh.geometry_hash`, `mesh.box_mesh` |
+| `tools/python/blink/blender/egf.py` | Send to egfMan2: `make_send_classes` (the selected objects, a file each), `source_files` (the ESM / ESX / ESA of an object), `draw_status`, `draw_commands` (bpy) |
 | `tools/python/blink/blender/esm.py` | `model_from_object`, `animation_from_action`: the `blink.esm` data of Blender objects and actions as the FBX loader makes it from a Blender FBX export (bpy, numpy) |
 | `tools/python/blink/tests/` | unittest tests: the coordinates, the meshes, the ESM sources, the client against a Python server |
 
@@ -184,8 +189,9 @@ addons can be enabled together.
 
 `blink.blender.esm` builds the data that `ReadESM` / `ReadESX` / `ReadESA` give the EGF tools
 (`DSModel`, `DSShapeData`, `DSAnimData`, [tools_overview.md](tools_overview.md)) straight from the
-Blender scene, the way the FBX loader builds it from a file of the Blender FBX exporter with its
-default axes (forward -Z, up Y). A model compiled from either source is the same.
+Blender scene, the way the FBX loader builds it from a file of the Blender FBX exporter with the
+axes the EGF sources are exported with (forward Z, up Y). A model compiled from either source is
+the same.
 
 ```python
 from blink import esm
@@ -196,8 +202,11 @@ anim = besm.animation_from_action(armature, action)		# esm.Animation
 data = esm.write_esm(model)
 ```
 
-- Coordinates: Blender `(x, y, z)` is `(x, z, -y)` (`AXES`, the FBX space, not the engine space of
-  `blink.coords`); the meshes are in world space.
+- Coordinates: Blender `(x, y, z)` is `(-x, z, y)` (`AXES`, the FBX space of the export, not the
+  engine space of `blink.coords`); the meshes are in world space. The export has CoordAxisSign -1,
+  so the loader mirrors X: the mesh coordinates before the object transform (`MIRROR`, the
+  triangles reversed), the bone and animation transforms after (`mirror_bone`: position X, angles
+  Y and Z negated).
 - `model_from_object`: the mesh without the Armature modifiers and with the shape keys at the basis
   (both restored after), triangulated (loop triangles), an `esm.ModelMesh` per material with a
   vertex per triangle corner (UV, normal and the first color attribute per corner, V is `1 - v`);
@@ -218,6 +227,46 @@ the bones, positions, normals, colors, weights and shape key normals match (1e-6
 range ends match, between them the FBX ones differ up to 0.01 rad, the linear interpolation of the
 simplified FBX curves. The triangles of an n-gon may differ (Blender loop triangles, the FBX
 loader fans).
+
+## egfMan2: source files from Blender
+
+egfMan2 (`tools/egfMan2/egfman2_blink.*`, `CEGFManBlink`) is a BLINK server with the `egf`
+protocol: Blender sends the EGF sources of the script open in egfMan2 as if it exported them, in
+the binary formats of [EGF sources from Blender](#egf-sources-from-blender). egfMan2 keeps them in
+memory, previews the script with them and writes them with the script on Save
+([tools_overview.md](tools_overview.md#egfman2--model-viewer-toolsegfman2)). The server starts with
+the viewer when `egfman_blink` is on (default) on `127.0.0.1:<egfman_blinkPort>` (27100, the level
+editor default: one Blender connection goes to the one that listens, the other shows the port
+busy); the BLINK menu and the status bar item show its state and set both.
+
+| Method | Direction | Contents |
+|---|---|---|
+| `egf.GetScript` | client → server | → `open`; with a script: `file` (absolute), `motion`, `base`, `model` (the EGF game path), `sourceDir` (absolute: the script directory with `source_path`), a `source "<file>"` section with `received` per source file the script references (relative to `sourceDir`) |
+| `egf.SetSource` | client → server | `file` (relative to `sourceDir`, `.esm`, `.esx` or `.esa`) and the file in the payload → `path` (absolute); error 1: no script is open, 2: the name or the data can't be used |
+| `egf.ScriptChanged` | server → client | notify: another script is open, the script is closed or its received files are saved; the client asks `GetScript` again |
+
+- The source files of `GetScript` are what the compiler loads: the FBX sources and the model files
+  of a model script; the FBX source of a motion script, else the ESA files of its animations and of
+  the sequence animations that are not script animations, as `FindESAFile` finds them through the
+  received files (`anims/<name>.esa`, where the exporter writes, when there is no file).
+- `SetSource` reads the payload with `ReadESM` / `ReadESX` / `ReadESA` before it is kept, the text
+  formats are not accepted. A file may be one the script does not reference yet (a model before the
+  script names it); sending a file again replaces it. The reply comes before the preview is
+  compiled.
+- An `.esx` references its model by name: send the model too when it changed.
+
+The client is `blink.egf.EgfLink` on the `blink.Client` of an addon: it adds the `egf` protocol to
+`create_protocols`, is `active` when the `blink.Hello` reply names `app` "egfMan2", asks
+`GetScript` on `start()` (from `on_ready`), after `ScriptChanged` and after the last file of
+`send(files)`. The Blender part, `blink.blender.egf`, makes the `<ns>.egf_send` operator (Send to
+egfMan2): every selected mesh and armature as its own file, a mesh as `<name>.esm` or as
+`<name>.esx` with its model `<name>.esm` (the basis is the model, the ESX has the other shape keys),
+the action of an armature as `<name>.esa`. The dialog has a file per object, relative to
+`sourceDir`: the last one of the object (`eq_egf_source`), else the script source of its kind named
+as the object, else (one object) the first script source of its kind, else a new file named as the
+object. All objects are made into files before anything is sent; two objects can't be sent as one
+file. The level editor addon of the game is the client of both:
+one connection, the mode chosen by `app` (`docs/blender_link_design.md` of the game repository).
 
 ## Packaging
 

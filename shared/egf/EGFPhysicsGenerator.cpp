@@ -12,6 +12,7 @@
 #include "utils/KeyValues.h"
 #include "utils/AdjacentTriangles.h"
 #include "EGFPhysicsGenerator.h"
+#include "EGFScriptErrors.h"
 #include "dsm_loader.h"
 
 using namespace AdjacentTriangles;
@@ -384,8 +385,7 @@ void CEGFPhysicsGenerator::CreateRagdollObjects(ArrayRef<DSVertex> vertices, Arr
 			{
 				if (vertices[tri[k]].weights.front().bone != boneIdx)
 				{
-					MsgError("Invalid bone id. Mesh part must use single bone index.\n");
-					MsgError("Please separate model parts for bones.\n");
+					EGFScriptErrorMsg(nullptr, nullptr, nullptr, "Invalid bone id: a mesh part must use a single bone index, separate the model parts of the bones");
 					break;
 				}
 			}						
@@ -566,7 +566,7 @@ void CEGFPhysicsGenerator::CreateCompoundObject(ArrayCRef<DSVertex> vertices, Ar
 	{
 		if (object.numShapes >= MAX_PHYS_GEOM_PER_OBJECT)
 		{
-			MsgWarning("Exceeded physics shape count (%d)\n", object.numShapes);
+			EGFScriptWarningMsg(nullptr, nullptr, nullptr, "Exceeded physics shape count (%d)", object.numShapes);
 			break;
 		}
 
@@ -682,7 +682,7 @@ bool CEGFPhysicsGenerator::GenerateGeometry(DSModel* srcModel, const PhysObjectD
 		const bool hasBones = physInfo.bones.set;
 
 		if (!hasBones && m_srcModel->bones.numElem() > 1)
-			MsgError("No physics.bones section found, compiling as regular physics model\n");
+			EGFScriptWarningMsg(nullptr, nullptr, nullptr, "No physics.bones section found, compiling as regular physics model");
 
 		// generate ragdoll
 		if(hasBones && m_srcModel->bones.numElem() > 1)

@@ -108,7 +108,7 @@ void CState_EGFViewer::DrawInspector(const ImVec2& pos, const ImVec2& size)
 		{
 			const ImGuiTabItemFlags scriptTabFlags = m_selectScriptTab ? ImGuiTabItemFlags_SetSelected : 0;
 			m_selectScriptTab = false;
-			if (m_script.IsOpen() && ImGui::BeginTabItem(m_script.modified ? "Script *###script" : "Script###script", nullptr, scriptTabFlags))
+			if (m_script.IsOpen() && ImGui::BeginTabItem(m_script.HasUnsavedChanges() ? "Script *###script" : "Script###script", nullptr, scriptTabFlags))
 			{
 				DrawScriptTab();
 				ImGui::EndTabItem();
@@ -170,6 +170,12 @@ void CState_EGFViewer::DrawScriptTab()
 		for (int i = 0; i < outputs.numElem(); ++i)
 			InspectorRow(i ? "" : "Writes", "%s", outputs[i].ToCString());
 
+		// BLINK: written with the script by Save
+		Array<EqString> receivedSources(PP_SL);
+		m_script.GetReceivedSources(receivedSources);
+		for (int i = 0; i < receivedSources.numElem(); ++i)
+			InspectorRow(i ? "" : "From Blender", "%s (not saved)", receivedSources[i].ToCString());
+
 		ImGui::EndTable();
 	}
 
@@ -182,12 +188,12 @@ void CState_EGFViewer::DrawScriptTab()
 		egfman_autoPreview.SetBool(autoPreview);
 	ImGui::SetItemTooltip("Preview the script %g s after the last edit", s_autoPreviewDelay);
 	ImGui::SameLine();
-	ImGui::BeginDisabled(m_script.modified);
+	ImGui::BeginDisabled(m_script.HasUnsavedChanges());
 	if (ImGui::Button("Compile to disk"))
 		CompileScriptToDisk();
 	ImGui::EndDisabled();
-	if (m_script.modified && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-		ImGui::SetTooltip("Save the script before compiling it to disk");
+	if (m_script.HasUnsavedChanges() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("Save the script and the received source files before compiling it to disk");
 	ImGui::EndDisabled();
 
 	if (ImGui::Button("Save (Ctrl+S)"))
@@ -200,6 +206,8 @@ void CState_EGFViewer::DrawScriptTab()
 	ImGui::SameLine();
 	if (ImGui::Button("Close script"))
 		SwitchScript(nullptr);
+
+	DrawScriptErrors();
 
 	ImGui::Separator();
 
@@ -216,6 +224,47 @@ void CState_EGFViewer::DrawScriptTab()
 
 	if (gizmo.globalOffset != shownGizmo.globalOffset || gizmo.attachment != shownGizmo.attachment || gizmo.mode != shownGizmo.mode)
 		SetScriptGizmo(gizmo);
+}
+
+// the errors of the last preview with their places, the editors below mark the places too
+void CState_EGFViewer::DrawScriptErrors()
+{
+	const Array<EGFScriptError>& errors = m_script.errors;
+	if (errors.isEmpty())
+		return;
+
+	int numErrors = 0;
+	for (const EGFScriptError& error : errors)
+		numErrors += !error.warning;
+	const int numWarnings = errors.numElem() - numErrors;
+
+	static const ImVec4 s_errorColor(1.0f, 0.4f, 0.4f, 1.0f);
+	static const ImVec4 s_warningColor(1.0f, 0.8f, 0.3f, 1.0f);
+
+	ImGui::PushStyleColor(ImGuiCol_Text, numErrors ? s_errorColor : s_warningColor);
+	const bool open = ImGui::TreeNodeEx("##scriptErrors", ImGuiTreeNodeFlags_DefaultOpen, "Preview: %d error%s, %d warning%s",
+		numErrors, numErrors == 1 ? "" : "s", numWarnings, numWarnings == 1 ? "" : "s");
+	ImGui::PopStyleColor();
+	if (!open)
+		return;
+
+	ImGui::PushTextWrapPos(0.0f);
+	for (const EGFScriptError& error : errors)
+	{
+		EqString place;
+		if (error.key.Length())
+		{
+			place = error.key;
+			if (error.element.Length())
+				place.AppendFmt(" \"%s\"", error.element.ToCString());
+			if (error.field.Length())
+				place.AppendFmt(" %s", error.field.ToCString());
+			place.Append(": ");
+		}
+		ImGui::TextColored(error.warning ? s_warningColor : s_errorColor, "%s%s", place.ToCString(), error.message.ToCString());
+	}
+	ImGui::PopTextWrapPos();
+	ImGui::TreePop();
 }
 
 void CState_EGFViewer::ScriptEdited()

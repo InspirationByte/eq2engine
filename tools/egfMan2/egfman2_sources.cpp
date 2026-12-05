@@ -60,8 +60,8 @@ static void SourceReadModel(EGFManSourceModel& out, const DSModel& model, const 
 	}
 }
 
-// loads the file as CEGFGenerator does
-static bool SourceLoad(EGFManSourceFile& file, const char* refsDir)
+// loads the file as CEGFGenerator does, from loadPath (the path in the received package)
+static bool SourceLoad(EGFManSourceFile& file, const char* loadPath, const char* refsDir)
 {
 	file.models.clear();
 	file.animations.clear();
@@ -70,7 +70,7 @@ static bool SourceLoad(EGFManSourceFile& file, const char* refsDir)
 	if (!ext.CompareCaseIns("fbx"))
 	{
 		Array<DSModelContainer> containers(PP_SL);
-		if (!LoadFBX(containers, file.path, &file.animations))
+		if (!LoadFBX(containers, loadPath, &file.animations))
 			return false;
 
 		for (const DSModelContainer& container : containers)
@@ -78,13 +78,13 @@ static bool SourceLoad(EGFManSourceFile& file, const char* refsDir)
 		return true;
 	}
 
-	EqString modelPath = file.path;
+	EqString modelPath = loadPath;
 	DSShapeDataPtr shapeData;
 	if (!ext.CompareCaseIns("esx"))
 	{
 		// the shape file references the model
 		shapeData = CRefPtr_new(DSShapeData);
-		if (LoadESXShapes(*shapeData, file.path))
+		if (LoadESXShapes(*shapeData, loadPath))
 			modelPath = fnmPathCombine(refsDir, shapeData->reference);
 		else
 			shapeData = nullptr;
@@ -119,15 +119,26 @@ const EGFManSourceFile* EGFManSourceCache::Get(const char* refsDir, const char* 
 		m_files.append(file);
 	}
 
+	const CRefPtr<CMemoryStream> receivedData = m_received ? m_received->GetFile(path) : nullptr;
 	const double time = m_timer.GetTime();
-	if (file->checkTime < 0.0 || time - file->checkTime >= s_sourceCheckInterval)
+	if (receivedData != file->receivedData || file->checkTime < 0.0 || time - file->checkTime >= s_sourceCheckInterval)
 	{
 		file->checkTime = time;
 		const int64 modifyTime = SourceModifyTime(path);
-		if (modifyTime != file->modifyTime || fileIdx == -1)
+		if (receivedData != file->receivedData || (!receivedData && modifyTime != file->modifyTime) || fileIdx == -1)
 		{
 			file->modifyTime = modifyTime;
-			file->loaded = modifyTime != 0 && SourceLoad(*file, refsDir);
+			file->receivedData = receivedData;
+			if (!receivedData && modifyTime == 0)
+				file->loaded = false;
+			else if (m_received)
+			{
+				// through the received package: the model an .esx references may be received too
+				const EqString absRefsDir(g_fileSystem->GetAbsoluteFullPath(SP_ROOT, refsDir));
+				file->loaded = SourceLoad(*file, m_received->GetPath(path), m_received->GetPath(absRefsDir));
+			}
+			else
+				file->loaded = SourceLoad(*file, path, refsDir);
 		}
 	}
 

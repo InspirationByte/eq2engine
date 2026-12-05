@@ -9,6 +9,7 @@
 #include <SDL_messagebox.h>
 #include <SDL_mouse.h>
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include "core/core_common.h"
 #include "core/ICommandLine.h"
@@ -129,8 +130,12 @@ void CState_EGFViewer::OnEnter(CAppStateBase* from)
 {
 	PhysicsSceneInit();
 
-	s_previewPackage = CRefPtr_new(CPreviewPackageReader);
+	s_previewPackage = CRefPtr_new(CPreviewPackageReader, CPreviewPackageReader::PREVIEW_PREFIX);
 	g_fileSystem->AddPackage(IPackFileReaderPtr(s_previewPackage), SP_MOD);
+	g_fileSystem->AddPackage(IPackFileReaderPtr(m_script.receivedSources), SP_MOD);
+
+	m_blink.SetSourceCallback([this](const char* fileName) { SourceReceived(fileName); });
+	m_blink.Start();
 
 	FogInfo fog;
 	fog.enableFog = true;
@@ -160,7 +165,7 @@ void CState_EGFViewer::OnEnter(CAppStateBase* from)
 void CState_EGFViewer::OnLeave(CAppStateBase* to)
 {
 	// the window is closed, closing can't be cancelled
-	if (m_script.modified)
+	if (m_script.HasUnsavedChanges())
 	{
 		const EqString message(EqString::Format("%s has unsaved changes, do you want to save it?", fnmPathExtractName(m_script.fileName).ToCString()));
 		const SDL_MessageBoxButtonData buttons[] = {
@@ -180,10 +185,12 @@ void CState_EGFViewer::OnLeave(CAppStateBase* to)
 			SaveScript();
 	}
 
+	m_blink.Stop();
 	m_transformGizmo.Cancel();
 	m_dragObj = nullptr;
 	g_viewerModel.SetModel(nullptr);
 	g_fileSystem->RemovePackage(IPackFileReaderPtr(s_previewPackage));
+	g_fileSystem->RemovePackage(IPackFileReaderPtr(m_script.receivedSources));
 	s_previewPackage = nullptr;
 	PhysicsSceneShutdown();
 	m_viewport.ReleaseTargets();
@@ -329,92 +336,195 @@ void CState_EGFViewer::OpenScriptDialog()
 		SwitchScript(scriptPath);
 }
 
+// a text field of an EqString with a hint shown while it is empty
+static bool InputTextHint(const char* label, const char* hint, EqString& value)
+{
+	char buffer[512];
+	strncpy(buffer, value.ToCString(), sizeof(buffer) - 1);
+	buffer[sizeof(buffer) - 1] = 0;
+	if (!ImGui::InputTextWithHint(label, hint, buffer, sizeof(buffer)))
+		return false;
+
+	value = buffer;
+	return true;
+}
+
 void CState_EGFViewer::NewScriptDialog()
 {
-	EqString scriptPath;
-	const EqString defaultPath(m_script.IsOpen() ? EqString(fnmPathStripName(m_script.fileName)) : EqString());
-	if (!FileDialogSave(scriptPath, "New script", "Script (model .esc, motion .asc)", "esc,asc", defaultPath.ToCString(), nullptr))
-		return;
+	m_newScript = NewScriptState{};
+	m_newScript.ask = true;
 
-	const EqString ext(fnmPathExtractExt(scriptPath));
-	if (ext.CompareCaseIns("esc") && ext.CompareCaseIns("asc"))
-	{
-		ErrorMsg("%s: a script is a model (.esc) or a motion (.asc) script", scriptPath.ToCString());
-		return;
-	}
-
-	m_newScriptFileName = scriptPath;
-	m_newScriptBase.Clear();
-	m_newScriptAsk = true;
+	// a motion script is usually made for the model of the open model script
+	if (m_script.IsOpen() && !m_script.IsMotion() && m_script.model.modelFileName.Length())
+		m_newScript.model = m_script.model.modelFileName;
 }
 
 void CState_EGFViewer::DrawNewScriptPopup()
 {
 	static constexpr const char* popupName = "New script##newScript";
-	if (m_newScriptAsk)
+	if (m_newScript.ask)
 	{
 		ImGui::OpenPopup(popupName);
-		m_newScriptAsk = false;
+		m_newScript.ask = false;
 	}
 
 	if (!ImGui::BeginPopupModal(popupName, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
 		return;
 
-	const EqString scriptDir(fnmPathStripName(m_newScriptFileName));
-	const EqString ext(fnmPathExtractExt(m_newScriptFileName));
-	ImGui::TextUnformatted(m_newScriptFileName.ToCString());
+	NewScriptState& state = m_newScript;
+	const char* ext = state.motion ? "asc" : "esc";
 
-	// a base script is in the directory of the script (EGFScriptChain)
-	ImGui::Text("Base script: %s", m_newScriptBase.Length() ? m_newScriptBase.ToCString() : "None");
+	if (ImGui::RadioButton("Model script (.esc)", !state.motion))
+	{
+		state.motion = false;
+		state.base.Clear();
+	}
+	ImGui::SetItemTooltip("Compiles the source models into an .egf model (egfCa)");
+	ImGui::SameLine();
+	if (ImGui::RadioButton("Motion script (.asc)", state.motion))
+	{
+		state.motion = true;
+		state.base.Clear();
+	}
+	ImGui::SetItemTooltip("Compiles the animations and sequences of a model into an .mop motion package (animCa)");
+
+	ImGui::Separator();
+
+	// a base script is in the directory of the script (EGFScriptChain): the new script is saved next to it
+	ImGui::Text("Base script: %s", state.base.Length() ? fnmPathExtractName(state.base).ToCString() : "None");
 	ImGui::SameLine();
 	if (ImGui::Button("..."))
 	{
 		EqString basePath;
-		if (FileDialogOpen(basePath, "Base script", "Script", ext.ToCString(), scriptDir.ToCString()))
-		{
-			if (fnmPathStripName(basePath).CompareCaseIns(scriptDir))
-				ErrorMsg("The base script must be in the directory of the script");
-			else if (!basePath.CompareCaseIns(m_newScriptFileName))
-				ErrorMsg("A script can't be its own base");
-			else
-				m_newScriptBase = fnmPathExtractName(basePath);
-		}
+		const EqString baseDir(m_script.IsOpen() ? EqString(fnmPathStripName(m_script.fileName)) : EqString());
+		if (FileDialogOpen(basePath, "Base script", "Script", ext, baseDir.ToCString()))
+			state.base = basePath;
 	}
+	ImGui::SetItemTooltip("The new script adds to the base script and changes it, it is saved in the directory of the base script");
 	ImGui::SameLine();
 	if (ImGui::Button("None"))
-		m_newScriptBase.Clear();
+		state.base.Clear();
+
+	const float fieldWidth = ImGui::GetFontSize() * 24.0f;
+	if (state.motion)
+	{
+		ImGui::SetNextItemWidth(fieldWidth);
+		InputTextHint("Model", "models/characters/ped01.egf", state.model);
+		ImGui::SetItemTooltip("The .egf model the animations are made for: its skeleton is used");
+
+		ImGui::SetNextItemWidth(fieldWidth);
+		const EqString defaultPackage(state.model.Length() ? EqString(fnmPathApplyExt(state.model, "mop")) : EqString());
+		InputTextHint("Package", defaultPackage.Length() ? defaultPackage.ToCString() : "models/characters/ped01.mop", state.package);
+		ImGui::SetItemTooltip("The .mop motion package the script writes, empty: the model path with .mop");
+
+		const bool canAddPackage = m_script.IsOpen() && !m_script.IsMotion();
+		ImGui::BeginDisabled(!canAddPackage);
+		bool addPackage = canAddPackage && state.addPackage;
+		if (ImGui::Checkbox("Add to the motion packages of the open model script", &addPackage))
+			state.addPackage = addPackage;
+		ImGui::EndDisabled();
+	}
+	else
+	{
+		ImGui::SetNextItemWidth(fieldWidth);
+		InputTextHint("Model file", "models/vehicles/vette.egf", state.model);
+		ImGui::SetItemTooltip("The .egf model the script writes, empty: a base script that writes nothing by itself");
+	}
 
 	bool created = false;
-	if (ImGui::Button("Create"))
-	{
-		KVSection section;
-		if (m_newScriptBase.Length())
-			section.CreateSection("base", m_newScriptBase);
-
-		IFileStreamPtr file = g_fileSystem->Open(m_newScriptFileName, FS_OPEN_WRITE, SP_ROOT);
-		if (file)
-		{
-			KeyValues::WriteText(file, section);
-			created = true;
-		}
-		else
-			ErrorMsg("Can't write %s", m_newScriptFileName.ToCString());
-		ImGui::CloseCurrentPopup();
-	}
+	if (ImGui::Button("Create..."))
+		created = CreateNewScript();
+	ImGui::SetItemTooltip("Asks for the file of the new script");
 
 	ImGui::SameLine();
 	if (ImGui::Button("Cancel"))
 		ImGui::CloseCurrentPopup();
 
+	if (created)
+		ImGui::CloseCurrentPopup();
+
 	ImGui::EndPopup();
 
 	if (created)
-		SwitchScript(EqString(m_newScriptFileName));
+		SwitchScript(EqString(state.fileName));
+}
+
+bool CState_EGFViewer::CreateNewScript()
+{
+	NewScriptState& state = m_newScript;
+	const char* ext = state.motion ? "asc" : "esc";
+
+	EqString defaultDir;
+	if (state.base.Length())
+		defaultDir = fnmPathStripName(state.base);
+	else if (m_script.IsOpen())
+		defaultDir = fnmPathStripName(m_script.fileName);
+
+	EqString defaultName;
+	if (state.model.Length())
+		defaultName = EqString(fnmPathExtractName(fnmPathApplyExt(state.model, ext)));
+
+	EqString scriptPath;
+	if (!FileDialogSave(scriptPath, "New script", state.motion ? "Motion script" : "Model script", ext, defaultDir.ToCString(), defaultName.Length() ? defaultName.ToCString() : nullptr))
+		return false;
+
+	if (fnmPathExtractExt(scriptPath).CompareCaseIns(ext))
+		scriptPath = fnmPathApplyExt(scriptPath, ext);
+
+	if (state.base.Length() && fnmPathStripName(state.base).CompareCaseIns(fnmPathStripName(scriptPath)))
+	{
+		ErrorMsg("The script must be in the directory of its base script %s", state.base.ToCString());
+		return false;
+	}
+	if (!state.base.CompareCaseIns(scriptPath))
+	{
+		ErrorMsg("A script can't be its own base");
+		return false;
+	}
+
+	KVSection section;
+	if (state.base.Length())
+		section.SetKey("base", EqString(fnmPathExtractName(state.base)));
+
+	EqString package;
+	if (state.motion)
+	{
+		package = state.package.Length() ? state.package : EqString(fnmPathApplyExt(state.model, "mop"));
+		if (package.Length())
+			section.SetKey("Package", package);
+		if (state.model.Length())
+			section.SetKey("Model", state.model);
+	}
+	else if (state.model.Length())
+		section.SetKey("modelfilename", state.model);
+
+	IFileStreamPtr file = g_fileSystem->Open(scriptPath, FS_OPEN_WRITE, SP_ROOT);
+	if (!file)
+	{
+		ErrorMsg("Can't write %s", scriptPath.ToCString());
+		return false;
+	}
+	KeyValues::WriteText(file, section);
+	file = nullptr;
+
+	// the model loads the package by its name next to the model file
+	if (state.motion && state.addPackage && package.Length() && m_script.IsOpen() && !m_script.IsMotion())
+	{
+		const EqString packageName(fnmPathExtractName(fnmPathStripExt(package)));
+		if (!EGFManHasName(m_script.model.motionPackages, packageName))
+		{
+			m_script.model.motionPackages.append(packageName);
+			ScriptEdited();
+		}
+	}
+
+	state.fileName = scriptPath;
+	return true;
 }
 
 void CState_EGFViewer::SwitchScript(const char* scriptFileName)
 {
-	if (m_script.modified)
+	if (m_script.HasUnsavedChanges())
 	{
 		m_switchScriptTo = scriptFileName ? scriptFileName : "";
 		m_switchScriptAsk = true;
@@ -445,14 +555,14 @@ void CState_EGFViewer::DrawSwitchScriptPopup()
 	if (ImGui::Button("Save"))
 	{
 		SaveScript();
-		switchScript = !m_script.modified;
+		switchScript = !m_script.HasUnsavedChanges();
 		ImGui::CloseCurrentPopup();
 	}
 
 	ImGui::SameLine();
 	if (ImGui::Button("Discard"))
 	{
-		m_script.modified = false;
+		m_script.Discard();
 		switchScript = true;
 		ImGui::CloseCurrentPopup();
 	}
@@ -481,6 +591,7 @@ void CState_EGFViewer::OpenScript(const char* scriptFileName)
 	m_gizmoGlobalOffset = false;
 	g_viewerModel.m_skinIdx = 0;
 	s_previewPackage->Clear();
+	m_blink.ScriptChanged();
 
 	if (m_script.IsBase())
 		return;
@@ -506,13 +617,13 @@ void CState_EGFViewer::PreviewScript(bool showErrors)
 		return;
 	}
 
+	// the Script tab shows the errors at their places
 	Array<EGFScriptOutputFile> outputFiles(PP_SL);
 	if (!m_script.Compile(outputFiles))
 	{
+		MsgError("%s failed to compile\n", m_script.fileName.ToCString());
 		if (showErrors)
-			ErrorMsg("%s failed to compile, see the console", m_script.fileName.ToCString());
-		else
-			MsgError("%s failed to compile\n", m_script.fileName.ToCString());
+			m_selectScriptTab = true;
 		return;
 	}
 
@@ -525,7 +636,7 @@ void CState_EGFViewer::CompileScriptToDisk()
 	if (!m_script.IsOpen() || m_script.IsBase())
 		return;
 
-	if (m_script.modified)
+	if (m_script.HasUnsavedChanges())
 	{
 		ErrorMsg("%s has unsaved changes, save it before compiling to disk", m_script.fileName.ToCString());
 		return;
@@ -546,6 +657,14 @@ void CState_EGFViewer::CloseScript()
 	m_gizmoGlobalOffset = false;
 	m_script.Close();
 	s_previewPackage->Clear();
+	m_blink.ScriptChanged();
+}
+
+void CState_EGFViewer::SourceReceived(const char* fileName)
+{
+	// a base script keeps the file too, it is not compiled by itself
+	if (!m_script.IsBase())
+		PreviewScript(false);
 }
 
 // the model of the script, from the preview package or from the game files
@@ -586,7 +705,7 @@ void CState_EGFViewer::ShowScriptModel(bool preview)
 		poseValues.append(PoseValue{ poseController.desc->name, poseController.value });
 
 	const EqString& modelPath = m_script.GetModelFileName();
-	LoadModel(preview ? PreviewPath(modelPath) : modelPath);
+	LoadModel(preview ? CPreviewPackageReader::GetPreviewPath(modelPath) : modelPath);
 	g_matSystem->PreloadNewMaterials();
 	RefreshGUI();
 	g_viewerModel.m_skinIdx = skinIdx;
@@ -623,8 +742,14 @@ void CState_EGFViewer::ShowScriptModel(bool preview)
 
 void CState_EGFViewer::SaveScript()
 {
-	if (m_script.IsOpen() && !m_script.Save())
+	if (!m_script.IsOpen())
+		return;
+
+	if (!m_script.Save())
 		ErrorMsg("Can't save script %s, see the console", m_script.fileName.ToCString());
+
+	// the received files are saved
+	m_blink.ScriptChanged();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -780,7 +905,7 @@ bool CState_EGFViewer::IsScriptModelShown() const
 		return false;
 
 	EqString gamePath(m_script.GetModelFileName());
-	EqString previewPath(PreviewPath(gamePath));
+	EqString previewPath(CPreviewPackageReader::GetPreviewPath(gamePath));
 	fnmPathFixSeparators(gamePath);
 	fnmPathFixSeparators(previewPath);
 
@@ -883,6 +1008,8 @@ bool CState_EGFViewer::UpdateTransformGizmo()
 
 bool CState_EGFViewer::Update(float fDt)
 {
+	m_blink.Update();
+
 	// sets its own matrices, before the view ones
 	g_impostorBaker.Update();
 	if (g_impostorBaker.PopBakeFinished())
@@ -1204,6 +1331,7 @@ void CState_EGFViewer::ProcessMouse(int x, int y, const Vector2D& moveDelta, EGi
 void CState_EGFViewer::DrawUI(bool& visible)
 {
 	DrawMenuBar();
+	DrawStatusBar();
 
 	const ImGuiViewport* viewport = ImGui::GetMainViewport();
 	const float panelsHeight = viewport->WorkSize.y;
@@ -1624,37 +1752,45 @@ void CState_EGFViewer::DrawMenuBar()
 
 	if (ImGui::BeginMenu("File"))
 	{
-		if (ImGui::MenuItem("Open", "Ctrl+O"))
+		if (ImGui::MenuItem("Open model...", "Ctrl+O"))
 			OpenModelDialog();
-
-		ImGui::Separator();
 
 		if (ImGui::MenuItem("Reload model"))
 			ReloadModel();
 
-		if (ImGui::MenuItem("Save script", "Ctrl+S", false, m_script.IsOpen()))
+		ImGui::EndMenu();
+	}
+
+	if (ImGui::BeginMenu("Script"))
+	{
+		if (ImGui::MenuItem("New..."))
+			NewScriptDialog();
+
+		if (ImGui::MenuItem("Open..."))
+			OpenScriptDialog();
+
+		if (ImGui::MenuItem("Save", "Ctrl+S", false, m_script.IsOpen()))
 			SaveScript();
+
+		if (ImGui::MenuItem("Reload", nullptr, false, m_script.IsOpen()))
+			SwitchScript(m_script.fileName);
+
+		if (ImGui::MenuItem("Close", nullptr, false, m_script.IsOpen()))
+			SwitchScript(nullptr);
 
 		ImGui::Separator();
 
-		if (ImGui::MenuItem("New script..."))
-			NewScriptDialog();
-
-		if (ImGui::MenuItem("Open script..."))
-			OpenScriptDialog();
-
-		if (ImGui::MenuItem("Reload script", nullptr, false, m_script.IsOpen()))
-			SwitchScript(m_script.fileName);
-
-		if (ImGui::MenuItem("Preview script", "F5", false, m_script.IsOpen()))
+		if (ImGui::MenuItem("Preview", "F5", false, m_script.IsOpen()))
 			PreviewScript();
 
-		if (ImGui::MenuItem("Compile script to disk", nullptr, false, m_script.IsOpen() && !m_script.modified))
+		if (ImGui::MenuItem("Compile to disk", nullptr, false, m_script.IsOpen() && !m_script.HasUnsavedChanges()))
 			CompileScriptToDisk();
 
-		if (ImGui::MenuItem("Close script", nullptr, false, m_script.IsOpen()))
-			SwitchScript(nullptr);
+		ImGui::EndMenu();
+	}
 
+	if (ImGui::BeginMenu("Tools"))
+	{
 		if (ImGui::MenuItem("Compile scripts..."))
 			CompileScriptsDialog();
 
@@ -1689,5 +1825,21 @@ void CState_EGFViewer::DrawMenuBar()
 		ImGui::EndMenu();
 	}
 
+	m_blink.DrawMenu();
+
 	ImGui::EndMainMenuBar();
+}
+
+void CState_EGFViewer::DrawStatusBar()
+{
+	constexpr ImGuiWindowFlags statusBarFlags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_MenuBar;
+	if (ImGui::BeginViewportSideBar("##egfman2StatusBar", ImGui::GetMainViewport(), ImGuiDir_Down, ImGui::GetFrameHeight(), statusBarFlags))
+	{
+		if (ImGui::BeginMenuBar())
+		{
+			m_blink.DrawStatus();
+			ImGui::EndMenuBar();
+		}
+	}
+	ImGui::End();
 }

@@ -2,14 +2,14 @@
 // Copyright (C) Inspiration Byte
 // 2009-2026
 //////////////////////////////////////////////////////////////////////////////////
-// Description: EGFMan2 - preview package: compiled files in memory for the viewer
+// Description: EGFMan2 - files in memory over the files on disk
 //////////////////////////////////////////////////////////////////////////////////
 
 #include "core/core_common.h"
 #include "core/IFileSystem.h"
 #include "egfman2_preview.h"
 
-// a read-only stream over a compiled file, keeps the file data while it is read
+// a read-only stream over a file in memory, keeps the file data while it is read
 class CPreviewFileStream : public CMemoryStream
 {
 public:
@@ -23,48 +23,84 @@ private:
 	CRefPtr<CMemoryStream>	m_data;
 };
 
-// the game path of a package file name ("<search path dir>/$preview$/<game path>"), empty if it is
-// not a preview path
-static EqString PreviewGamePath(const char* filename)
+CPreviewPackageReader::CPreviewPackageReader(const char* prefix)
+	: m_prefix(prefix)
+{
+	m_name = prefix;
+}
+
+EqString CPreviewPackageReader::GetPath(const char* path) const
+{
+	return fnmPathCombine(m_prefix, path);
+}
+
+EqString CPreviewPackageReader::GetPreviewPath(const char* gamePath)
+{
+	return fnmPathCombine(PREVIEW_PREFIX, gamePath);
+}
+
+void CPreviewPackageReader::SetCaseRoot(const char* dir)
+{
+	Threading::CScopedMutex m(m_mutex);
+	m_caseRoot = dir;
+	fnmPathFixSeparators(m_caseRoot);
+}
+
+EqString CPreviewPackageReader::ExtractPath(const char* filename) const
 {
 	EqString path(filename);
 	fnmPathFixSeparators(path);
-
-	const EqStringRef prefix = CPreviewPackageReader::PREFIX;
-	const int prefixPos = path.Find(prefix);
+	const int prefixPos = path.Find(m_prefix);
 	if (prefixPos == -1)
 		return EqString::EmptyStr;
 
-	return path.Right(path.Length() - prefixPos - prefix.Length() - 1);
+	return path.Right(path.Length() - prefixPos - m_prefix.Length() - 1);
 }
 
-EqString PreviewPath(const char* gamePath)
+EqString CPreviewPackageReader::DiskPath(const EqString& path) const
 {
-	return fnmPathCombine(CPreviewPackageReader::PREFIX, gamePath);
+	Threading::CScopedMutex m(m_mutex);
+	if (m_caseRoot.Length() && path.Length() >= m_caseRoot.Length() && !path.Left(m_caseRoot.Length()).CompareCaseIns(m_caseRoot))
+		return m_caseRoot + path.Right(path.Length() - m_caseRoot.Length());
+
+	return path;
 }
 
-CPreviewPackageReader::CPreviewPackageReader()
+int CPreviewPackageReader::FindPathIndex(const EqString& path) const
 {
-	m_name = PREFIX;
+	return arrayFindIndexF(m_files, [&path](const EGFScriptOutputFile& file) {
+		return !file.fileName.CompareCaseIns(path);
+	});
 }
 
 void CPreviewPackageReader::SetFiles(ArrayCRef<EGFScriptOutputFile> files)
 {
-	Threading::CScopedMutex m(m_mutex);
 	for (const EGFScriptOutputFile& file : files)
-	{
-		EGFScriptOutputFile newFile = file;
-		fnmPathFixSeparators(newFile.fileName);
+		SetFile(file.fileName, file.data);
+}
 
-		const int fileIdx = arrayFindIndexF(m_files, [&newFile](const EGFScriptOutputFile& other) {
-			return !other.fileName.CompareCaseIns(newFile.fileName);
-		});
+void CPreviewPackageReader::SetFile(const char* path, const CRefPtr<CMemoryStream>& data)
+{
+	EGFScriptOutputFile newFile{ path, data };
+	fnmPathFixSeparators(newFile.fileName);
 
-		if (fileIdx != -1)
-			m_files[fileIdx] = newFile;
-		else
-			m_files.append(newFile);
-	}
+	Threading::CScopedMutex m(m_mutex);
+	const int fileIdx = FindPathIndex(newFile.fileName);
+	if (fileIdx != -1)
+		m_files[fileIdx] = newFile;
+	else
+		m_files.append(newFile);
+}
+
+void CPreviewPackageReader::RemoveFile(const char* path)
+{
+	EqString fixedPath(path);
+	fnmPathFixSeparators(fixedPath);
+
+	Threading::CScopedMutex m(m_mutex);
+	const int fileIdx = FindPathIndex(fixedPath);
+	if (fileIdx != -1)
+		m_files.removeIndex(fileIdx);
 }
 
 void CPreviewPackageReader::Clear()
@@ -79,6 +115,22 @@ bool CPreviewPackageReader::IsEmpty() const
 	return m_files.isEmpty();
 }
 
+CRefPtr<CMemoryStream> CPreviewPackageReader::GetFile(const char* path) const
+{
+	EqString fixedPath(path);
+	fnmPathFixSeparators(fixedPath);
+
+	Threading::CScopedMutex m(m_mutex);
+	const int fileIdx = FindPathIndex(fixedPath);
+	return fileIdx != -1 ? m_files[fileIdx].data : nullptr;
+}
+
+void CPreviewPackageReader::GetFiles(Array<EGFScriptOutputFile>& files) const
+{
+	Threading::CScopedMutex m(m_mutex);
+	files.append(m_files);
+}
+
 int CPreviewPackageReader::GetFileCount() const
 {
 	Threading::CScopedMutex m(m_mutex);
@@ -87,14 +139,12 @@ int CPreviewPackageReader::GetFileCount() const
 
 int CPreviewPackageReader::FindFileIndex(const char* filename) const
 {
-	const EqString gamePath = PreviewGamePath(filename);
-	if (gamePath.Length() == 0)
+	const EqString path = ExtractPath(filename);
+	if (path.Length() == 0)
 		return -1;
 
 	Threading::CScopedMutex m(m_mutex);
-	return arrayFindIndexF(m_files, [&gamePath](const EGFScriptOutputFile& file) {
-		return !file.fileName.CompareCaseIns(gamePath);
-	});
+	return FindPathIndex(path);
 }
 
 IFileStreamPtr CPreviewPackageReader::OpenFile(int fileIndex) const
@@ -119,22 +169,22 @@ IFileStreamPtr CPreviewPackageReader::Open(const char* filename, int openFlags)
 	if (openFlags != FS_OPEN_READ)
 		return nullptr;
 
-	const EqString gamePath = PreviewGamePath(filename);
-	if (gamePath.Length() == 0)
+	const EqString path = ExtractPath(filename);
+	if (path.Length() == 0)
 		return nullptr;
 
 	if (IFileStreamPtr file = OpenFile(FindFileIndex(filename)))
 		return file;
 
-	// not compiled: the game file
-	return g_fileSystem->Open(gamePath, FS_OPEN_READ);
+	// not in memory: the file on disk
+	return g_fileSystem->Open(DiskPath(path), FS_OPEN_READ);
 }
 
 bool CPreviewPackageReader::FileExist(const char* filename) const
 {
-	const EqString gamePath = PreviewGamePath(filename);
-	if (gamePath.Length() == 0)
+	const EqString path = ExtractPath(filename);
+	if (path.Length() == 0)
 		return false;
 
-	return FindFileIndex(filename) != -1 || g_fileSystem->FileExist(gamePath);
+	return FindFileIndex(filename) != -1 || g_fileSystem->FileExist(DiskPath(path));
 }
