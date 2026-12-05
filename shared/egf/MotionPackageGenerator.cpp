@@ -502,7 +502,6 @@ int CMotionPackageGenerator::LoadESA(const char* animName)
 int CMotionPackageGenerator::DuplicateAnimationByIndex(int animIndex, const char* newName)
 {
 	ASSERT(animIndex != -1);
-	DSAnimData& sourceAnim = m_animations[animIndex];
 
 	if(GetAnimationIndex(newName) != -1)
 	{
@@ -510,8 +509,12 @@ int CMotionPackageGenerator::DuplicateAnimationByIndex(int animIndex, const char
 		return -1;
 	}
 
+	// append may reallocate m_animations, the references are taken after it
 	const int newAnimIndex = m_animations.numElem();
-	DSAnimData& modelAnim = m_animations.append();
+	m_animations.append();
+
+	const DSAnimData& sourceAnim = m_animations[animIndex];
+	DSAnimData& modelAnim = m_animations[newAnimIndex];
 
 	// some data should work as simple as that
 	// but we have to clone keyframe data
