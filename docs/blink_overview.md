@@ -22,6 +22,7 @@ Blender since it moved here from the editor.
 | `tools/python/blink/esm.py` | The binary ESM2 / ESX2 / ESA2 sources of the EGF tools: `write_esm` / `read_esm` (and ESX, ESA) of `esm.Model`, `esm.ShapeData`, `esm.Animation` (numpy, no coordinates converted); the layout is in [tools_overview.md](tools_overview.md) |
 | `tools/python/blink/rpc.py` | The `eqrpc` import: a top-level package here, a sibling package inside an addon |
 | `tools/python/blink/blender/` | The Blender part (bpy): `Addon` (preferences, Connect / Disconnect, the menu and the panel, the timer, auto-connect), `mesh.build_mesh`, `mesh.read_bpy_mesh`, `mesh.geometry_hash`, `mesh.box_mesh` |
+| `tools/python/blink/blender/esm.py` | `model_from_object`, `animation_from_action`: the `blink.esm` data of Blender objects and actions as the FBX loader makes it from a Blender FBX export (bpy, numpy) |
 | `tools/python/blink/tests/` | unittest tests: the coordinates, the meshes, the ESM sources, the client against a Python server |
 
 The C++ files are `blinkLib` (uses `networkLib`).
@@ -178,6 +179,45 @@ addons can be enabled together.
   switched on; `load_pre` disconnects (what the link made is gone with the old file). Disconnect
   stops the link until the next start, file or Connect. Background Blender (`-b`) never connects
   by itself.
+
+## EGF sources from Blender
+
+`blink.blender.esm` builds the data that `ReadESM` / `ReadESX` / `ReadESA` give the EGF tools
+(`DSModel`, `DSShapeData`, `DSAnimData`, [tools_overview.md](tools_overview.md)) straight from the
+Blender scene, the way the FBX loader builds it from a file of the Blender FBX exporter with its
+default axes (forward -Z, up Y). A model compiled from either source is the same.
+
+```python
+from blink import esm
+from blink.blender import esm as besm
+
+model, shapes = besm.model_from_object(obj)				# esm.Model, esm.ShapeData or None
+anim = besm.animation_from_action(armature, action)		# esm.Animation
+data = esm.write_esm(model)
+```
+
+- Coordinates: Blender `(x, y, z)` is `(x, z, -y)` (`AXES`, the FBX space, not the engine space of
+  `blink.coords`); the meshes are in world space.
+- `model_from_object`: the mesh without the Armature modifiers and with the shape keys at the basis
+  (both restored after), triangulated (loop triangles), an `esm.ModelMesh` per material with a
+  vertex per triangle corner (UV, normal and the first color attribute per corner, V is `1 - v`);
+  `vertex_ids` are the Blender vertex indices, which the shape keys refer to.
+- The bones are the armature bones in their order, a bone relative to its parent and a root bone
+  in world space; the angles are `EulerMatrixXYZ` of the engine matrix (`euler_xyz`).
+- The weights are the bone vertex groups balanced like `SortAndBalanceBones`
+  (`balance_weights`: 4 at most, the ones under 0.05 dropped, the sum is 1).
+- A shape key is the vertices whose position or normal differs from its relative key, with the
+  differences.
+- `animation_from_action`: a bone frame is its pose relative to the rest pose; the motion of the
+  armature object relative to its current transform goes to the root bones. The frames are sampled
+  like the loader resamples an FBX take (`max(round(duration), 2)` samples spread over the range)
+  or `num_frames` of them; the action and the scene frame are restored.
+
+Checked in background Blender against the FBX loader on a synthetic scene and a pedestrian model:
+the bones, positions, normals, colors, weights and shape key normals match (1e-6); the frames at the
+range ends match, between them the FBX ones differ up to 0.01 rad, the linear interpolation of the
+simplified FBX curves. The triangles of an n-gon may differ (Blender loop triangles, the FBX
+loader fans). The FBX loader moves the shape key positions by the mesh translation, these do not.
 
 ## Packaging
 
