@@ -329,6 +329,89 @@ void CState_EGFViewer::OpenScriptDialog()
 		SwitchScript(scriptPath);
 }
 
+void CState_EGFViewer::NewScriptDialog()
+{
+	EqString scriptPath;
+	const EqString defaultPath(m_script.IsOpen() ? EqString(fnmPathStripName(m_script.fileName)) : EqString());
+	if (!FileDialogSave(scriptPath, "New script", "Script (model .esc, motion .asc)", "esc,asc", defaultPath.ToCString(), nullptr))
+		return;
+
+	const EqString ext(fnmPathExtractExt(scriptPath));
+	if (ext.CompareCaseIns("esc") && ext.CompareCaseIns("asc"))
+	{
+		ErrorMsg("%s: a script is a model (.esc) or a motion (.asc) script", scriptPath.ToCString());
+		return;
+	}
+
+	m_newScriptFileName = scriptPath;
+	m_newScriptBase.Clear();
+	m_newScriptAsk = true;
+}
+
+void CState_EGFViewer::DrawNewScriptPopup()
+{
+	static constexpr const char* popupName = "New script##newScript";
+	if (m_newScriptAsk)
+	{
+		ImGui::OpenPopup(popupName);
+		m_newScriptAsk = false;
+	}
+
+	if (!ImGui::BeginPopupModal(popupName, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		return;
+
+	const EqString scriptDir(fnmPathStripName(m_newScriptFileName));
+	const EqString ext(fnmPathExtractExt(m_newScriptFileName));
+	ImGui::TextUnformatted(m_newScriptFileName.ToCString());
+
+	// a base script is in the directory of the script (EGFScriptChain)
+	ImGui::Text("Base script: %s", m_newScriptBase.Length() ? m_newScriptBase.ToCString() : "None");
+	ImGui::SameLine();
+	if (ImGui::Button("..."))
+	{
+		EqString basePath;
+		if (FileDialogOpen(basePath, "Base script", "Script", ext.ToCString(), scriptDir.ToCString()))
+		{
+			if (fnmPathStripName(basePath).CompareCaseIns(scriptDir))
+				ErrorMsg("The base script must be in the directory of the script");
+			else if (!basePath.CompareCaseIns(m_newScriptFileName))
+				ErrorMsg("A script can't be its own base");
+			else
+				m_newScriptBase = fnmPathExtractName(basePath);
+		}
+	}
+	ImGui::SameLine();
+	if (ImGui::Button("None"))
+		m_newScriptBase.Clear();
+
+	bool created = false;
+	if (ImGui::Button("Create"))
+	{
+		KVSection section;
+		if (m_newScriptBase.Length())
+			section.CreateSection("base", m_newScriptBase);
+
+		IFileStreamPtr file = g_fileSystem->Open(m_newScriptFileName, FS_OPEN_WRITE, SP_ROOT);
+		if (file)
+		{
+			KeyValues::WriteText(file, section);
+			created = true;
+		}
+		else
+			ErrorMsg("Can't write %s", m_newScriptFileName.ToCString());
+		ImGui::CloseCurrentPopup();
+	}
+
+	ImGui::SameLine();
+	if (ImGui::Button("Cancel"))
+		ImGui::CloseCurrentPopup();
+
+	ImGui::EndPopup();
+
+	if (created)
+		SwitchScript(EqString(m_newScriptFileName));
+}
+
 void CState_EGFViewer::SwitchScript(const char* scriptFileName)
 {
 	if (m_script.modified)
@@ -1137,6 +1220,7 @@ void CState_EGFViewer::DrawUI(bool& visible)
 	DrawSceneViewport(ImVec2(viewport->WorkPos.x + browserWidth, viewport->WorkPos.y), ImVec2(workWidth - browserWidth - inspectorWidth, panelsHeight), browserWidth, inspectorWidth);
 	DrawInspector(ImVec2(viewport->WorkPos.x + workWidth - inspectorWidth, viewport->WorkPos.y), ImVec2(inspectorWidth, panelsHeight));
 	DrawSwitchScriptPopup();
+	DrawNewScriptPopup();
 
 	if (egfman_showImpostorBaker.GetBool())
 	{
@@ -1552,6 +1636,9 @@ void CState_EGFViewer::DrawMenuBar()
 			SaveScript();
 
 		ImGui::Separator();
+
+		if (ImGui::MenuItem("New script..."))
+			NewScriptDialog();
 
 		if (ImGui::MenuItem("Open script..."))
 			OpenScriptDialog();

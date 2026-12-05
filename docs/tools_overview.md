@@ -263,6 +263,11 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   `.asc` scripts first, then the `.esc` scripts, one source control changelist (`egfMan2` in
   `Applications`); the output goes to the engine console. When a single model script was compiled
   its model is opened, otherwise the open model is reloaded with the new files.
+- File → New script... asks for the file of a new script (the save dialog; `.esc` is a model script,
+  `.asc` an animation script) and its base script (None, or a script of that type in the same
+  directory, as `EGFScriptChain` requires), writes the script with only the `base` key and opens
+  it as Open script does. Without `modelfilename` (`Package`) it is a base script until the
+  General section sets it.
 - File → Open script... opens a model or animation script (`EGFManScript`, `egfman2_script.h`): the
   script with its base scripts parsed into `ModelScriptDesc` or `MotionScriptDesc` with
   `EGFScriptChain`. It shows the model of the script (`modelfilename`; the `model` of an animation

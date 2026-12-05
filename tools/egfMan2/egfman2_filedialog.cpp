@@ -70,6 +70,34 @@ bool FileDialogOpen(EqString& outPath, const char* title, const char* filterName
 	return true;
 }
 
+bool FileDialogSave(EqString& outPath, const char* title, const char* filterName, const char* filterSpec, const char* defaultPath, const char* defaultName)
+{
+	EqString nativeDefaultPath(defaultPath);
+	fnmPathFixSeparators(nativeDefaultPath);
+
+	const nfdu8filteritem_t filterItem{ filterName, filterSpec };
+
+	nfdsavedialogu8args_t args{};
+	args.filterList = &filterItem;
+	args.filterCount = 1;
+	args.defaultPath = nativeDefaultPath.Length() ? nativeDefaultPath.ToCString() : nullptr;
+	args.defaultName = defaultName;
+	args.parentWindow = FileDialogParentWindow();
+	args.title = title;
+
+	nfdu8char_t* resultPath = nullptr;
+	const nfdresult_t result = NFD_SaveDialogU8_With(&resultPath, &args);
+	if (result == NFD_ERROR)
+		FileDialogLogError(title);
+
+	if (result != NFD_OKAY)
+		return false;
+
+	outPath = resultPath;
+	NFD_FreePathU8(resultPath);
+	return true;
+}
+
 bool FileDialogOpenMultiple(Array<EqString>& outPaths, const char* title, const char* filterName, const char* filterSpec, const char* defaultPath)
 {
 	EqString nativeDefaultPath(defaultPath);

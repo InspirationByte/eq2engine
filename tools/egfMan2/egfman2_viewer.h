@@ -90,6 +90,10 @@ private:
 	// preview compiles the description edited in memory (CPreviewPackageReader), compiling to disk
 	// compiles the saved script and writes the files
 	void		OpenScriptDialog();
+
+	// asks for the file of a new script, then for its base script; the new script is written and opened
+	void		NewScriptDialog();
+	void		DrawNewScriptPopup();
 	void		OpenScript(const char* scriptFileName);
 
 	// opens the script (nullptr or empty: closes the open one), the unsaved edits of the open script
@@ -222,6 +226,9 @@ private:
 	bool		m_selectScriptTab{ false };
 	bool		m_switchScriptAsk{ false };
 	EqString	m_switchScriptTo;			// the script opened after the unsaved edits are saved or discarded
+	bool		m_newScriptAsk{ false };
+	EqString	m_newScriptFileName;		// the new script while its base is chosen
+	EqString	m_newScriptBase;			// the base script name, empty: none
 	float		m_autoPreviewTimer{ -1.0f };	// time left until the edits are previewed, negative: none
 };
 
