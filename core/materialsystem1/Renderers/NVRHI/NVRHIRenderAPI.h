@@ -86,6 +86,10 @@ public:
 	// the targets are recreated (swap chain resize, device reset)
 	void						ReleaseCachedFramebuffers();
 
+	// drops the cached framebuffers that use the texture: called when a render target is
+	// resized or released, otherwise its old texture and views stay alive in the cache
+	void						ReleaseCachedFramebuffers(const nvrhi::ITexture* texture);
+
 
 //-------------------------------------------------------------
 // Buffer management

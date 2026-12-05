@@ -1501,4 +1501,24 @@ void CNVRHIRenderAPI::ReleaseCachedFramebuffers()
 	m_rhiFramebuffers.clear();
 }
 
+void CNVRHIRenderAPI::ReleaseCachedFramebuffers(const nvrhi::ITexture* texture)
+{
+	if (!texture)
+		return;
+
+	CScopedMutex m(m_rhiFramebuffersMutex);
+	for (auto it = m_rhiFramebuffers.begin(); !it.atEnd();)
+	{
+		const nvrhi::FramebufferDesc& desc = (*it)->getDesc();
+		bool usesTexture = desc.depthAttachment.texture == texture;
+		for (const nvrhi::FramebufferAttachment& attachment : desc.colorAttachments)
+			usesTexture = usesTexture || attachment.texture == texture;
+
+		if (usesTexture)
+			it = m_rhiFramebuffers.remove(it);
+		else
+			++it;
+	}
+}
+
 

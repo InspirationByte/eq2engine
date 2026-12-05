@@ -34,6 +34,8 @@ void CNVRHITexture::Release()
 	m_texSize = 0;
 
 	m_rhiViews.clear();
+	if (m_rhiTexture && (m_flags & TEXFLAG_RENDERTARGET))
+		CNVRHIRenderAPI::Instance.ReleaseCachedFramebuffers(m_rhiTexture);
 	m_rhiTexture = nullptr;
 	m_transientHeapIdx = -1;
 }
