@@ -104,6 +104,8 @@ OBJ loaders fill too.
   array (a stream, indices, shape vertices, bone frames) is an `int` count and the elements.
 - The data may come from another process, so the reader checks every count and size against the
   rest of the lump and fails on a broken file.
+- Python: `tools/python/blink/esm.py` writes and reads the same bytes (`write_esm` / `read_esm` and
+  the ESX, ESA pairs, numpy), for the Blender side of the link.
 
 ## Base scripts (egfCA and animCA)
 

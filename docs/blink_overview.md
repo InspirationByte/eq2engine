@@ -19,9 +19,10 @@ Blender since it moved here from the editor.
 | `tools/python/blink/client.py` | `blink.Client`: the connection, `blink.Hello`, waiting and reconnect, the state for the UI (no bpy) |
 | `tools/python/blink/coords.py` | Engine ↔ Blender coordinates of points, object transforms and meshes (no bpy) |
 | `tools/python/blink/mesh.py` | `read_mesh`: the `blink.Mesh` of a `BlinkMesh` reply, in Blender coordinates; `write_mesh`: the params and payload of a `blink.Mesh` for `BlinkMesh::Read`; `merge_meshes` (numpy) |
+| `tools/python/blink/esm.py` | The binary ESM2 / ESX2 / ESA2 sources of the EGF tools: `write_esm` / `read_esm` (and ESX, ESA) of `esm.Model`, `esm.ShapeData`, `esm.Animation` (numpy, no coordinates converted); the layout is in [tools_overview.md](tools_overview.md) |
 | `tools/python/blink/rpc.py` | The `eqrpc` import: a top-level package here, a sibling package inside an addon |
 | `tools/python/blink/blender/` | The Blender part (bpy): `Addon` (preferences, Connect / Disconnect, the menu and the panel, the timer, auto-connect), `mesh.build_mesh`, `mesh.read_bpy_mesh`, `mesh.geometry_hash`, `mesh.box_mesh` |
-| `tools/python/blink/tests/` | unittest tests: the coordinates, the meshes, the client against a Python server |
+| `tools/python/blink/tests/` | unittest tests: the coordinates, the meshes, the ESM sources, the client against a Python server |
 
 The C++ files are `blinkLib` (uses `networkLib`).
 
@@ -194,6 +195,7 @@ python -m unittest discover -s blink/tests -t .
 
 The client tests run a Python server with `blink.Hello` on 127.0.0.1: the handshake, waiting for
 a server that is not running yet, the reconnect after the server restarts. The mesh tests
-(coordinates, `write_mesh` / `read_mesh`, `merge_meshes`) need numpy and are skipped without it.
+(coordinates, `write_mesh` / `read_mesh`, `merge_meshes`) and the ESM tests (`blink.esm` round trips,
+the weights layout, a skipped unknown lump) need numpy and are skipped without it.
 CI runs them after the eqrpc tests. `BlinkMesh::Write` / `Read`, the rejected meshes and `BlinkMakeStudioMesh` (a strip and a triangle list built in memory) are checked by
 `BLINK_MESH_TESTS` of `network_tests` (it links `blinkLib`).
