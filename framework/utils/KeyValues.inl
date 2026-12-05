@@ -837,8 +837,9 @@ struct DescFieldValue : public KVDescFieldInfo
 };
 
 // Custom field: PARSE reads the field from the key section "name" only when the key is present and must
-// replace the field value; WRITE writes it into a new key section "name" (nullptr WRITE makes the field read-only)
-template<typename T, bool (*PARSE)(const KVSection& key, T& out), void (*WRITE)(KVSection& key, const T& in)>
+// replace the field value; WRITE writes it into a new key section "name" (nullptr WRITE makes the field read-only),
+// a WRITE that returns bool writes no key when it returns false (a field whose key presence is a value)
+template<typename T, bool (*PARSE)(const KVSection& key, T& out), auto WRITE>
 struct DescFieldCustom : public KVDescFieldInfo
 {
 	DescFieldCustom(int offset, const char* name) : KVDescFieldInfo(offset, name, &Parse, GetWriteFunc()) {}
@@ -861,7 +862,17 @@ struct DescFieldCustom : public KVDescFieldInfo
 	static void Write(KVSection& section, const char* name, const void* inPtr)
 	{
 		if constexpr (WRITE != nullptr)
-			WRITE(section.CreateSection(name), *reinterpret_cast<const T*>(inPtr));
+		{
+			KVSection& key = section.CreateSection(name);
+			const T& value = *reinterpret_cast<const T*>(inPtr);
+			if constexpr (std::is_same_v<decltype(WRITE(key, value)), bool>)
+			{
+				if (!WRITE(key, value))
+					section.RemoveSection(&key);
+			}
+			else
+				WRITE(key, value);
+		}
 	}
 };
 } // namespace kvdetail

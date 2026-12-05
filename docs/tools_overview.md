@@ -311,8 +311,10 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   can't be cancelled).
 - The model script sections: General, FBX sources, Models, LODs, Body groups, Skins
   (named, `skin` / `materialGroup`), Material paths, Motion packages, IK chains, Attachments (a new
-  one is in the model space, `none`); Physics lists the physics objects,
-  which are edited in the script file. `EGFManScript` keeps the description of the base scripts
+  one is in the model space, `none`), Physics (a node per physics object: the model, the surface
+  props, the mass and the shape options, the `KVOptional` keys with a checkbox, unchecked is the
+  generator default; Ragdoll is the `bones` section, its bones with the mass, the body part and the
+  X / Y / Z joint limits and offsets; a new object is of the first model). `EGFManScript` keeps the description of the base scripts
   (`baseModel`, `baseMotion`) and writes the difference from it. A derived script can't remove what
   a base script adds (see [keyvalues.md](keyvalues.md#overlay-and-difference-writing)), so the
   elements a base adds by id (FBX sources and their models, models, body groups, IK chains,

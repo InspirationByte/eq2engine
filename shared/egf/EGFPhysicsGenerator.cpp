@@ -74,8 +74,12 @@ static bool ParsePhysBones(const KVSection& key, PhysBonesDesc& out)
 	return true;
 }
 
-static void WritePhysBones(KVSection& key, const PhysBonesDesc& in)
+// no bones section when it is not set: the section makes a ragdoll
+static bool WritePhysBones(KVSection& key, const PhysBonesDesc& in)
 {
+	if (!in.set)
+		return false;
+
 	for (const PhysBoneDesc& bone : in.bones)
 	{
 		KVSection& boneSec = key.CreateSection(bone.name);
@@ -94,6 +98,7 @@ static void WritePhysBones(KVSection& key, const PhysBonesDesc& in)
 			axisKey.AddValue(axis.limitOffset);
 		}
 	}
+	return true;
 }
 
 BEGIN_KEYVALUES_DESC(PhysObjectDesc)
@@ -670,6 +675,10 @@ bool CEGFPhysicsGenerator::GenerateGeometry(DSModel* srcModel, const PhysObjectD
 
 	m_props.usageType = PHYSMODEL_USAGE_RIGID_COMP;
 
+	// a ragdoll needs the bones of the model
+	if (physInfo.bones.set && m_srcModel->bones.numElem() <= 1)
+		EGFScriptWarningMsg("physics", physInfo.name, "bones", "Ragdoll needs a model with bones, compiling as regular physics model");
+
 	// if we've got ragdoll
 	if( m_forceGroupSubdivision || (m_srcModel->bones.numElem() > 1)  )
 	{
@@ -680,9 +689,6 @@ bool CEGFPhysicsGenerator::GenerateGeometry(DSModel* srcModel, const PhysObjectD
 		Msg("Processed %d verts and %d indices\n", vertices.numElem(), indices.numElem());
 
 		const bool hasBones = physInfo.bones.set;
-
-		if (!hasBones && m_srcModel->bones.numElem() > 1)
-			EGFScriptWarningMsg(nullptr, nullptr, nullptr, "No physics.bones section found, compiling as regular physics model");
 
 		// generate ragdoll
 		if(hasBones && m_srcModel->bones.numElem() > 1)

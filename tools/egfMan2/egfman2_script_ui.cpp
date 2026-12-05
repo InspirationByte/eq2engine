@@ -320,6 +320,24 @@ static bool ScriptUIOptionalBool(const char* label, KVOptional<bool>& value)
 	return changed;
 }
 
+// an optional value: the checkbox sets it, unchecked is the compiler default (the tooltip)
+template<typename T>
+static bool ScriptUIOptional(const char* label, KVOptional<T>& value, const char* defaultText)
+{
+	ScriptUILabel(label);
+	ImGui::PushID(label);
+	bool changed = ImGui::Checkbox("##set", &value.set);
+	ImGui::SetItemTooltip("Unchecked: %s", defaultText);
+
+	ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	ImGui::BeginDisabled(!value.set);
+	changed |= ScriptUIInput("##value", value.value);
+	ImGui::EndDisabled();
+	ImGui::PopID();
+	return changed;
+}
+
 // A reference field: the text input and a dropdown of the known names. unknownText (nullptr: not
 // validated) is the tooltip of a name the list doesn't have, the name is shown red. The dropdown of an
 // optional reference starts with None, it clears the value.
@@ -1185,6 +1203,96 @@ static bool ScriptUIAttachments(EGFManModelScript& script, const Array<EqString>
 	return changed;
 }
 
+// a joint axis of a ragdoll bone: the limits (min, max) and the offset added to both, degrees
+static bool ScriptUIJointAxis(const char* label, PhysJointAxisDesc& axis)
+{
+	ScriptUILabel(label);
+	ImGui::PushID(label);
+	const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
+	const float width = ImGui::GetContentRegionAvail().x;
+
+	ImGui::SetNextItemWidth(max(1.0f, (width - spacing) * 2.0f / 3.0f));
+	bool changed = ImGui::DragFloat2("##limit", &axis.limit.x, 0.5f, -180.0f, 180.0f, "%.1f");
+	ImGui::SetItemTooltip("Limit: min and max, degrees");
+
+	ImGui::SameLine(0.0f, spacing);
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	changed |= ImGui::DragFloat("##limitOffset", &axis.limitOffset, 0.5f, -180.0f, 180.0f, "%.1f");
+	ImGui::SetItemTooltip("Limit offset: added to both limits, degrees");
+	ImGui::PopID();
+	return changed;
+}
+
+// the physics objects: the model, the shape options, the ragdoll bones of a model with bones
+static bool ScriptUIPhysics(EGFManModelScript& script, const Array<EqString>& modelNames, const EGFManScriptRefs& refs)
+{
+	const Array<PhysObjectDesc>& base = refs.base.physics;
+
+	Array<EqString> bones(PP_SL);
+	const char* unknownBone = ScriptUISourceBones(script, modelNames, refs, bones);
+
+	const int numPhysics = script.physics.numElem();
+	const bool changed = ScriptUITreeList("##physics", script.physics,
+		[](PhysObjectDesc& physObject, int) {
+			return ScriptUIErrorNode("##physics", "physics", physObject.name, "%s (model %s)", ScriptUIName(physObject.name), ScriptUIName(physObject.model));
+		},
+		[&](PhysObjectDesc& physObject, int) {
+			bool fieldsChanged = false;
+			if (ScriptUIBeginTable("##fields"))
+			{
+				fieldsChanged |= ScriptUIField("Name", physObject.name, ScriptUIInBase(base, &PhysObjectDesc::name, physObject));
+				fieldsChanged |= ScriptUIRefField("Model", physObject.model, modelNames, s_scriptUIUnknownModel);
+				fieldsChanged |= ScriptUIField("Surface props###surfaceProps", physObject.surfaceProps);
+				ImGui::SetItemTooltip("The surface parameters; \"default\" when empty (the ragdoll bones have none)");
+				fieldsChanged |= ScriptUIField("Mass", physObject.mass);
+				fieldsChanged |= ScriptUIOptional("Mass center###massCenter", physObject.massCenter, "the bounding box center");
+				fieldsChanged |= ScriptUIField("Margin", physObject.margin);
+				fieldsChanged |= ScriptUIOptionalBool("Group division###groupDivision", physObject.groupDivision);
+				ImGui::SetItemTooltip("An object per mesh island; default: on for the models with bones");
+				fieldsChanged |= ScriptUIOptionalBool("Compound", physObject.compound);
+				ImGui::SetItemTooltip("One object of the mesh islands, replaces group division");
+				fieldsChanged |= ScriptUIField("Dynamic###isDynamic", physObject.isDynamic);
+				ImGui::SetItemTooltip("A ragdoll model is dynamic");
+				fieldsChanged |= ScriptUIField("Static###static", physObject.isStatic);
+				fieldsChanged |= ScriptUIField("Concave", physObject.concave);
+				fieldsChanged |= ScriptUIField("Don't simplify###dont_simplify", physObject.dontSimplify);
+				fieldsChanged |= ScriptUIField("Comments", physObject.comments);
+				fieldsChanged |= ScriptUIField("Ragdoll###bones", physObject.bones.set);
+				ImGui::SetItemTooltip("The bones section: makes a ragdoll of a model with bones");
+				ImGui::EndTable();
+			}
+
+			if (!physObject.bones.set)
+				return fieldsChanged;
+
+			ImGui::TextUnformatted("Ragdoll bones");
+			fieldsChanged |= ScriptUITreeList("##bones", physObject.bones.bones,
+				[](PhysBoneDesc& bone, int) { return ImGui::TreeNodeEx("##bone", s_scriptUITreeFlags, "%s", ScriptUIName(bone.name)); },
+				[&](PhysBoneDesc& bone, int) {
+					bool boneChanged = false;
+					if (ScriptUIBeginTable("##fields"))
+					{
+						boneChanged |= ScriptUIRefField("Bone", bone.name, bones, unknownBone);
+						boneChanged |= ScriptUIOptional("Mass", bone.mass, "the object mass");
+						boneChanged |= ScriptUIField("Body part###bodyPart", bone.bodyPart);
+						boneChanged |= ScriptUIJointAxis("X axis###x_axis", bone.axes[0]);
+						boneChanged |= ScriptUIJointAxis("Y axis###y_axis", bone.axes[1]);
+						boneChanged |= ScriptUIJointAxis("Z axis###z_axis", bone.axes[2]);
+						ImGui::EndTable();
+					}
+					return boneChanged;
+				},
+				[](const PhysBoneDesc&) { return nullptr; });
+			return fieldsChanged;
+		},
+		[&](const PhysObjectDesc& physObject) { return ScriptUIInBase(base, &PhysObjectDesc::name, physObject) ? s_scriptUIInherited : nullptr; });
+
+	// a new physics object is of the first model
+	if (script.physics.numElem() > numPhysics && modelNames.numElem())
+		script.physics.back().model = modelNames[0];
+	return changed;
+}
+
 //-------------------------------------------------------------------------------------------------
 
 bool EGFManModelScript::DrawUI(const EGFManScriptRefs& refs)
@@ -1251,18 +1359,7 @@ bool EGFManModelScript::DrawUI(const EGFManScriptRefs& refs)
 		changed |= ScriptUIAttachments(*this, modelNames, refs);
 
 	if (ScriptUIHeader("Physics", "physics"))
-	{
-		ImGui::TextDisabled("Edited in the script file");
-		for (const PhysObjectDesc& physObject : physics)
-		{
-			const bool unknown = physObject.model.Length() && !EGFManHasName(modelNames, physObject.model);
-			if (unknown)
-				ImGui::PushStyleColor(ImGuiCol_Text, s_scriptUIErrorColor);
-			ImGui::BulletText("%s (model %s)", ScriptUIName(physObject.name), ScriptUIName(physObject.model));
-			if (unknown)
-				ImGui::PopStyleColor();
-		}
-	}
+		changed |= ScriptUIPhysics(*this, modelNames, refs);
 	return changed;
 }
 

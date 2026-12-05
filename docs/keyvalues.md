@@ -334,7 +334,7 @@ description order and does not replace keys already in the section, so write int
 | `KV_DESC_ARRAY_FIELD(name)` | Key `name` with one value per element: all `N` elements of a C array, the `Array<T>` elements in order; the key is written even if the array is empty |
 | `KV_DESC_ARRAY_EMBEDDED(name)` | Section `name` with one nested section `item` per element |
 | `KV_DESC_FLAGS(name, enumType)` | Key `name` with the names of the described flags whose bits are all set; no key if the value is zero. Bits without a flag description are not written |
-| `KV_DESC_CUSTOM(name, parseFunc, writeFunc)` | Key section `name` filled by `writeFunc`; not written if `writeFunc` is `nullptr` |
+| `KV_DESC_CUSTOM(name, parseFunc, writeFunc)` | Key section `name` filled by `writeFunc`; not written if `writeFunc` is `nullptr` or returns false |
 | `KV_DESC_REPEATED(name)` / `KV_DESC_REPEATED_NAMED(name, "key")` | One key per element |
 | `KV_DESC_REPEATED_CUSTOM(name, "key", parseFunc, writeFunc)` | One key per element filled by `writeFunc`; not written if `writeFunc` is `nullptr` |
 | `KV_DESC_VALUE(name, index)` | Values appended to the section itself; positional fields must be described in increasing `index` order (asserted) |
@@ -453,7 +453,9 @@ END_KEYVALUES_DESC
 `parseFunc` is called only when the key is present and must replace the field value (clear the
 arrays it fills), so a description can be parsed over a base (see
 [Overlay](#overlay-and-difference-writing)). `writeFunc` gets a new empty key section `name`
-appended by `WriteDesc`.
+appended by `WriteDesc`. A `writeFunc` that returns `bool` writes no key when it returns false: a
+field whose key presence is a value (the `bones` section of a physics object makes a ragdoll, even
+empty) is not written when it is not set.
 `KV_DESC_CUSTOM_NAMED` sets the key name when it differs from the field name.
 
 `KV_DESC_REPEATED_CUSTOM` is the repeated form: `parseFunc(const KVSection& key, ITEM& out)` is

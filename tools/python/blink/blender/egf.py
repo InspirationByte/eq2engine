@@ -5,10 +5,10 @@ EGF tools read it from an export (`blink.blender.esm`):
 
 - `<name>.esm`: the model of a mesh object (its armature bones and weights);
 - `<name>.esx`: the shape keys of a mesh object and its model, `<name>.esm`, which the shapes reference;
-- `<name>.esa`: the action of an armature object (or of the armature of a mesh object).
+- `<name>.esa`: the action of an armature object.
 
-The file name is relative to the source directory of the script; the object keeps the last one in
-`eq_egf_source`. An addon adds the classes of `make_send_classes` to its classes and draws
+The extension is the kind of the object (`file_extension`), the user gives the name without it,
+relative to the source directory of the script; the object keeps the last file in `eq_egf_source`. An addon adds the classes of `make_send_classes` to its classes and draws
 `draw_status` / `draw_commands` while `EgfLink.active`.
 """
 
@@ -53,38 +53,43 @@ def source_files(obj, target):
 	raise ValueError("%s is not an .esm, .esx or .esa file" % target)
 
 
-def _kinds(obj):
-	"""The source file extensions of the object, the default first."""
+def file_extension(obj):
+	"""The source file extension of the object: .esa of an armature, .esx of a mesh with shape keys
+	(its .esm model is sent too), .esm of a mesh."""
 	if obj.type == "ARMATURE":
-		return (".esa",)
-	if obj.data.shape_keys is not None:
-		return (".esx", ".esm")
-	return (".esm",)
+		return ".esa"
+	return ".esx" if obj.data.shape_keys is not None else ".esm"
+
+
+def strip_extension(name):
+	"""The file name without a source file extension."""
+	return name[:-4] if name.lower().endswith(EXTENSIONS) else name
 
 
 def default_target(obj, script, single=True):
-	"""The last file the object was sent as, else the script source of its kind named as the object,
-	else (single: the only object sent) the first script source of its kind, else a new file named
-	as the object (an armature: as its action, in anims)."""
+	"""The file name without the extension: the last one the object was sent as, else of the script
+	source of its kind named as the object, else (single: the only object sent) of the first script
+	source of its kind, else named as the object (an armature: as its action, in anims)."""
 	target = obj.get(SOURCE_KEY)
 	if target:
-		return target
-	kinds = _kinds(obj)
+		return strip_extension(target)
+	ext = file_extension(obj)
+	kinds = (ext, ".esm") if ext == ".esx" else (ext,)		# the model of the shape keys is a source too
 	names = [name for name, received in script.sources] if script else []
 	stem = obj.name.lower()
 	for kind in kinds:
 		for name in names:
 			lower = name.lower()
 			if lower.endswith(kind) and lower.replace("\\", "/").rsplit("/", 1)[-1][:-len(kind)] == stem:
-				return name
+				return name[:-len(kind)]
 	if single:
 		for kind in kinds:
 			for name in names:
 				if name.lower().endswith(kind):
-					return name
+					return name[:-len(kind)]
 	if obj.type == "ARMATURE" and obj.animation_data and obj.animation_data.action:
-		return "anims/%s.esa" % obj.animation_data.action.name
-	return obj.name + kinds[-1]
+		return "anims/" + obj.animation_data.action.name
+	return obj.name
 
 
 def send_objects(context):
@@ -103,7 +108,8 @@ def make_send_classes(ns, get_egf):
 	item_class = type(ns.upper() + "_PG_egf_send_item", (bpy.types.PropertyGroup,), {
 		"__annotations__": {
 			"target": bpy.props.StringProperty(name="File",
-				description="The source file, relative to the source directory of the script"),
+				description="The source file name without the extension, relative to the source directory of the "
+					"script; the extension of the object is added (.esm, .esx, .esa)"),
 		},
 	})
 
@@ -127,7 +133,10 @@ def make_send_classes(ns, get_egf):
 		layout.label(text="Script: %s" % script.name)
 		column = layout.column(align=True)
 		for item in op.items:
-			column.prop(item, "target", text=item.name)
+			obj = bpy.data.objects.get(item.name)
+			row = column.row(align=True)
+			row.prop(item, "target", text=item.name)
+			row.label(text=file_extension(obj) if obj else "")
 		if script.sources:
 			layout.label(text="The script sources:")
 			for name, received in script.sources:
@@ -142,34 +151,35 @@ def make_send_classes(ns, get_egf):
 				item.name = obj.name
 				item.target = default_target(obj, get_egf().script, single=len(objects) == 1)
 
+		# the file of an object is its name with the extension of the object
 		targets = {}
 		for item in op.items:
-			target = item.target.strip()
-			if not target.lower().endswith(EXTENSIONS):
-				op.report({"ERROR"}, "%s: the file must be an .esm, .esx or .esa" % item.name)
-				return {"CANCELLED"}
-			if target.lower() in targets:
-				op.report({"ERROR"}, "%s and %s are sent as the same file %s" % (targets[target.lower()], item.name, target))
-				return {"CANCELLED"}
-			if bpy.data.objects.get(item.name) is None:
+			obj = bpy.data.objects.get(item.name)
+			if obj is None:
 				op.report({"ERROR"}, "No object %s" % item.name)
 				return {"CANCELLED"}
-			targets[target.lower()] = item.name
+			stem = strip_extension(item.target.strip())
+			if not stem:
+				op.report({"ERROR"}, "%s: no file name" % item.name)
+				return {"CANCELLED"}
+			target = stem + file_extension(obj)
+			if target.lower() in targets:
+				op.report({"ERROR"}, "%s and %s are sent as the same file %s" % (targets[target.lower()][0], item.name, target))
+				return {"CANCELLED"}
+			targets[target.lower()] = (item.name, target)
 
 		if context.mode != "OBJECT":
 			bpy.ops.object.mode_set(mode="OBJECT")		# the mesh of Edit Mode is not complete
 
 		# every object is checked before anything is sent
 		files = []
-		for item in op.items:
-			obj = bpy.data.objects[item.name]
-			target = item.target.strip()
+		for name, target in targets.values():
+			obj = bpy.data.objects[name]
 			try:
 				files.extend(source_files(obj, target))
 			except ValueError as error:
 				op.report({"ERROR"}, str(error))
 				return {"CANCELLED"}
-			obj[SOURCE_KEY] = target
 
 		names = {}
 		for name, data in files:
@@ -177,6 +187,9 @@ def make_send_classes(ns, get_egf):
 				op.report({"ERROR"}, "%s is sent twice: an .esx sends its model too" % name)
 				return {"CANCELLED"}
 			names[name.lower()] = True
+
+		for name, target in targets.values():
+			bpy.data.objects[name][SOURCE_KEY] = target
 
 		get_egf().send(files)
 		op.report({"INFO"}, "Sending %s to egfMan2" % ", ".join(name for name, data in files))

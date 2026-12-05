@@ -758,6 +758,72 @@ TEST(KEYVALUES_TESTS, DescOptional)
 	EXPECT_EQ(parsed.isStatic, true);
 }
 
+// a custom field whose key presence is a value: the writer returns false to write no key
+struct PresenceTestValue
+{
+	int		count{ 0 };
+	bool	set{ false };
+};
+
+static bool ParsePresenceTestValue(const KVSection& key, PresenceTestValue& out)
+{
+	out.set = true;
+	out.count = key.KeyCount();
+	return true;
+}
+
+static bool WritePresenceTestValue(KVSection& key, const PresenceTestValue& in)
+{
+	if (!in.set)
+		return false;
+
+	for (int i = 0; i < in.count; ++i)
+		key.CreateSection("item");
+	return true;
+}
+
+struct PresenceTestDef
+{
+	DEFINE_KEYVALUES_DESC();
+	PresenceTestValue	bones;
+};
+
+BEGIN_KEYVALUES_DESC(PresenceTestDef)
+	KV_DESC_CUSTOM(bones, ParsePresenceTestValue, WritePresenceTestValue)
+END_KEYVALUES_DESC
+
+TEST(KEYVALUES_TESTS, DescCustomPresence)
+{
+	PresenceTestDef unset;
+	KVSection unsetWritten;
+	KeyValues::WriteDesc(unset, unsetWritten);
+	EXPECT_EQ(unsetWritten.FindSection("bones"), nullptr);
+
+	PresenceTestDef unsetParsed;
+	KeyValues::ParseDesc(unsetParsed, unsetWritten);
+	EXPECT_FALSE(unsetParsed.bones.set);
+
+	// an empty key is written when set
+	PresenceTestDef empty;
+	empty.bones.set = true;
+	KVSection emptyWritten;
+	KeyValues::WriteDesc(empty, emptyWritten);
+	EXPECT_NE(emptyWritten.FindSection("bones"), nullptr);
+
+	PresenceTestDef emptyParsed;
+	KeyValues::ParseDesc(emptyParsed, emptyWritten);
+	EXPECT_TRUE(emptyParsed.bones.set);
+	EXPECT_EQ(emptyParsed.bones.count, 0);
+
+	// a diff over a base that has it does not write it
+	PresenceTestDef base;
+	base.bones.set = true;
+	base.bones.count = 2;
+	KVSection diffWritten;
+	KeyValues::WriteDesc(base, diffWritten, base);
+	EXPECT_EQ(diffWritten.FindSection("bones"), nullptr);
+}
+
 //-----------------------------------------------
 
 // both structures write the same section

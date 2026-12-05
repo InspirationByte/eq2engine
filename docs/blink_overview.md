@@ -26,7 +26,7 @@ stand-in of egfMan2.
 | `tools/python/blink/esm.py` | The binary ESM2 / ESX2 / ESA2 sources of the EGF tools: `write_esm` / `read_esm` (and ESX, ESA) of `esm.Model`, `esm.ShapeData`, `esm.Animation` (numpy, no coordinates converted); the layout is in [tools_overview.md](tools_overview.md) |
 | `tools/python/blink/rpc.py` | The `eqrpc` import: a top-level package here, a sibling package inside an addon |
 | `tools/python/blink/blender/` | The Blender part (bpy): `Addon` (preferences, Connect / Disconnect, the menu and the panel, the timer, auto-connect), `mesh.build_mesh`, `mesh.read_bpy_mesh`, `mesh.geometry_hash`, `mesh.box_mesh` |
-| `tools/python/blink/blender/egf.py` | Send to egfMan2: `make_send_classes` (the selected objects, a file each), `source_files` (the ESM / ESX / ESA of an object), `draw_status`, `draw_commands` (bpy) |
+| `tools/python/blink/blender/egf.py` | Send to egfMan2: `make_send_classes` (the selected objects, a file each, the extension by the object kind), `source_files` (the ESM / ESX / ESA of an object), `draw_status`, `draw_commands` (bpy) |
 | `tools/python/blink/blender/esm.py` | `model_from_object`, `animation_from_action`: the `blink.esm` data of Blender objects and actions as the FBX loader makes it from a Blender FBX export (bpy, numpy) |
 | `tools/python/blink/tests/` | unittest tests: the coordinates, the meshes, the ESM sources, the client against a Python server |
 
@@ -259,13 +259,14 @@ The client is `blink.egf.EgfLink` on the `blink.Client` of an addon: it adds the
 `create_protocols`, is `active` when the `blink.Hello` reply names `app` "egfMan2", asks
 `GetScript` on `start()` (from `on_ready`), after `ScriptChanged` and after the last file of
 `send(files)`. The Blender part, `blink.blender.egf`, makes the `<ns>.egf_send` operator (Send to
-egfMan2): every selected mesh and armature as its own file, a mesh as `<name>.esm` or as
-`<name>.esx` with its model `<name>.esm` (the basis is the model, the ESX has the other shape keys),
-the action of an armature as `<name>.esa`. The dialog has a file per object, relative to
-`sourceDir`: the last one of the object (`eq_egf_source`), else the script source of its kind named
-as the object, else (one object) the first script source of its kind, else a new file named as the
-object. All objects are made into files before anything is sent; two objects can't be sent as one
-file. The level editor addon of the game is the client of both:
+egfMan2): every selected mesh and armature as its own file, the extension by the kind of the object
+(`file_extension`): a mesh as `<name>.esm`, a mesh with shape keys as `<name>.esx` with its model
+`<name>.esm` (the basis is the model, the ESX has the other shape keys), the action of an armature
+as `<name>.esa`. The dialog has a file name per object without the extension (a typed `.esm`,
+`.esx` or `.esa` is dropped), relative to `sourceDir`: of the last file of the object
+(`eq_egf_source`), else of the script source of its kind named as the object, else (one object) of
+the first script source of its kind, else the object name (an armature: `anims/<action>`). All
+objects are made into files before anything is sent; two objects can't be sent as one file. The level editor addon of the game is the client of both:
 one connection, the mode chosen by `app` (`docs/blender_link_design.md` of the game repository).
 
 ## Packaging

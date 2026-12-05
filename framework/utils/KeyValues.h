@@ -519,7 +519,8 @@ Vector4D		KV_GetVector4D(const KVSection* pBase, int nIndex = 0, const Vector4D&
 #define KV_DESC_FLAGS(name, enumType) \
 	kvdetail::DescFieldFlags<decltype(DescType::name), KVFlagsEnumDesc<enumType>>{offsetOf(DescType, name), #name},
 
-// parseFunc: bool (const KVSection& key, T& out); writeFunc: void (KVSection& key, const T& in) or nullptr
+// parseFunc: bool (const KVSection& key, T& out); writeFunc: void (KVSection& key, const T& in),
+// bool (KVSection& key, const T& in) that returns false to write no key, or nullptr
 #define KV_DESC_CUSTOM(name, parseFunc, writeFunc) \
 	KV_DESC_CUSTOM_NAMED(name, #name, parseFunc, writeFunc)
 
