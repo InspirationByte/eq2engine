@@ -121,7 +121,9 @@ static void TransformModelGeom(DSModel& model, const Matrix4x4& transform)
 
 static void TransformShapeDataGeom(DSShapeData* shapeData, const Matrix4x4& transform)
 {
-	Matrix3x3 normalsRotateVec = transform.getRotationComponent();
+	// the shape positions are differences from the mesh, they are not moved
+	const Matrix3x3 linearTransform = transform.getRotationComponent();
+	Matrix3x3 normalsRotateVec = linearTransform;
 	normalsRotateVec.rows[0] = normalize(normalsRotateVec.rows[0]);
 	normalsRotateVec.rows[1] = normalize(normalsRotateVec.rows[1]);
 	normalsRotateVec.rows[2] = normalize(normalsRotateVec.rows[2]);
@@ -130,7 +132,7 @@ static void TransformShapeDataGeom(DSShapeData* shapeData, const Matrix4x4& tran
 	{
 		for (DSShapeVert& vert : shapeKey->verts)
 		{
-			vert.position = transformPoint(vert.position, transform);
+			vert.position = rotateVector(vert.position, linearTransform);
 			vert.normal = rotateVector(vert.normal, normalsRotateVec);
 		}
 	}
@@ -613,6 +615,36 @@ static void GetFBXCurveAsKeyFrames(const ofbx::AnimationCurveNode* curveNode, Ar
 	}
 }
 
+struct FBXAnimationTR
+{
+	Array<Vector3D> translations{ PP_SL };
+	Array<Vector3D> rotations{ PP_SL };
+};
+
+// The local translation and rotation of the object at the frames of the animation. Exporters (Blender)
+// drop the curves of a value that does not change, so an object without them keeps its static
+// value in every frame. Returns false when the object has no curves in the layer.
+static bool GetFBXObjectKeyFrames(const ofbx::AnimationLayer& layer, const ofbx::Object& object, FBXAnimationTR& keyFrames, int numFrames, double timeFrom, double duration)
+{
+	const ofbx::AnimationCurveNode* translationNode = layer.getCurveNode(object, "Lcl Translation");
+	const ofbx::AnimationCurveNode* rotationNode = layer.getCurveNode(object, "Lcl Rotation");
+
+	const auto sample = [&](const ofbx::AnimationCurveNode* curveNode, const ofbx::DVec3& staticValue, Array<Vector3D>& frames) {
+		if (curveNode)
+		{
+			GetFBXCurveAsKeyFrames(curveNode, frames, numFrames, timeFrom, duration);
+			return;
+		}
+		frames.setNum(numFrames);
+		for (Vector3D& frame : frames)
+			frame = Vector3D(static_cast<float>(staticValue.x), static_cast<float>(staticValue.y), static_cast<float>(staticValue.z));
+	};
+
+	sample(translationNode, object.getLocalTranslation(), keyFrames.translations);
+	sample(rotationNode, object.getLocalRotation(), keyFrames.rotations);
+	return translationNode || rotationNode;
+}
+
 void CollectFBXAnimations(Array<DSAnimData>& animations, ofbx::IScene* scene, const char* meshFilter)
 {
 	const ofbx::GlobalSettings& settings = *scene->getGlobalSettings();
@@ -657,13 +689,6 @@ void CollectFBXAnimations(Array<DSAnimData>& animations, ofbx::IScene* scene, co
 	if (frameRate <= 0)
 		frameRate = 30.0f;
 
-	struct AnimationTRS
-	{
-		Array<Vector3D> translations{PP_SL};
-		Array<Vector3D> rotations{PP_SL};
-		Array<Vector3D> scales{PP_SL};
-	};
-
 	const int animCount = scene->getAnimationStackCount();
 	Msg("Animation count: %d\n", animCount);
 	for (int i = 0; i < animCount; ++i)
@@ -695,20 +720,9 @@ void CollectFBXAnimations(Array<DSAnimData>& animations, ofbx::IScene* scene, co
 			const ofbx::Object& skeletonObj = *objData.weightData[0].sourceBone->getParent();
 			const Matrix4x4 meshTransform = FromFBXMatrix(objData.mesh->getGlobalTransform());
 
-			AnimationTRS rootAnimation;
-			{
-				const ofbx::AnimationCurveNode* rootTranslationNode = layer->getCurveNode(skeletonObj, "Lcl Translation");
-				const ofbx::AnimationCurveNode* rootRotationNode = layer->getCurveNode(skeletonObj, "Lcl Rotation");
-				const ofbx::AnimationCurveNode* rootScalingNode = layer->getCurveNode(skeletonObj, "Lcl Scaling");
-
-				// keyframes are going to be interpolated and resampled in order to restore original keyframing
-				if (rootTranslationNode)
-					GetFBXCurveAsKeyFrames(rootTranslationNode, rootAnimation.translations, numAnimFrames, takeInfo->local_time_from, localDuration);
-				if (rootRotationNode)
-					GetFBXCurveAsKeyFrames(rootRotationNode, rootAnimation.rotations, numAnimFrames, takeInfo->local_time_from, localDuration);
-				if (rootScalingNode)
-					GetFBXCurveAsKeyFrames(rootScalingNode, rootAnimation.scales, numAnimFrames, takeInfo->local_time_from, localDuration);
-			}
+			// keyframes are going to be interpolated and resampled in order to restore original keyframing
+			FBXAnimationTR rootAnimation;
+			bool hasCurves = GetFBXObjectKeyFrames(*layer, skeletonObj, rootAnimation, numAnimFrames, takeInfo->local_time_from, localDuration);
 
 			const int boneCount = objData.weightData.numElem();
 
@@ -734,30 +748,11 @@ void CollectFBXAnimations(Array<DSAnimData>& animations, ofbx::IScene* scene, co
 				invBoneMatrix = !invBoneMatrix;
 
 				// bone animations
-				AnimationTRS boneAnimation;
-				{
-					const ofbx::AnimationCurveNode* translationNode = layer->getCurveNode(*wd.sourceBone, "Lcl Translation");
-					const ofbx::AnimationCurveNode* rotationNode = layer->getCurveNode(*wd.sourceBone, "Lcl Rotation");
-					const ofbx::AnimationCurveNode* scalingNode = layer->getCurveNode(*wd.sourceBone, "Lcl Scaling");
-
-					// keyframes are going to be interpolated and resampled in order to restore original keyframing
-					if (translationNode)
-						GetFBXCurveAsKeyFrames(translationNode, boneAnimation.translations, numAnimFrames, takeInfo->local_time_from, localDuration);
-					if (rotationNode)
-						GetFBXCurveAsKeyFrames(rotationNode, boneAnimation.rotations, numAnimFrames, takeInfo->local_time_from, localDuration);
-					if (scalingNode)
-						GetFBXCurveAsKeyFrames(scalingNode, boneAnimation.scales, numAnimFrames, takeInfo->local_time_from, localDuration);
-				}
-
-				ASSERT_MSG(boneAnimation.translations.numElem() <= MaxFramesPerAnimation, "Too many frames in animation (%d, limit is %d)", boneAnimation.translations.numElem(), MaxFramesPerAnimation);
-				ASSERT_MSG(boneAnimation.translations.numElem() == boneAnimation.rotations.numElem(), "Rotations %d translations %d", boneAnimation.rotations.numElem(), boneAnimation.translations.numElem());
-				ASSERT_MSG(rootAnimation.translations.numElem() == boneAnimation.translations.numElem(), "Root and bone animation frame mismatch");
-
-				if (!boneAnimation.translations.numElem() && !boneAnimation.rotations.numElem())
-					continue;
+				FBXAnimationTR boneAnimation;
+				hasCurves |= GetFBXObjectKeyFrames(*layer, *wd.sourceBone, boneAnimation, numAnimFrames, takeInfo->local_time_from, localDuration);
 
 				// alloc frames
-				const int numFrames = boneAnimation.translations.numElem();
+				const int numFrames = numAnimFrames;
 			
 				DSBoneFrames& outBoneAnim = animation.bones[j];
 				outBoneAnim.numFrames = numFrames;
@@ -803,7 +798,8 @@ void CollectFBXAnimations(Array<DSAnimData>& animations, ofbx::IScene* scene, co
 				}
 			}
 
-			if (animation.bones[0].numFrames)
+			// a take without curves of the skeleton animates other objects
+			if (hasCurves)
 			{
 				ASSERT_MSG(animation.bones[0].numFrames <= MaxFramesPerAnimation, "Too many frames in animation (%d, limit is %d)", animation.bones[0].numFrames, MaxFramesPerAnimation);
 

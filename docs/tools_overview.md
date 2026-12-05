@@ -67,7 +67,9 @@ animca <script.asc | directory> [<...>] [-outputDir <dir>]
 - Animations are loaded in this order. The FBX source (looked up in the `anims` directory of the
   script first) gives its animation stacks, only when the mesh filter mesh has bones: the curves
   are sampled at the scene frame rate (30 when the file has none) by the key times, linearly between
-  the keys (exporters simplify the baked keys, so they are not evenly spaced). Then the `animation` keys in the file order:
+  the keys (exporters simplify the baked keys, so they are not evenly spaced). A bone or skeleton
+  without curves keeps its static transform in every frame (Blender drops the curves of a value that
+  does not change); a stack without curves of the skeleton is skipped. Then the `animation` keys in the file order:
   the path names an animation loaded before (case insensitive), else an ESA file
   `anims/<path>.esa`, then `<path>.esa` (`SharedModel::FindESAFile`; `.esa` is appended, so a name
   may have dots like `Armature.000Action`). The ESA is read by `SharedModel::LoadESA`

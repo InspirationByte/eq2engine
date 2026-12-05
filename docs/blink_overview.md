@@ -217,7 +217,7 @@ Checked in background Blender against the FBX loader on a synthetic scene and a 
 the bones, positions, normals, colors, weights and shape key normals match (1e-6); the frames at the
 range ends match, between them the FBX ones differ up to 0.01 rad, the linear interpolation of the
 simplified FBX curves. The triangles of an n-gon may differ (Blender loop triangles, the FBX
-loader fans). The FBX loader moves the shape key positions by the mesh translation, these do not.
+loader fans).
 
 ## Packaging
 
