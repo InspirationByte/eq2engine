@@ -6,6 +6,7 @@
 //////////////////////////////////////////////////////////////////////////////////-
 
 #include "core/core_common.h"
+#include "core/IFileSystem.h"
 #include "utils/KeyValues.h"
 
 #include "dsm_esm_loader.h"
@@ -100,14 +101,49 @@ bool LoadSharedModel(DSModel& model, const char* filename)
 	return false;
 }
 
-bool SaveSharedModel(const DSModel& model, const char* filename)
+static IFileStreamPtr OpenSharedModelForWrite(const char* filename, int searchPath)
+{
+	IFileStreamPtr file = g_fileSystem->Open(filename, FS_OPEN_WRITE, searchPath);
+	if (!file)
+		MsgError("Failed to open '%s' for write\n", filename);
+	return file;
+}
+
+bool SaveSharedModel(const DSModel& model, const char* filename, int searchPath)
 {
 	const EqString ext = fnmPathExtractExt(filename);
 
+	if (ext == "esm")
+	{
+		IFileStreamPtr file = OpenSharedModelForWrite(filename, searchPath);
+		if (!file)
+			return false;
+		WriteESM(file, model);
+		return true;
+	}
+
 	if(ext == "obj")
-		return SaveOBJ(model, filename);
+		return SaveOBJ(model, filename, searchPath);
 
 	return false;
+}
+
+bool SaveSharedShapes(const DSShapeData& shapeData, const char* filename, int searchPath)
+{
+	IFileStreamPtr file = OpenSharedModelForWrite(filename, searchPath);
+	if (!file)
+		return false;
+	WriteESX(file, shapeData);
+	return true;
+}
+
+bool SaveSharedAnimation(const DSModel& skeleton, const DSAnimData& animData, const char* filename, int searchPath)
+{
+	IFileStreamPtr file = OpenSharedModelForWrite(filename, searchPath);
+	if (!file)
+		return false;
+	WriteESA(file, skeleton, animData);
+	return true;
 }
 
 DSModel::~DSModel()

@@ -41,7 +41,8 @@ Each skin lists one material per model material, in the model's material order (
 model uses, in the EGF order).
 
 Source model formats (ESM/ESA, FBX, OBJ) are converted by the tools through `egfLib`
-(`shared/egf/`, tools only); the Blender add-on in `tools/imp-exp blender/` exports ESM/ESA.
+(`shared/egf/`, tools only, see [tools_overview.md](tools_overview.md#source-formats-esm-esx-esa-sharedegfdsm_esm_loaderh));
+the Blender add-on in `tools/imp-exp blender/` exports the text ESM/ESA.
 
 ## Model — `studiomodel.h`
 

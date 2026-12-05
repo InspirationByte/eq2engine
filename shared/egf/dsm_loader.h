@@ -85,7 +85,12 @@ struct DSAnimData
 int		SortAndBalanceBones(int count, int maxCount, int* bones, float* weights, const float minWeight = 0.05f);
 
 bool	LoadSharedModel(DSModel& model, const char* filename);
-bool	SaveSharedModel(const DSModel& model, const char* filename);
+// .esm (binary ESM2) or .obj; pass SP_DIRECT for an absolute path
+bool	SaveSharedModel(const DSModel& model, const char* filename, int searchPath = -1);
+
+struct DSShapeData;
+bool	SaveSharedShapes(const DSShapeData& shapeData, const char* filename, int searchPath = -1);	// binary ESX2
+bool	SaveSharedAnimation(const DSModel& skeleton, const DSAnimData& animData, const char* filename, int searchPath = -1);	// binary ESA2
 
 int		GetTotalVertsOfDSM(const DSModel& model);
 

@@ -82,6 +82,29 @@ animca <script.asc | directory> [<...>] [-outputDir <dir>]
   command is skipped.
 - Scripts can override a base script, see [Base scripts](#base-scripts-egfca-and-animca).
 
+## Source formats ESM, ESX, ESA (`shared/egf/dsm_esm_loader.h`)
+
+ESM (model: bones, meshes with weights), ESX (shape keys) and ESA (bone frames of an animation)
+are read into `SharedModel::DSModel`, `DSShapeData` and `DSAnimData`, the structures the FBX and
+OBJ loaders fill too.
+
+- Two formats per file, told by the first bytes: the old text format (`ESM1` / text, read with
+  `Tokenizer`; read only, nothing writes it) and the binary `ESM2` / `ESX2` / `ESA2`.
+  `LoadSharedModel` (`.esm`), `LoadESXShapes` and `LoadESA` read both.
+- The binary format is the transfer format of the Blender link and the format the tools save:
+  `WriteESM` / `ReadESM` (and ESX, ESA) on an `IFileStream` (a file, the link payload),
+  `SaveSharedModel` (`.esm`), `SaveSharedShapes`, `SaveSharedAnimation` to files.
+- Layout: `lumpfilehdr_t` (`egf/model.h`; identifier, version 1, lump count), then each lump as
+  `lumpfilelump_t` (type, size) and its data. A reader skips the lump types it doesn't know, so a
+  new data stream is a new lump type. ESM: `BONES` (names, parent, indices, position, angles), then
+  per mesh `MESH` (material, vertex count) followed by its streams `POSITIONS`, `NORMALS`,
+  `TEXCOORDS`, `COLORS`, `WEIGHTS`, `VERTEX_IDS`, `INDICES`; a missing stream leaves the
+  `DSVertex` defaults. ESX: `REFERENCE`, a `SHAPE_KEY` per key. ESA: `BONES`, `FRAMES` (frames per
+  bone). Lump data is written with `IFileStream::WriteObj`: a string is its length and chars, an
+  array (a stream, indices, shape vertices, bone frames) is an `int` count and the elements.
+- The data may come from another process, so the reader checks every count and size against the
+  rest of the lump and fails on a broken file.
+
 ## Base scripts (egfCA and animCA)
 
 A script can be a set of overrides of another script, so model variants (a damaged model, a model
