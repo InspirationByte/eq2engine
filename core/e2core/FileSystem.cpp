@@ -987,11 +987,9 @@ bool CFileSystem::WalkOverSearchPaths(int searchFlags, const char* fileName, con
 		FSSearchPathInfo rootSpInfo;
 		rootSpInfo.writePath = true;
 
+		// fnmPathCombine copies the name with the separators fixed, the caller's string is not changed
 		if(isAbsolutePath)
-		{
-			filePath = fileName;
-			fnmPathFixSeparators(filePath);
-		}
+			filePath = fnmPathCombine(fileName);
 		else
 			filePath = fnmPathCombine(m_basePath, fileName);
 		
