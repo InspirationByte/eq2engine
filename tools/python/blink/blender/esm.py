@@ -321,6 +321,7 @@ def animation_from_action(armature, action, frame_start=None, frame_end=None, sc
 
 	anim_data = armature.animation_data or armature.animation_data_create()
 	saved_action = anim_data.action
+	saved_slot = anim_data.action_slot
 	saved_frame = (scene.frame_current, scene.frame_subframe)
 
 	bones = armature.data.bones
@@ -337,6 +338,8 @@ def animation_from_action(armature, action, frame_start=None, frame_end=None, sc
 	frames = [numpy.empty((num_frames, 6), numpy.float32) for _ in bones]
 	try:
 		anim_data.action = action
+		if anim_data.action_slot is None and anim_data.action_suitable_slots:
+			anim_data.action_slot = anim_data.action_suitable_slots[0]		# an action of another object
 		for i in range(num_frames):
 			frame = frame_start + duration * i / (num_frames - 1)
 			scene.frame_set(int(math.floor(frame)), subframe=frame - math.floor(frame))
@@ -353,6 +356,8 @@ def animation_from_action(armature, action, frame_start=None, frame_end=None, sc
 				frames[j][i, 3:6] = angles
 	finally:
 		anim_data.action = saved_action
+		if saved_action is not None:
+			anim_data.action_slot = saved_slot
 		scene.frame_set(saved_frame[0], subframe=saved_frame[1])
 
 	return esm.Animation(skeleton_bones(armature), frames)
