@@ -133,6 +133,15 @@ bool CMovieYUVConverter::Init(const char* name, int width, int height)
 		.End());
 
 	m_paramsMatrix = -1;
+
+	// target is sampled before the first frame is decoded
+	IGPURenderPassRecorderPtr rendPassRecorder = g_renderAPI->BeginRenderPass(
+		Builder<RenderPassDesc>()
+		.ColorTarget(m_target, true, color_black)
+		.End()
+	);
+	g_matSystem->QueueCommandBuffer(rendPassRecorder->End());
+
 	return true;
 }
 
