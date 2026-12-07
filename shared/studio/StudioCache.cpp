@@ -20,6 +20,7 @@ using namespace Threading;
 
 CStaticAutoPtr<CStudioCache> g_studioCache;
 static CEqReadWriteLock s_studioCacheRWLock;
+static CEqMutex s_studioErrorMaterialMutex;
 
 DECLARE_CVAR(job_modelLoader, "1", "Load models in parallel threads", 0);
 DECLARE_CMD(studio_cacheInfo, "Print loaded EGF and motion packages", CV_CHEAT)
@@ -47,6 +48,9 @@ CEqJobManager* CStudioCache::GetJobMng() const
 
 IMaterialPtr CStudioCache::GetErrorMaterial() const
 {
+	// called by model loading jobs. FreeModel waits for them under s_studioCacheRWLock, so it can't be used here
+	CScopedMutex m(s_studioErrorMaterialMutex);
+
 	if (!m_errorMaterial)
 	{
 		KVSection overdrawParams;
