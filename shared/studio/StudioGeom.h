@@ -102,8 +102,6 @@ public:
 	CRefPtr<DecalData>		MakeDecal(const DecalMakeInfo& info, Matrix4x4* jointMatrices, int bodyGroupFlags, int lod = 0) const;
 	float					CheckIntersectionWithRay(const Vector3D& rayStart, const Vector3D& rayDir, int bodyGroupFlags, int lod = 0) const;
 private:
-	void					Ref_DeleteObject() override;
-
 	bool					LoadModel(const char* pszPath, bool useJob = true);
 	void					DestroyModel();
 
@@ -112,7 +110,7 @@ private:
 	void					LoadImpostorDesc();
 	void					LoadMaterials();
 	void					LoadPhysicsData(); // loads physics object data
-	bool					LoadGenerateVertexBuffer();
+	void					LoadGenerateVertexBuffer();
 	void					LoadMotionPackages();
 	void					LoadSetupBones();
 

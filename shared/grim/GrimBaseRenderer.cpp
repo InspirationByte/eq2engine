@@ -542,7 +542,15 @@ void GRIMBaseRenderer::DestroyDrawArchetype(GRIMArchetype archetype)
 	if (!m_drawLodsList(archetype))
 		return;
 
-	m_pendingDeletion.append(archetype);
+	// it could be created or updated after the last sync, the data for it is not needed anymore.
+	// Studio model might be already deleted at the next sync
+	for (int i = m_pendingArchetypes.numElem() - 1; i >= 0; --i)
+	{
+		if (m_pendingArchetypes[i].slot == archetype)
+			m_pendingArchetypes.removeIndex(i);
+	}
+
+	m_pendingDeletion.addUnique(archetype);
 }
 
 EqStringRef GRIMBaseRenderer::DbgGetArchetypeName(GRIMArchetype archetypeId) const
@@ -769,28 +777,6 @@ void GRIMBaseRenderer::FreeDrawInfoRange(int firstCmdIdx, int count)
 	}
 }
 
-void GRIMBaseRenderer::DestroyPendingArchetypes()
-{
-	if (!m_pendingDeletion.numElem())
-		return;
-
-	Array<GRIMArchetype> pendingDeletion(PP_SL);
-	{
-		CScopedMutex m(s_grimRendererMutex);
-		pendingDeletion.swap(m_pendingDeletion);
-	}
-
-	for (GRIMArchetype slot : pendingDeletion)
-	{
-		DestroyArchetypeData(slot);
-
-		{
-			CScopedMutex m(s_grimRendererMutex);
-			m_drawLodsList.Remove(slot);
-		}
-	}
-}
-
 void GRIMBaseRenderer::SyncArchetypes(IGPUCommandRecorder* cmdRecorder)
 {
 	++m_drawFrame;
@@ -798,16 +784,25 @@ void GRIMBaseRenderer::SyncArchetypes(IGPUCommandRecorder* cmdRecorder)
 	if(IsSync())
 		return;
 
+	// both lists are taken at once: DestroyDrawArchetype drops the pending data of the archetype
 	Array<PendingDesc> pending(PP_SL);
-	if(m_pendingArchetypes.numElem())
+	Array<GRIMArchetype> pendingDeletion(PP_SL);
 	{
 		CScopedMutex m(s_grimRendererMutex);
 		m_pendingArchetypes.swap(pending);
+		m_pendingDeletion.swap(pendingDeletion);
 	}
 
 	// before we send anything to GPU, we need to commit new archetypes
 	// destroy pending first so we can place new ones at their slots
-	DestroyPendingArchetypes();
+	for (GRIMArchetype slot : pendingDeletion)
+	{
+		DestroyArchetypeData(slot);
+
+		CScopedMutex m(s_grimRendererMutex);
+		m_drawLodsList.Remove(slot);
+	}
+
 	for (PendingDesc& pending : pending)
 	{
 		if(!pending.isUpdate)

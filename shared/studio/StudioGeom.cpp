@@ -90,12 +90,6 @@ CEqStudioGeom::~CEqStudioGeom()
 	DestroyModel();
 }
 
-void CEqStudioGeom::Ref_DeleteObject()
-{
-	g_studioCache->FreeModel(m_cacheIdx);
-	RefCountedObject::Ref_DeleteObject();
-}
-
 int CEqStudioGeom::ConvertBoneMatricesToQuaternions(const Matrix4x4* boneMatrices, RenderBoneTransform* bquats) const
 {
 	const studioHdr_t& studio = GetStudioHdr();
@@ -206,6 +200,7 @@ void CEqStudioGeom::DestroyModel()
 
 	if (m_studio)
 		Studio_FreeModel(m_studio);
+	m_studio = nullptr;
 
 	for (HWGeomRef& geomRef : m_hwGeomRefs)
 		PPDeleteArrayRef(geomRef.meshRefs);
@@ -299,88 +294,91 @@ bool CEqStudioGeom::LoadModel(const char* pszPath, bool useJob)
 	// first we switch to loading
 	Atomic::Exchange(m_readyState, MODEL_LOAD_IN_PROGRESS);
 
-	if (!LoadFromFile())
-	{
-		DestroyModel();
-		return false;
-	}
-
 	if (useJob)
 	{
+		// the rest of the file is read by the job
+		if (!Studio_CheckModel(m_name))
+		{
+			DestroyModel();
+			return false;
+		}
+
 		Promise<bool> loadingPromise;
 		m_loadingFuture = loadingPromise.CreateFuture();
 
+		// jobs after it check m_studio in case if the file could not be read
+		FunctionJob* readFileJob = PPNew FunctionJob("ReadEGF", [this](void*, int) {
+			LoadFromFile();
+		});
+		readFileJob->DeleteOnFinish();
+		readFileJob->InitJob();
+
 		FunctionJob* loadModelJob = PPNew FunctionJob("LoadEGF", [this](void*, int) {
+			if (!m_studio)
+				return;
+
 			LoadMaterials();
 			LoadPhysicsData();
 			LoadSetupBones();
 		});
 		loadModelJob->DeleteOnFinish();
 		loadModelJob->InitJob();
-
-		CEqJobManager& jobMng = *g_studioCache->GetJobMng();
-
-		const int numPackages = m_studio->numMotionPackages
-			+ g_fileSystem->FileExist(fnmPathApplyExt(m_name, s_egfMotionPackageExt), SP_MOD);
+		loadModelJob->AddWait(readFileJob);
 
 		FunctionJob* loadGeomJob = PPNew FunctionJob("LoadEGFHWGeom", [this](void*, int) {
 			DevMsg(DEVMSG_CORE, "Loading HW geom for %s, state: %d\n", GetName(), m_readyState);
 
-			if (!LoadGenerateVertexBuffer())
-			{
-				DestroyModel();
-				return;
-			}
+			if (m_studio)
+				LoadGenerateVertexBuffer();
 		});
 		loadGeomJob->DeleteOnFinish();
 		loadGeomJob->InitJob();
+		loadGeomJob->AddWait(readFileJob);
+
+		FunctionJob* loadMotionsJob = PPNew FunctionJob("LoadStudioMotion", [this](void*, int) {
+			if (!m_studio)
+				return;
+			DevMsg(DEVMSG_CORE, "Loading motions for %s, state: %d\n", GetName(), m_readyState);
+
+			LoadMotionPackages();
+		});
+		loadMotionsJob->DeleteOnFinish();
+		loadMotionsJob->InitJob();
+		loadMotionsJob->AddWait(loadModelJob);
 
 		FunctionJob* finishJob = PPNew FunctionJob("FinishSyncJob", [this, loadingPromise](void*, int) {
-			if (m_readyState != MODEL_LOAD_ERROR)
-				Atomic::Exchange(m_readyState, MODEL_LOAD_OK);
+			const EModelLoadingState newState = m_studio ? MODEL_LOAD_OK : MODEL_LOAD_ERROR;
+			DevMsg(DEVMSG_CORE, "Finished loading %s, state: %d\n", GetName(), newState);
 
-			DevMsg(DEVMSG_CORE, "Finished loading %s, state: %d\n", GetName(), m_readyState);
-			loadingPromise.SetResult(m_readyState == MODEL_LOAD_OK);
-			m_loadingFuture = nullptr;
+			// the model can be deleted since the state is changed, don't access it after
+			Atomic::Exchange(m_readyState, newState);
+			loadingPromise.SetResult(newState == MODEL_LOAD_OK);
 		});
 		finishJob->DeleteOnFinish();
 		finishJob->InitJob();
 		finishJob->AddWait(loadModelJob);
 		finishJob->AddWait(loadGeomJob);
+		finishJob->AddWait(loadMotionsJob);
 
-		if (numPackages)
-		{
-			FunctionJob* loadMotionsJob = PPNew FunctionJob("LoadStudioMotion", [this](void*, int) {
-				if (m_readyState == MODEL_LOAD_ERROR)
-					return;
-				DevMsg(DEVMSG_CORE, "Loading motions for %s, state: %d\n", GetName(), m_readyState);
-
-				LoadMotionPackages();
-			});
-			loadMotionsJob->DeleteOnFinish();
-			loadMotionsJob->InitJob();
-			loadMotionsJob->AddWait(loadModelJob);
-			finishJob->AddWait(loadMotionsJob);
-
-			jobMng.StartJob(loadMotionsJob);
-		}
-
-		jobMng.StartJob(loadModelJob);
-		jobMng.StartJob(loadGeomJob);
+		CEqJobManager& jobMng = *g_studioCache->GetJobMng();
 		jobMng.StartJob(finishJob);
+		jobMng.StartJob(loadMotionsJob);
+		jobMng.StartJob(loadGeomJob);
+		jobMng.StartJob(loadModelJob);
+		jobMng.StartJob(readFileJob);
 
 		return true;
 	}
 
 	// single-thread version
-	LoadMaterials();
-	
-	if (!LoadGenerateVertexBuffer())
+	if (!LoadFromFile())
 	{
 		DestroyModel();
 		return false;
 	}
 
+	LoadMaterials();
+	LoadGenerateVertexBuffer();
 	LoadSetupBones();
 	LoadMotionPackages();
 	LoadPhysicsData();
@@ -397,9 +395,10 @@ bool CEqStudioGeom::LoadFromFile()
 	if (!pHdr)
 		return false; // get out, nothing to load
 
-	m_studio = pHdr;
+	// GetStudioHdr of other threads waits for it
+	Atomic::Exchange(m_studio, pHdr);
 
-	// before the jobs: the geometry job needs the slice count, the material is loaded with the model ones
+	// before other jobs: the geometry job needs the slice count, the material is loaded with the model ones
 	LoadImpostorDesc();
 
 	return true;
@@ -437,7 +436,7 @@ void CEqStudioGeom::LoadImpostorDesc()
 	m_impostor.material = g_matSystem->GetMaterial(materialName.ToCString(), s_studioInstanceFormatId);
 }
 
-bool CEqStudioGeom::LoadGenerateVertexBuffer()
+void CEqStudioGeom::LoadGenerateVertexBuffer()
 {
 	const studioHdr_t* studio = m_studio;
 
@@ -582,8 +581,6 @@ bool CEqStudioGeom::LoadGenerateVertexBuffer()
 	delete[] allColorList;
 
 	delete[] allIndices;
-
-	return true;
 }
 
 void CEqStudioGeom::AddMotionPackage(const char* filename)
@@ -903,7 +900,8 @@ int CEqStudioGeom::SelectLod(float distance) const
 	if (r_egf_LodTest.GetInt() != -1)
 		return r_egf_LodTest.GetInt();
 
-	const int numLods = m_studio->numLodParams;
+	const studioHdr_t& studio = GetStudioHdr();
+	const int numLods = studio.numLodParams;
 
 	const int impostorLod = GetImpostorLod();
 	if (impostorLod != -1 && distance > m_impostor.distance * r_egf_LodScale.GetFloat())
@@ -916,7 +914,7 @@ int CEqStudioGeom::SelectLod(float distance) const
 
 	for (int i = r_egf_LodStart.GetInt(); i < numLods; i++)
 	{
-		const studioLodParams_t* lodParam = m_studio->pLodParams(i);
+		const studioLodParams_t* lodParam = studio.pLodParams(i);
 		if (lodParam->flags & STUDIO_LOD_FLAG_MANUAL)
 			continue;
 
@@ -929,11 +927,12 @@ int CEqStudioGeom::SelectLod(float distance) const
 
 int CEqStudioGeom::FindManualLod(float value) const
 {
-	const int numLods = m_studio->numLodParams;
+	const studioHdr_t& studio = GetStudioHdr();
+	const int numLods = studio.numLodParams;
 
 	for (int i = 0; i < numLods; i++)
 	{
-		const studioLodParams_t* lodParam = m_studio->pLodParams(i);
+		const studioLodParams_t* lodParam = studio.pLodParams(i);
 		if (!(lodParam->flags & STUDIO_LOD_FLAG_MANUAL))
 			continue;
 
@@ -1056,7 +1055,7 @@ void CEqStudioGeom::Draw(const DrawProps& drawProperties, const MeshInstanceData
 		return;
 	}
 
-	const studioHdr_t& studio = *m_studio;
+	const studioHdr_t& studio = GetStudioHdr();
 	for (int i = 0; i < studio.numBodyGroups; ++i)
 	{
 		// check bodygroups for rendering
@@ -1139,13 +1138,15 @@ const studioHdr_t& CEqStudioGeom::GetStudioHdr() const
 	while (!m_studio && GetLoadingState() == MODEL_LOAD_IN_PROGRESS) // wait for hwdata
 		Platform_Sleep(1);
 
-	return *m_studio; 
+	// the file header is checked before the loading job, so it's a file that could not be read by the job
+	static const studioHdr_t s_emptyStudioHdr{};
+	return m_studio ? *m_studio : s_emptyStudioHdr;
 }
 
 const StudioPhysData& CEqStudioGeom::GetPhysData() const 
 {
-	while (!m_studio && GetLoadingState() == MODEL_LOAD_IN_PROGRESS) // wait for hwdata
-		Platform_Sleep(1);
+	// physics data is loaded after the header, objects are created right after the model is requested
+	EGF_LOADING_CRITICAL_SECTION(this);
 
 	return m_physModel;
 }
@@ -1160,7 +1161,7 @@ ArrayCRef<int> CEqStudioGeom::GetMotionDataIdxs() const
 
 ArrayCRef<StudioJoint> CEqStudioGeom::GetJoints() const
 {
-	return ArrayCRef(m_joints, m_studio->numBones);
+	return ArrayCRef(m_joints, GetStudioHdr().numBones);
 }
 
 static void MakeDecalTexCoord(Array<EGFHwVertex>& verts, Array<int>& indices, const DecalMakeInfo& info)
@@ -1446,7 +1447,7 @@ float CEqStudioGeom::CheckIntersectionWithRay(const Vector3D& rayStart, const Ve
 
 	float best_dist = F_INFINITY;
 
-	const studioHdr_t& studio = *m_studio;
+	const studioHdr_t& studio = GetStudioHdr();
 
 	for(int i = 0; i < studio.numBodyGroups; i++)
 	{

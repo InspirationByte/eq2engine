@@ -128,6 +128,8 @@ GRIMArchetype arch2 = renderer.CreateDrawArchetype(desc);
   skinning.
 - Creation, `UpdateDrawArchetype` and `DestroyDrawArchetype` are thread-safe and deferred: the id
   is returned at once, the data is built in `SyncArchetypes(cmdRecorder)`.
+- `DestroyDrawArchetype` also drops the data that is not built yet, so the EGF model can be deleted
+  right after it if `SyncArchetypes` is not running at that moment.
 - Materials with `MATERIAL_FLAG_INVISIBLE` are skipped for EGF archetypes.
 - An EGF model with an impostor (`CEqStudioGeom::GetImpostorLod`, see
   [rendering_egf_overview.md](rendering_egf_overview.md#impostor-lod)) gets one more LOD after its

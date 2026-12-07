@@ -21,12 +21,16 @@ using namespace Threading;
 CStaticAutoPtr<CStudioCache> g_studioCache;
 static CEqReadWriteLock s_studioCacheRWLock;
 static CEqMutex s_studioErrorMaterialMutex;
+static CEqMutex s_studioPrecacheMutex;
 
 DECLARE_CVAR(job_modelLoader, "1", "Load models in parallel threads", 0);
 DECLARE_CMD(studio_cacheInfo, "Print loaded EGF and motion packages", CV_CHEAT)
 {
 	g_studioCache->PrintLoaded();
 }
+
+CStudioCache::CStudioCache() = default;
+CStudioCache::~CStudioCache() = default;
 
 void CStudioCache::Init(CEqJobManager* jobMng)
 {
@@ -48,7 +52,7 @@ CEqJobManager* CStudioCache::GetJobMng() const
 
 IMaterialPtr CStudioCache::GetErrorMaterial() const
 {
-	// called by model loading jobs. FreeModel waits for them under s_studioCacheRWLock, so it can't be used here
+	// called by model loading jobs
 	CScopedMutex m(s_studioErrorMaterialMutex);
 
 	if (!m_errorMaterial)
@@ -99,14 +103,22 @@ int CStudioCache::PrecacheModel(const char* fileName)
 			return *foundIt;
 	}
 
+	// one thread loads a new model, others wait to find it in the cache.
+	// LoadModel may take s_studioCacheRWLock for motion packages
+	CScopedMutex precacheLock(s_studioPrecacheMutex);
+	{
+		CScopedReadLocker m(s_studioCacheRWLock);
+		auto foundIt = m_geomCacheIndex.find(nameHash);
+
+		if (!foundIt.atEnd())
+			return *foundIt;
+	}
+
 	DevMsg(DEVMSG_CORE, "Loading model '%s'\n", nameStr.ToCString());
 
-	CEqStudioGeom* model = PPNew CEqStudioGeom();
+	CEqStudioGeomPtr model = CRefPtr_new(CEqStudioGeom);
 	if (!model->LoadModel(nameStr, job_modelLoader.GetBool()))
-	{
-		SAFE_DELETE(model);
 		return STUDIOCACHE_INVALID_IDX;
-	}
 
 	int newCacheIdx = STUDIOCACHE_INVALID_IDX;
 	{
@@ -123,9 +135,9 @@ int CStudioCache::PrecacheModel(const char* fileName)
 
 		model->m_nameHash = nameHash;
 		model->m_cacheIdx = newCacheIdx;
-	}
 
-	m_geomCacheIndex.insert(nameHash, newCacheIdx);
+		m_geomCacheIndex.insert(nameHash, newCacheIdx);
+	}
 
 	return newCacheIdx;
 }
@@ -138,6 +150,8 @@ int	CStudioCache::GetModelCount() const
 
 CEqStudioGeom* CStudioCache::GetModel(int index) const
 {
+	CScopedReadLocker m(s_studioCacheRWLock);
+
 	if (index <= STUDIOCACHE_INVALID_IDX)
 		return m_geomCachedList[0];
 
@@ -149,23 +163,34 @@ CEqStudioGeom* CStudioCache::GetModel(int index) const
 	return m_geomCachedList[0];
 }
 
-// decrements reference count and deletes if it's zero
-void CStudioCache::FreeModel(int index)
+bool CStudioCache::CanFreeModel(int index) const
 {
-	CScopedWriteLocker m(s_studioCacheRWLock);
+	CScopedReadLocker m(s_studioCacheRWLock);
 
-	CEqStudioGeom* model = m_geomCachedList[index];
-	if (!model)
-		return;
+	// index 0 is the default error model
+	if (index <= 0 || !m_geomCachedList.inRange(index))
+		return false;
 
-	m_geomCacheIndex.remove(model->m_nameHash);
-	m_geomFreeCacheSlots.append(index);
+	// loading jobs use the model without holding it
+	const CEqStudioGeom* model = m_geomCachedList[index];
+	return model && model->GetLoadingState() != MODEL_LOAD_IN_PROGRESS && model->Ref_Count() == 1;
+}
 
-	// wait for loading completion
-	m_geomCachedList[index]->GetStudioHdr();
+bool CStudioCache::FreeModel(int index)
+{
+	if (!CanFreeModel(index))
+		return false;
 
-	// TODO: since it's refcounted, it should not be here
-	SAFE_DELETE(m_geomCachedList[index]);
+	// deleted after the lock is released
+	CEqStudioGeomPtr model;
+	{
+		CScopedWriteLocker m(s_studioCacheRWLock);
+		model = std::move(m_geomCachedList[index]);
+
+		m_geomCacheIndex.remove(model->m_nameHash);
+		m_geomFreeCacheSlots.append(index);
+	}
+	return true;
 }
 
 int	CStudioCache::GetMotionDataCount() const
@@ -254,12 +279,21 @@ void CStudioCache::FreeMotionData(int index)
 
 void CStudioCache::ReleaseCache()
 {
-	// TODO: since it's refcounted, it should not be here
-	for (CEqStudioGeom* model : m_geomCachedList)
+	for (const CEqStudioGeomPtr& model : m_geomCachedList)
 	{
 		if (!model)
 			continue;
-		delete model;
+
+		// loading jobs use the model without holding it
+		EGF_LOADING_CRITICAL_SECTION(model);
+
+		model->m_cacheIdx = STUDIOCACHE_INVALID_IDX;
+		if (model->Ref_Count() > 1)
+		{
+			// only the empty model is left to the users, the data and GPU resources must not outlive the cache
+			DevMsg(DEVMSG_CORE, "ReleaseCache: model '%s' is still in use (%d refs)\n", model->GetName(), model->Ref_Count() - 1);
+			model->DestroyModel();
+		}
 	}
 
 	for (StudioMotionData* motionData : m_motionCachedList)

@@ -15,6 +15,7 @@ static constexpr const int MAX_SEQUENCE_TIMERS = 5;
 //--------------------------------------------------------------------------------------
 
 class CEqStudioGeom;
+using CEqStudioGeomPtr = CRefPtr<CEqStudioGeom>;
 struct StudioJoint;
 
 class CAnimatingEGF
@@ -27,7 +28,7 @@ public:
 	void				InitMotionData(const char* name);
 
 	void				DestroyAnimating();
-	bool				IsAnimatingInitialized() const { return m_geomReference; }
+	bool				IsAnimatingInitialized() const { return m_geomReference != nullptr; }
 
 	int					FindBone(const char* boneName) const;			// finds bone
 
@@ -122,7 +123,7 @@ protected:
 	SequenceTimers				m_sequenceTimers;
 	SlotTransitions				m_transitions;
 
-	CEqStudioGeom*				m_geomReference{ nullptr };
+	CEqStudioGeomPtr			m_geomReference;
 
 	// computed ready-to-use matrices
 	Matrix4x4*					m_boneTransforms{ nullptr };

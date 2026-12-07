@@ -25,7 +25,6 @@
 
 CAnimatedModel::CAnimatedModel()
 {
-	m_model = nullptr;
 	m_ragdoll = nullptr;
 	m_physObj = nullptr;
 	m_physicsEnable = false;
@@ -39,7 +38,7 @@ void CAnimatedModel::SetModel(CEqStudioGeom* pModel)
 	DestroyPhysics();
 	DestroyAnimating();
 
-	m_model = pModel;
+	m_model.Assign(pModel);
 	if(!m_model)
 		return;
 

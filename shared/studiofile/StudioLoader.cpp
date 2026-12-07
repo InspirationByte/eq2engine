@@ -11,12 +11,27 @@
 #include "core/IFileSystem.h"
 #include "StudioLoader.h"
 
-static bool IsValidModelIdentifier(int id)
+static bool IsValidModelHeader(const char* pszPath, const basemodelheader_t& hdr, int fileSize)
 {
-	if(EQUILIBRIUM_MODEL_SIGNATURE == id)
-		return true;
+	if (hdr.ident != EQUILIBRIUM_MODEL_SIGNATURE)
+	{
+		MsgError("Invalid model file '%s'\n", pszPath);
+		return false;
+	}
 
-	return false;
+	if (hdr.version != EQUILIBRIUM_MODEL_VERSION)
+	{
+		MsgError("Wrong model '%s' version, excepted %i, but model version is %i\n", pszPath, EQUILIBRIUM_MODEL_VERSION, hdr.version);
+		return false;
+	}
+
+	if (hdr.size != fileSize)
+	{
+		MsgError("Model '%s' is not valid (read %d vs size %d in header)!\n", pszPath, fileSize, hdr.size);
+		return false;
+	}
+
+	return true;
 }
 
 static void ConvertHeaderToLatestVersion(basemodelheader_t* pBaseHdr)
@@ -34,6 +49,20 @@ static void ConvertHeaderToLatestVersion(basemodelheader_t* pBaseHdr)
 				meshGroupDesc->pMesh(j)->vertexType = STUDIO_VERTFLAG_POS_UV | STUDIO_VERTFLAG_TBN | STUDIO_VERTFLAG_BONEWEIGHT;
 		}
 	}
+}
+
+bool Studio_CheckModel(const char* pszPath)
+{
+	IFileStreamPtr file = g_fileSystem->Open(pszPath, FS_OPEN_READ);
+	if (!file)
+	{
+		MsgError("Can't open model file '%s'\n", pszPath);
+		return false;
+	}
+
+	basemodelheader_t hdr{};
+	file->Read(&hdr, 1, sizeof(hdr));
+	return IsValidModelHeader(pszPath, hdr, file->GetSize());
 }
 
 // loads all supported EGF model formats
@@ -55,31 +84,15 @@ studioHdr_t* Studio_LoadModel(const char* pszPath)
 
 	basemodelheader_t* pBaseHdr = (basemodelheader_t*)_buffer;
 
-	if(!IsValidModelIdentifier( pBaseHdr->ident ))
+	if (!IsValidModelHeader(pszPath, *pBaseHdr, len))
 	{
 		PPFree(_buffer);
-		MsgError("Invalid model file '%s'\n",pszPath);
 		return nullptr;
 	}
 
 	ConvertHeaderToLatestVersion( pBaseHdr );
-	
-	studioHdr_t* pHdr = (studioHdr_t*)pBaseHdr;
-	if(pHdr->version != EQUILIBRIUM_MODEL_VERSION)
-	{
-		MsgError("Wrong model '%s' version, excepted %i, but model version is %i\n",pszPath, EQUILIBRIUM_MODEL_VERSION,pBaseHdr->version);
-		PPFree(_buffer);
-		return nullptr;
-	}
 
-	if(len != pHdr->length)
-	{
-		MsgError("Model is not valid (read %d vs size %d in header)!\n",len, pBaseHdr->size);
-		PPFree(_buffer);
-		return nullptr;
-	}
-
-	return pHdr;
+	return (studioHdr_t*)pBaseHdr;
 }
 
 bool Studio_LoadMotionData(const char* pszPath, StudioMotionData& motionData)

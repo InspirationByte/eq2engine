@@ -244,7 +244,7 @@ void CAnimatingEGF::DestroyAnimating()
 void CAnimatingEGF::InitAnimating(CEqStudioGeom* model)
 {
 	DestroyAnimating();
-	m_geomReference = model;
+	m_geomReference.Assign(model);
 
 	if (!model)
 		return;

@@ -11,7 +11,6 @@
 struct AnimSequence;
 struct AnimPoseController;
 class CPhysicsRagdoll;
-class CEqStudioGeom;
 class CEqRigidBody;
 class IGPURenderPassRecorder;
 
@@ -75,7 +74,7 @@ protected:
 
 public:
 
-	CEqStudioGeom*				m_model;
+	CEqStudioGeomPtr			m_model;
 	CEqRigidBody*				m_physObj;
 	CPhysicsRagdoll*			m_ragdoll;
 	bool						m_physicsEnable;

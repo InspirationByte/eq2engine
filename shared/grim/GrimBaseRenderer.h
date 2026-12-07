@@ -125,7 +125,6 @@ protected:
 
 	void			InitDrawArchetype(GRIMArchetype slot, const CEqStudioGeom* geom, IVertexFormat* vertFormat, uint bodyGroupFlags, int skinIdx, ArrayCRef<IGPUBufferPtr> extraVertexBuffers, uint extraLayoutBits);
 	void			InitDrawArchetype(GRIMArchetype slot, const GRIMArchetypeDesc& desc);
-	void			DestroyPendingArchetypes();
 	void			DestroyArchetypeData(GRIMArchetype slot);
 
 	bool			IsValidDrawInfo(int cmdIdx) const;

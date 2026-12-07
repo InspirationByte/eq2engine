@@ -6,7 +6,7 @@ drawing through the material system.
 
 | Project | Files | Contents |
 |---|---|---|
-| `studioFileLib` | `shared/studiofile/StudioLoader.*` | `Studio_LoadModel`, `Studio_LoadMotionData`, `Studio_LoadPhysModel` and `Studio_Free*` — file loaders without GPU |
+| `studioFileLib` | `shared/studiofile/StudioLoader.*` | `Studio_LoadModel`, `Studio_CheckModel` (only the file header), `Studio_LoadMotionData`, `Studio_LoadPhysModel` and `Studio_Free*` — file loaders without GPU |
 | `studioLib` | `shared/studio/StudioCache.*` | `g_studioCache` (`CStudioCache`) — model and motion package cache |
 | | `shared/studio/StudioGeom.*` | `CEqStudioGeom` — a loaded model with GPU buffers |
 | | `shared/studio/StudioVertex.*` | `EGFHwVertex` — GPU vertex streams |
@@ -21,7 +21,7 @@ g_studioCache->Init(g_parallelJobs->GetJobMng());	// once, before loading
 g_studioCache->PrecacheModel("models/error.egf");	// index 0 = fallback model
 
 const int modelIdx = g_studioCache->PrecacheModel("models/cars/taxi");	// ".egf" added if missing
-CEqStudioGeom* geom = g_studioCache->GetModel(modelIdx);
+CEqStudioGeomPtr geom(g_studioCache->GetModel(modelIdx));	// hold the model while it is used
 ...
 g_studioCache->Shutdown();
 ```
@@ -30,8 +30,15 @@ g_studioCache->Shutdown();
   cannot be read). The same name returns the same index.
 - `GetModel(idx)` returns the model, or **model 0** for an invalid index or a model that failed to
   load. Precache the error model first so that index 0 is a valid fallback.
-- `FreeModel(idx)` deletes a model, `ReleaseCache()` everything (models are deleted even though
-  `CEqStudioGeom` is ref-counted).
+- The cache holds one reference to each model. Everything that keeps a model must hold a
+  `CEqStudioGeomPtr`; releasing it does not delete the model, the cache still has it.
+- `FreeModel(idx)` deletes a model and returns `true` only if it is loaded and nothing but the cache
+  holds it (`CanFreeModel(idx)`); model 0 is never freed. The index is reused by the next loaded
+  model, so do not store indices of models that can be freed. `GetModel` returns a raw pointer: call
+  `FreeModel` only when no other thread takes models from the cache. GRIM archetypes of the model
+  must be destroyed before it.
+- `ReleaseCache()` frees everything. A model that is still held is emptied (data, materials and GPU
+  buffers are released) and reported with `DevMsg`; the holders are left with the empty object.
 - `PrecacheMotionData(name, requestedBy)`, `GetMotionData(idx)`, `FreeMotionData(idx)` — the same
   for `.mop` packages (`StudioMotionData`). Models load their packages automatically.
 - `GetGeomVertexFormat()` — the default vertex format `EGFVertex` with all four EGF streams.
@@ -41,22 +48,24 @@ g_studioCache->Shutdown();
 
 ## Loading — `CEqStudioGeom`
 
-`PrecacheModel` reads the `.egf` file immediately; the rest runs as jobs on the cache job manager
-(`job_modelLoader 1`):
+`PrecacheModel` only checks the header of the `.egf` file; the rest runs as jobs on the cache job
+manager (`job_modelLoader 1`):
 
 | Job | Work |
 |---|---|
+| `ReadEGF` | Reads the `.egf` file and the impostor description (`.imp`), other jobs wait for it |
 | `LoadEGF` | Materials (with search paths), `.skin` file, physics data (`.pod`), skeleton (`StudioJoint` hierarchy, IK links) |
 | `LoadEGFHWGeom` | Vertex and index buffers |
 | `LoadStudioMotion` | `<model>.mop` next to the model, packages listed in the EGF, packages added with `AddMotionPackage` |
-| `FinishSyncJob` | Sets `MODEL_LOAD_OK` and completes the loading future |
+| `FinishSyncJob` | Sets `MODEL_LOAD_OK` (`MODEL_LOAD_ERROR` if the file could not be read) and completes the loading future |
 
 - `GetLoadingState()` — `MODEL_LOAD_IN_PROGRESS`, `MODEL_LOAD_OK`, `MODEL_LOAD_ERROR`;
   `GetLoadingFuture()`; `EGF_LOADING_CRITICAL_SECTION(geom)` waits for loading.
-- `GetStudioHdr()` is valid right after `PrecacheModel`. Materials, skins, joints, physics data,
-  motion packages, the bounding box and GPU buffers are filled by the jobs: wait for the loading
-  future (or check `MODEL_LOAD_OK`) before using them. `GetPhysData()` / `GetMotionDataIdxs()` /
-  `GetBoundingBox()` only wait for the header, not for the jobs. The game initializes objects that
+- `GetStudioHdr()` can be called right after `PrecacheModel`, but it blocks until `ReadEGF` is done;
+  it returns an empty header if the file could not be read. `GetPhysData()` blocks until the whole
+  model is loaded. Materials, skins, joints, motion packages, the bounding box and GPU buffers are
+  filled by the jobs: wait for the loading future (or check `MODEL_LOAD_OK`) before using them.
+  `GetMotionDataIdxs()` / `GetBoundingBox()` only wait for the header, not for the jobs. The game initializes objects that
   use a model after its loading future completes; `CAnimatingEGF::InitAnimating` asserts
   `MODEL_LOAD_OK`.
 - `AddMotionPackage(file)` — extra `.mop` for this model (queued if the model is still loading).
@@ -114,7 +123,7 @@ It is a virtual LOD after the last EGF LOD: `GetImpostorLod()` returns `numLodPa
 when the model has no impostor, the EGF already has `MAX_MODEL_LODS` LODs or `r_egf_impostors` is
 `0`. `SelectLod` returns it when the distance is above `impostor.distance × r_egf_LodScale`.
 
-`<model>.imp` (KV, next to the model, `s_egfImpostorExt`) is read before the loading jobs:
+`<model>.imp` (KV, next to the model, `s_egfImpostorExt`) is read by the `ReadEGF` job:
 
 | Key | Use |
 |---|---|
