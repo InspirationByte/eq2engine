@@ -598,6 +598,8 @@ sub generateEnums {
   my $line;
   foreach $line (split /\n/, $imguiCodeBlock) {
     if ($line =~ m/$lineCaptureRegex/) {
+      # ImGuiKey also has ImGuiMod_ values
+      next if ($enumName eq "Key" and $2 eq "Mod");
       die "Malformed enum at $enumName" unless ($2 eq $enumName);
 
       print "//" . $line . "\n";
@@ -626,7 +628,8 @@ for (my $i=0; $i < scalar @blocks; $i++) {
 	$alreadyParsedMainImguiNamespace = 1;
     generateNamespaceImgui($blocks[$i]);
   }
-  if ($blocknames[$i] =~ m/enum ImGui(.*)_\n/) {
+  # "enum ImGuiName_" or "enum ImGuiName : type"
+  if ($blocknames[$i] =~ m/^enum ImGui(\w+?)(_|\s*:\s*\w+)\s*$/) {
     generateEnums($1, $blocks[$i]);
   }
   if ($blocknames[$i] eq "struct ImDrawList\n") {

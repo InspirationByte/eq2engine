@@ -56,6 +56,9 @@ sub parse_blocks {
   my $lastline;
   my $curBlock;
   while (my $line = <STDIN>) {
+	# imgui.h may have CRLF line endings, the block names are compared with the line end
+	$line =~ s/\r$//;
+
 	if (does_line_match_begin_block($line)) {
 		push @blocknames, $lastline;
 		$curBlock = "";
