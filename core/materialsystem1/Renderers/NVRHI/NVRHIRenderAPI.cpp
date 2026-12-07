@@ -430,9 +430,11 @@ nvrhi::CommandListHandle CNVRHIRenderAPI::AcquireRHICommandList(int& cmdListIdx)
 	cmdListIdx = -1;
 	if (m_rhiFreeCommandLists.isEmpty())
 	{
+		// every pooled command list keeps its upload chunks of this size, even for small buffer updates.
+		// Larger uploads get their own chunk which is freed after execution
 		auto rhiCmdListParams = nvrhi::CommandListParameters()
 			.setEnableImmediateExecution(false)
-			.setUploadChunkSize(512 * 1024)
+			.setUploadChunkSize(128 * 1024)
 			.setScratchChunkSize(64 * 1024);
 
 		cmdListIdx = m_rhiCommandLists.append(m_rhiDevice->createCommandList(rhiCmdListParams));
@@ -1348,11 +1350,6 @@ IGPUComputePipelinePtr CNVRHIRenderAPI::CreateComputePipeline(const ComputePipel
 
 IGPUCommandRecorderPtr CNVRHIRenderAPI::CreateCommandRecorder(const char* name, void* userData) const
 {
-	auto rhiCmdListParams = nvrhi::CommandListParameters()
-		.setEnableImmediateExecution(false)
-		.setUploadChunkSize(512 * 1024)
-		.setScratchChunkSize(64 * 1024);
-
 	int cmdListIdx = -1;
 	nvrhi::CommandListHandle rhiCommandList = AcquireRHICommandList(cmdListIdx);
 	rhiCommandList->open();
