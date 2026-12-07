@@ -109,6 +109,7 @@ A state is one mode of the application (menu, game, editor). Derive from `CAppSt
 | `PreUpdate(dt)` | Before `Update` |
 | `Update(dt)` | Every frame (required); return `false` to switch to the next state |
 | `HandleKeyPress`, `HandleMouseClick`, `HandleMouseMove`, `HandleMouseWheel`, `HandleJoyAxis` | Input not consumed by console / ImGui / EqUI |
+| `HandleTextInput(utfText)` | Typed UTF-8 text not consumed by ImGui and console |
 | `GetMouseCursorProperties(visible, centered)` | Cursor visibility and relative (centered) mouse mode |
 | `GetTimescale()` | Time scale for this state's `dt` |
 | `GetViewport()` | `CHostViewport` the state renders to, `nullptr` for the whole window (see [Host viewport](#host-viewport--chostviewport)) |
@@ -253,7 +254,7 @@ dispatched by `CGameHost`:
 | Mouse wheel | ImGui → console → binder (`MOU_MOVE`) → state `HandleMouseWheel` |
 | Controller buttons / axes | binder → state `HandleKeyPress` / `HandleJoyAxis` |
 | Touch | binder touch zones |
-| Text input | ImGui → console |
+| Text input | ImGui → console → state `HandleTextInput` (not while the console is visible) |
 
 With a visible state viewport (`GetViewport()`), the console, EqUI and the state receive mouse
 buttons, movement and wheel only over the viewport, in viewport coordinates. Keys and text go past

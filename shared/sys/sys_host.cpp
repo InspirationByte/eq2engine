@@ -1357,5 +1357,12 @@ void CGameHost::ProcessKeyChar(const char* utfChar)
 	if(g_consoleInput->KeyChar(utfChar))
 		return;
 
+	// console does not take all characters
+	if (g_consoleInput->IsVisible())
+		return;
+
 	// TODO: EqUI text input processing
+
+	if (eqAppStateMng::GetCurrentState())
+		eqAppStateMng::GetCurrentState()->HandleTextInput(utfChar);
 }

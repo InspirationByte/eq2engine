@@ -44,6 +44,7 @@ public:
 	virtual bool	Update( float fDt ) = 0;
 
 	virtual void	HandleKeyPress( int key, bool down ) {}
+	virtual void	HandleTextInput( const char* utfText ) {}
 	virtual void	HandleMouseClick( int x, int y, int buttons, bool down ) {}
 	virtual void	HandleMouseMove( int x, int y, float deltaX, float deltaY ) {}
 	virtual void	HandleMouseWheel( int x,int y,int scroll ) {}
