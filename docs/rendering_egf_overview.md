@@ -71,12 +71,13 @@ manager (`job_modelLoader 1`):
 - `AddMotionPackage(file)` — extra `.mop` for this model (queued if the model is still loading).
 
 Accessors: `GetName`, `GetNameHash`, `GetCacheIdx`, `GetStudioHdr` (raw EGF data, lookup helpers
-`Studio_FindBone`, `Studio_FindBodyGroupId`, ... from `egf/studiomodel.h`), `GetPhysData`,
+`Studio_FindBone`, `Studio_FindBodyGroupId`, ... from `egf/studiomodel.h`;
+`Studio_GetBodyGroupMeshes` and `Studio_ForEachTriangle` walk the triangles of a LOD), `GetPhysData`,
 `GetJoints` (bind pose: local, absolute and inverse absolute transforms), `GetMotionDataIdxs`,
 `GetHwGeomRefs` (index ranges per mesh), `GetVertexBuffer(stream)`, `GetIndexBuffer`,
 `GetIndexFormat`, `GetBoundingBox`.
 
-Also: `CheckIntersectionWithRay(start, dir, bodyGroupFlags, lod)` and `MakeDecal(...)`.
+Also: `CheckIntersectionWithRay(start, dir, bodyGroupFlags, lod)`.
 
 ## GPU geometry — `EGFHwVertex`
 

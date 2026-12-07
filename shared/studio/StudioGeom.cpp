@@ -17,14 +17,12 @@
 #include "StudioCache.h"
 
 #include "physics/IStudioShapeCache.h"
-#include "render/Decals.h"
 #include "render/StudioRenderDefs.h"
 #include "materialsystem1/IMaterialSystem.h"
 
 using namespace Threading;
 
 DECLARE_CVAR_CLAMP(r_egf_LodTest, "-1", -1.0f, MAX_MODEL_LODS, "Studio LOD test", CV_CHEAT);
-DECLARE_CVAR(r_egf_NoTempDecals, "0", "Disables temp decals", CV_CHEAT);
 DECLARE_CVAR(r_egf_LodScale, "1.0", "Studio model LOD scale", CV_ARCHIVE);
 DECLARE_CVAR_CLAMP(r_egf_LodStart, "0", 0, MAX_MODEL_LODS, "Studio LOD start index", CV_ARCHIVE);
 DECLARE_CVAR(r_force_softwareskinning, "0", "Force software skinning", CV_UNREGISTERED);
@@ -1164,281 +1162,6 @@ ArrayCRef<StudioJoint> CEqStudioGeom::GetJoints() const
 	return ArrayCRef(m_joints, GetStudioHdr().numBones);
 }
 
-static void MakeDecalTexCoord(Array<EGFHwVertex>& verts, Array<int>& indices, const DecalMakeInfo& info)
-{
-	ASSERT_FAIL("Not implemented");
-#if 0
-	const Vector3D decalSize = info.size * 2.0f;
-
-	if (info.flags & DECAL_MAKE_FLAG_TEX_NORMAL)
-	{
-		int texSizeW = 1;
-		int texSizeH = 1;
-
-		ITexturePtr pTex = info.material->GetBaseTexture();
-
-		if (pTex)
-		{
-			texSizeW = pTex->GetWidth();
-			texSizeH = pTex->GetHeight();
-		}
-
-		Vector3D uaxis;
-		Vector3D vaxis;
-
-		Vector3D axisAngles = VectorAngles(info.normal);
-		AngleVectors(axisAngles, nullptr, uaxis, vaxis);
-
-		vaxis *= -1;
-
-		//VectorVectors(m_surftex.Plane.normal, m_surftex.UAxis.normal, m_surftex.VAxis.normal);
-
-		Matrix3x3 texMatrix(uaxis, vaxis, info.normal);
-
-		const Matrix3x3 rotationMat = rotateZXY3(0.0f, 0.0f, DEG2RAD(info.texRotation));
-		texMatrix = rotationMat * texMatrix;
-
-		uaxis = texMatrix.rows[0];
-		vaxis = texMatrix.rows[1];
-
-		for (int i = 0; i < verts.numElem(); i++)
-		{
-			const float one_over_w = 1.0f / fabs(dot(decalSize, uaxis * uaxis) * info.texScale.x);
-			const float one_over_h = 1.0f / fabs(dot(decalSize, vaxis * vaxis) * info.texScale.y);
-
-			const float U = dot(uaxis, info.origin - verts[i].pos.xyz()) * one_over_w + 0.5f;
-			const float V = dot(vaxis, info.origin - verts[i].pos.xyz()) * one_over_h - 0.5f;
-
-			verts[i].texcoord.x = U;
-			verts[i].texcoord.y = -V;
-		}
-	}
-	else
-	{
-		// generate new texture coordinates
-		for (int i = 0; i < verts.numElem(); i++)
-		{
-			verts[i].tangent = fastNormalize(verts[i].tangent);
-			verts[i].binormal = fastNormalize(verts[i].binormal);
-			verts[i].normal = fastNormalize(verts[i].normal);
-
-			const float one_over_w = 1.0f / fabs(dot(decalSize, Vector3D(verts[i].tangent)));
-			const float one_over_h = 1.0f / fabs(dot(decalSize, Vector3D(verts[i].binormal)));
-
-			const Vector3D t(verts[i].tangent);
-			const Vector3D b(verts[i].binormal);
-
-			verts[i].texcoord.x = fabs(dot(info.origin - verts[i].pos.xyz(), t * sign(t)) * one_over_w + 0.5f);
-			verts[i].texcoord.y = fabs(dot(info.origin - verts[i].pos.xyz(), b * sign(b)) * one_over_h + 0.5f);
-		}
-	}
-
-	// it needs TBN refreshing
-	for (int i = 0; i < indices.numElem(); i += 3)
-	{
-		const int idxs[3] = { indices[i], indices[i + 1], indices[i + 2] };
-
-		Vector3D t, b, n;
-
-		ComputeTriangleTBN(
-			Vector3D(verts[idxs[0]].pos.xyz()),
-			Vector3D(verts[idxs[1]].pos.xyz()),
-			Vector3D(verts[idxs[2]].pos.xyz()),
-			verts[idxs[0]].texcoord,
-			verts[idxs[1]].texcoord,
-			verts[idxs[2]].texcoord,
-			n,
-			t,
-			b);
-
-		verts[idxs[0]].tangent = t;
-		verts[idxs[0]].binormal = b;
-		verts[idxs[1]].tangent = t;
-		verts[idxs[1]].binormal = b;
-		verts[idxs[2]].tangent = t;
-		verts[idxs[2]].binormal = b;
-	}
-#endif
-}
-
-// makes dynamic temporary decal
-CRefPtr<DecalData> CEqStudioGeom::MakeDecal(const DecalMakeInfo& info, Matrix4x4* jointMatrices, int bodyGroupFlags, int lod) const
-{
-	ASSERT_FAIL("Not implemented");
-#if 0
-	if (r_egf_NoTempDecals.GetBool())
-		return nullptr;
-
-	const studioHdr_t* studio = m_studio;
-
-	Vector3D decal_origin = info.origin;
-	Vector3D decal_normal = info.normal;
-
-	Array<EGFHwVertex> verts(PP_SL);
-	Array<int> indices(PP_SL);
-
-	Matrix4x4 tempMatrixArray[128];
-
-	if (jointMatrices)
-	{
-		// Send all matrices as 4x3
-		for (int i = 0; i < studio->numBones; i++)
-		{
-			// FIXME: kind of slowness
-			tempMatrixArray[i] = (!m_joints[i].absTrans * jointMatrices[i]);
-		}
-	}
-
-	BoundingBox bbox(decal_origin - info.size, decal_origin + info.size);
-
-	// we should transform every vertex and find an intersecting ones
-	for (int i = 0; i < studio->numBodyGroups; i++)
-	{
-		if (!(bodyGroupFlags & (1 << i)))
-			continue;
-
-		const int bodyGroupLodIndex = studio->pBodyGroups(i)->lodModelIndex;
-		const studioLodModel_t* lodModel = studio->pLodModel(bodyGroupLodIndex);
-
-		// get the right LOD model number
-		int bodyGroupLOD = lod;
-		uint8 modelDescId = EGF_INVALID_IDX;
-		do
-		{
-			modelDescId = lodModel->meshIndexes[bodyGroupLOD];
-			bodyGroupLOD--;
-		} while (modelDescId == EGF_INVALID_IDX && bodyGroupLOD >= 0);
-
-		if (modelDescId == EGF_INVALID_IDX)
-			continue;
-
-		const studioMeshGroupDesc_t* modDesc = studio->pMeshGroupDesc(modelDescId);
-
-		Array<EGFHwVertex> g_verts(PP_SL);
-		Array<int> g_indices(PP_SL);
-		Array<int> g_orig_indices(PP_SL);
-
-		for (int j = 0; j < modDesc->numMeshes; j++)
-		{
-			const studioMeshDesc_t* pMesh = modDesc->pMesh(j);
-
-			const uint32* pIndices = pMesh->pVertexIdx(0);
-
-			g_verts.clear();
-			g_indices.clear();
-			g_orig_indices.clear();
-
-			g_verts.reserve(pMesh->numIndices);
-			g_indices.reserve(pMesh->numIndices);
-			g_orig_indices.reserve(pMesh->numIndices);
-
-			const int numIndices = (pMesh->primitiveType == STUDIO_PRIM_TRI_STRIP) ? pMesh->numIndices - 2 : pMesh->numIndices;
-			const int indexStep = (pMesh->primitiveType == STUDIO_PRIM_TRI_STRIP) ? 1 : 3;
-
-			for (int k = 0; k < numIndices; k += indexStep)
-			{
-				// skip strip degenerates
-				if (pIndices[k] == pIndices[k + 1] || pIndices[k] == pIndices[k + 2] || pIndices[k + 1] == pIndices[k + 2])
-					continue;
-
-				const int even = k % 2;	// handle flipped triangles on STUDIO_PRIM_TRI_STRIP
-				
-				int i0, i1, i2;
-				if (even && pMesh->primitiveType == STUDIO_PRIM_TRI_STRIP)
-				{
-					i0 = pIndices[k + 2];
-					i1 = pIndices[k + 1];
-					i2 = pIndices[k];
-				}
-				else
-				{
-					i0 = pIndices[k];
-					i1 = pIndices[k + 1];
-					i2 = pIndices[k + 2];
-				}
-
-				EGFHwVertex v0(*pMesh->pVertex(i0));
-				EGFHwVertex v1(*pMesh->pVertex(i1));
-				EGFHwVertex v2(*pMesh->pVertex(i2));
-
-				// for skinning we transform vertices but we add raw verts to decal later
-				if (jointMatrices)
-				{
-					TransformEGFVertex(v0, tempMatrixArray);
-					TransformEGFVertex(v1, tempMatrixArray);
-					TransformEGFVertex(v2, tempMatrixArray);
-				}
-
-				BoundingBox vbox;
-				vbox.AddVertex(v0.pos.xyz());
-				vbox.AddVertex(v1.pos.xyz());
-				vbox.AddVertex(v2.pos.xyz());
-
-				// make and check surface normal
-				const Vector3D normal = (v0.normal + v1.normal + v2.normal) / 3.0f;
-
-				auto egf_vertex_comp = [](const EGFHwVertex& a, const EGFHwVertex& b) -> bool
-				{
-					return (a.pos == b.pos) && (a.texcoord == b.texcoord);
-				};
-
-				if (bbox.Intersects(vbox) && dot(normal, decal_normal) < 0)
-				{
-					// TODO: optimize using Map and HashVector3D
-					g_indices.append(g_verts.addUnique(v0, egf_vertex_comp));
-					g_indices.append(g_verts.addUnique(v1, egf_vertex_comp));
-					g_indices.append(g_verts.addUnique(v2, egf_vertex_comp));
-
-					g_orig_indices.append(pIndices[k]);
-					g_orig_indices.append(pIndices[k + 1]);
-					g_orig_indices.append(pIndices[k + 2]);
-				}
-			}
-
-			MakeDecalTexCoord(g_verts, g_indices, info);
-
-			const int start = verts.numElem();
-
-			verts.resize(g_indices.numElem());
-			indices.resize(g_indices.numElem());
-
-			for (int k = 0; k < g_indices.numElem(); k++)
-			{
-				indices.append(start + g_indices[k]);
-
-				// restore vertex position in case of skinning
-				g_verts[g_indices[k]].pos = Vector4D(pMesh->pVertex(g_orig_indices[k])->point, 1.0f);
-			}
-
-			verts.append(g_verts);
-		}
-	}
-
-	if (verts.numElem() && indices.numElem())
-	{
-		CRefPtr<DecalData> decal = CRefPtr_new(DecalData);
-
-		decal->material = info.material;
-		decal->flags = DECAL_FLAG_STUDIODECAL;
-		decal->numVerts = verts.numElem();
-		decal->numIndices = indices.numElem();
-		decal->verts = PPAllocStructArray(EGFHwVertex, decal->numVerts);
-		decal->indices = PPAllocStructArray(uint16, decal->numIndices);
-
-		// copy geometry
-		memcpy(decal->verts, verts.ptr(), sizeof(EGFHwVertex) * decal->numVerts);
-
-		for (int i = 0; i < decal->numIndices; i++)
-			decal->indices[i] = indices[i];
-
-		return decal;
-	}
-
-#endif
-	return nullptr;
-}
-
-
 float CEqStudioGeom::CheckIntersectionWithRay(const Vector3D& rayStart, const Vector3D& rayDir, int bodyGroupFlags, int lod) const
 {
 	float f1, f2;
@@ -1454,61 +1177,21 @@ float CEqStudioGeom::CheckIntersectionWithRay(const Vector3D& rayStart, const Ve
 		if (!(bodyGroupFlags & (1 << i)))
 			continue;
 
-		const int bodyGroupLodIndex = studio.pBodyGroups(i)->lodModelIndex;
-		const studioLodModel_t* lodModel = studio.pLodModel(bodyGroupLodIndex);
-
-		// get the right LOD model number
-		int bodyGroupLOD = lod;
-		uint8 modelDescId = EGF_INVALID_IDX;
-		do
-		{
-			modelDescId = lodModel->meshIndexes[bodyGroupLOD];
-			bodyGroupLOD--;
-		} while (modelDescId == EGF_INVALID_IDX && bodyGroupLOD >= 0);
-
-		if (modelDescId == EGF_INVALID_IDX)
+		const studioMeshGroupDesc_t* modDesc = Studio_GetBodyGroupMeshes(&studio, i, lod);
+		if (!modDesc)
 			continue;
-
-		const studioMeshGroupDesc_t* modDesc = studio.pMeshGroupDesc(modelDescId);
 
 		for(int j = 0; j < modDesc->numMeshes; j++)
 		{
 			const studioMeshDesc_t* pMesh = modDesc->pMesh(j);
-
-			const uint32* pIndices = pMesh->pVertexIdx(0);
-
-			const int numIndices = (pMesh->primitiveType == STUDIO_PRIM_TRI_STRIP) ? pMesh->numIndices - 2 : pMesh->numIndices;
-			const int indexStep = (pMesh->primitiveType == STUDIO_PRIM_TRI_STRIP) ? 1 : 3;
-
-			for (int k = 0; k < numIndices; k += indexStep)
-			{
-				// skip strip degenerates
-				if (pIndices[k] == pIndices[k+1] || pIndices[k] == pIndices[k+2] || pIndices[k+1] == pIndices[k+2])
-					continue;
-
-				const int even = k % 2; // handle flipped triangles on STUDIO_PRIM_TRI_STRIP
-
-				Vector3D v0, v1, v2;
-				if (even && pMesh->primitiveType == STUDIO_PRIM_TRI_STRIP)
-				{
-					v0 = pMesh->pPosUvs(pIndices[k + 2])->point;
-					v1 = pMesh->pPosUvs(pIndices[k + 1])->point;
-					v2 = pMesh->pPosUvs(pIndices[k])->point;
-				}
-				else
-				{
-					v0 = pMesh->pPosUvs(pIndices[k])->point;
-					v1 = pMesh->pPosUvs(pIndices[k + 1])->point;
-					v2 = pMesh->pPosUvs(pIndices[k + 2])->point;
-				}
-
+			Studio_ForEachTriangle(pMesh, [&](int i0, int i1, int i2) {
 				float dist = F_INFINITY;
-				if(IsRayIntersectsTriangle(v0,v1,v2, rayStart, rayDir, dist, true))
-				{
-					if(dist < best_dist && dist > 0)
-						best_dist = dist;
-				}
-			}
+				if (!IsRayIntersectsTriangle(pMesh->pPosUvs(i0)->point, pMesh->pPosUvs(i1)->point, pMesh->pPosUvs(i2)->point, rayStart, rayDir, dist, true))
+					return;
+
+				if (dist < best_dist && dist > 0)
+					best_dist = dist;
+			});
 		}
 	}
 

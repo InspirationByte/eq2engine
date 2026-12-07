@@ -493,6 +493,51 @@ inline studioBodyGroup_t* Studio_FindBodyGroup(const studioHdr_t* pStudioHdr, co
 }
 
 //---------------------------------------------------------------
+// Returns meshes of the body group for the LOD, a missing LOD uses the previous one
+//---------------------------------------------------------------
+inline const studioMeshGroupDesc_t* Studio_GetBodyGroupMeshes(const studioHdr_t* pStudioHdr, int bodyGroup, int lod)
+{
+	const studioLodModel_t* lodModel = pStudioHdr->pLodModel(pStudioHdr->pBodyGroups(bodyGroup)->lodModelIndex);
+	for (int i = lod; i >= 0; --i)
+	{
+		const uint8 meshGroupIdx = lodModel->meshIndexes[i];
+		if (meshGroupIdx != EGF_INVALID_IDX)
+			return pStudioHdr->pMeshGroupDesc(meshGroupIdx);
+	}
+
+	return nullptr;
+}
+
+//---------------------------------------------------------------
+// Calls func(i0, i1, i2) with vertex indices of every triangle of the mesh
+//---------------------------------------------------------------
+template<typename F>
+inline void Studio_ForEachTriangle(const studioMeshDesc_t* pMesh, F func)
+{
+	const bool isStrip = pMesh->primitiveType == STUDIO_PRIM_TRI_STRIP;
+	const int numIndices = isStrip ? static_cast<int>(pMesh->numIndices) - 2 : static_cast<int>(pMesh->numIndices);
+	const int indexStep = isStrip ? 1 : 3;
+	const uint32* pIndices = pMesh->pVertexIdx(0);
+
+	for (int i = 0; i < numIndices; i += indexStep)
+	{
+		const int i0 = pIndices[i];
+		const int i1 = pIndices[i + 1];
+		const int i2 = pIndices[i + 2];
+
+		// skip strip degenerates
+		if (i0 == i1 || i0 == i2 || i1 == i2)
+			continue;
+
+		// odd triangles of the strip are flipped
+		if (isStrip && (i & 1))
+			func(i2, i1, i0);
+		else
+			func(i0, i1, i2);
+	}
+}
+
+//---------------------------------------------------------------
 // Searches for IK chain
 //---------------------------------------------------------------
 inline studioIkChain_t* Studio_FindIkChain(const studioHdr_t* pStudioHdr, const char* pszName)

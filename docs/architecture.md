@@ -83,7 +83,7 @@ Public interfaces are declared in `public/` and implemented in `core/` or `share
 | `public/{audio,font,input,physics,render,egf}/` | Public headers of the corresponding `shared/` libraries |
 | `shared/dpk/` | DPK package and ZIP readers/writer |
 | `shared/font/` | Font loading, caching and text layout |
-| `shared/render/` | Render utilities: debug overlay, particles, decals, sprites, render lists, blur/sort compute, full-screen FXAA / SMAA |
+| `shared/render/` | Render utilities: debug overlay, particles, sprites, render lists, blur/sort compute, full-screen FXAA / SMAA |
 | `shared/grim/` | GRIM — GPU-driven rendering instance manager |
 | `shared/studiofile/`, `shared/studio/` | EGF model loading and studio geometry cache |
 | `shared/egf/` | EGF/motion package generator and source model loaders (ESM, FBX, OBJ) — tools only |

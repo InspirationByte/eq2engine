@@ -20,8 +20,6 @@ class IVertexFormat;
 class CBaseEqGeomInstancer;
 struct MeshInstanceData;
 struct RenderDrawCmd;
-struct DecalMakeInfo;
-struct DecalData;
 struct RenderBoneTransform;
 struct RenderPassContext;
 
@@ -99,7 +97,6 @@ public:
 	void					Draw(const DrawProps& drawProperties, const MeshInstanceData& instData, const RenderPassContext& passContext) const;
 
 	const BoundingBox&		GetBoundingBox() const;
-	CRefPtr<DecalData>		MakeDecal(const DecalMakeInfo& info, Matrix4x4* jointMatrices, int bodyGroupFlags, int lod = 0) const;
 	float					CheckIntersectionWithRay(const Vector3D& rayStart, const Vector3D& rayDir, int bodyGroupFlags, int lod = 0) const;
 private:
 	bool					LoadModel(const char* pszPath, bool useJob = true);
