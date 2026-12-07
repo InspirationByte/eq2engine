@@ -444,7 +444,8 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   `materialsSRC/<model>_imp.mat` (`Impostor` shader, usages `diffuse_alphatest`, `impostor_normal`,
   `gradients`) and `<model>.imp`, optionally runs `texcooker -target <target>`
   once after the queue, with `-materialList` of the baked materials (written to
-  `egfman2_impostor_materials.txt` in the system temp directory, outside source control), and reloads the model. Changed textures of an already loaded impostor material need a restart.
+  `egfman2_impostor_materials.txt` in the system temp directory, outside source control) and the
+  `-game` / `-devAddon` of egfMan2 (the materials are baked into that directory), and reloads the model. Changed textures of an already loaded impostor material need a restart.
   Source control: the queue is baked inside the `+auto bake impostors` changelist scope, and when
   its models are loaded the output files of the whole queue are prepared with
   `PrepareSourceControlFiles` (one `p4 fstat` and one `p4 edit`); new files are added and unchanged

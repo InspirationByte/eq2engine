@@ -9,6 +9,7 @@
 
 #include "core/core_common.h"
 #include "core/IFileSystem.h"
+#include "core/ICommandLine.h"
 #include "core/ConVar.h"
 #include "utils/KeyValues.h"
 #include "imaging/ImageLoader.h"
@@ -889,7 +890,16 @@ void CImpostorBaker::RunTexCooker()
 		listStream->Print("%s\n", materialName.ToCString());
 	listStream = nullptr;
 
-	const EqString cmdLine(EqString::Format("texcooker.exe -target %s -materialList \"%s\"", egfman_impTexCookerTarget.GetString(), listFileName.ToCString()));
+	EqString cmdLine(EqString::Format("texcooker.exe -target %s -materialList \"%s\"", egfman_impTexCookerTarget.GetString(), listFileName.ToCString()));
+
+	// the materials are baked into the game or dev addon directory of this process
+	for (const char* pathArg : { "-game", "-devAddon" })
+	{
+		// quoted when it has spaces
+		const char* path = g_cmdLine->GetArgumentsOf(g_cmdLine->Find(pathArg));
+		if (path && *path)
+			cmdLine.Append(EqString::Format(" %s %s", pathArg, path));
+	}
 
 	Msg("***Starting TexCooker: %s\n", cmdLine.ToCString());
 
