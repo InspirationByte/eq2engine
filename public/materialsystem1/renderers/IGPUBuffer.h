@@ -48,6 +48,15 @@ struct GPUBufferView
 	int64			size{ -1 };
 };
 
+// view of a slice in a buffer of the uniform buffer pool (see IMaterialSystem::CreatePooledUniformBuffer).
+// The slice returns to the pool when the last copy of the view is gone
+struct PooledBufferView : public GPUBufferView
+{
+	struct Slice : public RefCountedObject<Slice> {};
+
+	CRefPtr<Slice>	slice;
+};
+
 //---------------------------------------
 
 template<typename T>

@@ -286,6 +286,19 @@ struct RenderDrawCmd
 		return *this;
 	}
 
+	RenderDrawCmd& SetVertexBufferView(int idx, const GPUBufferView& view)
+	{
+		instanceInfo.vertexBuffers[idx] = view;
+		return *this;
+	}
+
+	RenderDrawCmd& SetIndexBufferView(const GPUBufferView& view, EIndexFormat indexFormat)
+	{
+		instanceInfo.indexBuffer = view;
+		instanceInfo.indexFormat = indexFormat;
+		return *this;
+	}
+
 	RenderDrawCmd& SetDrawIndexed(EPrimTopology topology, int idxCount, int firstIdx, int vertCount = -1, int firstVert = 0, int baseVert = 0)
 	{
 		batchInfo.primTopology = topology;

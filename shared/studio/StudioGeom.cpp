@@ -182,8 +182,8 @@ void CEqStudioGeom::DestroyModel()
 	Atomic::Exchange(m_readyState, MODEL_LOAD_ERROR);
 
 	for (int i = 0; i < EGFHwVertex::VERT_COUNT; ++i)
-		m_vertexBuffers[i] = nullptr;
-	m_indexBuffer = nullptr;
+		m_vertexBuffers[i] = {};
+	m_indexBuffer = {};
 
 	m_motionData.clear();
 	m_materials.clear(true);
@@ -550,17 +550,24 @@ void CEqStudioGeom::LoadGenerateVertexBuffer()
 		}
 	}
 
-	// create hardware buffers
+	// create hardware buffer, vertex streams and indices are placed in it one after another
+	BufferInfo geomInfos[EGFHwVertex::VERT_COUNT + 1];
 	if(allPositionUvsList)
-		m_vertexBuffers[EGFHwVertex::VERT_POS_UV] = g_renderAPI->CreateBuffer({ allPositionUvsList, numVertices }, BUFFERUSAGE_VERTEX, "EGFPosUVBuf");
+		geomInfos[EGFHwVertex::VERT_POS_UV] = { allPositionUvsList, numVertices };
 	if(allTbnList)
-		m_vertexBuffers[EGFHwVertex::VERT_TBN] = g_renderAPI->CreateBuffer({ allTbnList, numVertices }, BUFFERUSAGE_VERTEX, "EGFTBNBuf");
+		geomInfos[EGFHwVertex::VERT_TBN] = { allTbnList, numVertices };
 	if(allBoneWeightsList)
-		m_vertexBuffers[EGFHwVertex::VERT_BONEWEIGHT] = g_renderAPI->CreateBuffer({ allBoneWeightsList, numVertices }, BUFFERUSAGE_VERTEX, "EGFBoneWBuf");
+		geomInfos[EGFHwVertex::VERT_BONEWEIGHT] = { allBoneWeightsList, numVertices };
 	if(allColorList)
-		m_vertexBuffers[EGFHwVertex::VERT_COLOR] = g_renderAPI->CreateBuffer({ allColorList, numVertices }, BUFFERUSAGE_VERTEX, "EGFColBuf");
+		geomInfos[EGFHwVertex::VERT_COLOR] = { allColorList, numVertices };
+	geomInfos[EGFHwVertex::VERT_COUNT] = BufferInfo(allIndices, indexSize, numIndices);
 
-	m_indexBuffer = g_renderAPI->CreateBuffer(BufferInfo(allIndices, indexSize, numIndices), BUFFERUSAGE_INDEX, "EGFIdxBuffer");
+	GPUBufferView geomViews[elementsOf(geomInfos)];
+	g_renderAPI->CreateSharedBuffer(geomInfos, geomViews, BUFFERUSAGE_VERTEX | BUFFERUSAGE_INDEX, "EGFGeomBuf");
+
+	for (int i = 0; i < EGFHwVertex::VERT_COUNT; ++i)
+		m_vertexBuffers[i] = geomViews[i];
+	m_indexBuffer = geomViews[EGFHwVertex::VERT_COUNT];
 	m_indexFmt = (indexSize == 2) ? INDEXFMT_UINT16 : INDEXFMT_UINT32;
 
 	// if we using software skinning, we need to create temporary vertices
@@ -951,7 +958,7 @@ int CEqStudioGeom::GetImpostorLod() const
 	return m_studio->numLodParams;
 }
 
-IGPUBufferPtr CEqStudioGeom::GetVertexBuffer(EGFHwVertex::VertexStreamId vertStream) const
+const GPUBufferView& CEqStudioGeom::GetVertexBuffer(EGFHwVertex::VertexStreamId vertStream) const
 {
 	return m_vertexBuffers[vertStream];
 }
@@ -966,7 +973,7 @@ void CEqStudioGeom::Draw(const DrawProps& drawProperties, const MeshInstanceData
 	RenderDrawCmd drawCmd;
 	drawCmd.SetInstanceFormat(drawProperties.vertexFormat ? drawProperties.vertexFormat : g_studioCache->GetGeomVertexFormat())
 		.SetInstanceData(instData)
-		.SetIndexBuffer(m_indexBuffer, static_cast<EIndexFormat>(m_indexFmt));
+		.SetIndexBufferView(m_indexBuffer, static_cast<EIndexFormat>(m_indexFmt));
 
 	const bool isSkinned = [&]() -> bool{
 		if (isImpostor || !m_vertexBuffers[EGFHwVertex::VERT_BONEWEIGHT])
@@ -1018,7 +1025,7 @@ void CEqStudioGeom::Draw(const DrawProps& drawProperties, const MeshInstanceData
 				if (setVertStreams & (1 << vertStreamId))
 					continue;
 
-				drawCmd.SetVertexBuffer(i, m_vertexBuffers[vertStreamId]);
+				drawCmd.SetVertexBufferView(i, m_vertexBuffers[vertStreamId]);
 				setVertStreams |= (1 << int(vertStreamId));
 				++numBitsSet;
 			}

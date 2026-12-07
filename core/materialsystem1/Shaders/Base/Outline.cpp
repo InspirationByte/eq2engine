@@ -31,7 +31,7 @@ BEGIN_SHADER_CLASS(Outline)
 		materialParams.outlineColor = m_outlineColor.Get();
 		materialParams.outlineWidth = m_outlineWidth.Get();
 
-		m_proxyBuffer = MakeParameterUniformBuffer("outlineProxy", BUFFERUSAGE_UNIFORM | BUFFERUSAGE_COPY_DST, materialParams);
+		m_proxyBuffer = MakeParameterUniformBuffer(materialParams);
 
 		SHADER_PARAM_TEXTURE_FIND(SourceDepth, m_sourceTex);
 	}
@@ -42,7 +42,7 @@ BEGIN_SHADER_CLASS(Outline)
 		materialParams.outlineColor = m_outlineColor.Get();
 		materialParams.outlineWidth = m_outlineWidth.Get();
 
-		cmdRecorder->WriteBuffer(m_proxyBuffer, &materialParams, sizeof(materialParams), 0);
+		cmdRecorder->WriteBufferView(m_proxyBuffer, &materialParams, sizeof(materialParams), 0);
 	}
 
 	IGPUBindGroupPtr GetBindGroup(IShaderAPI* renderAPI, EBindGroupId bindGroupId, const BindGroupSetupParams& setupParams) const override
@@ -62,7 +62,7 @@ BEGIN_SHADER_CLASS(Outline)
 		return setupParams.pipelineInfo.bindGroup[bindGroupId];
 	}
 
-	IGPUBufferPtr				m_proxyBuffer;
+	PooledBufferView			m_proxyBuffer;
 
 	MatVec4Proxy				m_outlineColor;
 	MatIntProxy					m_outlineWidth;

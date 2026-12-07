@@ -95,6 +95,10 @@ Main responsibilities:
   before the next submitted command buffers, so the view is valid in any command buffer submitted
   later; the ring moves to the next buffer only when the current one is full, so a view stays
   valid until about 4 MB more transient data is written.
+- **Persistent uniform data:** `CreatePooledUniformBuffer(data, size)` is thread safe and returns a
+  `PooledBufferView`, a slice of one of the shared 64 KB uniform buffers; new ones are added when the
+  others are full. The slice is freed with the last copy of the view. Use it for small constants of
+  materials: a separate buffer takes at least 64 KB of video memory.
 - **Device loss:** `AddDestroyLostCallbacks` / `RemoveLostRestoreCallbacks`.
 
 ## Materials — `IMaterial.h`, `IMaterialVar.h`

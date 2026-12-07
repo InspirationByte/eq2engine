@@ -23,7 +23,7 @@ BEGIN_SHADER_CLASS(
 
 	SHADER_INIT_RESOURCES()
 	{
-		m_paramsBuffer = MakeParameterUniformBuffer("impostorParams", BUFFERUSAGE_UNIFORM,
+		m_paramsBuffer = MakeParameterUniformBuffer(
 			Vector4D(GetMaterialValue("ImpostorCenter", vec3_zero), GetMaterialValue("ImpostorRadius", 1.0f)),
 			static_cast<float>(GetMaterialValue("ImpostorFrames", 2)),
 			GetMaterialValue("ImpostorHemi", false) ? 1.0f : 0.0f,
@@ -101,7 +101,7 @@ BEGIN_SHADER_CLASS(
 
 	mutable GPUBufferView		m_currentCameraBuffer;
 	mutable int					m_currentCameraId{ -1 };
-	IGPUBufferPtr				m_paramsBuffer;
+	PooledBufferView			m_paramsBuffer;
 
 	MatTextureProxy				m_baseTexture;
 	MatTextureProxy				m_normalTexture;

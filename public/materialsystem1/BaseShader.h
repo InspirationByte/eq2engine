@@ -89,7 +89,7 @@ constexpr int CalculateMaxBufferSize()
 }
 
 template<typename... Args>
-IGPUBufferPtr MakeParameterUniformBuffer(const char* name, int bufferUsageFlags, Args... data)
+PooledBufferView MakeParameterUniformBuffer(Args... data)
 {
     // Calculate the maximum buffer size at compile-time using constexpr
     constexpr int MaxBufferSize = bufferutil::CalculateMaxBufferSize<Args...>();
@@ -112,8 +112,8 @@ IGPUBufferPtr MakeParameterUniformBuffer(const char* name, int bufferUsageFlags,
     // Expand the argument pack and call packData on each argument
     (packData(data), ...);
 
-    // Create the buffer on GPU with the packed data
-    return g_matSystem->GetShaderAPI()->CreateBuffer(BufferInfo(buffer, offset), bufferUsageFlags, name);
+    // Place the packed data in the shared GPU buffer
+    return g_matSystem->CreatePooledUniformBuffer(buffer, offset);
 }
 
 

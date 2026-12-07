@@ -25,7 +25,7 @@ BEGIN_SHADER_CLASS(
 
 	SHADER_INIT_RESOURCES()
 	{
-		m_materialParamsBuffer = MakeParameterUniformBuffer("gridMaterialParams", BUFFERUSAGE_UNIFORM | BUFFERUSAGE_COPY_DST,
+		m_materialParamsBuffer = MakeParameterUniformBuffer(
 			m_lineWidth.Get(),
 			m_lineSpacing.Get(),
 			0.0f,
@@ -39,7 +39,7 @@ BEGIN_SHADER_CLASS(
 		bufferData[0].x = m_lineWidth.Get();
 		bufferData[0].y = m_lineSpacing.Get();
 
-		cmdRecorder->WriteBuffer(m_materialParamsBuffer, &bufferData, sizeof(bufferData), 0);
+		cmdRecorder->WriteBufferView(m_materialParamsBuffer, &bufferData, sizeof(bufferData), 0);
 	}
 
 	IGPUBindGroupPtr GetBindGroup(IShaderAPI* renderAPI, EBindGroupId bindGroupId, const BindGroupSetupParams& setupParams) const override
@@ -93,7 +93,7 @@ BEGIN_SHADER_CLASS(
 
 	mutable GPUBufferView		m_currentCameraBuffer;
 	mutable int					m_currentCameraId{ -1 };
-	IGPUBufferPtr				m_materialParamsBuffer;
+	PooledBufferView			m_materialParamsBuffer;
 
 	MatFloatProxy				m_lineWidth;
 	MatFloatProxy				m_lineSpacing;

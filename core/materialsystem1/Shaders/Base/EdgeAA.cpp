@@ -18,7 +18,7 @@ BEGIN_SHADER_CLASS(EdgeAA)
 
 	SHADER_INIT_RESOURCES()
 	{
-		m_settingsBuffer = MakeParameterUniformBuffer("edgeAAParams", BUFFERUSAGE_UNIFORM | BUFFERUSAGE_COPY_DST,
+		m_settingsBuffer = MakeParameterUniformBuffer(
 			m_edgeAASettings.Get()
 		);
 
@@ -29,7 +29,7 @@ BEGIN_SHADER_CLASS(EdgeAA)
 	{
 		FixedArray<Vector4D, 4> bufferData;
 		bufferData.append(m_edgeAASettings.Get());
-		cmdRecorder->WriteBuffer(m_settingsBuffer, bufferData.ptr(), bufferData.numElem() * sizeof(bufferData[0]), 0);
+		cmdRecorder->WriteBufferView(m_settingsBuffer, bufferData.ptr(), bufferData.numElem() * sizeof(bufferData[0]), 0);
 	}
 
 	IGPUBindGroupPtr GetBindGroup(IShaderAPI* renderAPI, EBindGroupId bindGroupId, const BindGroupSetupParams& setupParams) const override
@@ -49,6 +49,6 @@ BEGIN_SHADER_CLASS(EdgeAA)
 	}
 
 	MatTextureProxy		m_baseTexture;
-	IGPUBufferPtr		m_settingsBuffer;
+	PooledBufferView	m_settingsBuffer;
 	MatVec4Proxy		m_edgeAASettings;
 END_SHADER_CLASS

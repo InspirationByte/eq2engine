@@ -206,6 +206,9 @@ public:
 	// returns temp buffer with data written. SubmitCommandBuffers uploads it to GPU
 	virtual GPUBufferView			GetTransientUniformBuffer(const void* data, int64 size) = 0;
 
+	// returns persistent uniform data placed in a buffer shared with others. Can be updated with WriteBufferView
+	virtual PooledBufferView		CreatePooledUniformBuffer(const void* data, int size) = 0;
+
 	// queues command buffer. Execution order is guaranteed
 	virtual void					QueueCommandBuffers(ArrayCRef<IGPUCommandBufferPtr> cmdBuffers) = 0;
 	virtual void					QueueCommandBuffer(const IGPUCommandBuffer* cmdBuffer) = 0;

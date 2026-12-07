@@ -41,8 +41,8 @@ struct GRIMArchetypeDesc
 		float		distance{ 0.0f };
 	};
 
-	IGPUBufferPtr			vertexBuffers[GRIM_INSTANCE_MAX_VERTEX_STREAMS];
-	IGPUBufferPtr			indexBuffer;
+	GPUBufferView			vertexBuffers[GRIM_INSTANCE_MAX_VERTEX_STREAMS];
+	GPUBufferView			indexBuffer;
 	MeshInstanceFormatRef	meshInstanceFormat;
 	Array<Batch>			batches{ PP_SL };
 	Array<LodInfo>			lods{ PP_SL };

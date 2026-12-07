@@ -110,7 +110,7 @@ other changes.
 // from an EGF model: body groups as a bit mask (must not be 0), skin index
 GRIMArchetype arch = renderer.CreateStudioDrawArchetype(geom, instVertexFormat, bodyGroupFlags, skinIdx);
 
-// from own buffers
+// from own buffers (GPUBufferView, can be parts of one buffer)
 GRIMArchetypeDesc desc;
 desc.name = "grass";
 desc.vertexBuffers[0] = posUvBuffer;	// one per non-instance stream of the format

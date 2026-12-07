@@ -23,7 +23,7 @@ BEGIN_SHADER_CLASS(
 	SHADER_INIT_RESOURCES()
 	{
 		// FluffyScale default of the game Skinned shader
-		m_materialParamsBuffer = MakeParameterUniformBuffer("impostorBakeParams", BUFFERUSAGE_UNIFORM,
+		m_materialParamsBuffer = MakeParameterUniformBuffer(
 			GetTextureTransform(m_baseTextureTransformVar, m_baseTextureScaleVar),
 			GetMaterialValue("FluffyScale", 0.85f),
 			0.0f,
@@ -96,7 +96,7 @@ BEGIN_SHADER_CLASS(
 
 	mutable GPUBufferView		m_currentCameraBuffer;
 	mutable int					m_currentCameraId{ -1 };
-	IGPUBufferPtr				m_materialParamsBuffer;
+	PooledBufferView			m_materialParamsBuffer;
 
 	MatTextureProxy				m_baseTexture;
 END_SHADER_CLASS

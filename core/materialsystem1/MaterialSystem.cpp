@@ -32,6 +32,7 @@ using namespace Threading;
 static CEqMutex s_matSystemMutex;
 static CEqMutex s_matSystemPipelineMutex;
 static CEqMutex s_matSystemBufferMutex;
+static CEqMutex s_uniformPoolMutex;
 
 DECLARE_INTERNAL_SHADERS()
 
@@ -464,6 +465,7 @@ void CMaterialSystem::Shutdown()
 		m_whiteTexture[i] = nullptr;
 
 	FreeMaterials();
+	m_uniformPoolBuffers.clear(true);
 
 	m_renderPipelineCache.clear(true);
 	m_shaderOverrideList.clear(true);
@@ -1726,6 +1728,106 @@ GPUBufferView CMaterialSystem::GetTransientUniformBuffer(const void* data, int64
 		return GPUBufferView(buffer, writeOffset, size);
 	}
 	return GPUBufferView(buffer, collection.bufferOffsets[bufferIndex]);
+}
+
+struct CMaterialSystem::UniformPoolBuffer : public RefCountedObject<UniformPoolBuffer>
+{
+	static constexpr int BUFFER_SIZE = 64 * 1024;
+
+	int Alloc(int numBlocks)
+	{
+		// continue from the last slice, so a freed one is not overwritten while it's still used by the recorded commands
+		const int totalBlocks = usedBlocks.numBits();
+		for (int i = 0, first = nextBlock, numFree = 0; i < totalBlocks + numBlocks; ++i)
+		{
+			const int block = (nextBlock + i) % totalBlocks;
+			if (block == 0)
+				numFree = 0;	// slice can't wrap around
+
+			if (usedBlocks[block])
+			{
+				numFree = 0;
+				continue;
+			}
+
+			if (numFree++ == 0)
+				first = block;
+
+			if (numFree == numBlocks)
+			{
+				SetUsed(first, numBlocks, true);
+				nextBlock = (first + numBlocks) % totalBlocks;
+				return first;
+			}
+		}
+		return -1;
+	}
+
+	void SetUsed(int firstBlock, int numBlocks, bool used)
+	{
+		for (int i = 0; i < numBlocks; ++i)
+			usedBlocks.set(firstBlock + i, used);
+	}
+
+	IGPUBufferPtr	buffer;
+	BitArray		usedBlocks{ PP_SL };
+	int				nextBlock{ 0 };
+};
+
+struct CMaterialSystem::UniformPoolSlice : public PooledBufferView::Slice
+{
+	~UniformPoolSlice()
+	{
+		CScopedMutex m(s_uniformPoolMutex);
+		poolBuffer->SetUsed(firstBlock, numBlocks, false);
+	}
+
+	CRefPtr<UniformPoolBuffer>	poolBuffer;
+	int							firstBlock{ 0 };
+	int							numBlocks{ 0 };
+};
+
+PooledBufferView CMaterialSystem::CreatePooledUniformBuffer(const void* data, int size)
+{
+	const int blockSize = m_shaderAPI->GetCaps().minUniformBufferOffsetAlignment;
+	const int alignedSize = AlignBufferSize(size);
+
+	CRefPtr<UniformPoolSlice> slice = CRefPtr_new(UniformPoolSlice);
+	slice->numBlocks = (alignedSize + blockSize - 1) / blockSize;
+	ASSERT_MSG(alignedSize <= UniformPoolBuffer::BUFFER_SIZE, "Uniform data size %d is too big", size);
+
+	{
+		CScopedMutex m(s_uniformPoolMutex);
+
+		slice->firstBlock = -1;
+		for (const CRefPtr<UniformPoolBuffer>& poolBuffer : m_uniformPoolBuffers)
+		{
+			slice->firstBlock = poolBuffer->Alloc(slice->numBlocks);
+			if (slice->firstBlock != -1)
+			{
+				slice->poolBuffer = poolBuffer;
+				break;
+			}
+		}
+
+		if (!slice->poolBuffer)
+		{
+			slice->poolBuffer = CRefPtr_new(UniformPoolBuffer);
+			slice->poolBuffer->buffer = m_shaderAPI->CreateBuffer(BufferInfo(1, UniformPoolBuffer::BUFFER_SIZE), BUFFERUSAGE_UNIFORM | BUFFERUSAGE_COPY_DST, "UniformPoolBuffer");
+			slice->poolBuffer->usedBlocks.resize(UniformPoolBuffer::BUFFER_SIZE / blockSize);
+			slice->firstBlock = slice->poolBuffer->Alloc(slice->numBlocks);
+			m_uniformPoolBuffers.append(slice->poolBuffer);
+		}
+	}
+
+	PooledBufferView view;
+	view.buffer = slice->poolBuffer->buffer;
+	view.offset = static_cast<int64>(slice->firstBlock) * blockSize;
+	view.size = alignedSize;
+	view.slice.Assign(slice);
+
+	view.buffer->Update(data, alignedSize, view.offset);
+	return view;
 }
 
 void CMaterialSystem::QueueCommandBuffers(ArrayCRef<IGPUCommandBufferPtr> cmdBuffers)

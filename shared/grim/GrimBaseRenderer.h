@@ -75,7 +75,7 @@ public:
 	virtual void			Init();
 	virtual void			Shutdown();
 
-	GRIMArchetype			CreateStudioDrawArchetype(const CEqStudioGeom* geom, IVertexFormat* vertFormat, uint bodyGroupFlags = 0, int skinIdx = 0, ArrayCRef<IGPUBufferPtr> extraVertexBuffers = nullptr, uint extraLayoutBits = 0);
+	GRIMArchetype			CreateStudioDrawArchetype(const CEqStudioGeom* geom, IVertexFormat* vertFormat, uint bodyGroupFlags = 0, int skinIdx = 0, ArrayCRef<GPUBufferView> extraVertexBuffers = nullptr, uint extraLayoutBits = 0);
 	GRIMArchetype			CreateDrawArchetype(const GRIMArchetypeDesc& desc);
 	void					DestroyDrawArchetype(GRIMArchetype id);
 	void					UpdateDrawArchetype(GRIMArchetype id, const GRIMArchetypeDesc& desc);
@@ -123,7 +123,7 @@ protected:
 	void			UpdateIndirectInstances_Compute(IntermediateState& intermediate);
 	void			UpdateIndirectInstances_Software(IntermediateState& intermediate);
 
-	void			InitDrawArchetype(GRIMArchetype slot, const CEqStudioGeom* geom, IVertexFormat* vertFormat, uint bodyGroupFlags, int skinIdx, ArrayCRef<IGPUBufferPtr> extraVertexBuffers, uint extraLayoutBits);
+	void			InitDrawArchetype(GRIMArchetype slot, const CEqStudioGeom* geom, IVertexFormat* vertFormat, uint bodyGroupFlags, int skinIdx, ArrayCRef<GPUBufferView> extraVertexBuffers, uint extraLayoutBits);
 	void			InitDrawArchetype(GRIMArchetype slot, const GRIMArchetypeDesc& desc);
 	void			DestroyArchetypeData(GRIMArchetype slot);
 
@@ -147,7 +147,7 @@ protected:
 			int						skinIdx;
 		} egfDesc;
 
-		Array<IGPUBufferPtr>	extraVertexBuffers{ PP_SL };
+		Array<GPUBufferView>	extraVertexBuffers{ PP_SL };
 		uint					extraLayoutBits{ 0 };
 		GRIMArchetype			slot{ GRIM_INVALID_ARCHETYPE };
 		Type					type{};
@@ -260,9 +260,9 @@ struct GRIMBaseRenderer::GPUInstanceInfo
 struct GRIMBaseRenderer::ArchetypeInfo
 	: RefCountedObject<ArchetypeInfo, RefCountDefaultPolicy, RefCountedUnsafe>
 {
-	using VertexBufferArray = FixedArray<IGPUBufferPtr, MAX_VERTEXSTREAM>;
+	using VertexBufferArray = FixedArray<GPUBufferView, MAX_VERTEXSTREAM>;
 	VertexBufferArray		vertexBuffers;
-	IGPUBufferPtr			indexBuffer;
+	GPUBufferView			indexBuffer;
 	MeshInstanceFormatRef	meshInstFormat;
 	EIndexFormat			indexFormat{ 0 };
 	EqString				name;

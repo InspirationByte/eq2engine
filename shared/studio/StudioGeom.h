@@ -89,8 +89,8 @@ public:
 	int						GetImpostorLod() const;
 	const Impostor&			GetImpostor() const { return m_impostor; }
 
-	IGPUBufferPtr			GetVertexBuffer(EGFHwVertex::VertexStreamId vertStream) const;
-	IGPUBufferPtr			GetIndexBuffer() const { return m_indexBuffer; }
+	const GPUBufferView&	GetVertexBuffer(EGFHwVertex::VertexStreamId vertStream) const;
+	const GPUBufferView&	GetIndexBuffer() const { return m_indexBuffer; }
 	int						GetIndexFormat() const { return m_indexFmt; }
 	int						ConvertBoneMatricesToQuaternions(const Matrix4x4* boneMatrices, RenderBoneTransform* bquats) const;
 
@@ -138,8 +138,8 @@ private:
 	StudioPhysData			m_physModel;
 	Impostor				m_impostor;
 
-	IGPUBufferPtr			m_vertexBuffers[EGFHwVertex::VERT_COUNT];
-	IGPUBufferPtr			m_indexBuffer;
+	GPUBufferView			m_vertexBuffers[EGFHwVertex::VERT_COUNT];	// parts of one buffer
+	GPUBufferView			m_indexBuffer;
 	int						m_indexFmt{ -1 };
 
 	volatile int			m_readyState{ 0 };

@@ -172,6 +172,7 @@ public:
 
 	// returns temp buffer with data written. SubmitQueuedCommands uploads it to GPU
 	GPUBufferView				GetTransientUniformBuffer(const void* data, int64 size);
+	PooledBufferView			CreatePooledUniformBuffer(const void* data, int size);
 
 	void						QueueCommandBuffers(ArrayCRef<IGPUCommandBufferPtr> cmdBuffers);
 	void						QueueCommandBuffer(const IGPUCommandBuffer* cmdBuffer);
@@ -256,6 +257,11 @@ private:
 	// deduplicates transient uniform slice allocations by their content hash, cleared when
 	// the transient ring switches buffers
 	Map<uint64, int64>			m_transientSliceDedup{ PP_SL };
+
+	// persistent uniform data of materials
+	struct UniformPoolBuffer;
+	struct UniformPoolSlice;
+	Array<CRefPtr<UniformPoolBuffer>>	m_uniformPoolBuffers{ PP_SL };
 
 	IMaterialPtr				m_defaultMaterial;
 	IMaterialPtr				m_gridMaterial;

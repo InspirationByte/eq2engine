@@ -77,6 +77,9 @@ Accessors: `GetName`, `GetNameHash`, `GetCacheIdx`, `GetStudioHdr` (raw EGF data
 `GetHwGeomRefs` (index ranges per mesh), `GetVertexBuffer(stream)`, `GetIndexBuffer`,
 `GetIndexFormat`, `GetBoundingBox`.
 
+All vertex streams and indices of a model are in one GPU buffer: `GetVertexBuffer` and
+`GetIndexBuffer` return a `GPUBufferView`, bind it with `SetVertexBufferView` / `SetIndexBufferView`.
+
 Also: `CheckIntersectionWithRay(start, dir, bodyGroupFlags, lod)`.
 
 ## GPU geometry — `EGFHwVertex`

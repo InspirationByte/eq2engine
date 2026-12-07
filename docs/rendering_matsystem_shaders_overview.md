@@ -52,7 +52,7 @@ BEGIN_SHADER_CLASS(
 
 	SHADER_INIT_RESOURCES()		// create GPU resources, load textures
 	{
-		m_paramsBuffer = MakeParameterUniformBuffer("myParams", BUFFERUSAGE_UNIFORM | BUFFERUSAGE_COPY_DST,
+		m_paramsBuffer = MakeParameterUniformBuffer(
 			m_colorVar.Get(), Vector4D(1, 1, 0, 0));
 		SHADER_PARAM_TEXTURE(BaseTexture, m_baseTexture);
 	}
@@ -63,7 +63,7 @@ BEGIN_SHADER_CLASS(
 	void FillBindGroupLayout_RenderPass(const MeshInstanceFormatRef& meshInstFormat, BindGroupLayoutDesc& bindGroupLayout) const override;
 	IGPUBindGroupPtr GetBindGroup(IShaderAPI* renderAPI, EBindGroupId bindGroupId, const BindGroupSetupParams& setupParams) const override;
 
-	IGPUBufferPtr		m_paramsBuffer;
+	PooledBufferView	m_paramsBuffer;
 	MatTextureProxy		m_baseTexture;
 	MatVec4Proxy		m_colorVar;
 END_SHADER_CLASS
@@ -88,8 +88,9 @@ Helpers in `CBaseShader`:
 - Textures: `SHADER_PARAM_TEXTURE(Var, member)` loads the texture named by the variable (error
   checkerboard if missing), `SHADER_PARAM_TEXTURE_NOERROR`, `SHADER_PARAM_TEXTURE_FIND` (already
   loaded textures only).
-- `MakeParameterUniformBuffer(name, usage, values...)` — packs values with std430-like alignment
-  into a new buffer.
+- `MakeParameterUniformBuffer(values...)` — packs values with std430-like alignment into a slice of
+  the uniform buffer pool (`IMaterialSystem::CreatePooledUniformBuffer`). Keep the returned
+  `PooledBufferView` while the bind group is used, update the data with `WriteBufferView`.
 - `GetTextureTransform`, `CreateAtlasBuffer` (rectangles of the material's atlas),
   `FillBindGroupLayout_Constant_Samplers` / `FillBindGroup_Constant_Samplers` (one shared
   `MaterialSampler`).

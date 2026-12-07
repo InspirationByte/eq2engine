@@ -148,7 +148,7 @@ void GRIMBaseRenderer::Shutdown()
 	m_updateBindGroup0 = nullptr;
 }
 
-GRIMArchetype GRIMBaseRenderer::CreateStudioDrawArchetype(const CEqStudioGeom* geom, IVertexFormat* vertFormat, uint bodyGroupFlags, int skinIdx, ArrayCRef<IGPUBufferPtr> extraVertexBuffers, uint extraLayoutBits)
+GRIMArchetype GRIMBaseRenderer::CreateStudioDrawArchetype(const CEqStudioGeom* geom, IVertexFormat* vertFormat, uint bodyGroupFlags, int skinIdx, ArrayCRef<GPUBufferView> extraVertexBuffers, uint extraLayoutBits)
 {
 	ASSERT(bodyGroupFlags != 0);
 	ASSERT(vertFormat);
@@ -177,7 +177,7 @@ GRIMArchetype GRIMBaseRenderer::CreateStudioDrawArchetype(const CEqStudioGeom* g
 GRIMArchetype GRIMBaseRenderer::CreateDrawArchetype(const GRIMArchetypeDesc& desc)
 {
 	bool hasVertBuffers = false;
-	for (IGPUBufferPtr vertBuffer : desc.vertexBuffers)
+	for (const GPUBufferView& vertBuffer : desc.vertexBuffers)
 		hasVertBuffers = hasVertBuffers || vertBuffer;
 	ASSERT_MSG(hasVertBuffers, "Cannot create archetype when no vertex buffers specified");
 	if (!hasVertBuffers)
@@ -204,7 +204,7 @@ GRIMArchetype GRIMBaseRenderer::CreateDrawArchetype(const GRIMArchetypeDesc& des
 void GRIMBaseRenderer::UpdateDrawArchetype(GRIMArchetype id, const GRIMArchetypeDesc& desc)
 {
 	bool hasVertBuffers = false;
-	for (IGPUBufferPtr vertBuffer : desc.vertexBuffers)
+	for (const GPUBufferView& vertBuffer : desc.vertexBuffers)
 		hasVertBuffers = hasVertBuffers || vertBuffer;
 	ASSERT_MSG(hasVertBuffers, "Cannot create archetype when no vertex buffers specified");
 	if (!hasVertBuffers)
@@ -227,7 +227,7 @@ void GRIMBaseRenderer::UpdateDrawArchetype(GRIMArchetype id, const GRIMArchetype
 #endif
 }
 
-void GRIMBaseRenderer::InitDrawArchetype(GRIMArchetype slot, const CEqStudioGeom* geom, IVertexFormat* vertFormat, uint bodyGroupFlags, int skinIdx, ArrayCRef<IGPUBufferPtr> extraVertexBuffers, uint extraLayoutBits)
+void GRIMBaseRenderer::InitDrawArchetype(GRIMArchetype slot, const CEqStudioGeom* geom, IVertexFormat* vertFormat, uint bodyGroupFlags, int skinIdx, ArrayCRef<GPUBufferView> extraVertexBuffers, uint extraLayoutBits)
 {
 	EGF_LOADING_CRITICAL_SECTION(geom);
 
@@ -243,8 +243,7 @@ void GRIMBaseRenderer::InitDrawArchetype(GRIMArchetype slot, const CEqStudioGeom
 		DestroyArchetypeData(slot);
 	}
 
-	FixedArray<IGPUBufferPtr, MAX_VERTEXSTREAM> vertexBuffers;
-	IGPUBufferPtr indexBuffer = geom->GetIndexBuffer();
+	FixedArray<GPUBufferView, MAX_VERTEXSTREAM> vertexBuffers;
 
 	MeshInstanceFormatRef instFormat = vertFormat;
 	instFormat.usedLayoutBits = 0;
@@ -259,7 +258,7 @@ void GRIMBaseRenderer::InitDrawArchetype(GRIMArchetype slot, const CEqStudioGeom
 		if (layoutDesc.userId & EGFHwVertex::EGF_FLAG)
 		{
 			const EGFHwVertex::VertexStreamId vertStreamId = static_cast<EGFHwVertex::VertexStreamId>(layoutDesc.userId & EGFHwVertex::EGF_MASK);
-			IGPUBufferPtr vertBuffer = geom->GetVertexBuffer(vertStreamId);
+			const GPUBufferView& vertBuffer = geom->GetVertexBuffer(vertStreamId);
 			if(vertBuffer && (usedEGFVertexStreams & (1 << vertStreamId)) == 0)
 			{
 				usedEGFVertexStreams |= (1 << vertStreamId);
@@ -277,7 +276,7 @@ void GRIMBaseRenderer::InitDrawArchetype(GRIMArchetype slot, const CEqStudioGeom
 			instFormat.usedLayoutBits |= (1 << i);
 
 			instanceStreamId = vertexBuffers.numElem();
-			vertexBuffers.append(nullptr);
+			vertexBuffers.append(GPUBufferView{});
 		}
 	}
 
@@ -297,7 +296,7 @@ void GRIMBaseRenderer::InitDrawArchetype(GRIMArchetype slot, const CEqStudioGeom
 	archetypeInfo->meshInstFormat = instFormat;
 	archetypeInfo->vertexBuffers.append(vertexBuffers);
 	archetypeInfo->instanceStreamId = instanceStreamId;
-	archetypeInfo->indexBuffer = indexBuffer;
+	archetypeInfo->indexBuffer = geom->GetIndexBuffer();
 	archetypeInfo->skinningSupport = skinningSupport;
 
 	if (grim_dbgLogArchetypes.GetBool())
@@ -433,7 +432,7 @@ void GRIMBaseRenderer::InitDrawArchetype(GRIMArchetype slot, const GRIMArchetype
 		DestroyArchetypeData(slot);
 	}
 
-	FixedArray<IGPUBufferPtr, MAX_VERTEXSTREAM> vertexBuffers;
+	FixedArray<GPUBufferView, MAX_VERTEXSTREAM> vertexBuffers;
 
 	MeshInstanceFormatRef instFormat = desc.meshInstanceFormat;
 	instFormat.usedLayoutBits = 0;
@@ -448,7 +447,7 @@ void GRIMBaseRenderer::InitDrawArchetype(GRIMArchetype slot, const GRIMArchetype
 		if (instanceStreamId == -1 && layoutDesc.stepMode == VERTEX_STEPMODE_INSTANCE)
 		{
 			instanceStreamId = vertexBuffers.numElem();
-			vertexBuffers.append(nullptr);
+			vertexBuffers.append(GPUBufferView{});
 		}
 		else
 			vertexBuffers.append(desc.vertexBuffers[vbId++]);
@@ -1635,8 +1634,13 @@ void GRIMBaseRenderer::Draw(GRIMRenderState& renderState, const RenderPassContex
 			if (boundArchetypeInfo != &archetypeInfo)
 			{
 				for (int vsi = 0; vsi < archetypeInfo.vertexBuffers.numElem(); ++vsi)
-					renderPassCtx.recorder->SetVertexBuffer(vsi, (archetypeInfo.instanceStreamId == vsi) ? renderState.instanceIdsBuffer : archetypeInfo.vertexBuffers[vsi]);
-				renderPassCtx.recorder->SetIndexBuffer(archetypeInfo.indexBuffer, archetypeInfo.indexFormat);
+				{
+					if (archetypeInfo.instanceStreamId == vsi)
+						renderPassCtx.recorder->SetVertexBuffer(vsi, renderState.instanceIdsBuffer);
+					else
+						renderPassCtx.recorder->SetVertexBufferView(vsi, archetypeInfo.vertexBuffers[vsi]);
+				}
+				renderPassCtx.recorder->SetIndexBufferView(archetypeInfo.indexBuffer, archetypeInfo.indexFormat);
 				boundArchetypeInfo = &archetypeInfo;
 			}
 
