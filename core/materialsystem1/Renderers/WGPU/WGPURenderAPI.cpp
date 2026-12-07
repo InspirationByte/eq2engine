@@ -302,7 +302,7 @@ void CWGPURenderAPI::ResizeRenderTarget(ITexture* renderTarget, const TextureExt
 
 	ShaderAPIStats& stats = GetStatsMutable();
 	Atomic::Add(stats.textureMem, -texture->m_texSize);
-	texture->m_texSize = imgCalcMipMappedSize(texture->GetFormat(), newSize.width, newSize.height, 1, 0, mipmapCount) * newSize.arraySize;
+	texture->m_texSize = imgCalcMipMappedSize(texture->GetFormat(), newSize.width, newSize.height, 1, 0, mipmapCount) * arrayLayerCount * sampleCount;
 	Atomic::Add(stats.textureMem, texture->m_texSize);
 
 	// add default view

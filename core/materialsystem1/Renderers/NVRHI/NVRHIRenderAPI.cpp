@@ -268,13 +268,42 @@ void CNVRHIRenderAPI::PrintAPIInfo() const
 	Msg("  Maximum texture size: %d x %d\n", m_caps.maxTextureSize, m_caps.maxTextureSize);
 
 	Msg("  Vertex format count: %d\n", m_VFList.numElem());
-	Msg("  Texture count: %d\n", m_TextureList.size());
 
-	CScopedMutex scoped(g_sapi_TextureMutex);
-	for (auto it = m_TextureList.begin(); !it.atEnd(); ++it)
+	constexpr double BYTES_TO_MB = 1.0 / (1024.0 * 1024.0);
+
 	{
-		CNVRHITexture* pTexture = static_cast<CNVRHITexture*>(*it);
-		MsgInfo("     %s (%d) - %dx%d (%.2f MB)\n", pTexture->GetName(), pTexture->Ref_Count(), pTexture->GetWidth(), pTexture->GetHeight(), pTexture->m_texSize / 1024.0f / 1024.0f);
+		CScopedMutex scoped(g_sapi_TextureMutex);
+
+		int64 textureMem = 0;
+		Array<CNVRHITexture*> textures(PP_SL);
+		textures.reserve(m_TextureList.size());
+		for (auto it = m_TextureList.begin(); !it.atEnd(); ++it)
+		{
+			CNVRHITexture* texture = static_cast<CNVRHITexture*>(*it);
+			textures.append(texture);
+			textureMem += texture->m_texSize;
+		}
+
+		arraySort(textures, [](const CNVRHITexture* a, const CNVRHITexture* b) {
+			return sortCompare(b->m_texSize, a->m_texSize);
+		});
+
+		Msg("  Textures: %d (%.2f MB)\n", textures.numElem(), textureMem * BYTES_TO_MB);
+		for (const CNVRHITexture* texture : textures)
+			MsgInfo("     %s (%d) - %dx%d (%.2f MB)\n", texture->GetName(), texture->Ref_Count(), texture->GetWidth(), texture->GetHeight(), texture->m_texSize * BYTES_TO_MB);
+	}
+
+	Msg("  Buffers: %.2f MB\n", GetStats().bufferMem * BYTES_TO_MB);
+
+	{
+		CScopedMutex m(s_transientHeapsMutex);
+
+		nvrhi::HeapDesc textureHeapDesc, bufferHeapDesc;
+		nvrhiFillTransientTextureHeapDesc(textureHeapDesc);
+		nvrhiFillTransientBufferHeapDesc(bufferHeapDesc);
+
+		Msg("  Transient texture heaps: %d (%.2f MB)\n", m_rhiTransientTextureHeaps.numElem(), m_rhiTransientTextureHeaps.numElem() * textureHeapDesc.capacity * BYTES_TO_MB);
+		Msg("  Transient buffer heaps: %d (%.2f MB)\n", m_rhiTransientBufferHeaps.numElem(), m_rhiTransientBufferHeaps.numElem() * bufferHeapDesc.capacity * BYTES_TO_MB);
 	}
 }
 
@@ -505,7 +534,7 @@ void CNVRHIRenderAPI::ResizeRenderTarget(ITexture* renderTarget, const TextureEx
 
 	ShaderAPIStats& stats = GetStatsMutable();
 	Atomic::Add(stats.textureMem, -texture->m_texSize);
-	texture->m_texSize = imgCalcMipMappedSize(texture->GetFormat(), newSize.width, newSize.height, 1, 0, mipmapCount) * newSize.arraySize;
+	texture->m_texSize = imgCalcMipMappedSize(texture->GetFormat(), newSize.width, newSize.height, 1, 0, mipmapCount) * arrayLayerCount * sampleCount;
 	Atomic::Add(stats.textureMem, texture->m_texSize);
 
 	texture->m_rhiTexture = rhiTexture;
