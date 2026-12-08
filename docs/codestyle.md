@@ -74,6 +74,7 @@ The reference shows the general layout; where it disagrees with this document, t
 | Implementation class | `C` + PascalCase | `CLocalize`, `CLocToken` |
 | Engine container/value type | PascalCase, no prefix | `Array`, `Map`, `EqString` |
 | Methods, free functions | PascalCase | `AddTokensFile`, `ReplaceStrFmt` |
+| File-local (`static`) functions | lower case area prefix + PascalCase | `replayIsFrameInterpolationNeeded`, `aiInitChaseSpawnAI` |
 | Data-structure methods (`framework/ds`) | camelCase | `numElem()`, `append()`, `atEnd()` |
 | Member variables | `m_` + camelCase | `m_languageFilePrefixes` |
 | Global variables / singletons | `g_` + camelCase | `g_localizer`, `g_fileSystem` |
@@ -98,7 +99,8 @@ The reference shows the general layout; where it disagrees with this document, t
 - C-style casts (`(char*)ptr`, `(int)value`) are not allowed. Use `static_cast`,
   `reinterpret_cast` or `const_cast`. Never cast away `const` to modify data the caller passed as
   `const`.
-- File-local helpers are `static` free functions in the `.cpp`.
+- File-local helpers are `static` free functions in the `.cpp`. Their names start with a short prefix of the
+  file's area, the same for the whole file: `replayGetObjType` in `ReplayTracker.cpp`, not `GetObjType`.
 - `auto` is fine for iterators and obvious types; spell out the type otherwise.
 - Use `using` aliases (not `typedef`) to shorten and generalize types:
   - ref-counted pointer of a type next to its declaration, `Ptr` suffix:
