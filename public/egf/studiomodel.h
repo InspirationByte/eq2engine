@@ -30,6 +30,12 @@ enum EStudioLODFlags
 	STUDIO_LOD_FLAG_MANUAL		= (1 << 0),
 };
 
+enum EStudioPrimType
+{
+	STUDIO_PRIM_TRIANGLES	= 0,
+	STUDIO_PRIM_TRI_STRIP	= 2,
+};
+
 enum EStudioVertexStreamType : int
 {
 	STUDIO_VERTSTREAM_POS_UV		= 0,

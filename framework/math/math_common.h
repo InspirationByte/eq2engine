@@ -9,6 +9,7 @@
 #include "ds/common_types.h"
 #include <math.h>
 #include <float.h>
+#include <type_traits>
 
 enum ECubeSide : int
 {

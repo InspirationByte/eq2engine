@@ -58,7 +58,7 @@ static bool scriptUIKeyIn(const EqString& key, const char* keys)
 	{
 		const char* end = strchr(k, ',');
 		const int length = end ? int(end - k) : int(strlen(k));
-		if (key.Length() == length && !strnicmp(key, k, length))
+		if (key.Length() == length && !CString::CompareCaseIns(key, length, k, length))
 			return true;
 		if (!end)
 			break;
@@ -417,7 +417,7 @@ static bool scriptUIHasFileType(const char* fileName, const char* fileTypes)
 	{
 		const char* end = strchr(type, ',');
 		const int length = end ? int(end - type) : int(strlen(type));
-		if (ext.Length() == length && !strnicmp(ext, type, length))
+		if (ext.Length() == length && !CString::CompareCaseIns(ext, length, type, length))
 			return true;
 		if (!end)
 			break;

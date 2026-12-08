@@ -20,12 +20,6 @@ constexpr EqStringRef s_egfImpostorExt = "imp";	// octahedral impostor desc, wri
 static constexpr const int MAX_MOTIONPACKAGES = 8;		// maximum allowed motion packages to be used in model
 static constexpr const int MAX_STUDIOMATERIALS = 32;	// maximum allowed materials in model
 
-enum EStudioPrimType
-{
-	STUDIO_PRIM_TRIANGLES	= 0,
-	STUDIO_PRIM_TRI_STRIP	= 2,
-};
-
 // Base model header
 struct basemodelheader_s
 {
