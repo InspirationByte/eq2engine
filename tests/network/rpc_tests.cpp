@@ -58,7 +58,7 @@ struct RPCTestLink
 	RPCEndpoint*	client{ nullptr };
 };
 
-static CRefPtr<CMemoryStream> MakeTestPayload(int size, int seed)
+static CRefPtr<CMemoryStream> rpcTestMakePayload(int size, int seed)
 {
 	CRefPtr<CMemoryStream> payload = CRefPtr_new(CMemoryStream);
 	payload->Open(FS_OPEN_READ | FS_OPEN_WRITE, nullptr, size);
@@ -70,7 +70,7 @@ static CRefPtr<CMemoryStream> MakeTestPayload(int size, int seed)
 	return payload;
 }
 
-static bool CheckTestPayload(IFileStream* payload, int size, int seed)
+static bool rpcTestCheckPayload(IFileStream* payload, int size, int seed)
 {
 	if (!payload || payload->GetSize() != size)
 		return false;
@@ -267,8 +267,8 @@ TEST(RPC_TESTS, PayloadStreams)
 
 	RPCProtocol serverProtocol("data");
 	serverProtocol.Method("Echo", [&](RPCCallContext& ctx, const KVSection& params, IFileStreamPtr payload) {
-		EXPECT_TRUE(CheckTestPayload(payload, callPayloadSize, 1));
-		ctx.Reply(KVSection(), IFileStreamPtr(MakeTestPayload(replyPayloadSize, 2).Ptr()));
+		EXPECT_TRUE(rpcTestCheckPayload(payload, callPayloadSize, 1));
+		ctx.Reply(KVSection(), IFileStreamPtr(rpcTestMakePayload(replyPayloadSize, 2).Ptr()));
 	})
 	.Method("Empty", [&](RPCCallContext& ctx, const KVSection& params, IFileStreamPtr payload) {
 		ASSERT_NE(payload, nullptr);
@@ -280,12 +280,12 @@ TEST(RPC_TESTS, PayloadStreams)
 	link.client->AddProtocol(clientProtocol);
 	link.Start();
 
-	Future<RPCResponse> echo = clientProtocol.RemoteCall("Echo", KVSection(), IFileStreamPtr(MakeTestPayload(callPayloadSize, 1).Ptr()));
-	Future<RPCResponse> empty = clientProtocol.RemoteCall("Empty", KVSection(), IFileStreamPtr(MakeTestPayload(0, 0).Ptr()));
+	Future<RPCResponse> echo = clientProtocol.RemoteCall("Echo", KVSection(), IFileStreamPtr(rpcTestMakePayload(callPayloadSize, 1).Ptr()));
+	Future<RPCResponse> empty = clientProtocol.RemoteCall("Empty", KVSection(), IFileStreamPtr(rpcTestMakePayload(0, 0).Ptr()));
 
 	ASSERT_TRUE(link.UpdateUntil([&]() { return echo.HasResult() && empty.HasResult(); }));
 	ASSERT_FALSE(echo.HasErrors());
-	EXPECT_TRUE(CheckTestPayload(echo.GetResult().GetPayload(), replyPayloadSize, 2));
+	EXPECT_TRUE(rpcTestCheckPayload(echo.GetResult().GetPayload(), replyPayloadSize, 2));
 	EXPECT_FALSE(empty.HasErrors());
 }
 
@@ -346,7 +346,7 @@ TEST(RPC_TESTS, PayloadTooLarge)
 	link.client->AddProtocol(clientProtocol);
 	link.Start();
 
-	Future<RPCResponse> future = clientProtocol.RemoteCall("Put", KVSection(), IFileStreamPtr(MakeTestPayload(RPC_PAYLOAD_CHUNK_SIZE * 3, 0).Ptr()));
+	Future<RPCResponse> future = clientProtocol.RemoteCall("Put", KVSection(), IFileStreamPtr(rpcTestMakePayload(RPC_PAYLOAD_CHUNK_SIZE * 3, 0).Ptr()));
 	ASSERT_TRUE(link.UpdateUntil([&]() { return future.HasResult(); }));
 	link.Update(4);
 
@@ -355,7 +355,7 @@ TEST(RPC_TESTS, PayloadTooLarge)
 	EXPECT_TRUE(future.GetErrorCode() == RPC_ERROR_PAYLOAD_TOO_LARGE || future.GetErrorCode() == RPC_ERROR_CANCELLED);
 
 	// the connection still works
-	Future<RPCResponse> next = clientProtocol.RemoteCall("Put", KVSection(), IFileStreamPtr(MakeTestPayload(100, 0).Ptr()));
+	Future<RPCResponse> next = clientProtocol.RemoteCall("Put", KVSection(), IFileStreamPtr(rpcTestMakePayload(100, 0).Ptr()));
 	ASSERT_TRUE(link.UpdateUntil([&]() { return next.HasResult(); }));
 	EXPECT_FALSE(next.HasErrors());
 	EXPECT_TRUE(methodRan);
@@ -476,7 +476,7 @@ TEST(RPC_TESTS, OverTCP)
 
 	RPCProtocol serverProtocol("data");
 	serverProtocol.Method("Size", [&](RPCCallContext& ctx, const KVSection& params, IFileStreamPtr payload) {
-		EXPECT_TRUE(CheckTestPayload(payload, payloadSize, 3));
+		EXPECT_TRUE(rpcTestCheckPayload(payload, payloadSize, 3));
 		KVSection result;
 		result.SetKey("size", static_cast<int>(payload->GetSize()));
 		ctx.Reply(result);
@@ -490,7 +490,7 @@ TEST(RPC_TESTS, OverTCP)
 	ASSERT_TRUE(client.Connect(EqString::Format("127.0.0.1:%d", serverTransport->GetListenPort())));
 
 	// sent before the connection is established
-	Future<RPCResponse> future = clientProtocol.RemoteCall("Size", KVSection(), IFileStreamPtr(MakeTestPayload(payloadSize, 3).Ptr()));
+	Future<RPCResponse> future = clientProtocol.RemoteCall("Size", KVSection(), IFileStreamPtr(rpcTestMakePayload(payloadSize, 3).Ptr()));
 
 	for (int i = 0; i < RPC_TEST_TIMEOUT_MS && !future.HasResult(); ++i)
 	{

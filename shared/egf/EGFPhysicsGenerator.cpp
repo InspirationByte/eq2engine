@@ -39,7 +39,7 @@ struct PhyNamedObject
 // physics section description
 
 // x_axis limit <first> <second> limitOffset <offset>
-static void ParsePhysJointAxis(const KVSection& axisKey, PhysJointAxisDesc& axis)
+static void physParseJointAxis(const KVSection& axisKey, PhysJointAxisDesc& axis)
 {
 	for (int i = 0; i < axisKey.ValueCount(); ++i)
 	{
@@ -53,7 +53,7 @@ static void ParsePhysJointAxis(const KVSection& axisKey, PhysJointAxisDesc& axis
 static const char* s_physAxisKeys[] = { "x_axis", "y_axis", "z_axis" };
 
 // bone sections are named by the bones
-static bool ParsePhysBones(const KVSection& key, PhysBonesDesc& out)
+static bool physParseBones(const KVSection& key, PhysBonesDesc& out)
 {
 	out.set = true;
 	out.bones.clear();
@@ -68,14 +68,14 @@ static bool ParsePhysBones(const KVSection& key, PhysBonesDesc& out)
 		for (int i = 0; i < elementsOf(s_physAxisKeys); ++i)
 		{
 			for (const KVSection& axisKey : boneSec.Keys(s_physAxisKeys[i]))
-				ParsePhysJointAxis(axisKey, bone.axes[i]);
+				physParseJointAxis(axisKey, bone.axes[i]);
 		}
 	}
 	return true;
 }
 
 // no bones section when it is not set: the section makes a ragdoll
-static bool WritePhysBones(KVSection& key, const PhysBonesDesc& in)
+static bool physWriteBones(KVSection& key, const PhysBonesDesc& in)
 {
 	if (!in.set)
 		return false;
@@ -106,7 +106,7 @@ BEGIN_KEYVALUES_DESC(PhysObjectDesc)
 	KV_DESC_FIELD(model)
 	KV_DESC_FIELD(comments)
 	KV_DESC_FIELD(surfaceProps)
-	KV_DESC_CUSTOM(bones, ParsePhysBones, WritePhysBones)
+	KV_DESC_CUSTOM(bones, physParseBones, physWriteBones)
 	KV_DESC_OPTIONAL(massCenter)
 	KV_DESC_OPTIONAL(groupDivision)
 	KV_DESC_OPTIONAL(compound)

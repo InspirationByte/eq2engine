@@ -13,7 +13,7 @@
 
 #include "egfman2_filedialog.h"
 
-static nfdwindowhandle_t FileDialogParentWindow()
+static nfdwindowhandle_t fileDialogParentWindow()
 {
 	nfdwindowhandle_t parentWindow{};
 	if (g_pHost && g_pHost->GetWindowHandle())
@@ -21,7 +21,7 @@ static nfdwindowhandle_t FileDialogParentWindow()
 	return parentWindow;
 }
 
-static void FileDialogLogError(const char* dialogTitle)
+static void fileDialogLogError(const char* dialogTitle)
 {
 	MsgError("File dialog '%s' failed: %s\n", dialogTitle, NFD_GetError());
 	NFD_ClearError();
@@ -54,13 +54,13 @@ bool FileDialogOpen(EqString& outPath, const char* title, const char* filterName
 	args.filterList = &filterItem;
 	args.filterCount = 1;
 	args.defaultPath = nativeDefaultPath.Length() ? nativeDefaultPath.ToCString() : nullptr;
-	args.parentWindow = FileDialogParentWindow();
+	args.parentWindow = fileDialogParentWindow();
 	args.title = title;
 
 	nfdu8char_t* resultPath = nullptr;
 	const nfdresult_t result = NFD_OpenDialogU8_With(&resultPath, &args);
 	if (result == NFD_ERROR)
-		FileDialogLogError(title);
+		fileDialogLogError(title);
 
 	if (result != NFD_OKAY)
 		return false;
@@ -82,13 +82,13 @@ bool FileDialogSave(EqString& outPath, const char* title, const char* filterName
 	args.filterCount = 1;
 	args.defaultPath = nativeDefaultPath.Length() ? nativeDefaultPath.ToCString() : nullptr;
 	args.defaultName = defaultName;
-	args.parentWindow = FileDialogParentWindow();
+	args.parentWindow = fileDialogParentWindow();
 	args.title = title;
 
 	nfdu8char_t* resultPath = nullptr;
 	const nfdresult_t result = NFD_SaveDialogU8_With(&resultPath, &args);
 	if (result == NFD_ERROR)
-		FileDialogLogError(title);
+		fileDialogLogError(title);
 
 	if (result != NFD_OKAY)
 		return false;
@@ -109,13 +109,13 @@ bool FileDialogOpenMultiple(Array<EqString>& outPaths, const char* title, const 
 	args.filterList = &filterItem;
 	args.filterCount = 1;
 	args.defaultPath = nativeDefaultPath.Length() ? nativeDefaultPath.ToCString() : nullptr;
-	args.parentWindow = FileDialogParentWindow();
+	args.parentWindow = fileDialogParentWindow();
 	args.title = title;
 
 	const nfdpathset_t* pathSet = nullptr;
 	const nfdresult_t result = NFD_OpenDialogMultipleU8_With(&pathSet, &args);
 	if (result == NFD_ERROR)
-		FileDialogLogError(title);
+		fileDialogLogError(title);
 
 	if (result != NFD_OKAY)
 		return false;
@@ -127,7 +127,7 @@ bool FileDialogOpenMultiple(Array<EqString>& outPaths, const char* title, const 
 	nfdpathsetsize_t numPaths = 0;
 	if (NFD_PathSet_GetCount(pathSet, &numPaths) != NFD_OKAY)
 	{
-		FileDialogLogError(title);
+		fileDialogLogError(title);
 		return false;
 	}
 
@@ -136,7 +136,7 @@ bool FileDialogOpenMultiple(Array<EqString>& outPaths, const char* title, const 
 		nfdu8char_t* path = nullptr;
 		if (NFD_PathSet_GetPathU8(pathSet, i, &path) != NFD_OKAY)
 		{
-			FileDialogLogError(title);
+			fileDialogLogError(title);
 			continue;
 		}
 

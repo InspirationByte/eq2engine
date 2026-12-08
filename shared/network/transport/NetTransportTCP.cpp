@@ -38,12 +38,12 @@ static_assert(sizeof(NetTCPFrameHeader) == 8, "NetTCPFrameHeader must be 8 bytes
 
 //-------------------------------------------------------------------------------------------------
 
-static SOCKET TCPSocket(NetTCPSocket handle)
+static SOCKET tcpSocket(NetTCPSocket handle)
 {
 	return static_cast<SOCKET>(handle);
 }
 
-static bool TCPSetNonBlocking(SOCKET socket)
+static bool tcpSetNonBlocking(SOCKET socket)
 {
 #ifdef _WIN32
 	u_long mode = 1;
@@ -54,14 +54,14 @@ static bool TCPSetNonBlocking(SOCKET socket)
 #endif
 }
 
-static void TCPSetNoDelay(SOCKET socket)
+static void tcpSetNoDelay(SOCKET socket)
 {
 	// frames are already whole messages, merging them only adds latency
 	int noDelay = 1;
 	setsockopt(socket, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&noDelay), sizeof(noDelay));
 }
 
-static bool TCPWouldBlock(int error)
+static bool tcpWouldBlock(int error)
 {
 #ifdef _WIN32
 	return error == WSAEWOULDBLOCK || error == WSAEINPROGRESS;
@@ -70,7 +70,7 @@ static bool TCPWouldBlock(int error)
 #endif
 }
 
-static bool TCPIsReset(int error)
+static bool tcpIsReset(int error)
 {
 #ifdef _WIN32
 	return error == WSAECONNRESET || error == WSAECONNABORTED;
@@ -80,7 +80,7 @@ static bool TCPIsReset(int error)
 }
 
 // "host:port"; an empty host is any address for listening and the loopback address for connecting
-static bool TCPParseAddress(const char* address, bool listen, sockaddr_in& out)
+static bool tcpParseAddress(const char* address, bool listen, sockaddr_in& out)
 {
 	memset(&out, 0, sizeof(out));
 	out.sin_family = AF_INET;
@@ -117,7 +117,7 @@ static bool TCPParseAddress(const char* address, bool listen, sockaddr_in& out)
 	return true;
 }
 
-static void TCPCloseSocket(SOCKET socket)
+static void tcpCloseSocket(SOCKET socket)
 {
 	if (socket == INVALID_SOCKET)
 		return;
@@ -140,7 +140,7 @@ CNetTransportTCP::~CNetTransportTCP()
 		DestroyConnection(*it);
 	m_connections.clear(true);
 
-	TCPCloseSocket(TCPSocket(m_listenSocket));
+	tcpCloseSocket(tcpSocket(m_listenSocket));
 	Networking::ShutdownNetworking();
 }
 
@@ -149,7 +149,7 @@ bool CNetTransportTCP::Listen(const char* address)
 	ASSERT_MSG(m_listenSocket == NET_TCP_INVALID_SOCKET, "CNetTransportTCP is already listening");
 
 	sockaddr_in addr;
-	if (!TCPParseAddress(address, true, addr))
+	if (!tcpParseAddress(address, true, addr))
 	{
 		MsgError("CNetTransportTCP: bad listen address '%s'\n", address);
 		return false;
@@ -170,7 +170,7 @@ bool CNetTransportTCP::Listen(const char* address)
 
 	if (bind(listenSocket, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) == SOCKET_ERROR
 		|| listen(listenSocket, SOMAXCONN) == SOCKET_ERROR
-		|| !TCPSetNonBlocking(listenSocket))
+		|| !tcpSetNonBlocking(listenSocket))
 	{
 		MsgError("CNetTransportTCP: can't listen on '%s': %s\n", address, Networking::NETErrorString(sock_errno));
 		closesocket(listenSocket);
@@ -188,7 +188,7 @@ int CNetTransportTCP::GetListenPort() const
 
 	sockaddr_in addr;
 	socklen_t addrLen = sizeof(addr);
-	if (getsockname(TCPSocket(m_listenSocket), reinterpret_cast<sockaddr*>(&addr), &addrLen) == SOCKET_ERROR)
+	if (getsockname(tcpSocket(m_listenSocket), reinterpret_cast<sockaddr*>(&addr), &addrLen) == SOCKET_ERROR)
 		return 0;
 
 	return ntohs(addr.sin_port);
@@ -197,14 +197,14 @@ int CNetTransportTCP::GetListenPort() const
 NetConnectionId CNetTransportTCP::Connect(const char* address)
 {
 	sockaddr_in addr;
-	if (!TCPParseAddress(address, false, addr))
+	if (!tcpParseAddress(address, false, addr))
 	{
 		MsgError("CNetTransportTCP: bad address '%s'\n", address);
 		return NET_CONNECTION_NONE;
 	}
 
 	const SOCKET connSocket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-	if (connSocket == INVALID_SOCKET || !TCPSetNonBlocking(connSocket))
+	if (connSocket == INVALID_SOCKET || !tcpSetNonBlocking(connSocket))
 	{
 		MsgError("CNetTransportTCP: socket() failed: %s\n", Networking::NETErrorString(sock_errno));
 		if (connSocket != INVALID_SOCKET)
@@ -212,13 +212,13 @@ NetConnectionId CNetTransportTCP::Connect(const char* address)
 		return NET_CONNECTION_NONE;
 	}
 
-	TCPSetNoDelay(connSocket);
+	tcpSetNoDelay(connSocket);
 
 	// the result comes in Poll, a refused connection gives NET_DISCONNECT_CONNECT_FAILED there
 	if (connect(connSocket, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) == SOCKET_ERROR)
 	{
 		const int error = sock_errno;
-		if (!TCPWouldBlock(error))
+		if (!tcpWouldBlock(error))
 		{
 			MsgError("CNetTransportTCP: can't connect to '%s': %s\n", address, Networking::NETErrorString(error));
 			closesocket(connSocket);
@@ -330,16 +330,16 @@ void CNetTransportTCP::Poll(NetTransportEventList& events)
 	{
 		sockaddr_in addr;
 		socklen_t addrLen = sizeof(addr);
-		const SOCKET connSocket = accept(TCPSocket(m_listenSocket), reinterpret_cast<sockaddr*>(&addr), &addrLen);
+		const SOCKET connSocket = accept(tcpSocket(m_listenSocket), reinterpret_cast<sockaddr*>(&addr), &addrLen);
 		if (connSocket == INVALID_SOCKET)
 			break;
 
-		if (!TCPSetNonBlocking(connSocket))
+		if (!tcpSetNonBlocking(connSocket))
 		{
 			closesocket(connSocket);
 			continue;
 		}
-		TCPSetNoDelay(connSocket);
+		tcpSetNoDelay(connSocket);
 
 		NetTransportEvent& event = events.append();
 		event.type = NET_EVENT_CONNECTED;
@@ -417,7 +417,7 @@ CNetTransportTCP::Connection* CNetTransportTCP::AddConnection(NetTCPSocket socke
 
 void CNetTransportTCP::DestroyConnection(Connection* conn)
 {
-	TCPCloseSocket(TCPSocket(conn->socket));
+	tcpCloseSocket(tcpSocket(conn->socket));
 
 	PPFree(conn->sendFrame.data);
 	for (Lane* lane : conn->lanes)
@@ -436,20 +436,20 @@ bool CNetTransportTCP::UpdateConnecting(Connection* conn, NetTransportEventList&
 	fd_set exceptSet;
 	FD_ZERO(&writeSet);
 	FD_ZERO(&exceptSet);
-	FD_SET(TCPSocket(conn->socket), &writeSet);
-	FD_SET(TCPSocket(conn->socket), &exceptSet);
+	FD_SET(tcpSocket(conn->socket), &writeSet);
+	FD_SET(tcpSocket(conn->socket), &exceptSet);
 
 	timeval timeout{ 0, 0 };
 	const int result = select(static_cast<int>(conn->socket) + 1, nullptr, &writeSet, &exceptSet, &timeout);
 	if (result == 0)
 		return true;
 
-	if (result == SOCKET_ERROR || FD_ISSET(TCPSocket(conn->socket), &exceptSet))
+	if (result == SOCKET_ERROR || FD_ISSET(tcpSocket(conn->socket), &exceptSet))
 		return false;
 
 	int error = 0;
 	socklen_t errorLen = sizeof(error);
-	if (getsockopt(TCPSocket(conn->socket), SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&error), &errorLen) == SOCKET_ERROR || error != 0)
+	if (getsockopt(tcpSocket(conn->socket), SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&error), &errorLen) == SOCKET_ERROR || error != 0)
 		return false;
 
 	conn->connecting = false;
@@ -470,17 +470,17 @@ int CNetTransportTCP::Receive(Connection* conn, NetTransportEventList& events)
 
 	while (totalReceived < TCP_MAX_RECV_PER_POLL)
 	{
-		const int received = recv(TCPSocket(conn->socket), reinterpret_cast<char*>(buffer), sizeof(buffer), 0);
+		const int received = recv(tcpSocket(conn->socket), reinterpret_cast<char*>(buffer), sizeof(buffer), 0);
 		if (received == 0)
 			return NET_DISCONNECT_REMOTE;
 
 		if (received == SOCKET_ERROR)
 		{
 			const int error = sock_errno;
-			if (TCPWouldBlock(error))
+			if (tcpWouldBlock(error))
 				return 0;
 
-			return TCPIsReset(error) ? NET_DISCONNECT_REMOTE : NET_DISCONNECT_ERROR;
+			return tcpIsReset(error) ? NET_DISCONNECT_REMOTE : NET_DISCONNECT_ERROR;
 		}
 
 		totalReceived += received;
@@ -553,9 +553,9 @@ bool CNetTransportTCP::Flush(Connection* conn)
 		}
 
 		const int toSend = conn->sendFrame.size - conn->sendOffset;
-		const int sent = send(TCPSocket(conn->socket), reinterpret_cast<const char*>(conn->sendFrame.data + conn->sendOffset), toSend, TCP_SEND_FLAGS);
+		const int sent = send(tcpSocket(conn->socket), reinterpret_cast<const char*>(conn->sendFrame.data + conn->sendOffset), toSend, TCP_SEND_FLAGS);
 		if (sent == SOCKET_ERROR)
-			return TCPWouldBlock(sock_errno);
+			return tcpWouldBlock(sock_errno);
 
 		conn->sendOffset += sent;
 		if (conn->sendOffset < conn->sendFrame.size)

@@ -11,7 +11,7 @@
 #include "core/IFileSystem.h"
 #include "StudioLoader.h"
 
-static bool IsValidModelHeader(const char* pszPath, const basemodelheader_t& hdr, int fileSize)
+static bool studioIsValidModelHeader(const char* pszPath, const basemodelheader_t& hdr, int fileSize)
 {
 	if (hdr.ident != EQUILIBRIUM_MODEL_SIGNATURE)
 	{
@@ -62,7 +62,7 @@ bool Studio_CheckModel(const char* pszPath)
 
 	basemodelheader_t hdr{};
 	file->Read(&hdr, 1, sizeof(hdr));
-	return IsValidModelHeader(pszPath, hdr, file->GetSize());
+	return studioIsValidModelHeader(pszPath, hdr, file->GetSize());
 }
 
 // loads all supported EGF model formats
@@ -84,7 +84,7 @@ studioHdr_t* Studio_LoadModel(const char* pszPath)
 
 	basemodelheader_t* pBaseHdr = (basemodelheader_t*)_buffer;
 
-	if (!IsValidModelHeader(pszPath, *pBaseHdr, len))
+	if (!studioIsValidModelHeader(pszPath, *pBaseHdr, len))
 	{
 		PPFree(_buffer);
 		return nullptr;

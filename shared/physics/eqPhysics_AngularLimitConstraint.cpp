@@ -10,7 +10,7 @@
 #include "eqPhysics_Body.h"
 
 // rotation vector uses the same convention as CEqRigidBody angular velocity
-static Vector3D QuaternionToRotationVector(const Quaternion& q)
+static Vector3D physQuaternionToRotationVector(const Quaternion& q)
 {
 	const Quaternion shortest = (q.w < 0.0f) ? -q : q;
 	const Vector3D v = shortest.asVector4D().xyz();
@@ -23,7 +23,7 @@ static Vector3D QuaternionToRotationVector(const Quaternion& q)
 	return v * (angle / sinHalfAngle);
 }
 
-static Quaternion RotationVectorToQuaternion(const Vector3D& rotVec)
+static Quaternion physRotationVectorToQuaternion(const Vector3D& rotVec)
 {
 	const float angle = length(rotVec);
 	if (angle < F_EPS)
@@ -81,7 +81,7 @@ void CEqAngularLimitConstraint::PreApply(float dt)
 	m_targetVel = 0.0f;
 
 	// rotateVector() rotates by the conjugate, so angles around the axes have the opposite sign
-	const Vector3D jointAngles = -QuaternionToRotationVector(GetJointRotation());
+	const Vector3D jointAngles = -physQuaternionToRotationVector(GetJointRotation());
 
 	Vector3D limitedAngles;
 	for (int i = 0; i < 3; ++i)
@@ -94,9 +94,9 @@ void CEqAngularLimitConstraint::PreApply(float dt)
 
 	// orientation of body0 that keeps the joint at the limit
 	const Quaternion frame1 = m_body1->GetOrientation() * m_body1Frame;
-	const Quaternion targetOrientation0 = frame1 * RotationVectorToQuaternion(limitedRotVec) * !m_body0Frame;
+	const Quaternion targetOrientation0 = frame1 * physRotationVectorToQuaternion(limitedRotVec) * !m_body0Frame;
 
-	const Vector3D error = QuaternionToRotationVector(targetOrientation0 * !m_body0->GetOrientation());
+	const Vector3D error = physQuaternionToRotationVector(targetOrientation0 * !m_body0->GetOrientation());
 	const float errorAmount = lengthSqr(error);
 	if (errorAmount < sqr(F_EPS))
 		return;

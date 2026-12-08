@@ -31,7 +31,7 @@ DECLARE_CVAR(egfman_autoPreview, "0", "Script tab: preview the script after the 
 //-------------------------------------------------------------------------------------------------
 
 // a label and a formatted value row of a two column table
-static void InspectorRow(const char* label, const char* fmt, ...)
+static void inspectorRow(const char* label, const char* fmt, ...)
 {
 	ImGui::TableNextRow();
 	ImGui::TableNextColumn();
@@ -44,7 +44,7 @@ static void InspectorRow(const char* label, const char* fmt, ...)
 	va_end(args);
 }
 
-static EqString InspectorVertexStreams(int vertexType)
+static EqString inspectorVertexStreams(int vertexType)
 {
 	EqString streams;
 	if (vertexType & STUDIO_VERTFLAG_POS_UV)
@@ -58,7 +58,7 @@ static EqString InspectorVertexStreams(int vertexType)
 	return streams;
 }
 
-static int InspectorTriangleCount(const studioMeshDesc_t& mesh)
+static int inspectorTriangleCount(const studioMeshDesc_t& mesh)
 {
 	if (mesh.primitiveType == STUDIO_PRIM_TRI_STRIP)
 		return max(static_cast<int>(mesh.numIndices) - 2, 0);
@@ -66,7 +66,7 @@ static int InspectorTriangleCount(const studioMeshDesc_t& mesh)
 }
 
 // the mesh group a body group draws at lod: a missing LOD falls back to a lower one, as the renderer does
-static int InspectorBodyGroupMeshGroup(const studioHdr_t& studio, int bodyGroupIdx, int lod)
+static int inspectorBodyGroupMeshGroup(const studioHdr_t& studio, int bodyGroupIdx, int lod)
 {
 	const studioLodModel_t* lodModel = studio.pLodModel(studio.pBodyGroups(bodyGroupIdx)->lodModelIndex);
 	for (int i = clamp(lod, 0, MAX_MODEL_LODS - 1); i >= 0; --i)
@@ -77,14 +77,14 @@ static int InspectorBodyGroupMeshGroup(const studioHdr_t& studio, int bodyGroupI
 	return -1;
 }
 
-static const char* InspectorBoneName(const studioHdr_t& studio, int boneIdx)
+static const char* inspectorBoneName(const studioHdr_t& studio, int boneIdx)
 {
 	if (boneIdx < 0 || boneIdx >= studio.numBones)
 		return "-";
 	return studio.pBone(boneIdx)->name;
 }
 
-static const char* InspectorPhysObjectName(const StudioPhysData& physData, int objectIdx)
+static const char* inspectorPhysObjectName(const StudioPhysData& physData, int objectIdx)
 {
 	if (!physData.objects.inRange(objectIdx))
 		return "-";
@@ -155,26 +155,26 @@ void CState_EGFViewer::DrawScriptTab()
 {
 	if (ImGui::BeginTable("##script", 2, s_inspectorTableFlags))
 	{
-		InspectorRow("File", "%s", m_script.fileName.ToCString());
-		InspectorRow("Type", "%s", m_script.IsMotion() ? "motion script (animCa)" : "model script (egfCa)");
+		inspectorRow("File", "%s", m_script.fileName.ToCString());
+		inspectorRow("Type", "%s", m_script.IsMotion() ? "motion script (animCa)" : "model script (egfCa)");
 
 		// all scripts of the chain are in the directory of the script
 		for (int i = m_script.chain.numElem() - 2; i >= 0; --i)
-			InspectorRow(i == m_script.chain.numElem() - 2 ? "Base" : "", "%s", fnmPathExtractName(m_script.chain[i]).ToCString());
+			inspectorRow(i == m_script.chain.numElem() - 2 ? "Base" : "", "%s", fnmPathExtractName(m_script.chain[i]).ToCString());
 
 		if (m_script.IsBase())
-			InspectorRow("Writes", "nothing: a base script, compiled through the scripts based on it");
+			inspectorRow("Writes", "nothing: a base script, compiled through the scripts based on it");
 
 		Array<EqString> outputs(PP_SL);
 		m_script.GetOutputs(outputs);
 		for (int i = 0; i < outputs.numElem(); ++i)
-			InspectorRow(i ? "" : "Writes", "%s", outputs[i].ToCString());
+			inspectorRow(i ? "" : "Writes", "%s", outputs[i].ToCString());
 
 		// BLINK: written with the script by Save
 		Array<EqString> receivedSources(PP_SL);
 		m_script.GetReceivedSources(receivedSources);
 		for (int i = 0; i < receivedSources.numElem(); ++i)
-			InspectorRow(i ? "" : "From Blender", "%s (not saved)", receivedSources[i].ToCString());
+			inspectorRow(i ? "" : "From Blender", "%s (not saved)", receivedSources[i].ToCString());
 
 		ImGui::EndTable();
 	}
@@ -290,7 +290,7 @@ void CState_EGFViewer::DrawModelTab()
 		int drawnTriangles = 0;
 		for (int i = 0; i < studio.numBodyGroups; ++i)
 		{
-			const int meshGroupIdx = (g_viewerModel.m_bodyGroupFlags & (1 << i)) ? InspectorBodyGroupMeshGroup(studio, i, drawnLod) : -1;
+			const int meshGroupIdx = (g_viewerModel.m_bodyGroupFlags & (1 << i)) ? inspectorBodyGroupMeshGroup(studio, i, drawnLod) : -1;
 			if (meshGroupIdx == -1)
 				continue;
 
@@ -298,29 +298,29 @@ void CState_EGFViewer::DrawModelTab()
 			for (int j = 0; j < meshGroup->numMeshes; ++j)
 			{
 				drawnVertices += meshGroup->pMesh(j)->numVertices;
-				drawnTriangles += InspectorTriangleCount(*meshGroup->pMesh(j));
+				drawnTriangles += inspectorTriangleCount(*meshGroup->pMesh(j));
 			}
 		}
 
 		const BoundingBox& bbox = geom.GetBoundingBox();
 		const Vector3D bboxSize = bbox.GetSize();
-		InspectorRow("File", "%s", geom.GetName());
-		InspectorRow("Name", "%s", studio.modelName);
-		InspectorRow("Version", "%d", studio.version);
-		InspectorRow("Bounds min", "%.3f %.3f %.3f", bbox.minPoint.x, bbox.minPoint.y, bbox.minPoint.z);
-		InspectorRow("Bounds max", "%.3f %.3f %.3f", bbox.maxPoint.x, bbox.maxPoint.y, bbox.maxPoint.z);
-		InspectorRow("Size", "%.3f %.3f %.3f", bboxSize.x, bboxSize.y, bboxSize.z);
-		InspectorRow("Drawn", "LOD %d: %d vertices, %d triangles", drawnLod, drawnVertices, drawnTriangles);
-		InspectorRow("Mesh groups", "%d", studio.numMeshGroups);
-		InspectorRow("Body groups", "%d", studio.numBodyGroups);
-		InspectorRow("LODs", "%d (%d LOD models)", studio.numLodParams, studio.numLods);
-		InspectorRow("Materials", "%d, %d skins", geom.GetMaterials(0).numElem(), geom.GetSkinCount());
-		InspectorRow("Bones", "%d", studio.numBones);
+		inspectorRow("File", "%s", geom.GetName());
+		inspectorRow("Name", "%s", studio.modelName);
+		inspectorRow("Version", "%d", studio.version);
+		inspectorRow("Bounds min", "%.3f %.3f %.3f", bbox.minPoint.x, bbox.minPoint.y, bbox.minPoint.z);
+		inspectorRow("Bounds max", "%.3f %.3f %.3f", bbox.maxPoint.x, bbox.maxPoint.y, bbox.maxPoint.z);
+		inspectorRow("Size", "%.3f %.3f %.3f", bboxSize.x, bboxSize.y, bboxSize.z);
+		inspectorRow("Drawn", "LOD %d: %d vertices, %d triangles", drawnLod, drawnVertices, drawnTriangles);
+		inspectorRow("Mesh groups", "%d", studio.numMeshGroups);
+		inspectorRow("Body groups", "%d", studio.numBodyGroups);
+		inspectorRow("LODs", "%d (%d LOD models)", studio.numLodParams, studio.numLods);
+		inspectorRow("Materials", "%d, %d skins", geom.GetMaterials(0).numElem(), geom.GetSkinCount());
+		inspectorRow("Bones", "%d", studio.numBones);
 		int numAttachments = 0;
 		for (int i = 0; i < studio.numTransforms; ++i)
 			numAttachments += studio.pTransform(i)->attachBoneIdx != EGF_INVALID_IDX;
-		InspectorRow("Transforms", "%d (%d attachments)", studio.numTransforms, numAttachments);
-		InspectorRow("IK chains", "%d", studio.numIKChains);
+		inspectorRow("Transforms", "%d (%d attachments)", studio.numTransforms, numAttachments);
+		inspectorRow("IK chains", "%d", studio.numIKChains);
 		ImGui::EndTable();
 	}
 
@@ -448,7 +448,7 @@ void CState_EGFViewer::DrawMeshGroups()
 		for (int j = 0; j < meshGroup->numMeshes; ++j)
 		{
 			numVertices += meshGroup->pMesh(j)->numVertices;
-			numTriangles += InspectorTriangleCount(*meshGroup->pMesh(j));
+			numTriangles += inspectorTriangleCount(*meshGroup->pMesh(j));
 		}
 
 		ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
@@ -487,8 +487,8 @@ void CState_EGFViewer::DrawMeshGroups()
 			ImGui::PopID();
 
 			ImGui::Indent();
-			ImGui::TextDisabled("%d vertices, %d triangles (%s), %s", mesh->numVertices, InspectorTriangleCount(*mesh),
-				mesh->primitiveType == STUDIO_PRIM_TRI_STRIP ? "strip" : "list", InspectorVertexStreams(mesh->vertexType).ToCString());
+			ImGui::TextDisabled("%d vertices, %d triangles (%s), %s", mesh->numVertices, inspectorTriangleCount(*mesh),
+				mesh->primitiveType == STUDIO_PRIM_TRI_STRIP ? "strip" : "list", inspectorVertexStreams(mesh->vertexType).ToCString());
 			ImGui::Unindent();
 		}
 		ImGui::TreePop();
@@ -561,12 +561,12 @@ void CState_EGFViewer::DrawSkeletonTab()
 		{
 			const studioBoneDesc_t* bone = studio.pBone(g_viewerModel.m_selectedBone);
 			const Vector3D rotation = bone->rotation * M_RAD2DEG;
-			InspectorRow("Bone", "%d: %s", g_viewerModel.m_selectedBone, bone->name);
-			InspectorRow("Parent", "%s", InspectorBoneName(studio, bone->parent));
-			InspectorRow("Position", "%.3f %.3f %.3f", bone->position.x, bone->position.y, bone->position.z);
-			InspectorRow("Rotation", "%.1f %.1f %.1f", rotation.x, rotation.y, rotation.z);
+			inspectorRow("Bone", "%d: %s", g_viewerModel.m_selectedBone, bone->name);
+			inspectorRow("Parent", "%s", inspectorBoneName(studio, bone->parent));
+			inspectorRow("Position", "%.3f %.3f %.3f", bone->position.x, bone->position.y, bone->position.z);
+			inspectorRow("Rotation", "%.1f %.1f %.1f", rotation.x, rotation.y, rotation.z);
 			if (joints.inRange(g_viewerModel.m_selectedBone) && joints[g_viewerModel.m_selectedBone].ikChainId != -1)
-				InspectorRow("IK chain", "%s, link %d", studio.pIkChain(joints[g_viewerModel.m_selectedBone].ikChainId)->name, joints[g_viewerModel.m_selectedBone].ikLinkId);
+				inspectorRow("IK chain", "%s, link %d", studio.pIkChain(joints[g_viewerModel.m_selectedBone].ikChainId)->name, joints[g_viewerModel.m_selectedBone].ikLinkId);
 			ImGui::EndTable();
 			ImGui::TextDisabled("View > Weights of the selected bone shows its vertices");
 		}
@@ -585,7 +585,7 @@ void CState_EGFViewer::DrawSkeletonTab()
 			const bool onBone = transform.attachBoneIdx != EGF_INVALID_IDX;
 
 			ImGui::PushID(i);
-			if (ImGui::Selectable(EqString::Format("%s (%s%s)%s", transform.name, onBone ? "attachment, bone " : "model", onBone ? InspectorBoneName(studio, transform.attachBoneIdx) : "",
+			if (ImGui::Selectable(EqString::Format("%s (%s%s)%s", transform.name, onBone ? "attachment, bone " : "model", onBone ? inspectorBoneName(studio, transform.attachBoneIdx) : "",
 				g_viewerModel.IsTransformEdited(i) ? " *" : ""), g_viewerModel.m_selectedAttachment == i))
 			{
 				m_transformGizmo.Cancel();
@@ -607,8 +607,8 @@ void CState_EGFViewer::DrawSkeletonTab()
 
 			if (ImGui::BeginTable("##transform", 2, s_inspectorTableFlags))
 			{
-				InspectorRow("Position", "%.3f %.3f %.3f", local.rows[3].x, local.rows[3].y, local.rows[3].z);
-				InspectorRow("Rotation", "%.1f %.1f %.1f", rotation.x, rotation.y, rotation.z);
+				inspectorRow("Position", "%.3f %.3f %.3f", local.rows[3].x, local.rows[3].y, local.rows[3].z);
+				inspectorRow("Rotation", "%.1f %.1f %.1f", rotation.x, rotation.y, rotation.z);
 				ImGui::EndTable();
 			}
 
@@ -657,7 +657,7 @@ void CState_EGFViewer::DrawSkeletonTab()
 					const studioIkLink_t* link = chain->pLink(j);
 					ImGui::TableNextRow();
 					ImGui::TableNextColumn();
-					if (ImGui::Selectable(InspectorBoneName(studio, link->bone), g_viewerModel.m_selectedBone == link->bone, ImGuiSelectableFlags_SpanAllColumns))
+					if (ImGui::Selectable(inspectorBoneName(studio, link->bone), g_viewerModel.m_selectedBone == link->bone, ImGuiSelectableFlags_SpanAllColumns))
 						g_viewerModel.m_selectedBone = link->bone;
 					ImGui::TableNextColumn();
 					ImGui::Text("%g %g %g", link->mins.x, link->mins.y, link->mins.z);
@@ -855,13 +855,13 @@ void CState_EGFViewer::DrawSequenceInfo()
 		if (desc->flags & SEQFLAG_SLOTBLEND)
 			flags.Append("slot blend ");
 
-		InspectorRow("Name", "%s", desc->name);
-		InspectorRow("Activity", "%s, slot %d", desc->activity[0] ? desc->activity : "-", desc->activityslot);
-		InspectorRow("Flags", "%s", flags.Length() ? flags.ToCString() : "-");
-		InspectorRow("Frame rate", "%g", desc->framerate);
-		InspectorRow("Transition", "%g s", desc->transitiontime);
-		InspectorRow("Time controller", "%s", poseControllers.inRange(desc->timecontroller) ? poseControllers[desc->timecontroller].desc->name : "-");
-		InspectorRow("Pose controller", "%s", poseControllers.inRange(desc->posecontroller) ? poseControllers[desc->posecontroller].desc->name : "-");
+		inspectorRow("Name", "%s", desc->name);
+		inspectorRow("Activity", "%s, slot %d", desc->activity[0] ? desc->activity : "-", desc->activityslot);
+		inspectorRow("Flags", "%s", flags.Length() ? flags.ToCString() : "-");
+		inspectorRow("Frame rate", "%g", desc->framerate);
+		inspectorRow("Transition", "%g s", desc->transitiontime);
+		inspectorRow("Time controller", "%s", poseControllers.inRange(desc->timecontroller) ? poseControllers[desc->timecontroller].desc->name : "-");
+		inspectorRow("Pose controller", "%s", poseControllers.inRange(desc->posecontroller) ? poseControllers[desc->posecontroller].desc->name : "-");
 		ImGui::EndTable();
 	}
 
@@ -978,7 +978,7 @@ void CState_EGFViewer::DrawPhysicsTab()
 			ImGui::PushID(i);
 			ImGui::TableNextRow();
 			ImGui::TableNextColumn();
-			if (ImGui::Selectable(InspectorPhysObjectName(physData, i), g_viewerModel.m_selectedPhysObject == i, ImGuiSelectableFlags_SpanAllColumns))
+			if (ImGui::Selectable(inspectorPhysObjectName(physData, i), g_viewerModel.m_selectedPhysObject == i, ImGuiSelectableFlags_SpanAllColumns))
 				g_viewerModel.m_selectedPhysObject = (g_viewerModel.m_selectedPhysObject == i) ? -1 : i;
 			ImGui::TableNextColumn();
 			ImGui::Text("%g", desc.mass);
@@ -993,9 +993,9 @@ void CState_EGFViewer::DrawPhysicsTab()
 		if (physData.objects.inRange(g_viewerModel.m_selectedPhysObject) && ImGui::BeginTable("##physObject", 2, s_inspectorTableFlags))
 		{
 			const physobject_t& desc = physData.objects[g_viewerModel.m_selectedPhysObject].desc;
-			InspectorRow("Offset", "%.3f %.3f %.3f", desc.offset.x, desc.offset.y, desc.offset.z);
-			InspectorRow("Mass center", "%.3f %.3f %.3f", desc.massCenter.x, desc.massCenter.y, desc.massCenter.z);
-			InspectorRow("Body part", "%d", desc.bodyPartId);
+			inspectorRow("Offset", "%.3f %.3f %.3f", desc.offset.x, desc.offset.y, desc.offset.z);
+			inspectorRow("Mass center", "%.3f %.3f %.3f", desc.massCenter.x, desc.massCenter.y, desc.massCenter.z);
+			inspectorRow("Body part", "%d", desc.bodyPartId);
 			ImGui::EndTable();
 			ImGui::TextDisabled("View > Show physics objects draws the others dimmed");
 		}
@@ -1018,7 +1018,7 @@ void CState_EGFViewer::DrawPhysicsTab()
 			ImGui::TableNextColumn();
 			ImGui::TextUnformatted(joint.name);
 			ImGui::TableNextColumn();
-			ImGui::Text("%s - %s", InspectorPhysObjectName(physData, joint.objA), InspectorPhysObjectName(physData, joint.objB));
+			ImGui::Text("%s - %s", inspectorPhysObjectName(physData, joint.objA), inspectorPhysObjectName(physData, joint.objB));
 			ImGui::TableNextColumn();
 			ImGui::Text("%.0f %.0f %.0f", minLimit.x, minLimit.y, minLimit.z);
 			ImGui::TableNextColumn();
@@ -1094,7 +1094,7 @@ struct InspectorSkinnedVertex
 	Vector3D	binormal;
 };
 
-static InspectorSkinnedVertex InspectorSkinVertex(const studioMeshDesc_t& mesh, int vertexIdx, ArrayCRef<Matrix4x4> skinning)
+static InspectorSkinnedVertex inspectorSkinVertex(const studioMeshDesc_t& mesh, int vertexIdx, ArrayCRef<Matrix4x4> skinning)
 {
 	InspectorSkinnedVertex result;
 	const Vector3D position = mesh.pPosUvs(vertexIdx)->point;
@@ -1132,7 +1132,7 @@ static InspectorSkinnedVertex InspectorSkinVertex(const studioMeshDesc_t& mesh, 
 
 // the triangles of a studio mesh as vertex index triples, the strips flipped every second one
 template<typename F>
-static void InspectorForEachTriangle(const studioMeshDesc_t& mesh, F func)
+static void inspectorForEachTriangle(const studioMeshDesc_t& mesh, F func)
 {
 	const uint32* indices = mesh.pVertexIdx(0);
 	const bool strip = mesh.primitiveType == STUDIO_PRIM_TRI_STRIP;
@@ -1148,7 +1148,7 @@ static void InspectorForEachTriangle(const studioMeshDesc_t& mesh, F func)
 	}
 }
 
-static float InspectorBoneWeight(const studioMeshDesc_t& mesh, int vertexIdx, int boneIdx)
+static float inspectorBoneWeight(const studioMeshDesc_t& mesh, int vertexIdx, int boneIdx)
 {
 	if (!(mesh.vertexType & STUDIO_VERTFLAG_BONEWEIGHT))
 		return 0.0f;
@@ -1163,11 +1163,11 @@ static float InspectorBoneWeight(const studioMeshDesc_t& mesh, int vertexIdx, in
 	return weight;
 }
 
-static ColorRGBA InspectorVertexColor(const studioMeshDesc_t& mesh, int vertexIdx, int display, int boneIdx)
+static ColorRGBA inspectorVertexColor(const studioMeshDesc_t& mesh, int vertexIdx, int display, int boneIdx)
 {
 	if (display == VERTEX_DISPLAY_WEIGHTS)
 	{
-		const float weight = InspectorBoneWeight(mesh, vertexIdx, boneIdx);
+		const float weight = inspectorBoneWeight(mesh, vertexIdx, boneIdx);
 		return weight > 0.0f ? ColorRGBA(weight, 0.2f, 1.0f - weight, 1.0f) : ColorRGBA(0.15f, 0.15f, 0.15f, 1.0f);
 	}
 
@@ -1208,7 +1208,7 @@ void CState_EGFViewer::RenderOverlays(IGPURenderPassRecorder* rendPassRecorder)
 
 		for (int i = 0; i < studio.numBodyGroups; ++i)
 		{
-			const int meshGroupIdx = (g_viewerModel.m_bodyGroupFlags & (1 << i)) ? InspectorBodyGroupMeshGroup(studio, i, g_viewerModel.GetDrawnLod()) : -1;
+			const int meshGroupIdx = (g_viewerModel.m_bodyGroupFlags & (1 << i)) ? inspectorBodyGroupMeshGroup(studio, i, g_viewerModel.GetDrawnLod()) : -1;
 			if (meshGroupIdx == -1)
 				continue;
 
@@ -1220,7 +1220,7 @@ void CState_EGFViewer::RenderOverlays(IGPURenderPassRecorder* rendPassRecorder)
 				{
 					for (int k = 0; k < mesh.numVertices; ++k)
 					{
-						const InspectorSkinnedVertex vertex = InspectorSkinVertex(mesh, k, skinning);
+						const InspectorSkinnedVertex vertex = inspectorSkinVertex(mesh, k, skinning);
 						if (m_vertexDisplay == VERTEX_DISPLAY_NORMALS)
 						{
 							overlay.Vertex(vertex.position, ColorRGBA(0.2f, 1.0f, 0.2f, 1.0f));
@@ -1235,11 +1235,11 @@ void CState_EGFViewer::RenderOverlays(IGPURenderPassRecorder* rendPassRecorder)
 					continue;
 				}
 
-				InspectorForEachTriangle(mesh, [&](uint32 a, uint32 b, uint32 c) {
+				inspectorForEachTriangle(mesh, [&](uint32 a, uint32 b, uint32 c) {
 					for (const uint32 vertexIdx : { a, b, c })
 					{
-						const InspectorSkinnedVertex vertex = InspectorSkinVertex(mesh, vertexIdx, skinning);
-						overlay.Vertex(vertex.position + vertex.normal * colorOffset, InspectorVertexColor(mesh, vertexIdx, m_vertexDisplay, g_viewerModel.m_selectedBone));
+						const InspectorSkinnedVertex vertex = inspectorSkinVertex(mesh, vertexIdx, skinning);
+						overlay.Vertex(vertex.position + vertex.normal * colorOffset, inspectorVertexColor(mesh, vertexIdx, m_vertexDisplay, g_viewerModel.m_selectedBone));
 					}
 				});
 			}
@@ -1259,10 +1259,10 @@ void CState_EGFViewer::RenderOverlays(IGPURenderPassRecorder* rendPassRecorder)
 				continue;
 
 			const studioMeshDesc_t& mesh = *meshGroup->pMesh(j);
-			InspectorForEachTriangle(mesh, [&](uint32 a, uint32 b, uint32 c) {
-				const Vector3D pa = InspectorSkinVertex(mesh, a, skinning).position;
-				const Vector3D pb = InspectorSkinVertex(mesh, b, skinning).position;
-				const Vector3D pc = InspectorSkinVertex(mesh, c, skinning).position;
+			inspectorForEachTriangle(mesh, [&](uint32 a, uint32 b, uint32 c) {
+				const Vector3D pa = inspectorSkinVertex(mesh, a, skinning).position;
+				const Vector3D pb = inspectorSkinVertex(mesh, b, skinning).position;
+				const Vector3D pc = inspectorSkinVertex(mesh, c, skinning).position;
 				overlay.Vertex(pa, outlineColor);
 				overlay.Vertex(pb, outlineColor);
 				overlay.Vertex(pb, outlineColor);

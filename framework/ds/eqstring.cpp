@@ -329,7 +329,7 @@ void EqTStr<CH>::Append(const CH c)
 
 // string length limited by maxCount, does not scan further than needed
 template<typename CH>
-static int StrLengthMax(const CH* str, int maxCount)
+static int strLengthMax(const CH* str, int maxCount)
 {
 	int length = 0;
 	while (length < maxCount && str[length])
@@ -344,7 +344,7 @@ void EqTStr<CH>::Append(const CH* pszStr, int count)
 	if(pszStr == nullptr || count == 0)
 		return;
 
-	Append(StrRef(pszStr, (count < 0) ? -1 : StrLengthMax(pszStr, count)));
+	Append(StrRef(pszStr, (count < 0) ? -1 : strLengthMax(pszStr, count)));
 }
 
 template<typename CH>
@@ -424,7 +424,7 @@ void EqTStr<CH>::Insert(const CH* pszStr, int pos, int count)
 	if(pszStr == nullptr || count == 0)
 		return;
 
-	Insert(StrRef(pszStr, (count < 0) ? -1 : StrLengthMax(pszStr, count)), pos);
+	Insert(StrRef(pszStr, (count < 0) ? -1 : strLengthMax(pszStr, count)), pos);
 }
 
 template<typename CH>

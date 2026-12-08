@@ -605,7 +605,7 @@ bool LoadFBXShapes(DSModelContainer& modelContainer, const char* filename)
 // Samples the curves of the node at the frames of the animation, spread evenly over the take, by the key
 // times: OpenFBX interpolates between the keys linearly, a missing curve gives the default value of the
 // property. Exporters (Blender) simplify the baked keys, so they are not evenly spaced.
-static void GetFBXCurveAsKeyFrames(const ofbx::AnimationCurveNode* curveNode, Array<Vector3D>& keyFrames, int numFrames, double timeFrom, double duration)
+static void fbxGetCurveAsKeyFrames(const ofbx::AnimationCurveNode* curveNode, Array<Vector3D>& keyFrames, int numFrames, double timeFrom, double duration)
 {
 	keyFrames.setNum(numFrames);
 	for (int i = 0; i < numFrames; ++i)
@@ -624,7 +624,7 @@ struct FBXAnimationTR
 // The local translation and rotation of the object at the frames of the animation. Exporters (Blender)
 // drop the curves of a value that does not change, so an object without them keeps its static
 // value in every frame. Returns false when the object has no curves in the layer.
-static bool GetFBXObjectKeyFrames(const ofbx::AnimationLayer& layer, const ofbx::Object& object, FBXAnimationTR& keyFrames, int numFrames, double timeFrom, double duration)
+static bool fbxGetObjectKeyFrames(const ofbx::AnimationLayer& layer, const ofbx::Object& object, FBXAnimationTR& keyFrames, int numFrames, double timeFrom, double duration)
 {
 	const ofbx::AnimationCurveNode* translationNode = layer.getCurveNode(object, "Lcl Translation");
 	const ofbx::AnimationCurveNode* rotationNode = layer.getCurveNode(object, "Lcl Rotation");
@@ -632,7 +632,7 @@ static bool GetFBXObjectKeyFrames(const ofbx::AnimationLayer& layer, const ofbx:
 	const auto sample = [&](const ofbx::AnimationCurveNode* curveNode, const ofbx::DVec3& staticValue, Array<Vector3D>& frames) {
 		if (curveNode)
 		{
-			GetFBXCurveAsKeyFrames(curveNode, frames, numFrames, timeFrom, duration);
+			fbxGetCurveAsKeyFrames(curveNode, frames, numFrames, timeFrom, duration);
 			return;
 		}
 		frames.setNum(numFrames);
@@ -722,7 +722,7 @@ void CollectFBXAnimations(Array<DSAnimData>& animations, ofbx::IScene* scene, co
 
 			// keyframes are going to be interpolated and resampled in order to restore original keyframing
 			FBXAnimationTR rootAnimation;
-			bool hasCurves = GetFBXObjectKeyFrames(*layer, skeletonObj, rootAnimation, numAnimFrames, takeInfo->local_time_from, localDuration);
+			bool hasCurves = fbxGetObjectKeyFrames(*layer, skeletonObj, rootAnimation, numAnimFrames, takeInfo->local_time_from, localDuration);
 
 			const int boneCount = objData.weightData.numElem();
 
@@ -749,7 +749,7 @@ void CollectFBXAnimations(Array<DSAnimData>& animations, ofbx::IScene* scene, co
 
 				// bone animations
 				FBXAnimationTR boneAnimation;
-				hasCurves |= GetFBXObjectKeyFrames(*layer, *wd.sourceBone, boneAnimation, numAnimFrames, takeInfo->local_time_from, localDuration);
+				hasCurves |= fbxGetObjectKeyFrames(*layer, *wd.sourceBone, boneAnimation, numAnimFrames, takeInfo->local_time_from, localDuration);
 
 				// alloc frames
 				const int numFrames = numAnimFrames;

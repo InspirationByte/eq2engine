@@ -197,21 +197,21 @@ struct TestRange
 };
 
 // custom field written as a section with nested keys: range { from 1; to 5; }
-static bool ParseTestRange(const KVSection& key, TestRange& out)
+static bool kvTestParseRange(const KVSection& key, TestRange& out)
 {
 	key.Get("from").GetValues(out.from);
 	key.Get("to").GetValues(out.to);
 	return true;
 }
 
-static void WriteTestRange(KVSection& key, const TestRange& in)
+static void kvTestWriteRange(KVSection& key, const TestRange& in)
 {
 	key.SetKey("from", in.from);
 	key.SetKey("to", in.to);
 }
 
 // read-only custom field: the number of values of the key
-static bool ParseValueCount(const KVSection& key, int& out)
+static bool kvTestParseValueCount(const KVSection& key, int& out)
 {
 	out = key.ValueCount();
 	return true;
@@ -263,11 +263,11 @@ BEGIN_KEYVALUES_DESC(WriteDescTestDef)
 	KV_DESC_ARRAY_FIELD(fixedList)
 	KV_DESC_ARRAY_EMBEDDED(embeddedList)
 	KV_DESC_ARRAY_EMBEDDED(fixedEmbeddedList)
-	KV_DESC_CUSTOM(range, ParseTestRange, WriteTestRange)
-	KV_DESC_CUSTOM(valueCount, ParseValueCount, nullptr)
+	KV_DESC_CUSTOM(range, kvTestParseRange, kvTestWriteRange)
+	KV_DESC_CUSTOM(valueCount, kvTestParseValueCount, nullptr)
 END_KEYVALUES_DESC
 
-static void FillWriteDescTestDef(WriteDescTestDef& def)
+static void kvTestFillWriteDescDef(WriteDescTestDef& def)
 {
 	def.name = "model with spaces";
 	def.enabled = true;
@@ -301,7 +301,7 @@ static void FillWriteDescTestDef(WriteDescTestDef& def)
 	def.valueCount = 7;		// read-only, not written
 }
 
-static void ExpectWriteDescTestDefEqual(const WriteDescTestDef& a, const WriteDescTestDef& b)
+static void kvTestExpectWriteDescDefEqual(const WriteDescTestDef& a, const WriteDescTestDef& b)
 {
 	EXPECT_EQ(a.name, b.name);
 	EXPECT_EQ(a.enabled, b.enabled);
@@ -361,7 +361,7 @@ static void ExpectWriteDescTestDefEqual(const WriteDescTestDef& a, const WriteDe
 TEST(KEYVALUES_TESTS, DescWriter)
 {
 	WriteDescTestDef def;
-	FillWriteDescTestDef(def);
+	kvTestFillWriteDescDef(def);
 
 	KVSection section;
 	KeyValues::WriteDesc(def, section);
@@ -395,7 +395,7 @@ TEST(KEYVALUES_TESTS, DescWriter)
 	{
 		WriteDescTestDef parsed;
 		KeyValues::ParseDesc(parsed, section);
-		ExpectWriteDescTestDefEqual(def, parsed);
+		kvTestExpectWriteDescDefEqual(def, parsed);
 		EXPECT_EQ(parsed.valueCount, 0);
 	}
 
@@ -437,7 +437,7 @@ TEST(KEYVALUES_TESTS, DescWriter)
 
 		WriteDescTestDef parsed;
 		KeyValues::ParseDesc(parsed, deserSection);
-		ExpectWriteDescTestDefEqual(def, parsed);
+		kvTestExpectWriteDescDefEqual(def, parsed);
 	}
 
 	// TEST: binary round trip
@@ -451,7 +451,7 @@ TEST(KEYVALUES_TESTS, DescWriter)
 
 		WriteDescTestDef parsed;
 		KeyValues::ParseDesc(parsed, deserSection);
-		ExpectWriteDescTestDefEqual(def, parsed);
+		kvTestExpectWriteDescDefEqual(def, parsed);
 	}
 }
 
@@ -520,7 +520,7 @@ BEGIN_KEYVALUES_DESC(TestModelScriptDef)
 	KV_DESC_REPEATED_NAMED(bodyGroups, "bodygroup")
 END_KEYVALUES_DESC
 
-static void ExpectTestModelScriptDef(const TestModelScriptDef& def)
+static void kvTestExpectModelScriptDef(const TestModelScriptDef& def)
 {
 	EXPECT_EQ(def.name, "test");
 
@@ -578,7 +578,7 @@ TEST(KEYVALUES_TESTS, DescRepeatedKeys)
 
 	TestModelScriptDef def;
 	KeyValues::ParseDesc(def, section);
-	ExpectTestModelScriptDef(def);
+	kvTestExpectModelScriptDef(def);
 
 	// TEST: written keys
 	KVSection writtenSection;
@@ -603,7 +603,7 @@ TEST(KEYVALUES_TESTS, DescRepeatedKeys)
 
 		TestModelScriptDef parsed;
 		KeyValues::ParseDesc(parsed, deserSection);
-		ExpectTestModelScriptDef(parsed);
+		kvTestExpectModelScriptDef(parsed);
 	}
 }
 
@@ -617,7 +617,7 @@ struct TestModelRefDef
 
 // model (name) (file); or model (name) { (file); (file); }; a key without a name is dropped,
 // a key without files keeps the files (parsed over a base element)
-static bool ParseTestModelRef(const KVSection& key, TestModelRefDef& out)
+static bool kvTestParseModelRef(const KVSection& key, TestModelRefDef& out)
 {
 	if (!key.ValueCount())
 		return false;
@@ -632,7 +632,7 @@ static bool ParseTestModelRef(const KVSection& key, TestModelRefDef& out)
 	return true;
 }
 
-static void WriteTestModelRef(KVSection& key, const TestModelRefDef& in)
+static void kvTestWriteModelRef(KVSection& key, const TestModelRefDef& in)
 {
 	key.AddValue(in.name);
 	if (in.files.numElem() == 1)
@@ -651,10 +651,10 @@ struct TestModelRefsDef
 };
 
 BEGIN_KEYVALUES_DESC(TestModelRefsDef)
-	KV_DESC_REPEATED_CUSTOM(models, "model", ParseTestModelRef, WriteTestModelRef)
+	KV_DESC_REPEATED_CUSTOM(models, "model", kvTestParseModelRef, kvTestWriteModelRef)
 END_KEYVALUES_DESC
 
-static void ExpectTestModelRefsDef(const TestModelRefsDef& def)
+static void kvTestExpectModelRefsDef(const TestModelRefsDef& def)
 {
 	ASSERT_EQ(def.models.numElem(), 2);
 	EXPECT_EQ(def.models[0].name, "body");
@@ -678,7 +678,7 @@ TEST(KEYVALUES_TESTS, DescRepeatedCustom)
 
 	TestModelRefsDef def;
 	KeyValues::ParseDesc(def, section);
-	ExpectTestModelRefsDef(def);
+	kvTestExpectModelRefsDef(def);
 
 	// TEST: text round trip
 	KVSection writtenSection;
@@ -693,7 +693,7 @@ TEST(KEYVALUES_TESTS, DescRepeatedCustom)
 
 	TestModelRefsDef parsed;
 	KeyValues::ParseDesc(parsed, deserSection);
-	ExpectTestModelRefsDef(parsed);
+	kvTestExpectModelRefsDef(parsed);
 }
 
 //-----------------------------------------------
@@ -765,14 +765,14 @@ struct PresenceTestValue
 	bool	set{ false };
 };
 
-static bool ParsePresenceTestValue(const KVSection& key, PresenceTestValue& out)
+static bool kvTestParsePresenceValue(const KVSection& key, PresenceTestValue& out)
 {
 	out.set = true;
 	out.count = key.KeyCount();
 	return true;
 }
 
-static bool WritePresenceTestValue(KVSection& key, const PresenceTestValue& in)
+static bool kvTestWritePresenceValue(KVSection& key, const PresenceTestValue& in)
 {
 	if (!in.set)
 		return false;
@@ -789,7 +789,7 @@ struct PresenceTestDef
 };
 
 BEGIN_KEYVALUES_DESC(PresenceTestDef)
-	KV_DESC_CUSTOM(bones, ParsePresenceTestValue, WritePresenceTestValue)
+	KV_DESC_CUSTOM(bones, kvTestParsePresenceValue, kvTestWritePresenceValue)
 END_KEYVALUES_DESC
 
 TEST(KEYVALUES_TESTS, DescCustomPresence)
@@ -828,7 +828,7 @@ TEST(KEYVALUES_TESTS, DescCustomPresence)
 
 // both structures write the same section
 template<typename T>
-static bool IsDescWrittenEqual(const T& a, const T& b)
+static bool kvTestIsDescWrittenEqual(const T& a, const T& b)
 {
 	KVSection sectionA;
 	KVSection sectionB;
@@ -837,8 +837,8 @@ static bool IsDescWrittenEqual(const T& a, const T& b)
 	return sectionA.Equals(sectionB);
 }
 
-// derived data: the fields changed over FillWriteDescTestDef
-static void ChangeWriteDescTestDef(WriteDescTestDef& def)
+// derived data: the fields changed over kvTestFillWriteDescDef
+static void kvTestChangeWriteDescDef(WriteDescTestDef& def)
 {
 	def.count = 7;
 	def.flags = TEST_FLAGS_NONE;
@@ -853,7 +853,7 @@ static void ChangeWriteDescTestDef(WriteDescTestDef& def)
 TEST(KEYVALUES_TESTS, DescOverlay)
 {
 	WriteDescTestDef base;
-	FillWriteDescTestDef(base);
+	kvTestFillWriteDescDef(base);
 
 	KVSection baseSection;
 	KeyValues::WriteDesc(base, baseSection);
@@ -876,23 +876,23 @@ TEST(KEYVALUES_TESTS, DescOverlay)
 	KeyValues::ParseDesc(parsed, derivedSection);
 
 	WriteDescTestDef expected;
-	FillWriteDescTestDef(expected);
-	ChangeWriteDescTestDef(expected);
-	ExpectWriteDescTestDefEqual(expected, parsed);
+	kvTestFillWriteDescDef(expected);
+	kvTestChangeWriteDescDef(expected);
+	kvTestExpectWriteDescDefEqual(expected, parsed);
 
 	// TEST: parsing the same section again changes nothing (arrays are replaced, not appended)
 	KeyValues::ParseDesc(parsed, baseSection);
-	ExpectWriteDescTestDefEqual(base, parsed);
+	kvTestExpectWriteDescDefEqual(base, parsed);
 }
 
 TEST(KEYVALUES_TESTS, DescWriteDiff)
 {
 	WriteDescTestDef base;
-	FillWriteDescTestDef(base);
+	kvTestFillWriteDescDef(base);
 
 	WriteDescTestDef derived;
-	FillWriteDescTestDef(derived);
-	ChangeWriteDescTestDef(derived);
+	kvTestFillWriteDescDef(derived);
+	kvTestChangeWriteDescDef(derived);
 
 	KVSection diffSection;
 	KeyValues::WriteDesc(derived, diffSection, base);
@@ -914,9 +914,9 @@ TEST(KEYVALUES_TESTS, DescWriteDiff)
 		ASSERT_TRUE(KeyValues::Parse(&memStreamText, deserSection));
 
 		WriteDescTestDef parsed;
-		FillWriteDescTestDef(parsed);
+		kvTestFillWriteDescDef(parsed);
 		KeyValues::ParseDesc(parsed, deserSection);
-		ExpectWriteDescTestDefEqual(derived, parsed);
+		kvTestExpectWriteDescDefEqual(derived, parsed);
 	}
 
 	// TEST: no difference writes nothing
@@ -937,7 +937,7 @@ struct TestKeyedScriptDef
 
 BEGIN_KEYVALUES_DESC(TestKeyedScriptDef)
 	KV_DESC_REPEATED_KEYED(attachments, "attachment", name)
-	KV_DESC_REPEATED_CUSTOM_KEYED(models, "model", name, ParseTestModelRef, WriteTestModelRef)
+	KV_DESC_REPEATED_CUSTOM_KEYED(models, "model", name, kvTestParseModelRef, kvTestWriteModelRef)
 END_KEYVALUES_DESC
 
 TEST(KEYVALUES_TESTS, DescKeyedMerge)
@@ -1007,12 +1007,12 @@ TEST(KEYVALUES_TESTS, DescKeyedMerge)
 	TestKeyedScriptDef parsed;
 	KeyValues::ParseDesc(parsed, baseSection);
 	KeyValues::ParseDesc(parsed, diffSection);
-	EXPECT_TRUE(IsDescWrittenEqual(derived, parsed));
+	EXPECT_TRUE(kvTestIsDescWrittenEqual(derived, parsed));
 }
 
 //-----------------------------------------------
 
-static void FillBinaryTestSection(KVSection& section)
+static void kvTestFillBinarySection(KVSection& section)
 {
 	section.SetKey("name", "value with spaces");
 	section.SetKey("count", 12);
@@ -1029,7 +1029,7 @@ static void FillBinaryTestSection(KVSection& section)
 TEST(KEYVALUES_TESTS, BinaryRoundTrip)
 {
 	KVSection section;
-	FillBinaryTestSection(section);
+	kvTestFillBinarySection(section);
 
 	CMemoryStream stream(PP_SL);
 	stream.Open(FS_OPEN_READ | FS_OPEN_WRITE, nullptr, 0);
@@ -1080,8 +1080,8 @@ TEST(KEYVALUES_TESTS, BinaryEqualBytes)
 	// equal sections give equal bytes, the value headers have no garbage
 	KVSection sectionA;
 	KVSection sectionB;
-	FillBinaryTestSection(sectionA);
-	FillBinaryTestSection(sectionB);
+	kvTestFillBinarySection(sectionA);
+	kvTestFillBinarySection(sectionB);
 
 	CMemoryStream streamA(PP_SL);
 	CMemoryStream streamB(PP_SL);
@@ -1097,7 +1097,7 @@ TEST(KEYVALUES_TESTS, BinaryEqualBytes)
 TEST(KEYVALUES_TESTS, BinaryTruncated)
 {
 	KVSection section;
-	FillBinaryTestSection(section);
+	kvTestFillBinarySection(section);
 
 	CMemoryStream stream(PP_SL);
 	stream.Open(FS_OPEN_READ | FS_OPEN_WRITE, nullptr, 0);

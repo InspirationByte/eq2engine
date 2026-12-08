@@ -1682,7 +1682,7 @@ struct kvbin_hdr
 static constexpr int KV_BINARY_MAX_DEPTH = 64;
 static constexpr int KV_BINARY_STACK_STRING = 1024;
 
-static bool KVBinaryCanRead(IFileStream* stream, VSSize size)
+static bool kvBinaryCanRead(IFileStream* stream, VSSize size)
 {
 	return size >= 0 && stream->GetSize() - stream->Tell() >= size;
 }
@@ -1690,14 +1690,14 @@ static bool KVBinaryCanRead(IFileStream* stream, VSSize size)
 bool KeyValues::ReadBinaryValue(IFileStream* stream, KVSection& outSection, int depth)
 {
 	kvbin_value_t binValue;
-	if (!KVBinaryCanRead(stream, sizeof(binValue)))
+	if (!kvBinaryCanRead(stream, sizeof(binValue)))
 		return false;
 	stream->Read(&binValue, 1, sizeof(binValue));
 
 	if(binValue.type == KVPAIR_STRING)
 	{
 		// int value as string length
-		if (!KVBinaryCanRead(stream, binValue.nValue))
+		if (!kvBinaryCanRead(stream, binValue.nValue))
 			return false;
 
 		const bool onHeap = binValue.nValue >= KV_BINARY_STACK_STRING;
@@ -1753,7 +1753,7 @@ bool KeyValues::ParseBinarySection(IFileStream* stream, KVSection& outSection, i
 		return false;
 
 	kvbin_hdr binBase;
-	if (!KVBinaryCanRead(stream, sizeof(binBase)))
+	if (!kvBinaryCanRead(stream, sizeof(binBase)))
 		return false;
 	stream->Read(&binBase, 1, sizeof(binBase));
 
@@ -1763,7 +1763,7 @@ bool KeyValues::ParseBinarySection(IFileStream* stream, KVSection& outSection, i
 	if (binBase.type < KVPAIR_STRING || binBase.type >= KVPAIR_TYPES)
 		return false;
 
-	if (!KVBinaryCanRead(stream, binBase.nameLen))
+	if (!kvBinaryCanRead(stream, binBase.nameLen))
 		return false;
 
 	// read name after section header

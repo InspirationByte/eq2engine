@@ -25,19 +25,19 @@ using namespace SharedModel;
 // egfCa script description
 
 // global_scale and global_offset take missing components from the default, as KV_GetVector3D
-static bool ParseEGFScriptVector(const KVSection& key, Vector3D& out)
+static bool egfParseScriptVector(const KVSection& key, Vector3D& out)
 {
 	out = KV_GetVector3D(&key, 0, out);
 	return true;
 }
 
-static void WriteEGFScriptVector(KVSection& key, const Vector3D& in)
+static void egfWriteScriptVector(KVSection& key, const Vector3D& in)
 {
 	KVPairValuesSetter<Vector3D>::Set(key, in);
 }
 
 // a model key replaces the whole model ref, also over a base one
-static bool ParseEGFModelRef(const KVSection& key, EGFModelRefDesc& out)
+static bool egfParseModelRef(const KVSection& key, EGFModelRefDesc& out)
 {
 	EqStringRef refName, modelName, cmdName, shapeName;
 	const int argCount = key.GetValues(refName, modelName, cmdName, shapeName);
@@ -64,7 +64,7 @@ static bool ParseEGFModelRef(const KVSection& key, EGFModelRefDesc& out)
 	return true;
 }
 
-static void WriteEGFModelRef(KVSection& key, const EGFModelRefDesc& in)
+static void egfWriteModelRef(KVSection& key, const EGFModelRefDesc& in)
 {
 	key.AddValue(in.name);
 	if (in.files.numElem() == 1)
@@ -84,7 +84,7 @@ static void WriteEGFModelRef(KVSection& key, const EGFModelRefDesc& in)
 
 // FBXSource over a base one with the same file: a model key replaces the base model of that name,
 // the other models are appended
-static bool ParseEGFFBXSource(const KVSection& key, EGFFBXSourceDesc& out)
+static bool egfParseFBXSource(const KVSection& key, EGFFBXSourceDesc& out)
 {
 	out.file = KV_GetValueString(&key);
 	const int baseCount = out.models.numElem();
@@ -110,7 +110,7 @@ static bool ParseEGFFBXSource(const KVSection& key, EGFFBXSourceDesc& out)
 	return true;
 }
 
-static void WriteEGFFBXSource(KVSection& key, const EGFFBXSourceDesc& in)
+static void egfWriteFBXSource(KVSection& key, const EGFFBXSourceDesc& in)
 {
 	key.AddValue(in.file);
 	for (const EGFFBXModelDesc& model : in.models)
@@ -131,12 +131,12 @@ static void WriteEGFFBXSource(KVSection& key, const EGFFBXSourceDesc& in)
 static constexpr EqStringRef s_egfSkinKey = "skin";
 static constexpr EqStringRef s_egfMaterialGroupKey = "materialGroup";
 
-static EqString EGFDefaultSkinName(int skinIdx)
+static EqString egfDefaultSkinName(int skinIdx)
 {
 	return EqString::Format("skin%d", skinIdx + 1);
 }
 
-static bool ParseEGFSkins(const KVSection& section, const char*, void* outPtr)
+static bool egfParseSkins(const KVSection& section, const char*, void* outPtr)
 {
 	Array<EGFSkinDesc>& skins = *reinterpret_cast<Array<EGFSkinDesc>*>(outPtr);
 
@@ -157,7 +157,7 @@ static bool ParseEGFSkins(const KVSection& section, const char*, void* outPtr)
 		if (named)
 			key.GetValues(skin.name);
 		else
-			skin.name = EGFDefaultSkinName(skins.numElem() - 1);
+			skin.name = egfDefaultSkinName(skins.numElem() - 1);
 
 		for (int i = named ? 1 : 0; i < key.ValueCount(); ++i)
 			skin.materials.append(KV_GetValueString(&key, i));
@@ -165,13 +165,13 @@ static bool ParseEGFSkins(const KVSection& section, const char*, void* outPtr)
 	return true;
 }
 
-static void WriteEGFSkins(KVSection& section, const char*, const void* inPtr)
+static void egfWriteSkins(KVSection& section, const char*, const void* inPtr)
 {
 	const Array<EGFSkinDesc>& skins = *reinterpret_cast<const Array<EGFSkinDesc>*>(inPtr);
 	for (int i = 0; i < skins.numElem(); ++i)
 	{
 		const EGFSkinDesc& skin = skins[i];
-		const bool named = skin.name.CompareCaseIns(EGFDefaultSkinName(i)) != 0;
+		const bool named = skin.name.CompareCaseIns(egfDefaultSkinName(i)) != 0;
 
 		KVSection& key = section.CreateSection(named ? s_egfSkinKey : s_egfMaterialGroupKey);
 		if (named)
@@ -233,13 +233,13 @@ END_KEYVALUES_DESC
 BEGIN_KEYVALUES_DESC(ModelScriptDesc)
 	KV_DESC_FIELD_NAMED(modelFileName, "modelfilename")
 	KV_DESC_FIELD_NAMED(sourcePath, "source_path")
-	KV_DESC_CUSTOM_NAMED(globalScale, "global_scale", ParseEGFScriptVector, WriteEGFScriptVector)
-	KV_DESC_CUSTOM_NAMED(globalOffset, "global_offset", ParseEGFScriptVector, WriteEGFScriptVector)
-	KV_DESC_REPEATED_CUSTOM_KEYED(fbxSources, "FBXSource", file, ParseEGFFBXSource, WriteEGFFBXSource)
-	KV_DESC_REPEATED_CUSTOM_KEYED(models, "model", name, ParseEGFModelRef, WriteEGFModelRef)
+	KV_DESC_CUSTOM_NAMED(globalScale, "global_scale", egfParseScriptVector, egfWriteScriptVector)
+	KV_DESC_CUSTOM_NAMED(globalOffset, "global_offset", egfParseScriptVector, egfWriteScriptVector)
+	KV_DESC_REPEATED_CUSTOM_KEYED(fbxSources, "FBXSource", file, egfParseFBXSource, egfWriteFBXSource)
+	KV_DESC_REPEATED_CUSTOM_KEYED(models, "model", name, egfParseModelRef, egfWriteModelRef)
 	KV_DESC_REPEATED_NAMED(lods, "lod")
 	KV_DESC_REPEATED_KEYED(bodyGroups, "bodygroup", name)
-	KVDescFieldInfo(offsetOf(DescType, skins), "skin", &ParseEGFSkins, &WriteEGFSkins),
+	KVDescFieldInfo(offsetOf(DescType, skins), "skin", &egfParseSkins, &egfWriteSkins),
 	KV_DESC_REPEATED_NAMED(materialPaths, "materialPath")
 	KV_DESC_REPEATED_NAMED(motionPackages, "addMotionPackage")
 	KV_DESC_REPEATED_KEYED(attachments, "attachment", name)

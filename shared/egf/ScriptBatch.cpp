@@ -67,7 +67,7 @@ bool EGFScriptChain::Load(const char* scriptFileName)
 	return true;
 }
 
-static bool IsMotionScript(const char* scriptFileName)
+static bool scriptBatchIsMotionScript(const char* scriptFileName)
 {
 	return !fnmPathExtractExt(scriptFileName).CompareCaseIns("asc");
 }
@@ -93,7 +93,7 @@ void EGFMotionScriptOutputs(const MotionScriptDesc& script, Array<EqString>& out
 
 bool EGFScriptOutputs(const char* scriptFileName, Array<EqString>& outputFiles)
 {
-	if (IsMotionScript(scriptFileName))
+	if (scriptBatchIsMotionScript(scriptFileName))
 	{
 		MotionScriptDesc script;
 		if (!EGFLoadScriptDesc(scriptFileName, script))
@@ -111,7 +111,7 @@ bool EGFScriptOutputs(const char* scriptFileName, Array<EqString>& outputFiles)
 	return true;
 }
 
-static CMemoryStream& ScriptOutputFile(Array<EGFScriptOutputFile>& outputFiles, const char* fileName)
+static CMemoryStream& scriptBatchOutputFile(Array<EGFScriptOutputFile>& outputFiles, const char* fileName)
 {
 	EGFScriptOutputFile& outputFile = outputFiles.append();
 	outputFile.fileName = fileName;
@@ -127,14 +127,14 @@ bool EGFCompileModelScript(const ModelScriptDesc& script, const char* sourcePath
 	if (!generator.InitFromDesc(script))
 		return false;
 
-	if (!generator.GenerateEGF(&ScriptOutputFile(outputFiles, generator.GetOutputFilename())))
+	if (!generator.GenerateEGF(&scriptBatchOutputFile(outputFiles, generator.GetOutputFilename())))
 		return false;
 
 	if (generator.HasPhysics())
-		generator.GeneratePOD(&ScriptOutputFile(outputFiles, fnmPathApplyExt(generator.GetOutputFilename(), s_egfPhysicsObjectExt)));
+		generator.GeneratePOD(&scriptBatchOutputFile(outputFiles, fnmPathApplyExt(generator.GetOutputFilename(), s_egfPhysicsObjectExt)));
 
 	if (generator.HasSkins())
-		generator.GenerateSkins(&ScriptOutputFile(outputFiles, fnmPathApplyExt(generator.GetOutputFilename(), s_egfSkinExt)));
+		generator.GenerateSkins(&scriptBatchOutputFile(outputFiles, fnmPathApplyExt(generator.GetOutputFilename(), s_egfSkinExt)));
 	return true;
 }
 
@@ -144,14 +144,14 @@ bool EGFCompileMotionScript(const MotionScriptDesc& script, const char* sourcePa
 	if (!generator.Generate(script, sourcePath))
 		return false;
 
-	generator.WriteAnimationPackage(&ScriptOutputFile(outputFiles, script.package));
+	generator.WriteAnimationPackage(&scriptBatchOutputFile(outputFiles, script.package));
 	return true;
 }
 
 bool EGFCompileScriptFiles(const char* scriptFileName, Array<EGFScriptOutputFile>& outputFiles)
 {
 	const EqString sourcePath = fnmPathStripName(scriptFileName);
-	if (IsMotionScript(scriptFileName))
+	if (scriptBatchIsMotionScript(scriptFileName))
 	{
 		MotionScriptDesc script;
 		return EGFLoadScriptDesc(scriptFileName, script) && EGFCompileMotionScript(script, sourcePath, outputFiles);
@@ -162,7 +162,7 @@ bool EGFCompileScriptFiles(const char* scriptFileName, Array<EGFScriptOutputFile
 }
 
 // the path of an output file in the game files or in outputDir
-static ESearchPath ScriptOutputPath(const char* fileName, const char* outputDir, EqString& filePath)
+static ESearchPath scriptBatchOutputPath(const char* fileName, const char* outputDir, EqString& filePath)
 {
 	filePath = fileName;
 	if (!outputDir)
@@ -175,7 +175,7 @@ static ESearchPath ScriptOutputPath(const char* fileName, const char* outputDir,
 
 // a model compiled without physics objects or skins has no .pod or .skin: the files of an earlier
 // compile are removed (with source control)
-static void ScriptRemoveUnusedOutputs(ArrayCRef<EGFScriptOutputFile> outputFiles, const char* outputDir)
+static void scriptBatchRemoveUnusedOutputs(ArrayCRef<EGFScriptOutputFile> outputFiles, const char* outputDir)
 {
 	const EqStringRef optionalExts[] = { s_egfPhysicsObjectExt, s_egfSkinExt };
 
@@ -195,7 +195,7 @@ static void ScriptRemoveUnusedOutputs(ArrayCRef<EGFScriptOutputFile> outputFiles
 			continue;
 
 		EqString filePath;
-		const ESearchPath searchPath = ScriptOutputPath(fileName, outputDir, filePath);
+		const ESearchPath searchPath = scriptBatchOutputPath(fileName, outputDir, filePath);
 		if (!g_fileSystem->FileExist(filePath, searchPath))
 			continue;
 
@@ -211,7 +211,7 @@ bool EGFWriteScriptFiles(ArrayCRef<EGFScriptOutputFile> outputFiles, const char*
 	for (const EGFScriptOutputFile& outputFile : outputFiles)
 	{
 		EqString filePath;
-		const ESearchPath searchPath = ScriptOutputPath(outputFile.fileName, outputDir, filePath);
+		const ESearchPath searchPath = scriptBatchOutputPath(outputFile.fileName, outputDir, filePath);
 
 		g_fileSystem->MakeDir(fnmPathStripName(filePath), searchPath);
 		IFileStreamPtr file = g_fileSystem->Open(filePath, FS_OPEN_WRITE, searchPath);
@@ -234,12 +234,12 @@ bool EGFCompileScript(const char* scriptFileName, const char* outputDir)
 	if (!EGFCompileScriptFiles(scriptFileName, outputFiles) || !EGFWriteScriptFiles(outputFiles, outputDir))
 		return false;
 
-	if (!IsMotionScript(scriptFileName))
-		ScriptRemoveUnusedOutputs(outputFiles, outputDir);
+	if (!scriptBatchIsMotionScript(scriptFileName))
+		scriptBatchRemoveUnusedOutputs(outputFiles, outputDir);
 	return true;
 }
 
-static void ScriptBatchCollectDir(const EqString& dirPath, EqStringRef ext, Array<EqString>& scripts)
+static void scriptBatchCollectDir(const EqString& dirPath, EqStringRef ext, Array<EqString>& scripts)
 {
 	CFileSystemFind fsFind(fnmPathCombine(dirPath, "*"), SP_ROOT);
 	while (fsFind.Next())
@@ -250,7 +250,7 @@ static void ScriptBatchCollectDir(const EqString& dirPath, EqStringRef ext, Arra
 
 		const EqString path = fnmPathCombine(dirPath, name);
 		if (fsFind.IsDirectory())
-			ScriptBatchCollectDir(path, ext, scripts);
+			scriptBatchCollectDir(path, ext, scripts);
 		else if (!fnmPathExtractExt(name).CompareCaseIns(ext))
 			scripts.append(path);
 	}
@@ -280,7 +280,7 @@ void EGFCollectScriptBatch(const char* ext, Array<EqString>& scripts)
 
 		const bool optionValue = i > 0 && args[i - 1][0] == '-';
 		if (!optionValue && g_fileSystem->DirExist(arg, SP_ROOT))
-			ScriptBatchCollectDir(arg, ext, scripts);
+			scriptBatchCollectDir(arg, ext, scripts);
 	}
 }
 

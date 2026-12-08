@@ -47,7 +47,7 @@ BEGIN_KEYVALUES_DESC(MotionAnimationDesc)
 END_KEYVALUES_DESC
 
 // event keys are named by the frame
-static bool ParseMotionEvents(const KVSection& key, Array<MotionEventDesc>& events)
+static bool motionParseEvents(const KVSection& key, Array<MotionEventDesc>& events)
 {
 	events.clear();
 	for (const KVSection& eventSec : key.Keys())
@@ -60,7 +60,7 @@ static bool ParseMotionEvents(const KVSection& key, Array<MotionEventDesc>& even
 	return true;
 }
 
-static void WriteMotionEvents(KVSection& key, const Array<MotionEventDesc>& events)
+static void motionWriteEvents(KVSection& key, const Array<MotionEventDesc>& events)
 {
 	for (const MotionEventDesc& eventDesc : events)
 	{
@@ -79,7 +79,7 @@ BEGIN_KEYVALUES_DESC(MotionSequenceDesc)
 	KV_DESC_FIELD(animation)
 	KV_DESC_EMBEDDED(weights)
 	KV_DESC_REPEATED_NAMED(layers, "sequenceLayer")
-	KV_DESC_CUSTOM(events, ParseMotionEvents, WriteMotionEvents)
+	KV_DESC_CUSTOM(events, motionParseEvents, motionWriteEvents)
 	KV_DESC_FIELD(activity)
 	KV_DESC_FIELD(poseParameter)
 	KV_DESC_FIELD(timeParameter)

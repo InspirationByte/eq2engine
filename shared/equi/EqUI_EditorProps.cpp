@@ -92,23 +92,23 @@ static constexpr const ImU32 s_unsetKeyColor = IM_COL32(128, 128, 128, 255);
 
 //-------------------------------------------------------------------------------------------------
 
-static bool IsPropOfClass(const PropDesc& desc, const char* className)
+static bool uiPropsIsPropOfClass(const PropDesc& desc, const char* className)
 {
 	return !desc.className || !CString::CompareCaseIns(desc.className, className);
 }
 
-static bool IsKnownKey(const char* key, const char* className)
+static bool uiPropsIsKnownKey(const char* key, const char* className)
 {
 	for (const PropDesc& desc : s_propDescs)
 	{
-		if (IsPropOfClass(desc, className) && !CString::CompareCaseIns(desc.key, key))
+		if (uiPropsIsPropOfClass(desc, className) && !CString::CompareCaseIns(desc.key, key))
 			return true;
 	}
 	return false;
 }
 
 // creates the key or removes its values
-static KVSection& ResetKey(KVSection& sec, KVSection*& key, const char* name)
+static KVSection& uiPropsResetKey(KVSection& sec, KVSection*& key, const char* name)
 {
 	if (!key)
 		key = &sec.CreateSection(name);
@@ -116,7 +116,7 @@ static KVSection& ResetKey(KVSection& sec, KVSection*& key, const char* name)
 	return *key;
 }
 
-static bool NeedsQuotes(const char* str)
+static bool uiPropsNeedsQuotes(const char* str)
 {
 	if (!*str)
 		return true;
@@ -129,7 +129,7 @@ static bool NeedsQuotes(const char* str)
 	return false;
 }
 
-static EqString ValuesToText(const KVSection* key)
+static EqString uiPropsValuesToText(const KVSection* key)
 {
 	EqString text;
 	if (!key)
@@ -141,7 +141,7 @@ static EqString ValuesToText(const KVSection* key)
 		if (i > 0)
 			text.Append(' ');
 
-		if (NeedsQuotes(value))
+		if (uiPropsNeedsQuotes(value))
 			text.Append(EqString::Format("\"%s\"", value));
 		else
 			text.Append(value);
@@ -150,7 +150,7 @@ static EqString ValuesToText(const KVSection* key)
 }
 
 // values text is parsed with the KeyValues parser, so quoting rules are the same as in .res files
-static bool TextToValues(KVSection& key, const char* text)
+static bool uiPropsTextToValues(KVSection& key, const char* text)
 {
 	const EqString keyText = EqString::Format("v %s;", text);
 
@@ -169,7 +169,7 @@ static bool TextToValues(KVSection& key, const char* text)
 	return true;
 }
 
-static bool HasOption(const KVSection* key, const char* option)
+static bool uiPropsHasOption(const KVSection* key, const char* option)
 {
 	if (!key)
 		return false;
@@ -188,19 +188,19 @@ static bool HasOption(const KVSection* key, const char* option)
 	return false;
 }
 
-static void SetFloatValues(KVSection& sec, const char* name, const float* values, int count)
+static void uiPropsSetFloatValues(KVSection& sec, const char* name, const float* values, int count)
 {
 	KVSection* key = sec.FindSection(name);
-	KVSection& newKey = ResetKey(sec, key, name);
+	KVSection& newKey = uiPropsResetKey(sec, key, name);
 	for (int i = 0; i < count; ++i)
 		newKey.AddValue(values[i]);
 }
 
 // replaces values of the key with parsed text, the key is created if it is valid
-static bool ApplyValuesText(KVSection& sec, KVSection*& key, const char* name, const char* text)
+static bool uiPropsApplyValuesText(KVSection& sec, KVSection*& key, const char* name, const char* text)
 {
 	KVSection* newKey = key ? key : &sec.CreateSection(name);
-	if (!TextToValues(*newKey, text))
+	if (!uiPropsTextToValues(*newKey, text))
 	{
 		MsgError("EqUI editor: can't parse values of '%s'\n", name);
 		if (!key)
@@ -214,7 +214,7 @@ static bool ApplyValuesText(KVSection& sec, KVSection*& key, const char* name, c
 
 //-------------------------------------------------------------------------------------------------
 
-static bool DrawTextInput(const char* id, const EqString& value, EqString& outValue)
+static bool uiPropsDrawTextInput(const char* id, const EqString& value, EqString& outValue)
 {
 	char buffer[512];
 	strncpy(buffer, value.ToCString(), sizeof(buffer) - 1);
@@ -233,7 +233,7 @@ static bool DrawTextInput(const char* id, const EqString& value, EqString& outVa
 }
 
 // edits value of the key, creates it on change
-static bool DrawPropertyValue(KVSection& sec, KVSection*& key, const PropDesc& desc, const PropertiesContext& ctx)
+static bool uiPropsDrawPropertyValue(KVSection& sec, KVSection*& key, const PropDesc& desc, const PropertiesContext& ctx)
 {
 	ImGui::SetNextItemWidth(-FLT_MIN);
 
@@ -245,7 +245,7 @@ static bool DrawPropertyValue(KVSection& sec, KVSection*& key, const PropDesc& d
 			if (!ImGui::Checkbox("##value", &value))
 				return false;
 
-			ResetKey(sec, key, desc.key).AddValue(value ? 1 : 0);
+			uiPropsResetKey(sec, key, desc.key).AddValue(value ? 1 : 0);
 			return true;
 		}
 		case PROP_INT2:
@@ -257,7 +257,7 @@ static bool DrawPropertyValue(KVSection& sec, KVSection*& key, const PropDesc& d
 			if (!ImGui::DragInt2("##value", &value.x))
 				return false;
 
-			KVSection& newKey = ResetKey(sec, key, desc.key);
+			KVSection& newKey = uiPropsResetKey(sec, key, desc.key);
 			newKey.AddValue(value.x);
 			newKey.AddValue(value.y);
 			return true;
@@ -268,7 +268,7 @@ static bool DrawPropertyValue(KVSection& sec, KVSection*& key, const PropDesc& d
 			if (!ImGui::DragFloat("##value", &value, 0.01f))
 				return false;
 
-			ResetKey(sec, key, desc.key).AddValue(value);
+			uiPropsResetKey(sec, key, desc.key).AddValue(value);
 			return true;
 		}
 		case PROP_FLOAT2:
@@ -277,7 +277,7 @@ static bool DrawPropertyValue(KVSection& sec, KVSection*& key, const PropDesc& d
 			if (!ImGui::DragFloat2("##value", &value.x, 0.01f))
 				return false;
 
-			KVSection& newKey = ResetKey(sec, key, desc.key);
+			KVSection& newKey = uiPropsResetKey(sec, key, desc.key);
 			newKey.AddValue(value.x);
 			newKey.AddValue(value.y);
 			return true;
@@ -288,7 +288,7 @@ static bool DrawPropertyValue(KVSection& sec, KVSection*& key, const PropDesc& d
 			if (!ImGui::ColorEdit4("##value", &value.x, ImGuiColorEditFlags_Float))
 				return false;
 
-			KVSection& newKey = ResetKey(sec, key, desc.key);
+			KVSection& newKey = uiPropsResetKey(sec, key, desc.key);
 			for (int i = 0; i < 4; ++i)
 				newKey.AddValue(value[i]);
 			return true;
@@ -296,25 +296,25 @@ static bool DrawPropertyValue(KVSection& sec, KVSection*& key, const PropDesc& d
 		case PROP_STRING:
 		{
 			EqString value;
-			if (!DrawTextInput("##value", KV_GetValueString(key, 0, ""), value))
+			if (!uiPropsDrawTextInput("##value", KV_GetValueString(key, 0, ""), value))
 				return false;
 
-			ResetKey(sec, key, desc.key).AddValue(value.ToCString());
+			uiPropsResetKey(sec, key, desc.key).AddValue(value.ToCString());
 			return true;
 		}
 		case PROP_VALUES:
 		{
 			EqString value;
-			if (!DrawTextInput("##value", ValuesToText(key), value))
+			if (!uiPropsDrawTextInput("##value", uiPropsValuesToText(key), value))
 				return false;
 
-			return ApplyValuesText(sec, key, desc.key, value);
+			return uiPropsApplyValuesText(sec, key, desc.key, value);
 		}
 		case PROP_FONT:
 		{
 			// single value is a name from 'fonts', several values describe the font itself
 			bool changed = false;
-			const EqString current = ValuesToText(key);
+			const EqString current = uiPropsValuesToText(key);
 
 			if (ImGui::BeginCombo("##localFont", current.Length() ? current.ToCString() : "(not set)"))
 			{
@@ -326,7 +326,7 @@ static bool DrawPropertyValue(KVSection& sec, KVSection*& key, const PropDesc& d
 					const bool selected = key && key->ValueCount() == 1 && !fontName.CompareCaseIns(key->ValueAt(0).GetString());
 					if (ImGui::Selectable(fontName, selected) && !selected)
 					{
-						ResetKey(sec, key, desc.key).AddValue(fontName.ToCString());
+						uiPropsResetKey(sec, key, desc.key).AddValue(fontName.ToCString());
 						changed = true;
 					}
 				}
@@ -334,8 +334,8 @@ static bool DrawPropertyValue(KVSection& sec, KVSection*& key, const PropDesc& d
 			}
 
 			EqString value;
-			if (DrawTextInput("##value", current, value))
-				changed = ApplyValuesText(sec, key, desc.key, value) || changed;
+			if (uiPropsDrawTextInput("##value", current, value))
+				changed = uiPropsApplyValuesText(sec, key, desc.key, value) || changed;
 
 			return changed;
 		}
@@ -377,13 +377,13 @@ static bool DrawPropertyValue(KVSection& sec, KVSection*& key, const PropDesc& d
 				key = &sec.CreateSection(desc.key);
 
 			if (rotateChanged)
-				SetFloatValues(*key, "rotate", &rotate, 1);
+				uiPropsSetFloatValues(*key, "rotate", &rotate, 1);
 			if (translateChanged)
-				SetFloatValues(*key, "translate", &translate.x, 2);
+				uiPropsSetFloatValues(*key, "translate", &translate.x, 2);
 			if (scaleChanged)
-				SetFloatValues(*key, "elementScale", &elementScale.x, 2);
+				uiPropsSetFloatValues(*key, "elementScale", &elementScale.x, 2);
 			if (skewChanged)
-				SetFloatValues(*key, "skew", &skew.x, 2);
+				uiPropsSetFloatValues(*key, "skew", &skew.x, 2);
 
 			return true;
 		}
@@ -396,7 +396,7 @@ static bool DrawPropertyValue(KVSection& sec, KVSection*& key, const PropDesc& d
 			uint optionBits = 0;
 			for (int i = 0; i < desc.numOptions; ++i)
 			{
-				bool hasOption = HasOption(key, desc.options[i]);
+				bool hasOption = uiPropsHasOption(key, desc.options[i]);
 
 				// options that don't fit go to the next line
 				const float optionWidth = ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize(desc.options[i]).x;
@@ -414,7 +414,7 @@ static bool DrawPropertyValue(KVSection& sec, KVSection*& key, const PropDesc& d
 			if (!changed)
 				return false;
 
-			KVSection& newKey = ResetKey(sec, key, desc.key);
+			KVSection& newKey = uiPropsResetKey(sec, key, desc.key);
 			for (int i = 0; i < desc.numOptions; ++i)
 			{
 				if (optionBits & (1 << i))
@@ -434,7 +434,7 @@ static bool DrawPropertyValue(KVSection& sec, KVSection*& key, const PropDesc& d
 				const bool selected = !CString::CompareCaseIns(current, desc.options[i]);
 				if (ImGui::Selectable(desc.options[i], selected) && !selected)
 				{
-					ResetKey(sec, key, desc.key).AddValue(desc.options[i]);
+					uiPropsResetKey(sec, key, desc.key).AddValue(desc.options[i]);
 					changed = true;
 				}
 			}
@@ -445,7 +445,7 @@ static bool DrawPropertyValue(KVSection& sec, KVSection*& key, const PropDesc& d
 	return false;
 }
 
-static void SetDefaultValue(KVSection& key, const PropDesc& desc, const PropertiesContext& ctx)
+static void uiPropsSetDefaultValue(KVSection& key, const PropDesc& desc, const PropertiesContext& ctx)
 {
 	switch (desc.type)
 	{
@@ -481,9 +481,9 @@ static void SetDefaultValue(KVSection& key, const PropDesc& desc, const Properti
 			const float rotate = 0.0f;
 			const float translate[] = { 0.0f, 0.0f };
 			const float elementScale[] = { 1.0f, 1.0f };
-			SetFloatValues(key, "rotate", &rotate, 1);
-			SetFloatValues(key, "translate", translate, 2);
-			SetFloatValues(key, "elementScale", elementScale, 2);
+			uiPropsSetFloatValues(key, "rotate", &rotate, 1);
+			uiPropsSetFloatValues(key, "translate", translate, 2);
+			uiPropsSetFloatValues(key, "elementScale", elementScale, 2);
 			break;
 		}
 		default:
@@ -492,7 +492,7 @@ static void SetDefaultValue(KVSection& key, const PropDesc& desc, const Properti
 }
 
 // checkbox in the first column tells if the key is written to the layout
-static bool DrawProperty(KVSection& sec, const PropDesc& desc, const PropertiesContext& ctx)
+static bool uiPropsDrawProperty(KVSection& sec, const PropDesc& desc, const PropertiesContext& ctx)
 {
 	KVSection* key = sec.FindSection(desc.key);
 	bool changed = false;
@@ -507,7 +507,7 @@ static bool DrawProperty(KVSection& sec, const PropDesc& desc, const PropertiesC
 		if (isSet)
 		{
 			key = &sec.CreateSection(desc.key);
-			SetDefaultValue(*key, desc, ctx);
+			uiPropsSetDefaultValue(*key, desc, ctx);
 		}
 		else
 		{
@@ -528,14 +528,14 @@ static bool DrawProperty(KVSection& sec, const PropDesc& desc, const PropertiesC
 		ImGui::PopStyleColor();
 
 	ImGui::TableNextColumn();
-	changed = DrawPropertyValue(sec, key, desc, ctx) || changed;
+	changed = uiPropsDrawPropertyValue(sec, key, desc, ctx) || changed;
 
 	ImGui::PopID();
 	return changed;
 }
 
 // keys that the inspector does not know are edited as raw values
-static bool DrawOtherKeys(const PropertiesContext& ctx, KVSection& sec, const char* className)
+static bool uiPropsDrawOtherKeys(const PropertiesContext& ctx, KVSection& sec, const char* className)
 {
 	bool changed = false;
 	int removeKeyIdx = -1;
@@ -546,7 +546,7 @@ static bool DrawOtherKeys(const PropertiesContext& ctx, KVSection& sec, const ch
 		if (!CString::CompareCaseIns(key.GetName(), "child") || !CString::CompareCaseIns(key.GetName(), EDITOR_ONLY_KEY))
 			continue;
 
-		if (IsKnownKey(key.GetName(), className))
+		if (uiPropsIsKnownKey(key.GetName(), className))
 			continue;
 
 		if (ctx.filter.Length() > 0 && _Es(key.GetName()).Find(ctx.filter, false, 0) != -1)
@@ -571,9 +571,9 @@ static bool DrawOtherKeys(const PropertiesContext& ctx, KVSection& sec, const ch
 		else
 		{
 			EqString value;
-			if (DrawTextInput("##value", ValuesToText(&key), value))
+			if (uiPropsDrawTextInput("##value", uiPropsValuesToText(&key), value))
 			{
-				if (TextToValues(key, value))
+				if (uiPropsTextToValues(key, value))
 					changed = true;
 				else
 					MsgError("EqUI editor: can't parse values of '%s'\n", key.GetName());
@@ -592,11 +592,11 @@ static bool DrawOtherKeys(const PropertiesContext& ctx, KVSection& sec, const ch
 }
 
 // adds keys written as in .res file: key value1 value2
-static bool DrawAddKey(KVSection& sec)
+static bool uiPropsDrawAddKey(KVSection& sec)
 {
 	EqString text;
 	ImGui::TextUnformatted("Add key");
-	if (!DrawTextInput("##addKey", EqString(), text) || text.Length() == 0)
+	if (!uiPropsDrawTextInput("##addKey", EqString(), text) || text.Length() == 0)
 		return false;
 
 	const EqString keysText = EqString::Format("%s;", text.ToCString());
@@ -618,7 +618,7 @@ static bool DrawAddKey(KVSection& sec)
 	return parsed.KeyCount() > 0;
 }
 
-static const PropDesc& GetCommonPropDesc(const char* key)
+static const PropDesc& uiPropsGetCommonPropDesc(const char* key)
 {
 	for (const PropDesc& desc : s_propDescs)
 	{
@@ -631,7 +631,7 @@ static const PropDesc& GetCommonPropDesc(const char* key)
 }
 
 // 3x3 grid, missing key is left top like in IUIControl
-static bool DrawAlignmentGrid(KVSection& sec)
+static bool uiPropsDrawAlignmentGrid(KVSection& sec)
 {
 	static const char* s_hAlign[] = { "left", "hcenter", "right" };
 	static const char* s_vAlign[] = { "top", "vcenter", "bottom" };
@@ -642,8 +642,8 @@ static bool DrawAlignmentGrid(KVSection& sec)
 	int curV = 0;
 	if (key)
 	{
-		curH = HasOption(key, "hcenter") ? 1 : (HasOption(key, "right") ? 2 : 0);
-		curV = HasOption(key, "vcenter") ? 1 : (HasOption(key, "bottom") ? 2 : 0);
+		curH = uiPropsHasOption(key, "hcenter") ? 1 : (uiPropsHasOption(key, "right") ? 2 : 0);
+		curV = uiPropsHasOption(key, "vcenter") ? 1 : (uiPropsHasOption(key, "bottom") ? 2 : 0);
 	}
 
 	bool changed = false;
@@ -657,7 +657,7 @@ static bool DrawAlignmentGrid(KVSection& sec)
 			ImGui::PushID(v * 3 + h);
 			if (ImGui::RadioButton("##align", h == curH && v == curV) && !(h == curH && v == curV))
 			{
-				KVSection& newKey = ResetKey(sec, key, "align");
+				KVSection& newKey = uiPropsResetKey(sec, key, "align");
 				newKey.AddValue(s_hAlign[h]);
 				newKey.AddValue(s_vAlign[v]);
 				changed = true;
@@ -672,13 +672,13 @@ static bool DrawAlignmentGrid(KVSection& sec)
 }
 
 // checkboxes placed on the sides of a square
-static bool DrawAnchorsCross(KVSection& sec)
+static bool uiPropsDrawAnchorsCross(KVSection& sec)
 {
 	KVSection* key = sec.FindSection("anchors");
 
 	bool sides[4];
 	for (int i = 0; i < 4; ++i)
-		sides[i] = HasOption(key, s_anchorOptions[i]);
+		sides[i] = uiPropsHasOption(key, s_anchorOptions[i]);
 
 	const float boxSize = ImGui::GetFrameHeight();
 	const float spacing = ImGui::GetStyle().ItemSpacing.x;
@@ -704,7 +704,7 @@ static bool DrawAnchorsCross(KVSection& sec)
 	if (!changed)
 		return false;
 
-	KVSection& newKey = ResetKey(sec, key, "anchors");
+	KVSection& newKey = uiPropsResetKey(sec, key, "anchors");
 	for (int i = 0; i < 4; ++i)
 	{
 		if (sides[i])
@@ -732,21 +732,21 @@ bool DrawControlProperties(KVSection& sec, const char* className, const Properti
 
 		for (const PropDesc& desc : s_propDescs)
 		{
-			if (!IsPropOfClass(desc, className))
+			if (!uiPropsIsPropOfClass(desc, className))
 				continue;
 
 			if (ctx.filter.Length() > 0 && _Es(desc.key).Find(ctx.filter, false, 0) == -1)
 				continue;
 
-			changed = DrawProperty(sec, desc, ctx) || changed;
+			changed = uiPropsDrawProperty(sec, desc, ctx) || changed;
 		}
 
-		changed = DrawOtherKeys(ctx, sec, className) || changed;
+		changed = uiPropsDrawOtherKeys(ctx, sec, className) || changed;
 		ImGui::EndTable();
 	}
 
 	ImGui::Separator();
-	changed = DrawAddKey(sec) || changed;
+	changed = uiPropsDrawAddKey(sec) || changed;
 
 	return changed;
 }
@@ -764,11 +764,11 @@ bool DrawLayoutProperties(KVSection& sec)
 		ImGui::TableNextRow();
 		ImGui::TableNextColumn();
 		ImGui::TextUnformatted("Align");
-		changed = DrawAlignmentGrid(sec) || changed;
+		changed = uiPropsDrawAlignmentGrid(sec) || changed;
 
 		ImGui::TableNextColumn();
 		ImGui::TextUnformatted("Anchors");
-		changed = DrawAnchorsCross(sec) || changed;
+		changed = uiPropsDrawAnchorsCross(sec) || changed;
 
 		ImGui::EndTable();
 	}
@@ -778,7 +778,7 @@ bool DrawLayoutProperties(KVSection& sec)
 	constexpr float valueWidth = 180.0f;
 	for (const char* keyName : { "position", "size", "scaling", "transform" })
 	{
-		const PropDesc& desc = GetCommonPropDesc(keyName);
+		const PropDesc& desc = uiPropsGetCommonPropDesc(keyName);
 		KVSection* key = sec.FindSection(desc.key);
 
 		ImGui::PushID(keyName);
@@ -786,7 +786,7 @@ bool DrawLayoutProperties(KVSection& sec)
 		ImGui::SameLine(labelWidth);
 		ImGui::BeginGroup();
 		ImGui::Dummy(ImVec2(valueWidth, 0.0f));
-		changed = DrawPropertyValue(sec, key, desc, ctx) || changed;
+		changed = uiPropsDrawPropertyValue(sec, key, desc, ctx) || changed;
 		ImGui::EndGroup();
 		ImGui::PopID();
 	}

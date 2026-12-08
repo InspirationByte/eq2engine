@@ -384,7 +384,7 @@ Matrix4x4 CAnimatedModel::GetWorldMatrix() const
 }
 
 // a wire octahedral bone from head to tail, widest at a tenth of its length; the parts behind the model hatched
-static void AnimatedModelDrawBone(const Vector3D& head, const Vector3D& tail, const MColor& color)
+static void animatedModelDrawBone(const Vector3D& head, const Vector3D& tail, const MColor& color)
 {
 	const Vector3D dir = tail - head;
 	const float boneLength = length(dir);
@@ -406,7 +406,7 @@ static void AnimatedModelDrawBone(const Vector3D& head, const Vector3D& tail, co
 }
 
 // the axes of a transform in world space
-static void AnimatedModelDrawAxes(const Vector3D& position, const Matrix3x3& rotation, float size)
+static void animatedModelDrawAxes(const Vector3D& position, const Matrix3x3& rotation, float size)
 {
 	DbgLine().Start(position).End(position + rotation.rows[0] * size).Color(MColor(1.0f, 0.0f, 0.0f)).Occluded();
 	DbgLine().Start(position).End(position + rotation.rows[1] * size).Color(MColor(0.0f, 1.0f, 0.0f)).Occluded();
@@ -439,17 +439,17 @@ void CAnimatedModel::VisualizeBones(bool all)
 		if (joint.childs.numElem())
 		{
 			for (const int childIdx : joint.childs)
-				AnimatedModelDrawBone(head, bonePosition(childIdx), color);
+				animatedModelDrawBone(head, bonePosition(childIdx), color);
 			boneLength = length(bonePosition(joint.childs[0]) - head);
 		}
 		else
 		{
 			const Vector3D dir = joint.parent != -1 ? normalize(head - bonePosition(joint.parent)) : posRotation * m_boneTransforms[i].rows[0].xyz();
-			AnimatedModelDrawBone(head, head + dir * boneLength * 0.3f, color);
+			animatedModelDrawBone(head, head + dir * boneLength * 0.3f, color);
 		}
 
 		const Matrix3x3 boneRotation(posRotation * m_boneTransforms[i].rows[0].xyz(), posRotation * m_boneTransforms[i].rows[1].xyz(), posRotation * m_boneTransforms[i].rows[2].xyz());
-		AnimatedModelDrawAxes(head, boneRotation, selected ? max(boneLength * 0.5f, 0.05f) : boneLength * 0.2f);
+		animatedModelDrawAxes(head, boneRotation, selected ? max(boneLength * 0.5f, 0.05f) : boneLength * 0.2f);
 		DbgText3D().Position(head).Distance(100.0f).Color(color).Text("%s", joint.bone->name);
 	}
 }
@@ -469,7 +469,7 @@ void CAnimatedModel::VisualizeAttachments(bool all)
 		const Vector3D pos = transformPointTransposed(attachTransform.rows[3].xyz(), posMatrix);
 		const Matrix3x3 rotation(posRotation * attachTransform.rows[0].xyz(), posRotation * attachTransform.rows[1].xyz(), posRotation * attachTransform.rows[2].xyz());
 
-		AnimatedModelDrawAxes(pos, rotation, selected ? 0.3f : 0.1f);
+		animatedModelDrawAxes(pos, rotation, selected ? 0.3f : 0.1f);
 		DbgText3D().Position(pos).Distance(100.0f).Color(selected ? MColor(1.0f, 0.85f, 0.1f) : color_white).Text("%s", m_transforms[i].name);
 	}
 }

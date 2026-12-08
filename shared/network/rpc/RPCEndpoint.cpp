@@ -15,14 +15,14 @@ static_assert(sizeof(RPCPayloadChunkHeader) == 8, "RPCPayloadChunkHeader must be
 static constexpr int RPC_PAYLOAD_QUEUE_LIMIT = 4 * RPC_PAYLOAD_CHUNK_SIZE;
 
 // the id of a call or a reply, 0 for a notify
-static uint RPCGetCallId(const KVSection& root)
+static uint rpcGetCallId(const KVSection& root)
 {
 	uint callId = 0;
 	root.Get("id").GetValues(callId);
 	return callId;
 }
 
-static void RPCCopySection(KVSection& root, const char* name, const KVSection& from)
+static void rpcCopySection(KVSection& root, const char* name, const KVSection& from)
 {
 	KVSection& section = root.CreateSection(name);
 	from.CopyTo(section);
@@ -383,7 +383,7 @@ Future<RPCResponse> RPCEndpoint::Call(RPCProtocol& protocol, NetConnectionId con
 	root.SetKey("id", static_cast<int>(callId));
 	root.SetKey("protocol", protocol.GetName());
 	root.SetKey("method", method);
-	RPCCopySection(root, "params", params);
+	rpcCopySection(root, "params", params);
 	AttachPayload(*conn, root, payload, callId);
 
 	if (!SendRoot(*conn, root))
@@ -404,7 +404,7 @@ void RPCEndpoint::Notify(RPCProtocol& protocol, NetConnectionId connId, const ch
 	KVSection root;
 	root.SetKey("protocol", protocol.GetName());
 	root.SetKey("method", method);
-	RPCCopySection(root, "params", params);
+	rpcCopySection(root, "params", params);
 
 	if (connId == NET_CONNECTION_NONE && m_role == SERVER)
 	{
@@ -441,7 +441,7 @@ void RPCEndpoint::SendReply(NetConnectionId connId, uint callId, const KVSection
 	root.SetKey("id", static_cast<int>(callId));
 	if (result)
 	{
-		RPCCopySection(root, "result", *result);
+		rpcCopySection(root, "result", *result);
 		AttachPayload(*conn, root, payload, 0);
 	}
 	else
@@ -464,7 +464,7 @@ void RPCEndpoint::SendHello(Connection& conn)
 	KVSection root;
 	root.SetKey("protocol", m_rpcProtocol.GetName());
 	root.SetKey("method", "Hello");
-	RPCCopySection(root, "params", params);
+	rpcCopySection(root, "params", params);
 	SendRoot(conn, root);
 }
 
@@ -612,7 +612,7 @@ void RPCEndpoint::ReceiveMessage(NetConnectionId connId, CMemoryStream& messageS
 	int size = 0;
 	payloadSec->Get("stream").GetValues(streamId);
 	payloadSec->Get("size").GetValues(size);
-	const uint callId = RPCGetCallId(message->root);
+	const uint callId = rpcGetCallId(message->root);
 
 	if (size == 0)
 	{
@@ -710,7 +710,7 @@ void RPCEndpoint::ReceiveChunk(NetConnectionId connId, CMemoryStream& chunk)
 
 		if (message && message->root.FindSection("result"))
 		{
-			auto callIt = conn->pendingCalls.find(RPCGetCallId(message->root));
+			auto callIt = conn->pendingCalls.find(rpcGetCallId(message->root));
 			if (!callIt.atEnd())
 			{
 				FailedCallList failed{ PP_SL };
@@ -788,7 +788,7 @@ void RPCEndpoint::ProcessMessage(NetConnectionId connId, RPCMessagePtr message)
 void RPCEndpoint::DispatchReply(NetConnectionId connId, RPCMessagePtr message)
 {
 	Connection* conn = FindConnection(connId);
-	const uint callId = RPCGetCallId(message->root);
+	const uint callId = rpcGetCallId(message->root);
 
 	auto it = conn->pendingCalls.find(callId);
 	if (it.atEnd())
@@ -816,7 +816,7 @@ void RPCEndpoint::DispatchReply(NetConnectionId connId, RPCMessagePtr message)
 void RPCEndpoint::DispatchCall(NetConnectionId connId, RPCMessagePtr message)
 {
 	const KVSection& root = message->root;
-	const uint callId = RPCGetCallId(root);
+	const uint callId = rpcGetCallId(root);
 	const char* protocolName = "";
 	const char* methodName = "";
 	root.Get("protocol").GetValues(protocolName);

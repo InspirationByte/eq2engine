@@ -101,7 +101,7 @@ bool LoadSharedModel(DSModel& model, const char* filename)
 	return false;
 }
 
-static IFileStreamPtr OpenSharedModelForWrite(const char* filename, int searchPath)
+static IFileStreamPtr dsmOpenSharedModelForWrite(const char* filename, int searchPath)
 {
 	IFileStreamPtr file = g_fileSystem->Open(filename, FS_OPEN_WRITE, searchPath);
 	if (!file)
@@ -115,7 +115,7 @@ bool SaveSharedModel(const DSModel& model, const char* filename, int searchPath)
 
 	if (ext == "esm")
 	{
-		IFileStreamPtr file = OpenSharedModelForWrite(filename, searchPath);
+		IFileStreamPtr file = dsmOpenSharedModelForWrite(filename, searchPath);
 		if (!file)
 			return false;
 		WriteESM(file, model);
@@ -130,7 +130,7 @@ bool SaveSharedModel(const DSModel& model, const char* filename, int searchPath)
 
 bool SaveSharedShapes(const DSShapeData& shapeData, const char* filename, int searchPath)
 {
-	IFileStreamPtr file = OpenSharedModelForWrite(filename, searchPath);
+	IFileStreamPtr file = dsmOpenSharedModelForWrite(filename, searchPath);
 	if (!file)
 		return false;
 	WriteESX(file, shapeData);
@@ -139,7 +139,7 @@ bool SaveSharedShapes(const DSShapeData& shapeData, const char* filename, int se
 
 bool SaveSharedAnimation(const DSModel& skeleton, const DSAnimData& animData, const char* filename, int searchPath)
 {
-	IFileStreamPtr file = OpenSharedModelForWrite(filename, searchPath);
+	IFileStreamPtr file = dsmOpenSharedModelForWrite(filename, searchPath);
 	if (!file)
 		return false;
 	WriteESA(file, skeleton, animData);

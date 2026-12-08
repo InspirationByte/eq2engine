@@ -237,7 +237,7 @@ IMaterialSystem*	g_matSystem = nullptr;
 IShaderAPI*			g_renderAPI = nullptr;
 
 // visible viewport of the current state
-static CHostViewport* GetStateViewport()
+static CHostViewport* sysHostGetStateViewport()
 {
 	CAppStateBase* state = eqAppStateMng::GetCurrentState();
 	CHostViewport* viewport = state ? state->GetViewport() : nullptr;
@@ -245,7 +245,7 @@ static CHostViewport* GetStateViewport()
 }
 
 // pressed inside viewport buttons send input to the state until released
-static bool ViewportMouseButtonInput(CHostViewport* viewport, const IVector2D& windowPos, int buttons, bool down)
+static bool sysHostViewportMouseButtonInput(CHostViewport* viewport, const IVector2D& windowPos, int buttons, bool down)
 {
 	if (!down)
 	{
@@ -261,7 +261,7 @@ static bool ViewportMouseButtonInput(CHostViewport* viewport, const IVector2D& w
 	return true;
 }
 
-static bool ViewportMouseInput(CHostViewport* viewport, const IVector2D& windowPos)
+static bool sysHostViewportMouseInput(CHostViewport* viewport, const IVector2D& windowPos)
 {
 	return viewport->IsMouseCaptured() || viewport->IsMouseOver(windowPos);
 }
@@ -847,7 +847,7 @@ void CGameHost::UpdateCursorState()
 
 	if (previousCenterState = previousCenterState != m_cursorCentered)
 	{
-		CHostViewport* viewport = GetStateViewport();
+		CHostViewport* viewport = sysHostGetStateViewport();
 		const IVector2D centerPos = viewport ? viewport->GetScreenRect().GetCenter() : m_winSize / 2;
 		SDL_WarpMouseInWindow(m_window, centerPos.x, centerPos.y);
 	}
@@ -859,7 +859,7 @@ void CGameHost::UpdateCursorState()
 void CGameHost::SetCursorPosition(int x, int y)
 {
 	// state uses viewport coordinates
-	CHostViewport* viewport = GetStateViewport();
+	CHostViewport* viewport = sysHostGetStateViewport();
 	const IVector2D windowPos = viewport ? viewport->ToWindow(IVector2D(x, y)) : IVector2D(x, y);
 
 	SDL_WarpMouseInWindow(m_window, windowPos.x, windowPos.y);
@@ -933,7 +933,7 @@ bool CGameHost::Frame()
 	g_matSystem->GetConfiguration().overdrawMode = false;
 
 	// EqUI, debug overlays and console are drawn in the state viewport
-	const CHostViewport* viewport = GetStateViewport();
+	const CHostViewport* viewport = sysHostGetStateViewport();
 	const IVector2D viewportSize = viewport ? viewport->GetSize() : m_winSize;
 	ITexturePtr viewColorTarget = viewport ? viewport->GetColorTarget() : g_matSystem->GetCurrentBackbuffer();
 
@@ -1189,7 +1189,7 @@ void CGameHost::Key_Event( int key, bool down )
 	g_imGuiHost->InputKeyPress(key, down);
 
 	// console in the viewport takes keys while open
-	CHostViewport* viewport = GetStateViewport();
+	CHostViewport* viewport = sysHostGetStateViewport();
 	const bool viewportInput = viewport && (viewport->IsFocused() || g_consoleInput->IsVisible()) && !g_imGuiHost->IsTextInputActive();
 
 	if (!viewportInput && g_imGuiHost->IsImGuiItemsInFocus())
@@ -1220,10 +1220,10 @@ void CGameHost::Mouse_Event( float x, float y, int buttons, bool down )
 	g_imGuiHost->InputMousePress(buttons, down);
 
 	// console, EqUI and state are in the viewport
-	CHostViewport* viewport = GetStateViewport();
+	CHostViewport* viewport = sysHostGetStateViewport();
 	if (viewport)
 	{
-		if (!ViewportMouseButtonInput(viewport, IVector2D(x, y), buttons, down))
+		if (!sysHostViewportMouseButtonInput(viewport, IVector2D(x, y), buttons, down))
 			return;
 
 		const IVector2D viewportPos = viewport->ToViewport(IVector2D(x, y));
@@ -1258,7 +1258,7 @@ void CGameHost::MouseMove_Event(int x, int y, int dx, int dy)
 
 	m_mousePos = IVector2D(x,y);
 
-	CHostViewport* viewport = GetStateViewport();
+	CHostViewport* viewport = sysHostGetStateViewport();
 	if (viewport)
 	{
 		const IVector2D viewportPos = viewport->ToViewport(m_mousePos);
@@ -1268,7 +1268,7 @@ void CGameHost::MouseMove_Event(int x, int y, int dx, int dy)
 
 	g_consoleInput->MousePos( Vector2D(x, y) );
 
-	if (viewport && !ViewportMouseInput(viewport, m_mousePos))
+	if (viewport && !sysHostViewportMouseInput(viewport, m_mousePos))
 		return;
 
 	if( equi::Manager->ProcessMouseEvents(x, y, 0, equi::UI_EVENT_MOUSE_MOVE) )
@@ -1290,10 +1290,10 @@ void CGameHost::MouseWheel_Event(int x, int y, int hscroll, int vscroll)
 {
 	g_imGuiHost->InputMouseWheel(hscroll, vscroll);
 
-	CHostViewport* viewport = GetStateViewport();
+	CHostViewport* viewport = sysHostGetStateViewport();
 	if (viewport)
 	{
-		if (!ViewportMouseInput(viewport, m_mousePos))
+		if (!sysHostViewportMouseInput(viewport, m_mousePos))
 			return;
 
 		const IVector2D viewportPos = viewport->ToViewport(IVector2D(x, y));
@@ -1348,7 +1348,7 @@ void CGameHost::ProcessKeyChar(const char* utfChar)
 {
 	g_imGuiHost->InputText(utfChar);
 
-	CHostViewport* viewport = GetStateViewport();
+	CHostViewport* viewport = sysHostGetStateViewport();
 	const bool viewportInput = viewport && (viewport->IsFocused() || g_consoleInput->IsVisible()) && !g_imGuiHost->IsTextInputActive();
 
 	if (!viewportInput && g_imGuiHost->IsImGuiItemsInFocus())

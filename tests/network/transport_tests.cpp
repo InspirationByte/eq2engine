@@ -8,7 +8,7 @@ static constexpr int TRANSPORT_TEST_TIMEOUT_MS = 5000;
 
 // polls the transports until the condition holds or the time is out
 template<typename CONDITION>
-static bool PollTransportsUntil(ArrayCRef<INetTransport*> transports, NetTransportEventList& events, CONDITION condition)
+static bool transportTestPollUntil(ArrayCRef<INetTransport*> transports, NetTransportEventList& events, CONDITION condition)
 {
 	for (int elapsed = 0; elapsed < TRANSPORT_TEST_TIMEOUT_MS; ++elapsed)
 	{
@@ -23,7 +23,7 @@ static bool PollTransportsUntil(ArrayCRef<INetTransport*> transports, NetTranspo
 	return false;
 }
 
-static const NetTransportEvent* FindTransportEvent(const NetTransportEventList& events, ENetTransportEventType type, NetConnectionId conn = NET_CONNECTION_NONE)
+static const NetTransportEvent* transportTestFindEvent(const NetTransportEventList& events, ENetTransportEventType type, NetConnectionId conn = NET_CONNECTION_NONE)
 {
 	for (const NetTransportEvent& event : events)
 	{
@@ -33,7 +33,7 @@ static const NetTransportEvent* FindTransportEvent(const NetTransportEventList& 
 	return nullptr;
 }
 
-static int CountTransportEvents(const NetTransportEventList& events, ENetTransportEventType type)
+static int transportTestCountEvents(const NetTransportEventList& events, ENetTransportEventType type)
 {
 	int count = 0;
 	for (const NetTransportEvent& event : events)
@@ -58,9 +58,9 @@ TEST(NET_TRANSPORT_TESTS, LoopbackMessages)
 	server->Poll(serverEvents);
 	client->Poll(clientEvents);
 
-	const NetTransportEvent* accepted = FindTransportEvent(serverEvents, NET_EVENT_CONNECTED);
+	const NetTransportEvent* accepted = transportTestFindEvent(serverEvents, NET_EVENT_CONNECTED);
 	ASSERT_NE(accepted, nullptr);
-	ASSERT_NE(FindTransportEvent(clientEvents, NET_EVENT_CONNECTED, clientConn), nullptr);
+	ASSERT_NE(transportTestFindEvent(clientEvents, NET_EVENT_CONNECTED, clientConn), nullptr);
 	const NetConnectionId serverConn = accepted->conn;
 
 	const NetLaneConfig lanes[] = { { 0, 1 }, { 1, 1 } };
@@ -73,7 +73,7 @@ TEST(NET_TRANSPORT_TESTS, LoopbackMessages)
 	serverEvents.clear();
 	server->Poll(serverEvents);
 
-	const NetTransportEvent* message = FindTransportEvent(serverEvents, NET_EVENT_MESSAGE);
+	const NetTransportEvent* message = transportTestFindEvent(serverEvents, NET_EVENT_MESSAGE);
 	ASSERT_NE(message, nullptr);
 	EXPECT_EQ(message->lane, 1);
 	ASSERT_EQ(message->message->GetSize(), static_cast<VSSize>(sizeof(text)));
@@ -87,7 +87,7 @@ TEST(NET_TRANSPORT_TESTS, LoopbackMessages)
 	client->Poll(clientEvents);
 
 	EXPECT_EQ(serverEvents.numElem(), 0);
-	const NetTransportEvent* disconnected = FindTransportEvent(clientEvents, NET_EVENT_DISCONNECTED, clientConn);
+	const NetTransportEvent* disconnected = transportTestFindEvent(clientEvents, NET_EVENT_DISCONNECTED, clientConn);
 	ASSERT_NE(disconnected, nullptr);
 	EXPECT_EQ(disconnected->reason, NET_DISCONNECT_REMOTE);
 	EXPECT_FALSE(client->Send(clientConn, 0, text, sizeof(text), NET_SEND_RELIABLE));
@@ -105,7 +105,7 @@ TEST(NET_TRANSPORT_TESTS, LoopbackConnectFailed)
 	NetTransportEventList events{ PP_SL };
 	first->Poll(events);
 
-	const NetTransportEvent* disconnected = FindTransportEvent(events, NET_EVENT_DISCONNECTED, conn);
+	const NetTransportEvent* disconnected = transportTestFindEvent(events, NET_EVENT_DISCONNECTED, conn);
 	ASSERT_NE(disconnected, nullptr);
 	EXPECT_EQ(disconnected->reason, NET_DISCONNECT_CONNECT_FAILED);
 }
@@ -123,7 +123,7 @@ TEST(NET_TRANSPORT_TESTS, LoopbackPeerDestroyed)
 	NetTransportEventList events{ PP_SL };
 	client->Poll(events);
 
-	EXPECT_NE(FindTransportEvent(events, NET_EVENT_DISCONNECTED, conn), nullptr);
+	EXPECT_NE(transportTestFindEvent(events, NET_EVENT_DISCONNECTED, conn), nullptr);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -160,9 +160,9 @@ TEST(NET_TRANSPORT_TESTS, TCPMessages)
 	EXPECT_FALSE(client->Send(clientConn, 2, text, sizeof(text), NET_SEND_RELIABLE));
 
 	NetTransportEventList events{ PP_SL };
-	ASSERT_TRUE(PollTransportsUntil(transports, events, [&]() { return CountTransportEvents(events, NET_EVENT_MESSAGE) == 3; }));
+	ASSERT_TRUE(transportTestPollUntil(transports, events, [&]() { return transportTestCountEvents(events, NET_EVENT_MESSAGE) == 3; }));
 
-	ASSERT_NE(FindTransportEvent(events, NET_EVENT_CONNECTED, clientConn), nullptr);
+	ASSERT_NE(transportTestFindEvent(events, NET_EVENT_CONNECTED, clientConn), nullptr);
 
 	// the higher priority lane went first
 	Array<const NetTransportEvent*> messages(PP_SL);
@@ -190,13 +190,13 @@ TEST(NET_TRANSPORT_TESTS, TCPMessages)
 	server->Close(serverConn);
 
 	events.clear();
-	ASSERT_TRUE(PollTransportsUntil(transports, events, [&]() { return FindTransportEvent(events, NET_EVENT_DISCONNECTED) != nullptr; }));
+	ASSERT_TRUE(transportTestPollUntil(transports, events, [&]() { return transportTestFindEvent(events, NET_EVENT_DISCONNECTED) != nullptr; }));
 
-	const NetTransportEvent* reply = FindTransportEvent(events, NET_EVENT_MESSAGE, clientConn);
+	const NetTransportEvent* reply = transportTestFindEvent(events, NET_EVENT_MESSAGE, clientConn);
 	ASSERT_NE(reply, nullptr);
 	EXPECT_STREQ(reinterpret_cast<const char*>(reply->message->GetBasePointer()), text);
 
-	const NetTransportEvent* disconnected = FindTransportEvent(events, NET_EVENT_DISCONNECTED, clientConn);
+	const NetTransportEvent* disconnected = transportTestFindEvent(events, NET_EVENT_DISCONNECTED, clientConn);
 	ASSERT_NE(disconnected, nullptr);
 	EXPECT_EQ(disconnected->reason, NET_DISCONNECT_REMOTE);
 }
@@ -218,9 +218,9 @@ TEST(NET_TRANSPORT_TESTS, TCPConnectFailed)
 	ASSERT_NE(conn, NET_CONNECTION_NONE);
 
 	NetTransportEventList events{ PP_SL };
-	ASSERT_TRUE(PollTransportsUntil(transports, events, [&]() { return FindTransportEvent(events, NET_EVENT_DISCONNECTED, conn) != nullptr; }));
-	EXPECT_EQ(FindTransportEvent(events, NET_EVENT_DISCONNECTED, conn)->reason, NET_DISCONNECT_CONNECT_FAILED);
-	EXPECT_EQ(FindTransportEvent(events, NET_EVENT_CONNECTED), nullptr);
+	ASSERT_TRUE(transportTestPollUntil(transports, events, [&]() { return transportTestFindEvent(events, NET_EVENT_DISCONNECTED, conn) != nullptr; }));
+	EXPECT_EQ(transportTestFindEvent(events, NET_EVENT_DISCONNECTED, conn)->reason, NET_DISCONNECT_CONNECT_FAILED);
+	EXPECT_EQ(transportTestFindEvent(events, NET_EVENT_CONNECTED), nullptr);
 }
 
 TEST(NET_TRANSPORT_TESTS, TCPMessageTooLarge)
@@ -239,12 +239,12 @@ TEST(NET_TRANSPORT_TESTS, TCPMessageTooLarge)
 	EXPECT_TRUE(client->Send(conn, 0, message.ptr(), message.numElem(), NET_SEND_RELIABLE));
 
 	NetTransportEventList events{ PP_SL };
-	ASSERT_TRUE(PollTransportsUntil(transports, events, [&]() { return CountTransportEvents(events, NET_EVENT_DISCONNECTED) == 2; }));
+	ASSERT_TRUE(transportTestPollUntil(transports, events, [&]() { return transportTestCountEvents(events, NET_EVENT_DISCONNECTED) == 2; }));
 
 	// the server side closes with the protocol reason, the client sees the remote close
 	bool protocolClose = false;
 	for (const NetTransportEvent& event : events)
 		protocolClose = protocolClose || (event.type == NET_EVENT_DISCONNECTED && event.reason == NET_DISCONNECT_PROTOCOL);
 	EXPECT_TRUE(protocolClose);
-	EXPECT_EQ(CountTransportEvents(events, NET_EVENT_MESSAGE), 0);
+	EXPECT_EQ(transportTestCountEvents(events, NET_EVENT_MESSAGE), 0);
 }

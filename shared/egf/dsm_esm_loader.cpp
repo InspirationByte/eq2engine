@@ -271,7 +271,7 @@ bool ReadShapes(Tokenizer& tok, DSShapeData& data)
 }
 
 // the whole file in memory: the binary reader reads the stream, Tokenizer the buffer of the text
-static bool ReadSourceFile(const char* filename, const char* formatName, CMemoryStream& data)
+static bool esmReadSourceFile(const char* filename, const char* formatName, CMemoryStream& data)
 {
 	IFileStreamPtr file = g_fileSystem->Open(filename, FS_OPEN_READ);
 	if (!file)
@@ -287,7 +287,7 @@ static bool ReadSourceFile(const char* filename, const char* formatName, CMemory
 }
 
 // moves the frames read per bone to animData
-static void SetESAFrames(const Array<Array<DSAnimFrame>>& boneFrames, DSAnimData& animData)
+static void esmSetESAFrames(const Array<Array<DSAnimFrame>>& boneFrames, DSAnimData& animData)
 {
 	animData.bones = PPNew DSBoneFrames[boneFrames.numElem()];
 	for (auto [i, frames] : arrayEnumerate(boneFrames))
@@ -457,7 +457,7 @@ private:
 };
 
 // the identifier in the first bytes of the stream, the position is kept
-static int PeekIdent(IFileStream* stream)
+static int esmPeekIdent(IFileStream* stream)
 {
 	int ident = 0;
 	const VSSize pos = stream->Tell();
@@ -470,7 +470,7 @@ static int PeekIdent(IFileStream* stream)
 // calls readLump(type, reader) for each lump from the stream position; false on a broken file or
 // when readLump fails
 template<typename F>
-static bool ReadESMBinaryLumps(IFileStream* stream, int ident, const char* name, F readLump)
+static bool esmReadBinaryLumps(IFileStream* stream, int ident, const char* name, F readLump)
 {
 	const VSSize streamSize = stream->GetSize();
 
@@ -509,7 +509,7 @@ static bool ReadESMBinaryLumps(IFileStream* stream, int ident, const char* name,
 	return true;
 }
 
-static bool ReadESMBinaryBones(CESMBinaryLumpReader& reader, Array<DSBone>& bones)
+static bool esmReadBinaryBones(CESMBinaryLumpReader& reader, Array<DSBone>& bones)
 {
 	int count = 0;
 	if (!reader.ReadCount(count, sizeof(int) * 4 + sizeof(Vector3D) * 2))
@@ -608,9 +608,9 @@ bool ReadESM(IFileStream* stream, DSModel& model)
 	Array<MColor> colors(PP_SL);
 	Array<int> ints(PP_SL);
 
-	return ReadESMBinaryLumps(stream, ESM_BINARY_IDENT, "ESM2", [&](int type, CESMBinaryLumpReader& reader) {
+	return esmReadBinaryLumps(stream, ESM_BINARY_IDENT, "ESM2", [&](int type, CESMBinaryLumpReader& reader) {
 		if (type == ESM_LUMP_BONES)
-			return ReadESMBinaryBones(reader, model.bones);
+			return esmReadBinaryBones(reader, model.bones);
 
 		if (type == ESM_LUMP_MESH)
 		{
@@ -698,7 +698,7 @@ void WriteESX(IFileStream* stream, const DSShapeData& data)
 
 bool ReadESX(IFileStream* stream, DSShapeData& shapeData)
 {
-	return ReadESMBinaryLumps(stream, ESX_BINARY_IDENT, "ESX2", [&](int type, CESMBinaryLumpReader& reader) {
+	return esmReadBinaryLumps(stream, ESX_BINARY_IDENT, "ESX2", [&](int type, CESMBinaryLumpReader& reader) {
 		if (type == ESX_LUMP_REFERENCE)
 			return reader.Read(shapeData.reference);
 
@@ -735,9 +735,9 @@ bool ReadESA(IFileStream* stream, DSModel& skeleton, DSAnimData& animData)
 	Array<Array<DSAnimFrame>> boneFrames(PP_SL);
 	bool hasFrames = false;
 
-	const bool ok = ReadESMBinaryLumps(stream, ESA_BINARY_IDENT, "ESA2", [&](int type, CESMBinaryLumpReader& reader) {
+	const bool ok = esmReadBinaryLumps(stream, ESA_BINARY_IDENT, "ESA2", [&](int type, CESMBinaryLumpReader& reader) {
 		if (type == ESM_LUMP_BONES)
-			return ReadESMBinaryBones(reader, skeleton.bones);
+			return esmReadBinaryBones(reader, skeleton.bones);
 
 		if (type == ESA_LUMP_FRAMES)
 		{
@@ -765,17 +765,17 @@ bool ReadESA(IFileStream* stream, DSModel& skeleton, DSAnimData& animData)
 		return false;
 	}
 
-	SetESAFrames(boneFrames, animData);
+	esmSetESAFrames(boneFrames, animData);
 	return true;
 }
 
 bool LoadESM(DSModel& model, const char* filename)
 {
 	CMemoryStream file(PP_SL);
-	if (!ReadSourceFile(filename, "ESM", file))
+	if (!esmReadSourceFile(filename, "ESM", file))
 		return false;
 
-	if (PeekIdent(&file) == ESM_BINARY_IDENT)
+	if (esmPeekIdent(&file) == ESM_BINARY_IDENT)
 		return ReadESM(&file, model);
 
 	Tokenizer tok;
@@ -806,7 +806,7 @@ bool LoadESM(DSModel& model, const char* filename)
 // The text ESX keys hold the shape positions and normals, the first key (basis) those of the mesh. The keys
 // after it become differences from the basis as the other sources give them; the basis stays, the EGF
 // generator finds the mesh vertex of a shape vertex by it (AssignShapeKeyVertexIndexes).
-static void ShapesToDifferences(DSShapeData& data)
+static void esmShapesToDifferences(DSShapeData& data)
 {
 	if (data.shapes.numElem() <= 1)
 		return;
@@ -834,10 +834,10 @@ static void ShapesToDifferences(DSShapeData& data)
 bool LoadESXShapes( DSShapeData& data, const char* filename )
 {
 	CMemoryStream file(PP_SL);
-	if (!ReadSourceFile(filename, "ESX", file))
+	if (!esmReadSourceFile(filename, "ESX", file))
 		return false;
 
-	if (PeekIdent(&file) == ESX_BINARY_IDENT)
+	if (esmPeekIdent(&file) == ESX_BINARY_IDENT)
 		return ReadESX(&file, data);
 
 	Tokenizer tok;
@@ -861,12 +861,12 @@ bool LoadESXShapes( DSShapeData& data, const char* filename )
 		tok.goToNextLine();
 	}
 
-	ShapesToDifferences(data);
+	esmShapesToDifferences(data);
 	return true;
 }
 
 // reads one frame: a line per bone with its index, position and angles
-static bool ReadESAFrame(Tokenizer& tok, Array<Array<DSAnimFrame>>& boneFrames)
+static bool esmReadESAFrame(Tokenizer& tok, Array<Array<DSAnimFrame>>& boneFrames)
 {
 	char* str;
 	bool couldRead = false;
@@ -907,7 +907,7 @@ static bool ReadESAFrame(Tokenizer& tok, Array<Array<DSAnimFrame>>& boneFrames)
 }
 
 // reads the frames section: a frame time followed by the frame in braces
-static bool ReadESAFrames(Tokenizer& tok, Array<Array<DSAnimFrame>>& boneFrames)
+static bool esmReadESAFrames(Tokenizer& tok, Array<Array<DSAnimFrame>>& boneFrames)
 {
 	char* str;
 	bool couldRead = false;
@@ -925,7 +925,7 @@ static bool ReadESAFrames(Tokenizer& tok, Array<Array<DSAnimFrame>>& boneFrames)
 		else if (couldRead)
 		{
 			// the frame time is not used, the frames go in order
-			if (!ReadESAFrame(tok, boneFrames))
+			if (!esmReadESAFrame(tok, boneFrames))
 				return false;
 		}
 		else
@@ -954,10 +954,10 @@ EqString FindESAFile(const char* dir, const char* animName)
 bool LoadESA(DSModel& skeleton, DSAnimData& animData, const char* filename)
 {
 	CMemoryStream file(PP_SL);
-	if (!ReadSourceFile(filename, "ESA", file))
+	if (!esmReadSourceFile(filename, "ESA", file))
 		return false;
 
-	if (PeekIdent(&file) == ESA_BINARY_IDENT)
+	if (esmPeekIdent(&file) == ESA_BINARY_IDENT)
 		return ReadESA(&file, skeleton, animData);
 
 	Tokenizer tok;
@@ -977,7 +977,7 @@ bool LoadESA(DSModel& skeleton, DSAnimData& animData, const char* filename)
 		else if (!CString::CompareCaseIns(str, "frames"))
 		{
 			boneFrames.setNum(skeleton.bones.numElem());
-			if (!ReadESAFrames(tok, boneFrames))
+			if (!esmReadESAFrames(tok, boneFrames))
 				return false;
 
 			hasFrames = true;
@@ -992,7 +992,7 @@ bool LoadESA(DSModel& skeleton, DSAnimData& animData, const char* filename)
 		return false;
 	}
 
-	SetESAFrames(boneFrames, animData);
+	esmSetESAFrames(boneFrames, animData);
 	return true;
 }
 

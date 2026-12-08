@@ -21,7 +21,7 @@ static constexpr const float RAGDOLL_DEFAULT_FRICTION = 0.8f;
 static constexpr const float RAGDOLL_DEFAULT_RESTITUTION = 0.0f;
 
 // body transform in the same convention as bone matrices
-static Matrix4x4 GetBodyMatrix(const CEqRigidBody* body)
+static Matrix4x4 ragdollGetBodyMatrix(const CEqRigidBody* body)
 {
 	const Quaternion& orientation = body->GetOrientation();
 
@@ -249,7 +249,7 @@ void CPhysicsRagdoll::GetVisualBonesTransforms(Matrix4x4* bones) const
 		if (partIdx != -1 && m_parts[partIdx].body)
 		{
 			const Part& part = m_parts[partIdx];
-			bones[boneIdx] = part.boneFrame * GetBodyMatrix(part.body) * offsetTranslate;
+			bones[boneIdx] = part.boneFrame * ragdollGetBodyMatrix(part.body) * offsetTranslate;
 		}
 		else
 		{

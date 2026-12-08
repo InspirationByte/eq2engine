@@ -30,7 +30,7 @@ bool EGFManHasName(const Array<EqString>& names, const char* name)
 }
 
 // 0 when there is no such file
-static int64 SourceModifyTime(const char* path)
+static int64 sourceModifyTime(const char* path)
 {
 #ifdef _WIN32
 	struct _stat64 st;
@@ -44,7 +44,7 @@ static int64 SourceModifyTime(const char* path)
 	return (int64)st.st_mtime;
 }
 
-static void SourceReadModel(EGFManSourceModel& out, const DSModel& model, const DSShapeData* shapeData)
+static void sourceReadModel(EGFManSourceModel& out, const DSModel& model, const DSShapeData* shapeData)
 {
 	out.name = model.name;
 	for (const DSBone& bone : model.bones)
@@ -61,7 +61,7 @@ static void SourceReadModel(EGFManSourceModel& out, const DSModel& model, const 
 }
 
 // loads the file as CEGFGenerator does, from loadPath (the path in the received package)
-static bool SourceLoad(EGFManSourceFile& file, const char* loadPath, const char* refsDir)
+static bool sourceLoad(EGFManSourceFile& file, const char* loadPath, const char* refsDir)
 {
 	file.models.clear();
 	file.animations.clear();
@@ -74,7 +74,7 @@ static bool SourceLoad(EGFManSourceFile& file, const char* loadPath, const char*
 			return false;
 
 		for (const DSModelContainer& container : containers)
-			SourceReadModel(file.models.append(), *container.model, container.shapeData);
+			sourceReadModel(file.models.append(), *container.model, container.shapeData);
 		return true;
 	}
 
@@ -94,7 +94,7 @@ static bool SourceLoad(EGFManSourceFile& file, const char* loadPath, const char*
 	if (!LoadSharedModel(*model, modelPath))
 		return false;
 
-	SourceReadModel(file.models.append(), *model, shapeData);
+	sourceReadModel(file.models.append(), *model, shapeData);
 	return true;
 }
 
@@ -124,7 +124,7 @@ const EGFManSourceFile* EGFManSourceCache::Get(const char* refsDir, const char* 
 	if (receivedData != file->receivedData || file->checkTime < 0.0 || time - file->checkTime >= s_sourceCheckInterval)
 	{
 		file->checkTime = time;
-		const int64 modifyTime = SourceModifyTime(path);
+		const int64 modifyTime = sourceModifyTime(path);
 		if (receivedData != file->receivedData || (!receivedData && modifyTime != file->modifyTime) || fileIdx == -1)
 		{
 			file->modifyTime = modifyTime;
@@ -135,10 +135,10 @@ const EGFManSourceFile* EGFManSourceCache::Get(const char* refsDir, const char* 
 			{
 				// through the received package: the model an .esx references may be received too
 				const EqString absRefsDir(g_fileSystem->GetAbsoluteFullPath(SP_ROOT, refsDir));
-				file->loaded = SourceLoad(*file, m_received->GetPath(path), m_received->GetPath(absRefsDir));
+				file->loaded = sourceLoad(*file, m_received->GetPath(path), m_received->GetPath(absRefsDir));
 			}
 			else
-				file->loaded = SourceLoad(*file, path, refsDir);
+				file->loaded = sourceLoad(*file, path, refsDir);
 		}
 	}
 

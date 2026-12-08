@@ -57,7 +57,7 @@ EGFManScript::EGFManScript()
 }
 
 // the absolute directory of the script
-static EqString ScriptDir(const EqString& scriptFileName)
+static EqString scriptGetDir(const EqString& scriptFileName)
 {
 	return g_fileSystem->GetAbsoluteFullPath(SP_ROOT, EqString(fnmPathStripName(scriptFileName)));
 }
@@ -96,7 +96,7 @@ bool EGFManScript::Load(const char* scriptFileName)
 		KeyValues::ParseDesc(model, scriptSection);
 	}
 
-	receivedSources->SetCaseRoot(ScriptDir(fileName));
+	receivedSources->SetCaseRoot(scriptGetDir(fileName));
 	return true;
 }
 
@@ -166,13 +166,13 @@ void EGFManScript::Discard()
 EqString EGFManScript::GetSourceDir() const
 {
 	if (IsMotion())
-		return ScriptDir(fileName);
+		return scriptGetDir(fileName);
 
-	return fnmPathCombine(ScriptDir(fileName), model.sourcePath);
+	return fnmPathCombine(scriptGetDir(fileName), model.sourcePath);
 }
 
 // the name relative to dir when the path is in it
-static EqString RelativePath(const EqString& path, const EqString& dir)
+static EqString scriptGetRelativePath(const EqString& path, const EqString& dir)
 {
 	EqString fixedPath(path);
 	EqString fixedDir(dir);
@@ -217,7 +217,7 @@ void EGFManScript::GetSourceFiles(Array<EqString>& sourceFiles) const
 		const EqString lookupPath = FindESAFile(lookupDir, animName);
 		if (lookupPath.Length())
 		{
-			EGFManAddUniqueName(sourceFiles, RelativePath(lookupPath, lookupDir));
+			EGFManAddUniqueName(sourceFiles, scriptGetRelativePath(lookupPath, lookupDir));
 			return;
 		}
 
@@ -256,7 +256,7 @@ void EGFManScript::GetReceivedSources(Array<EqString>& sourceFiles) const
 
 	const EqString sourceDir = GetSourceDir();
 	for (const EGFScriptOutputFile& receivedFile : receivedFiles)
-		sourceFiles.append(RelativePath(receivedFile.fileName, sourceDir));
+		sourceFiles.append(scriptGetRelativePath(receivedFile.fileName, sourceDir));
 }
 
 void EGFManScript::GetNewSources(Array<EqString>& sourceFiles) const
@@ -339,7 +339,7 @@ bool EGFManScript::Compile(Array<EGFScriptOutputFile>& outputFiles)
 	const EGFScriptErrorScope errorScope(errors);
 
 	// the sources are looked up through the received files
-	const EqString sourcePath = receivedSources->GetPath(ScriptDir(fileName));
+	const EqString sourcePath = receivedSources->GetPath(scriptGetDir(fileName));
 	if (IsMotion())
 		return EGFCompileMotionScript(motion, sourcePath, outputFiles);
 

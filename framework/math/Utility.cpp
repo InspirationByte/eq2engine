@@ -675,7 +675,7 @@ bool IsPointInPolygon2D(ArrayCRef<Vector2D> points, const Vector2D& point)
 }
 
 // the turn tolerance relative to the polygon size
-static float PolygonTurnEps2D(ArrayCRef<Vector2D> points)
+static float polygonTurnEps2D(ArrayCRef<Vector2D> points)
 {
 	AARectangle bounds;
 	for (const Vector2D& point : points)
@@ -692,7 +692,7 @@ bool PolygonTriangulate2D(ArrayCRef<Vector2D> points, Array<int>& outIndices)
 	if (numPoints < 3 || fabsf(signedArea) < F_EPS)
 		return false;
 
-	const float eps = PolygonTurnEps2D(points);
+	const float eps = polygonTurnEps2D(points);
 
 	// working in the positive winding
 	Array<int> remaining(PP_SL);
@@ -783,7 +783,7 @@ bool PolygonConvexPartition2D(ArrayCRef<Vector2D> points, int maxPartPoints, Arr
 	if (!PolygonTriangulate2D(points, triangles))
 		return false;
 
-	const float eps = PolygonTurnEps2D(points);
+	const float eps = polygonTurnEps2D(points);
 
 	using Part = FixedArray<int, 64>;
 	Array<Part> parts(PP_SL);

@@ -23,7 +23,7 @@ static const ImVec4 s_scriptUIErrorColor(1.0f, 0.4f, 0.4f, 1.0f);
 static const ImVec4 s_scriptUIWarningColor(1.0f, 0.8f, 0.3f, 1.0f);
 
 // The compile errors the editors are drawn with: a section header counts the errors of its script
-// key, a tree node of a list element is the place of its errors (ScriptUIErrorNode) until the next
+// key, a tree node of a list element is the place of its errors (scriptUIErrorNode) until the next
 // node or header, a field label is red when an error of the place names its field.
 struct ScriptUIErrors
 {
@@ -34,7 +34,7 @@ struct ScriptUIErrors
 static ScriptUIErrors s_scriptUIErrors;
 
 // letters and digits lowercased: the labels name the script keys ("Shape by", shapeBy)
-static bool ScriptUIErrorNameMatch(const char* name, const char* key)
+static bool scriptUIErrorNameMatch(const char* name, const char* key)
 {
 	for (;;)
 	{
@@ -52,7 +52,7 @@ static bool ScriptUIErrorNameMatch(const char* name, const char* key)
 }
 
 // the key is one of the comma-separated keys
-static bool ScriptUIKeyIn(const EqString& key, const char* keys)
+static bool scriptUIKeyIn(const EqString& key, const char* keys)
 {
 	for (const char* k = keys; *k; )
 	{
@@ -69,7 +69,7 @@ static bool ScriptUIKeyIn(const EqString& key, const char* keys)
 
 // the errors of the script keys (and the element, nullptr: of every element); warnings are counted
 // apart
-static void ScriptUICountErrors(const char* key, const char* element, int& numErrors, int& numWarnings)
+static void scriptUICountErrors(const char* key, const char* element, int& numErrors, int& numWarnings)
 {
 	numErrors = numWarnings = 0;
 	if (!s_scriptUIErrors.errors)
@@ -77,14 +77,14 @@ static void ScriptUICountErrors(const char* key, const char* element, int& numEr
 
 	for (const EGFScriptError& error : *s_scriptUIErrors.errors)
 	{
-		if (!ScriptUIKeyIn(error.key, key) || (element && error.element.CompareCaseIns(element)))
+		if (!scriptUIKeyIn(error.key, key) || (element && error.element.CompareCaseIns(element)))
 			continue;
 		(error.warning ? numWarnings : numErrors)++;
 	}
 }
 
 // the color of the text with the errors, false when there are none
-static bool ScriptUIPushErrorColor(int numErrors, int numWarnings)
+static bool scriptUIPushErrorColor(int numErrors, int numWarnings)
 {
 	if (!numErrors && !numWarnings)
 		return false;
@@ -93,28 +93,28 @@ static bool ScriptUIPushErrorColor(int numErrors, int numWarnings)
 }
 
 // the messages of the errors at the place (field nullptr: every field) as lines of the tooltip
-static void ScriptUIErrorLines(const char* key, const char* element, const char* field)
+static void scriptUIErrorLines(const char* key, const char* element, const char* field)
 {
 	for (const EGFScriptError& error : *s_scriptUIErrors.errors)
 	{
-		if (key && !ScriptUIKeyIn(error.key, key))
+		if (key && !scriptUIKeyIn(error.key, key))
 			continue;
 		if (element && error.element.CompareCaseIns(element))
 			continue;
-		if (field && !ScriptUIErrorNameMatch(field, error.field))
+		if (field && !scriptUIErrorNameMatch(field, error.field))
 			continue;
 		ImGui::TextColored(error.warning ? s_scriptUIWarningColor : s_scriptUIErrorColor, "%s", error.message.ToCString());
 	}
 }
 
 // a section header with the error count of its script key; the elements of the section set their places
-static bool ScriptUIHeader(const char* label, const char* key, ImGuiTreeNodeFlags flags = 0)
+static bool scriptUIHeader(const char* label, const char* key, ImGuiTreeNodeFlags flags = 0)
 {
 	s_scriptUIErrors.key = nullptr;
 	s_scriptUIErrors.element.Clear();
 
 	int numErrors, numWarnings;
-	ScriptUICountErrors(key, nullptr, numErrors, numWarnings);
+	scriptUICountErrors(key, nullptr, numErrors, numWarnings);
 
 	EqString text(label);
 	if (numErrors)
@@ -123,14 +123,14 @@ static bool ScriptUIHeader(const char* label, const char* key, ImGuiTreeNodeFlag
 		text.AppendFmt(" (%d warning%s)", numWarnings, numWarnings > 1 ? "s" : "");
 	text.AppendFmt("###%s", label);
 
-	const bool colored = ScriptUIPushErrorColor(numErrors, numWarnings);
+	const bool colored = scriptUIPushErrorColor(numErrors, numWarnings);
 	const bool open = ImGui::CollapsingHeader(text, flags);
 	if (colored)
 	{
 		ImGui::PopStyleColor();
 		if (ImGui::BeginItemTooltip())
 		{
-			ScriptUIErrorLines(key, nullptr, nullptr);
+			scriptUIErrorLines(key, nullptr, nullptr);
 			ImGui::EndTooltip();
 		}
 	}
@@ -139,16 +139,16 @@ static bool ScriptUIHeader(const char* label, const char* key, ImGuiTreeNodeFlag
 
 // the tree node of a list element, the place of the errors of its fields; the messages of the
 // element are shown at the top of the open node
-static bool ScriptUIErrorNode(const char* id, const char* key, const char* element, const char* fmt, ...) ATTRIB_FORMAT_PRINTF(4, 5);
-static bool ScriptUIErrorNode(const char* id, const char* key, const char* element, const char* fmt, ...)
+static bool scriptUIErrorNode(const char* id, const char* key, const char* element, const char* fmt, ...) ATTRIB_FORMAT_PRINTF(4, 5);
+static bool scriptUIErrorNode(const char* id, const char* key, const char* element, const char* fmt, ...)
 {
 	s_scriptUIErrors.key = key;
 	s_scriptUIErrors.element = element;
 
 	int numErrors, numWarnings;
-	ScriptUICountErrors(key, element, numErrors, numWarnings);
+	scriptUICountErrors(key, element, numErrors, numWarnings);
 
-	const bool colored = ScriptUIPushErrorColor(numErrors, numWarnings);
+	const bool colored = scriptUIPushErrorColor(numErrors, numWarnings);
 	va_list args;
 	va_start(args, fmt);
 	const bool open = ImGui::TreeNodeExV(id, s_scriptUITreeFlags, fmt, args);
@@ -158,7 +158,7 @@ static bool ScriptUIErrorNode(const char* id, const char* key, const char* eleme
 		ImGui::PopStyleColor();
 		if (ImGui::BeginItemTooltip())
 		{
-			ScriptUIErrorLines(key, element, nullptr);
+			scriptUIErrorLines(key, element, nullptr);
 			ImGui::EndTooltip();
 		}
 	}
@@ -166,7 +166,7 @@ static bool ScriptUIErrorNode(const char* id, const char* key, const char* eleme
 	if (open && colored)
 	{
 		ImGui::PushTextWrapPos(0.0f);
-		ScriptUIErrorLines(key, element, nullptr);
+		scriptUIErrorLines(key, element, nullptr);
 		ImGui::PopTextWrapPos();
 	}
 	return open;
@@ -179,7 +179,7 @@ static constexpr const char* s_scriptUIBaseList = "A base script sets this list:
 // the label column of a row, the next widget fills the value column. "Label###key" names the
 // script key of the field when the label does not; the label is red when a compile error of the
 // place (ScriptUIErrors) names the field
-static void ScriptUILabel(const char* label)
+static void scriptUILabel(const char* label)
 {
 	const char* keySeparator = strstr(label, "###");
 	const char* labelEnd = keySeparator ? keySeparator : label + strlen(label);
@@ -192,8 +192,8 @@ static void ScriptUILabel(const char* label)
 		for (const EGFScriptError& error : *s_scriptUIErrors.errors)
 		{
 			const bool match = s_scriptUIErrors.key
-				? !error.key.CompareCaseIns(s_scriptUIErrors.key) && !error.element.CompareCaseIns(s_scriptUIErrors.element) && ScriptUIErrorNameMatch(fieldKey, error.field)
-				: error.element.Length() == 0 && ScriptUIErrorNameMatch(fieldKey, error.key);
+				? !error.key.CompareCaseIns(s_scriptUIErrors.key) && !error.element.CompareCaseIns(s_scriptUIErrors.element) && scriptUIErrorNameMatch(fieldKey, error.field)
+				: error.element.Length() == 0 && scriptUIErrorNameMatch(fieldKey, error.key);
 			if (match)
 				(error.warning ? numWarnings : numErrors)++;
 		}
@@ -202,7 +202,7 @@ static void ScriptUILabel(const char* label)
 	ImGui::TableNextRow();
 	ImGui::TableNextColumn();
 	ImGui::AlignTextToFramePadding();
-	const bool colored = ScriptUIPushErrorColor(numErrors, numWarnings);
+	const bool colored = scriptUIPushErrorColor(numErrors, numWarnings);
 	ImGui::TextUnformatted(label, labelEnd);
 	if (colored)
 	{
@@ -212,8 +212,8 @@ static void ScriptUILabel(const char* label)
 			for (const EGFScriptError& error : *s_scriptUIErrors.errors)
 			{
 				const bool match = s_scriptUIErrors.key
-					? !error.key.CompareCaseIns(s_scriptUIErrors.key) && !error.element.CompareCaseIns(s_scriptUIErrors.element) && ScriptUIErrorNameMatch(fieldKey, error.field)
-					: error.element.Length() == 0 && ScriptUIErrorNameMatch(fieldKey, error.key);
+					? !error.key.CompareCaseIns(s_scriptUIErrors.key) && !error.element.CompareCaseIns(s_scriptUIErrors.element) && scriptUIErrorNameMatch(fieldKey, error.field)
+					: error.element.Length() == 0 && scriptUIErrorNameMatch(fieldKey, error.key);
 				if (match)
 					ImGui::TextColored(error.warning ? s_scriptUIWarningColor : s_scriptUIErrorColor, "%s", error.message.ToCString());
 			}
@@ -224,7 +224,7 @@ static void ScriptUILabel(const char* label)
 	ImGui::SetNextItemWidth(-FLT_MIN);
 }
 
-static bool ScriptUIBeginTable(const char* id)
+static bool scriptUIBeginTable(const char* id)
 {
 	if (!ImGui::BeginTable(id, 2, s_scriptUITableFlags))
 		return false;
@@ -234,7 +234,7 @@ static bool ScriptUIBeginTable(const char* id)
 	return true;
 }
 
-static bool ScriptUIInput(const char* id, EqString& value)
+static bool scriptUIInput(const char* id, EqString& value)
 {
 	char buffer[s_scriptUITextLength];
 	strncpy(buffer, value.ToCString(), sizeof(buffer) - 1);
@@ -247,65 +247,65 @@ static bool ScriptUIInput(const char* id, EqString& value)
 	return true;
 }
 
-static bool ScriptUIInput(const char* id, float& value)
+static bool scriptUIInput(const char* id, float& value)
 {
 	return ImGui::DragFloat(id, &value, 0.01f);
 }
 
-static bool ScriptUIInput(const char* id, Vector3D& value)
+static bool scriptUIInput(const char* id, Vector3D& value)
 {
 	return ImGui::DragFloat3(id, &value.x, 0.01f);
 }
 
-static bool ScriptUIInput(const char* id, int& value)
+static bool scriptUIInput(const char* id, int& value)
 {
 	return ImGui::DragInt(id, &value);
 }
 
-static bool ScriptUIInput(const char* id, bool& value)
+static bool scriptUIInput(const char* id, bool& value)
 {
 	return ImGui::Checkbox(id, &value);
 }
 
-// a labelled row of a ScriptUIBeginTable table
+// a labelled row of a scriptUIBeginTable table
 template<typename T>
-static bool ScriptUIField(const char* label, T& value)
+static bool scriptUIField(const char* label, T& value)
 {
-	ScriptUILabel(label);
+	scriptUILabel(label);
 	ImGui::PushID(label);
-	const bool changed = ScriptUIInput("##value", value);
+	const bool changed = scriptUIInput("##value", value);
 	ImGui::PopID();
 	return changed;
 }
 
 // a field that can't be edited, the id of an inherited element
 template<typename T>
-static bool ScriptUIField(const char* label, T& value, bool readOnly)
+static bool scriptUIField(const char* label, T& value, bool readOnly)
 {
 	ImGui::BeginDisabled(readOnly);
-	const bool changed = ScriptUIField(label, value);
+	const bool changed = scriptUIField(label, value);
 	ImGui::EndDisabled();
 	return changed;
 }
 
-// a cell of a ScriptUIRowList row
+// a cell of a scriptUIRowList row
 template<typename T>
-static bool ScriptUICell(const char* id, T& value, bool readOnly = false)
+static bool scriptUICell(const char* id, T& value, bool readOnly = false)
 {
 	ImGui::TableNextColumn();
 	ImGui::SetNextItemWidth(-FLT_MIN);
 	ImGui::BeginDisabled(readOnly);
-	const bool changed = ScriptUIInput(id, value);
+	const bool changed = scriptUIInput(id, value);
 	ImGui::EndDisabled();
 	return changed;
 }
 
 // an optional flag: not set (the compiler default), yes or no
-static bool ScriptUIOptionalBool(const char* label, KVOptional<bool>& value)
+static bool scriptUIOptionalBool(const char* label, KVOptional<bool>& value)
 {
 	static const char* const s_optionalBoolNames[] = { "default", "yes", "no" };
 
-	ScriptUILabel(label);
+	scriptUILabel(label);
 	int item = value.set ? (value.value ? 1 : 2) : 0;
 
 	ImGui::PushID(label);
@@ -322,9 +322,9 @@ static bool ScriptUIOptionalBool(const char* label, KVOptional<bool>& value)
 
 // an optional value: the checkbox sets it, unchecked is the compiler default (the tooltip)
 template<typename T>
-static bool ScriptUIOptional(const char* label, KVOptional<T>& value, const char* defaultText)
+static bool scriptUIOptional(const char* label, KVOptional<T>& value, const char* defaultText)
 {
-	ScriptUILabel(label);
+	scriptUILabel(label);
 	ImGui::PushID(label);
 	bool changed = ImGui::Checkbox("##set", &value.set);
 	ImGui::SetItemTooltip("Unchecked: %s", defaultText);
@@ -332,7 +332,7 @@ static bool ScriptUIOptional(const char* label, KVOptional<T>& value, const char
 	ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
 	ImGui::SetNextItemWidth(-FLT_MIN);
 	ImGui::BeginDisabled(!value.set);
-	changed |= ScriptUIInput("##value", value.value);
+	changed |= scriptUIInput("##value", value.value);
 	ImGui::EndDisabled();
 	ImGui::PopID();
 	return changed;
@@ -341,7 +341,7 @@ static bool ScriptUIOptional(const char* label, KVOptional<T>& value, const char
 // A reference field: the text input and a dropdown of the known names. unknownText (nullptr: not
 // validated) is the tooltip of a name the list doesn't have, the name is shown red. The dropdown of an
 // optional reference starts with None, it clears the value.
-static bool ScriptUIRefInput(const char* id, EqString& value, const Array<EqString>& names, const char* unknownText, bool optional = false)
+static bool scriptUIRefInput(const char* id, EqString& value, const Array<EqString>& names, const char* unknownText, bool optional = false)
 {
 	ImGui::PushID(id);
 	const float width = ImGui::GetContentRegionAvail().x;
@@ -350,7 +350,7 @@ static bool ScriptUIRefInput(const char* id, EqString& value, const Array<EqStri
 	if (unknown)
 		ImGui::PushStyleColor(ImGuiCol_Text, s_scriptUIErrorColor);
 	ImGui::SetNextItemWidth(max(1.0f, width - ImGui::GetFrameHeight()));
-	bool changed = ScriptUIInput("##value", value);
+	bool changed = scriptUIInput("##value", value);
 	if (unknown)
 	{
 		ImGui::PopStyleColor();
@@ -386,7 +386,7 @@ static bool ScriptUIRefInput(const char* id, EqString& value, const Array<EqStri
 
 // asks for a source file of the file types, the path relative to sourceDir (the compiler looks the
 // files up in it; a file elsewhere stays absolute)
-static bool ScriptUIPickSourceFile(EqString& value, const EqString& sourceDir, const char* fileTypes)
+static bool scriptUIPickSourceFile(EqString& value, const EqString& sourceDir, const char* fileTypes)
 {
 	const EqString refsDir(g_fileSystem->GetAbsoluteFullPath(SP_ROOT, sourceDir));
 	EqString filePath;
@@ -410,7 +410,7 @@ static bool ScriptUIPickSourceFile(EqString& value, const EqString& sourceDir, c
 }
 
 // the extension of the file is one of the comma-separated file types
-static bool ScriptUIHasFileType(const char* fileName, const char* fileTypes)
+static bool scriptUIHasFileType(const char* fileName, const char* fileTypes)
 {
 	const EqString ext(fnmPathExtractExt(fileName));
 	for (const char* type = fileTypes; *type; )
@@ -428,16 +428,16 @@ static bool ScriptUIHasFileType(const char* fileName, const char* fileTypes)
 
 // the items of an Add menu: File... and Blender source with the received files of the types the
 // script does not reference; true with the file relative to sourceDir
-static bool ScriptUIAddSourceItems(EqString& file, const EqString& sourceDir, const Array<EqString>& newSources, const char* fileTypes)
+static bool scriptUIAddSourceItems(EqString& file, const EqString& sourceDir, const Array<EqString>& newSources, const char* fileTypes)
 {
 	bool picked = false;
 	if (ImGui::MenuItem("File..."))
-		picked = ScriptUIPickSourceFile(file, sourceDir, fileTypes);
+		picked = scriptUIPickSourceFile(file, sourceDir, fileTypes);
 
 	Array<EqString> blenderFiles(PP_SL);
 	for (const EqString& name : newSources)
 	{
-		if (ScriptUIHasFileType(name, fileTypes))
+		if (scriptUIHasFileType(name, fileTypes))
 			blenderFiles.append(name);
 	}
 
@@ -459,7 +459,7 @@ static bool ScriptUIAddSourceItems(EqString& file, const EqString& sourceDir, co
 }
 
 // the name, or the name with a number when the names have it
-static EqString ScriptUIUniqueName(const Array<EqString>& names, const char* name)
+static EqString scriptUIUniqueName(const Array<EqString>& names, const char* name)
 {
 	EqString result(name);
 	for (int i = 2; EGFManHasName(names, result); ++i)
@@ -469,7 +469,7 @@ static EqString ScriptUIUniqueName(const Array<EqString>& names, const char* nam
 
 // a source file field relative to refsDir: the text input, red when the file can't be loaded, and
 // the file dialog button of the file types
-static bool ScriptUISourceFileInput(const char* id, EqString& value, const EqString& sourceDir, bool missing, const char* fileTypes)
+static bool scriptUISourceFileInput(const char* id, EqString& value, const EqString& sourceDir, bool missing, const char* fileTypes)
 {
 	ImGui::PushID(id);
 	const ImGuiStyle& style = ImGui::GetStyle();
@@ -478,7 +478,7 @@ static bool ScriptUISourceFileInput(const char* id, EqString& value, const EqStr
 	if (missing)
 		ImGui::PushStyleColor(ImGuiCol_Text, s_scriptUIErrorColor);
 	ImGui::SetNextItemWidth(max(1.0f, ImGui::GetContentRegionAvail().x - buttonWidth - style.ItemSpacing.x));
-	bool changed = ScriptUIInput("##value", value);
+	bool changed = scriptUIInput("##value", value);
 	if (missing)
 	{
 		ImGui::PopStyleColor();
@@ -487,40 +487,40 @@ static bool ScriptUISourceFileInput(const char* id, EqString& value, const EqStr
 
 	ImGui::SameLine();
 	if (ImGui::Button("..."))
-		changed |= ScriptUIPickSourceFile(value, sourceDir, fileTypes);
+		changed |= scriptUIPickSourceFile(value, sourceDir, fileTypes);
 	ImGui::PopID();
 	return changed;
 }
 
-static bool ScriptUIFileInput(const char* id, EqString& value, const EGFManScriptRefs& refs)
+static bool scriptUIFileInput(const char* id, EqString& value, const EGFManScriptRefs& refs)
 {
 	const bool missing = value.Length() && !refs.sources.Get(refs.refsDir, value);
-	return ScriptUISourceFileInput(id, value, refs.refsDir, missing, "fbx,esx,esm,obj");
+	return scriptUISourceFileInput(id, value, refs.refsDir, missing, "fbx,esx,esm,obj");
 }
 
-static bool ScriptUIRefCell(const char* id, EqString& value, const Array<EqString>& names, const char* unknownText, bool optional = false)
+static bool scriptUIRefCell(const char* id, EqString& value, const Array<EqString>& names, const char* unknownText, bool optional = false)
 {
 	ImGui::TableNextColumn();
-	return ScriptUIRefInput(id, value, names, unknownText, optional);
+	return scriptUIRefInput(id, value, names, unknownText, optional);
 }
 
-static bool ScriptUIRefField(const char* label, EqString& value, const Array<EqString>& names, const char* unknownText, bool optional = false)
+static bool scriptUIRefField(const char* label, EqString& value, const Array<EqString>& names, const char* unknownText, bool optional = false)
 {
-	ScriptUILabel(label);
-	return ScriptUIRefInput(label, value, names, unknownText, optional);
+	scriptUILabel(label);
+	return scriptUIRefInput(label, value, names, unknownText, optional);
 }
 
-static bool ScriptUIFileField(const char* label, EqString& value, const EGFManScriptRefs& refs, bool readOnly = false)
+static bool scriptUIFileField(const char* label, EqString& value, const EGFManScriptRefs& refs, bool readOnly = false)
 {
-	ScriptUILabel(label);
+	scriptUILabel(label);
 	ImGui::BeginDisabled(readOnly);
-	const bool changed = ScriptUIFileInput(label, value, refs);
+	const bool changed = scriptUIFileInput(label, value, refs);
 	ImGui::EndDisabled();
 	return changed;
 }
 
 // the remove button of a list element, disabled with the reason in the tooltip
-static bool ScriptUIRemoveButton(const char* reason)
+static bool scriptUIRemoveButton(const char* reason)
 {
 	ImGui::BeginDisabled(reason != nullptr);
 	const bool pressed = ImGui::SmallButton("Remove");
@@ -532,7 +532,7 @@ static bool ScriptUIRemoveButton(const char* reason)
 
 // removes the element picked during the drawing and appends a new one
 template<typename T>
-static bool ScriptUIApplyListEdit(Array<T>& list, int removeIdx)
+static bool scriptUIApplyListEdit(Array<T>& list, int removeIdx)
 {
 	bool changed = false;
 	if (removeIdx != -1)
@@ -550,14 +550,14 @@ static bool ScriptUIApplyListEdit(Array<T>& list, int removeIdx)
 }
 
 template<typename T, typename ID>
-static bool ScriptUIInBase(const Array<T>& base, ID T::*idField, const T& element)
+static bool scriptUIInBase(const Array<T>& base, ID T::*idField, const T& element)
 {
 	return arrayFindIndexF(base, [&](const T& baseElement) { return baseElement.*idField == element.*idField; }) != -1;
 }
 
 // a list not keyed by id is written whole, only making it empty is lost when the base sets it
 template<typename T>
-static const char* ScriptUIListRemoveReason(const Array<T>& list, const Array<T>& base)
+static const char* scriptUIListRemoveReason(const Array<T>& list, const Array<T>& base)
 {
 	return list.numElem() == 1 && base.numElem() ? s_scriptUIBaseList : nullptr;
 }
@@ -572,7 +572,7 @@ struct ScriptUIRowPayload
 // a table row per element; drawRow(element, index) draws a cell per column; the rows of an ordered
 // list are dragged by their handle and dropped on another row of the list
 template<typename T, int N, typename DRAW, typename REASON>
-static bool ScriptUIRowList(const char* id, Array<T>& list, const char* const (&columns)[N], DRAW drawRow, REASON removeReason, bool ordered = false)
+static bool scriptUIRowList(const char* id, Array<T>& list, const char* const (&columns)[N], DRAW drawRow, REASON removeReason, bool ordered = false)
 {
 	static constexpr const char* s_rowPayloadType = "EGFMAN_SCRIPT_ROW";
 
@@ -625,7 +625,7 @@ static bool ScriptUIRowList(const char* id, Array<T>& list, const char* const (&
 			changed |= drawRow(list[i], i);
 
 			ImGui::TableNextColumn();
-			if (ScriptUIRemoveButton(removeReason(list[i])))
+			if (scriptUIRemoveButton(removeReason(list[i])))
 				removeIdx = i;
 			ImGui::PopID();
 		}
@@ -640,24 +640,24 @@ static bool ScriptUIRowList(const char* id, Array<T>& list, const char* const (&
 			QuickSwap(list[i], list[i + step]);
 		changed = true;
 	}
-	changed |= ScriptUIApplyListEdit(list, removeIdx);
+	changed |= scriptUIApplyListEdit(list, removeIdx);
 	ImGui::PopID();
 	return changed;
 }
 
 // a list of strings, not keyed
-static bool ScriptUIStringList(const char* id, Array<EqString>& list, const Array<EqString>& base)
+static bool scriptUIStringList(const char* id, Array<EqString>& list, const Array<EqString>& base)
 {
 	static const char* const s_columns[] = { "##value" };
-	return ScriptUIRowList(id, list, s_columns,
-		[](EqString& value, int) { return ScriptUICell("##value", value); },
-		[&](const EqString&) { return ScriptUIListRemoveReason(list, base); });
+	return scriptUIRowList(id, list, s_columns,
+		[](EqString& value, int) { return scriptUICell("##value", value); },
+		[&](const EqString&) { return scriptUIListRemoveReason(list, base); });
 }
 
 // a tree node per element: openNode(element, index) draws the node and returns whether it is open,
 // drawElement(element, index) draws the open node
 template<typename T, typename OPEN, typename DRAW, typename REASON>
-static bool ScriptUITreeList(const char* id, Array<T>& list, OPEN openNode, DRAW drawElement, REASON removeReason)
+static bool scriptUITreeList(const char* id, Array<T>& list, OPEN openNode, DRAW drawElement, REASON removeReason)
 {
 	bool changed = false;
 	int removeIdx = -1;
@@ -668,7 +668,7 @@ static bool ScriptUITreeList(const char* id, Array<T>& list, OPEN openNode, DRAW
 		ImGui::PushID(i);
 		const bool open = openNode(list[i], i);
 		ImGui::SameLine();
-		if (ScriptUIRemoveButton(removeReason(list[i])))
+		if (scriptUIRemoveButton(removeReason(list[i])))
 			removeIdx = i;
 
 		if (open)
@@ -678,20 +678,20 @@ static bool ScriptUITreeList(const char* id, Array<T>& list, OPEN openNode, DRAW
 		}
 		ImGui::PopID();
 	}
-	changed |= ScriptUIApplyListEdit(list, removeIdx);
+	changed |= scriptUIApplyListEdit(list, removeIdx);
 	ImGui::PopID();
 	return changed;
 }
 
 // a vector field with a button that puts the viewer gizmo on it (G moves, R rotates), the button is
 // highlighted while the gizmo is there; gizmoPressed is set when it is pressed
-static bool ScriptUIGizmoField(const char* label, Vector3D& value, const char* button, bool active, const char* tooltip, bool& gizmoPressed)
+static bool scriptUIGizmoField(const char* label, Vector3D& value, const char* button, bool active, const char* tooltip, bool& gizmoPressed)
 {
-	ScriptUILabel(label);
+	scriptUILabel(label);
 	ImGui::PushID(label);
 	const ImGuiStyle& style = ImGui::GetStyle();
 	ImGui::SetNextItemWidth(-(ImGui::GetFrameHeight() + style.ItemInnerSpacing.x));
-	const bool changed = ScriptUIInput("##value", value);
+	const bool changed = scriptUIInput("##value", value);
 
 	ImGui::SameLine(0.0f, style.ItemInnerSpacing.x);
 	if (active)
@@ -704,7 +704,7 @@ static bool ScriptUIGizmoField(const char* label, Vector3D& value, const char* b
 	return changed;
 }
 
-static const char* ScriptUIName(const EqString& name)
+static const char* scriptUIName(const EqString& name)
 {
 	return name.Length() ? name.ToCString() : "(unnamed)";
 }
@@ -714,7 +714,7 @@ static const char* ScriptUIName(const EqString& name)
 static constexpr const char* s_scriptUIUnknownModel = "No such model in the script";
 
 // the model ref names: the models and the FBX source models
-static void ScriptUIModelNames(const ModelScriptDesc& script, Array<EqString>& names)
+static void scriptUIModelNames(const ModelScriptDesc& script, Array<EqString>& names)
 {
 	for (const EGFModelRefDesc& model : script.models)
 		EGFManAddUniqueName(names, model.name);
@@ -729,7 +729,7 @@ static void ScriptUIModelNames(const ModelScriptDesc& script, Array<EqString>& n
 // the source models the script uses in the order the compiler loads them: the FBX models of the
 // FBX sources, the files of the models, the LOD replacements that are files; false when none is loaded
 template<typename FUNC>
-static bool ScriptUIForEachSourceModel(const ModelScriptDesc& script, const EGFManScriptRefs& refs, const Array<EqString>& modelNames, FUNC func)
+static bool scriptUIForEachSourceModel(const ModelScriptDesc& script, const EGFManScriptRefs& refs, const Array<EqString>& modelNames, FUNC func)
 {
 	bool anyLoaded = false;
 	for (const EGFFBXSourceDesc& source : script.fbxSources)
@@ -777,7 +777,7 @@ static bool ScriptUIForEachSourceModel(const ModelScriptDesc& script, const EGFM
 }
 
 // the shape keys of the models of the files; false when none is loaded
-static bool ScriptUIFileShapeKeys(const Array<EqString>& fileNames, const EGFManScriptRefs& refs, Array<EqString>& shapeKeys)
+static bool scriptUIFileShapeKeys(const Array<EqString>& fileNames, const EGFManScriptRefs& refs, Array<EqString>& shapeKeys)
 {
 	bool anyLoaded = false;
 	for (const EqString& fileName : fileNames)
@@ -796,43 +796,43 @@ static bool ScriptUIFileShapeKeys(const Array<EqString>& fileNames, const EGFMan
 	return anyLoaded;
 }
 
-static bool ScriptUIModels(Array<EGFModelRefDesc>& models, const EGFManScriptRefs& refs)
+static bool scriptUIModels(Array<EGFModelRefDesc>& models, const EGFManScriptRefs& refs)
 {
 	static const char* const s_fileColumns[] = { "##file" };
 	const Array<EGFModelRefDesc>& base = refs.base.models;
 
-	return ScriptUITreeList("##models", models,
-		[](EGFModelRefDesc& model, int) { return ScriptUIErrorNode("##model", "model", model.name, "%s", ScriptUIName(model.name)); },
+	return scriptUITreeList("##models", models,
+		[](EGFModelRefDesc& model, int) { return scriptUIErrorNode("##model", "model", model.name, "%s", scriptUIName(model.name)); },
 		[&](EGFModelRefDesc& model, int) {
 			Array<EqString> shapeKeys(PP_SL);
-			const bool loaded = ScriptUIFileShapeKeys(model.files, refs, shapeKeys);
+			const bool loaded = scriptUIFileShapeKeys(model.files, refs, shapeKeys);
 
 			bool changed = false;
-			if (ScriptUIBeginTable("##fields"))
+			if (scriptUIBeginTable("##fields"))
 			{
-				changed |= ScriptUIField("Name", model.name, ScriptUIInBase(base, &EGFModelRefDesc::name, model));
-				changed |= ScriptUIRefField("Shape by", model.shapeBy, shapeKeys, loaded ? "No such shape key in the files" : nullptr, true);
-				ScriptUILabel("Files");
-				changed |= ScriptUIRowList("##files", model.files, s_fileColumns,
+				changed |= scriptUIField("Name", model.name, scriptUIInBase(base, &EGFModelRefDesc::name, model));
+				changed |= scriptUIRefField("Shape by", model.shapeBy, shapeKeys, loaded ? "No such shape key in the files" : nullptr, true);
+				scriptUILabel("Files");
+				changed |= scriptUIRowList("##files", model.files, s_fileColumns,
 					[&](EqString& fileName, int) {
 						ImGui::TableNextColumn();
-						return ScriptUIFileInput("##file", fileName, refs);
+						return scriptUIFileInput("##file", fileName, refs);
 					},
 					[](const EqString&) { return nullptr; });
 				ImGui::EndTable();
 			}
 			return changed;
 		},
-		[&](const EGFModelRefDesc& model) { return ScriptUIInBase(base, &EGFModelRefDesc::name, model) ? s_scriptUIInherited : nullptr; });
+		[&](const EGFModelRefDesc& model) { return scriptUIInBase(base, &EGFModelRefDesc::name, model) ? s_scriptUIInherited : nullptr; });
 }
 
-static bool ScriptUIFBXSources(Array<EGFFBXSourceDesc>& sources, const EGFManScriptRefs& refs)
+static bool scriptUIFBXSources(Array<EGFFBXSourceDesc>& sources, const EGFManScriptRefs& refs)
 {
 	static const char* const s_modelColumns[] = { "Name", "FBX model", "Shape by" };
 	const Array<EGFFBXSourceDesc>& base = refs.base.fbxSources;
 
-	return ScriptUITreeList("##fbxSources", sources,
-		[](EGFFBXSourceDesc& source, int) { return ScriptUIErrorNode("##source", "FBXSource", source.file, "%s", ScriptUIName(source.file)); },
+	return scriptUITreeList("##fbxSources", sources,
+		[](EGFFBXSourceDesc& source, int) { return scriptUIErrorNode("##source", "FBXSource", source.file, "%s", scriptUIName(source.file)); },
 		[&](EGFFBXSourceDesc& source, int) {
 			// the models of a base source are merged by name
 			const int baseIdx = arrayFindIndexF(base, [&](const EGFFBXSourceDesc& baseSource) { return baseSource.file == source.file; });
@@ -840,9 +840,9 @@ static bool ScriptUIFBXSources(Array<EGFFBXSourceDesc>& sources, const EGFManScr
 			const Array<EGFFBXModelDesc>& baseModels = baseIdx != -1 ? base[baseIdx].models : noModels;
 
 			bool changed = false;
-			if (ScriptUIBeginTable("##fields"))
+			if (scriptUIBeginTable("##fields"))
 			{
-				changed |= ScriptUIFileField("File", source.file, refs, baseIdx != -1);
+				changed |= scriptUIFileField("File", source.file, refs, baseIdx != -1);
 				ImGui::EndTable();
 			}
 
@@ -854,21 +854,21 @@ static bool ScriptUIFBXSources(Array<EGFFBXSourceDesc>& sources, const EGFManScr
 					EGFManAddUniqueName(fbxModelNames, sourceModel.name);
 			}
 
-			changed |= ScriptUIRowList("##models", source.models, s_modelColumns,
+			changed |= scriptUIRowList("##models", source.models, s_modelColumns,
 				[&](EGFFBXModelDesc& model, int) {
 					const int sourceModelIdx = file ? arrayFindIndexF(file->models, [&](const EGFManSourceModel& sourceModel) { return !sourceModel.name.CompareCaseIns(model.fbxModel); }) : -1;
 					const Array<EqString> noShapeKeys(PP_SL);
 					const Array<EqString>& shapeKeys = sourceModelIdx != -1 ? file->models[sourceModelIdx].shapeKeys : noShapeKeys;
 
-					bool modelChanged = ScriptUICell("##name", model.name, ScriptUIInBase(baseModels, &EGFFBXModelDesc::name, model));
-					modelChanged |= ScriptUIRefCell("##fbxModel", model.fbxModel, fbxModelNames, file ? "No such model in the FBX file" : nullptr);
-					modelChanged |= ScriptUIRefCell("##shapeBy", model.shapeBy, shapeKeys, sourceModelIdx != -1 ? "No such shape key in the FBX model" : nullptr, true);
+					bool modelChanged = scriptUICell("##name", model.name, scriptUIInBase(baseModels, &EGFFBXModelDesc::name, model));
+					modelChanged |= scriptUIRefCell("##fbxModel", model.fbxModel, fbxModelNames, file ? "No such model in the FBX file" : nullptr);
+					modelChanged |= scriptUIRefCell("##shapeBy", model.shapeBy, shapeKeys, sourceModelIdx != -1 ? "No such shape key in the FBX model" : nullptr, true);
 					return modelChanged;
 				},
-				[&](const EGFFBXModelDesc& model) { return ScriptUIInBase(baseModels, &EGFFBXModelDesc::name, model) ? s_scriptUIInherited : nullptr; });
+				[&](const EGFFBXModelDesc& model) { return scriptUIInBase(baseModels, &EGFFBXModelDesc::name, model) ? s_scriptUIInherited : nullptr; });
 			return changed;
 		},
-		[&](const EGFFBXSourceDesc& source) { return ScriptUIInBase(base, &EGFFBXSourceDesc::file, source) ? s_scriptUIInherited : nullptr; });
+		[&](const EGFFBXSourceDesc& source) { return scriptUIInBase(base, &EGFFBXSourceDesc::file, source) ? s_scriptUIInherited : nullptr; });
 }
 
 // adds a model of each FBX model the user checks
@@ -880,20 +880,20 @@ struct ScriptUIAddFBXState
 
 // the Add model button: a model of the source file with a body group that shows it (the compiler
 // draws only the models of the body groups); an FBX file asks for its models
-static bool ScriptUIAddModel(EGFManModelScript& script, const EGFManScriptRefs& refs, bool& addedFBX)
+static bool scriptUIAddModel(EGFManModelScript& script, const EGFManScriptRefs& refs, bool& addedFBX)
 {
 	static ScriptUIAddFBXState s_addFBX;
 	static constexpr const char* fbxPopupName = "Add FBX models";
 
 	Array<EqString> modelNames(PP_SL);
-	ScriptUIModelNames(script, modelNames);
+	scriptUIModelNames(script, modelNames);
 	Array<EqString> bodyGroupNames(PP_SL);
 	for (const EGFBodyGroupDesc& bodyGroup : script.bodyGroups)
 		EGFManAddUniqueName(bodyGroupNames, bodyGroup.name);
 
 	auto addBodyGroup = [&](const EqString& modelName) {
 		EGFBodyGroupDesc& bodyGroup = script.bodyGroups.append();
-		bodyGroup.name = ScriptUIUniqueName(bodyGroupNames, modelName);
+		bodyGroup.name = scriptUIUniqueName(bodyGroupNames, modelName);
 		bodyGroup.model = modelName;
 		bodyGroupNames.append(bodyGroup.name);
 	};
@@ -906,7 +906,7 @@ static bool ScriptUIAddModel(EGFManModelScript& script, const EGFManScriptRefs& 
 	EqString file;
 	if (ImGui::BeginPopup("##addModel"))
 	{
-		if (ScriptUIAddSourceItems(file, refs.refsDir, refs.newSources, "esm,esx,obj,fbx"))
+		if (scriptUIAddSourceItems(file, refs.refsDir, refs.newSources, "esm,esx,obj,fbx"))
 		{
 			if (!fnmPathExtractExt(file).CompareCaseIns("fbx"))
 			{
@@ -916,7 +916,7 @@ static bool ScriptUIAddModel(EGFManModelScript& script, const EGFManScriptRefs& 
 			else
 			{
 				EGFModelRefDesc& model = script.models.append();
-				model.name = ScriptUIUniqueName(modelNames, fnmPathExtractName(fnmPathStripExt(file)));
+				model.name = scriptUIUniqueName(modelNames, fnmPathExtractName(fnmPathStripExt(file)));
 				model.files.append(file);
 				addBodyGroup(model.name);
 				changed = true;
@@ -965,7 +965,7 @@ static bool ScriptUIAddModel(EGFManModelScript& script, const EGFManScriptRefs& 
 					continue;
 
 				EGFFBXModelDesc& model = script.fbxSources[sourceIdx].models.append();
-				model.name = ScriptUIUniqueName(modelNames, fbxFile->models[i].name);
+				model.name = scriptUIUniqueName(modelNames, fbxFile->models[i].name);
 				model.fbxModel = fbxFile->models[i].name;
 				modelNames.append(model.name);
 				addBodyGroup(model.name);
@@ -989,68 +989,68 @@ static bool ScriptUIAddModel(EGFManModelScript& script, const EGFManScriptRefs& 
 	return changed;
 }
 
-static bool ScriptUILods(Array<EGFLodDesc>& lods, const Array<EqString>& modelNames, const EGFManScriptRefs& refs)
+static bool scriptUILods(Array<EGFLodDesc>& lods, const Array<EqString>& modelNames, const EGFManScriptRefs& refs)
 {
 	static const char* const s_replaceColumns[] = { "Target", "Replace by" };
 	static const char* const s_simplifyColumns[] = { "Target", "Threshold" };
 
 	// the LOD list is written whole, its nested lists are a part of it
-	return ScriptUITreeList("##lods", lods,
-		[](EGFLodDesc& lod, int index) { return ScriptUIErrorNode("##lod", "lod", EqString::Format("%d", index), "LOD %d: %g", index, lod.distance); },
+	return scriptUITreeList("##lods", lods,
+		[](EGFLodDesc& lod, int index) { return scriptUIErrorNode("##lod", "lod", EqString::Format("%d", index), "LOD %d: %g", index, lod.distance); },
 		[&](EGFLodDesc& lod, int) {
 			bool changed = false;
-			if (ScriptUIBeginTable("##fields"))
+			if (scriptUIBeginTable("##fields"))
 			{
-				changed |= ScriptUIField("Distance", lod.distance);
-				changed |= ScriptUIField("Flag", lod.flag);
+				changed |= scriptUIField("Distance", lod.distance);
+				changed |= scriptUIField("Flag", lod.flag);
 				ImGui::EndTable();
 			}
 
 			// replaceBy is a model or a source file
 			ImGui::TextUnformatted("Replace");
-			changed |= ScriptUIRowList("##replace", lod.replace, s_replaceColumns,
+			changed |= scriptUIRowList("##replace", lod.replace, s_replaceColumns,
 				[&](EGFLodReplaceDesc& replace, int) {
-					bool rowChanged = ScriptUIRefCell("##target", replace.target, modelNames, s_scriptUIUnknownModel);
-					rowChanged |= ScriptUIRefCell("##replaceBy", replace.replaceBy, modelNames, nullptr);
+					bool rowChanged = scriptUIRefCell("##target", replace.target, modelNames, s_scriptUIUnknownModel);
+					rowChanged |= scriptUIRefCell("##replaceBy", replace.replaceBy, modelNames, nullptr);
 					return rowChanged;
 				},
 				[](const EGFLodReplaceDesc&) { return nullptr; });
 
 			ImGui::TextUnformatted("Simplify");
-			changed |= ScriptUIRowList("##simplify", lod.simplify, s_simplifyColumns,
+			changed |= scriptUIRowList("##simplify", lod.simplify, s_simplifyColumns,
 				[&](EGFLodSimplifyDesc& simplify, int) {
-					bool rowChanged = ScriptUIRefCell("##target", simplify.target, modelNames, s_scriptUIUnknownModel);
-					rowChanged |= ScriptUICell("##threshold", simplify.threshold);
+					bool rowChanged = scriptUIRefCell("##target", simplify.target, modelNames, s_scriptUIUnknownModel);
+					rowChanged |= scriptUICell("##threshold", simplify.threshold);
 					return rowChanged;
 				},
 				[](const EGFLodSimplifyDesc&) { return nullptr; });
 			return changed;
 		},
-		[&](const EGFLodDesc&) { return ScriptUIListRemoveReason(lods, refs.base.lods); });
+		[&](const EGFLodDesc&) { return scriptUIListRemoveReason(lods, refs.base.lods); });
 }
 
-static bool ScriptUIBodyGroups(Array<EGFBodyGroupDesc>& bodyGroups, const Array<EqString>& modelNames, const EGFManScriptRefs& refs)
+static bool scriptUIBodyGroups(Array<EGFBodyGroupDesc>& bodyGroups, const Array<EqString>& modelNames, const EGFManScriptRefs& refs)
 {
 	static const char* const s_columns[] = { "Name", "Model" };
 	const Array<EGFBodyGroupDesc>& base = refs.base.bodyGroups;
 
-	return ScriptUIRowList("##bodyGroups", bodyGroups, s_columns,
+	return scriptUIRowList("##bodyGroups", bodyGroups, s_columns,
 		[&](EGFBodyGroupDesc& bodyGroup, int) {
-			bool changed = ScriptUICell("##name", bodyGroup.name, ScriptUIInBase(base, &EGFBodyGroupDesc::name, bodyGroup));
-			changed |= ScriptUIRefCell("##model", bodyGroup.model, modelNames, s_scriptUIUnknownModel);
+			bool changed = scriptUICell("##name", bodyGroup.name, scriptUIInBase(base, &EGFBodyGroupDesc::name, bodyGroup));
+			changed |= scriptUIRefCell("##model", bodyGroup.model, modelNames, s_scriptUIUnknownModel);
 			return changed;
 		},
-		[&](const EGFBodyGroupDesc& bodyGroup) { return ScriptUIInBase(base, &EGFBodyGroupDesc::name, bodyGroup) ? s_scriptUIInherited : nullptr; });
+		[&](const EGFBodyGroupDesc& bodyGroup) { return scriptUIInBase(base, &EGFBodyGroupDesc::name, bodyGroup) ? s_scriptUIInherited : nullptr; });
 }
 
-static bool ScriptUISkins(EGFManModelScript& script, const Array<EqString>& modelNames, const EGFManScriptRefs& refs)
+static bool scriptUISkins(EGFManModelScript& script, const Array<EqString>& modelNames, const EGFManScriptRefs& refs)
 {
 	static const char* const s_columns[] = { "##material" };
 
 	// the default skin: the materials of the source models in the order the compiler finds them;
 	// a skin replaces them one by one, the compiler writes the skins into the .skin file of the model
 	Array<EqString> materials(PP_SL);
-	const bool loaded = ScriptUIForEachSourceModel(script, refs, modelNames, [&materials](const EGFManSourceModel& sourceModel) {
+	const bool loaded = scriptUIForEachSourceModel(script, refs, modelNames, [&materials](const EGFManSourceModel& sourceModel) {
 		for (const EqString& material : sourceModel.materials)
 			EGFManAddUniqueName(materials, material);
 	});
@@ -1065,12 +1065,12 @@ static bool ScriptUISkins(EGFManModelScript& script, const Array<EqString>& mode
 
 	Array<EGFSkinDesc>& skins = script.skins;
 	const int numSkins = skins.numElem();
-	const bool changed = ScriptUITreeList("##skins", skins,
+	const bool changed = scriptUITreeList("##skins", skins,
 		[&](EGFSkinDesc& skin, int index) {
 			const bool countMismatch = loaded && skin.materials.numElem() != materials.numElem();
 			if (countMismatch)
 				ImGui::PushStyleColor(ImGuiCol_Text, s_scriptUIErrorColor);
-			const bool open = ScriptUIErrorNode("##skin", "skin", skin.name, "Skin %d: %s (%d materials)", index + 1, ScriptUIName(skin.name), skin.materials.numElem());
+			const bool open = scriptUIErrorNode("##skin", "skin", skin.name, "Skin %d: %s (%d materials)", index + 1, scriptUIName(skin.name), skin.materials.numElem());
 			if (countMismatch)
 			{
 				ImGui::PopStyleColor();
@@ -1080,18 +1080,18 @@ static bool ScriptUISkins(EGFManModelScript& script, const Array<EqString>& mode
 		},
 		[&](EGFSkinDesc& skin, int) {
 			bool skinChanged = false;
-			if (ScriptUIBeginTable("##fields"))
+			if (scriptUIBeginTable("##fields"))
 			{
-				skinChanged |= ScriptUIField("Name", skin.name);
+				skinChanged |= scriptUIField("Name", skin.name);
 				ImGui::EndTable();
 			}
 
-			skinChanged |= ScriptUIRowList("##materials", skin.materials, s_columns,
-				[&](EqString& material, int) { return ScriptUIRefCell("##material", material, materials, nullptr); },
+			skinChanged |= scriptUIRowList("##materials", skin.materials, s_columns,
+				[&](EqString& material, int) { return scriptUIRefCell("##material", material, materials, nullptr); },
 				[](const EqString&) { return nullptr; });
 			return skinChanged;
 		},
-		[&](const EGFSkinDesc&) { return ScriptUIListRemoveReason(skins, refs.base.skins); });
+		[&](const EGFSkinDesc&) { return scriptUIListRemoveReason(skins, refs.base.skins); });
 
 	// a new skin starts as a copy of the default one, named by its index
 	if (skins.numElem() > numSkins)
@@ -1103,85 +1103,85 @@ static bool ScriptUISkins(EGFManModelScript& script, const Array<EqString>& mode
 }
 
 // the bones of the source models; the text of an unknown bone, nullptr when a source model is not loaded
-static const char* ScriptUISourceBones(const ModelScriptDesc& script, const Array<EqString>& modelNames, const EGFManScriptRefs& refs, Array<EqString>& bones)
+static const char* scriptUISourceBones(const ModelScriptDesc& script, const Array<EqString>& modelNames, const EGFManScriptRefs& refs, Array<EqString>& bones)
 {
-	const bool loaded = ScriptUIForEachSourceModel(script, refs, modelNames, [&bones](const EGFManSourceModel& sourceModel) {
+	const bool loaded = scriptUIForEachSourceModel(script, refs, modelNames, [&bones](const EGFManSourceModel& sourceModel) {
 		for (const EqString& bone : sourceModel.bones)
 			EGFManAddUniqueName(bones, bone);
 	});
 	return loaded ? "No such bone in the source models" : nullptr;
 }
 
-static bool ScriptUIIKChains(EGFManModelScript& script, const Array<EqString>& modelNames, const EGFManScriptRefs& refs)
+static bool scriptUIIKChains(EGFManModelScript& script, const Array<EqString>& modelNames, const EGFManScriptRefs& refs)
 {
 	static const char* const s_dampingColumns[] = { "Bone", "Damping" };
 	static const char* const s_limitsColumns[] = { "Bone", "Mins", "Maxs" };
 	const Array<EGFIKChainDesc>& base = refs.base.ikChains;
 
 	Array<EqString> bones(PP_SL);
-	const char* unknownBone = ScriptUISourceBones(script, modelNames, refs, bones);
+	const char* unknownBone = scriptUISourceBones(script, modelNames, refs, bones);
 
-	return ScriptUITreeList("##ikChains", script.ikChains,
-		[](EGFIKChainDesc& ikChain, int) { return ScriptUIErrorNode("##ikChain", "ikchain", ikChain.name, "%s", ScriptUIName(ikChain.name)); },
+	return scriptUITreeList("##ikChains", script.ikChains,
+		[](EGFIKChainDesc& ikChain, int) { return scriptUIErrorNode("##ikChain", "ikchain", ikChain.name, "%s", scriptUIName(ikChain.name)); },
 		[&](EGFIKChainDesc& ikChain, int) {
 			bool changed = false;
-			if (ScriptUIBeginTable("##fields"))
+			if (scriptUIBeginTable("##fields"))
 			{
-				changed |= ScriptUIField("Name", ikChain.name, ScriptUIInBase(base, &EGFIKChainDesc::name, ikChain));
-				changed |= ScriptUIRefField("Effector", ikChain.effector, bones, unknownBone);
+				changed |= scriptUIField("Name", ikChain.name, scriptUIInBase(base, &EGFIKChainDesc::name, ikChain));
+				changed |= scriptUIRefField("Effector", ikChain.effector, bones, unknownBone);
 				ImGui::EndTable();
 			}
 
 			ImGui::TextUnformatted("Damping");
-			changed |= ScriptUIRowList("##damping", ikChain.damping, s_dampingColumns,
+			changed |= scriptUIRowList("##damping", ikChain.damping, s_dampingColumns,
 				[&](EGFIKDampingDesc& damping, int) {
-					bool rowChanged = ScriptUIRefCell("##bone", damping.bone, bones, unknownBone);
-					rowChanged |= ScriptUICell("##damping", damping.damping);
+					bool rowChanged = scriptUIRefCell("##bone", damping.bone, bones, unknownBone);
+					rowChanged |= scriptUICell("##damping", damping.damping);
 					return rowChanged;
 				},
 				[](const EGFIKDampingDesc&) { return nullptr; });
 
 			ImGui::TextUnformatted("Link limits");
-			changed |= ScriptUIRowList("##linkLimits", ikChain.linkLimits, s_limitsColumns,
+			changed |= scriptUIRowList("##linkLimits", ikChain.linkLimits, s_limitsColumns,
 				[&](EGFIKLimitsDesc& limits, int) {
-					bool rowChanged = ScriptUIRefCell("##bone", limits.bone, bones, unknownBone);
-					rowChanged |= ScriptUICell("##mins", limits.mins);
-					rowChanged |= ScriptUICell("##maxs", limits.maxs);
+					bool rowChanged = scriptUIRefCell("##bone", limits.bone, bones, unknownBone);
+					rowChanged |= scriptUICell("##mins", limits.mins);
+					rowChanged |= scriptUICell("##maxs", limits.maxs);
 					return rowChanged;
 				},
 				[](const EGFIKLimitsDesc&) { return nullptr; });
 			return changed;
 		},
-		[&](const EGFIKChainDesc& ikChain) { return ScriptUIInBase(base, &EGFIKChainDesc::name, ikChain) ? s_scriptUIInherited : nullptr; });
+		[&](const EGFIKChainDesc& ikChain) { return scriptUIInBase(base, &EGFIKChainDesc::name, ikChain) ? s_scriptUIInherited : nullptr; });
 }
 
 // the attachments: a transform in the model space ("none") or in the space of a bone; the viewer
 // gizmo sets the position and rotation of the attachment of the shown transform
-static bool ScriptUIAttachments(EGFManModelScript& script, const Array<EqString>& modelNames, const EGFManScriptRefs& refs)
+static bool scriptUIAttachments(EGFManModelScript& script, const Array<EqString>& modelNames, const EGFManScriptRefs& refs)
 {
 	const Array<EGFAttachmentDesc>& base = refs.base.attachments;
 
 	Array<EqString> bones(PP_SL);
 	bones.append("none");
-	const char* unknownBone = ScriptUISourceBones(script, modelNames, refs, bones);
+	const char* unknownBone = scriptUISourceBones(script, modelNames, refs, bones);
 
 	EGFManScriptGizmo& gizmo = refs.gizmo;
 	const int numAttachments = script.attachments.numElem();
-	const bool changed = ScriptUITreeList("##attachments", script.attachments,
-		[](EGFAttachmentDesc& attachment, int) { return ScriptUIErrorNode("##attachment", "attachment", attachment.name, "%s", ScriptUIName(attachment.name)); },
+	const bool changed = scriptUITreeList("##attachments", script.attachments,
+		[](EGFAttachmentDesc& attachment, int) { return scriptUIErrorNode("##attachment", "attachment", attachment.name, "%s", scriptUIName(attachment.name)); },
 		[&](EGFAttachmentDesc& attachment, int) {
 			bool fieldsChanged = false;
-			if (ScriptUIBeginTable("##fields"))
+			if (scriptUIBeginTable("##fields"))
 			{
-				fieldsChanged |= ScriptUIField("Name", attachment.name, ScriptUIInBase(base, &EGFAttachmentDesc::name, attachment));
-				fieldsChanged |= ScriptUIRefField("Bone", attachment.bone, bones, unknownBone);
+				fieldsChanged |= scriptUIField("Name", attachment.name, scriptUIInBase(base, &EGFAttachmentDesc::name, attachment));
+				fieldsChanged |= scriptUIRefField("Bone", attachment.bone, bones, unknownBone);
 
 				// the gizmo on the transform of the attachment in the shown model (a new one after the preview)
 				const bool shown = attachment.name.Length() && !gizmo.attachment.CompareCaseIns(attachment.name);
 				const EGizmoMode modes[] = { EGizmoMode::TRANSLATE, EGizmoMode::ROTATE };
 				bool pressed[2];
-				fieldsChanged |= ScriptUIGizmoField("Position", attachment.position, "G", shown && gizmo.mode == modes[0], "Move the attachment with the gizmo", pressed[0]);
-				fieldsChanged |= ScriptUIGizmoField("Rotation", attachment.rotation, "R", shown && gizmo.mode == modes[1], "Rotate the attachment with the gizmo", pressed[1]);
+				fieldsChanged |= scriptUIGizmoField("Position", attachment.position, "G", shown && gizmo.mode == modes[0], "Move the attachment with the gizmo", pressed[0]);
+				fieldsChanged |= scriptUIGizmoField("Rotation", attachment.rotation, "R", shown && gizmo.mode == modes[1], "Rotate the attachment with the gizmo", pressed[1]);
 				for (int i = 0; i < 2; ++i)
 				{
 					if (!pressed[i])
@@ -1195,7 +1195,7 @@ static bool ScriptUIAttachments(EGFManModelScript& script, const Array<EqString>
 			}
 			return fieldsChanged;
 		},
-		[&](const EGFAttachmentDesc& attachment) { return ScriptUIInBase(base, &EGFAttachmentDesc::name, attachment) ? s_scriptUIInherited : nullptr; });
+		[&](const EGFAttachmentDesc& attachment) { return scriptUIInBase(base, &EGFAttachmentDesc::name, attachment) ? s_scriptUIInherited : nullptr; });
 
 	// a new attachment is in the model space
 	if (script.attachments.numElem() > numAttachments)
@@ -1204,9 +1204,9 @@ static bool ScriptUIAttachments(EGFManModelScript& script, const Array<EqString>
 }
 
 // a joint axis of a ragdoll bone: the limits (min, max) and the offset added to both, degrees
-static bool ScriptUIJointAxis(const char* label, PhysJointAxisDesc& axis)
+static bool scriptUIJointAxis(const char* label, PhysJointAxisDesc& axis)
 {
-	ScriptUILabel(label);
+	scriptUILabel(label);
 	ImGui::PushID(label);
 	const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
 	const float width = ImGui::GetContentRegionAvail().x;
@@ -1224,40 +1224,40 @@ static bool ScriptUIJointAxis(const char* label, PhysJointAxisDesc& axis)
 }
 
 // the physics objects: the model, the shape options, the ragdoll bones of a model with bones
-static bool ScriptUIPhysics(EGFManModelScript& script, const Array<EqString>& modelNames, const EGFManScriptRefs& refs)
+static bool scriptUIPhysics(EGFManModelScript& script, const Array<EqString>& modelNames, const EGFManScriptRefs& refs)
 {
 	const Array<PhysObjectDesc>& base = refs.base.physics;
 
 	Array<EqString> bones(PP_SL);
-	const char* unknownBone = ScriptUISourceBones(script, modelNames, refs, bones);
+	const char* unknownBone = scriptUISourceBones(script, modelNames, refs, bones);
 
 	const int numPhysics = script.physics.numElem();
-	const bool changed = ScriptUITreeList("##physics", script.physics,
+	const bool changed = scriptUITreeList("##physics", script.physics,
 		[](PhysObjectDesc& physObject, int) {
-			return ScriptUIErrorNode("##physics", "physics", physObject.name, "%s (model %s)", ScriptUIName(physObject.name), ScriptUIName(physObject.model));
+			return scriptUIErrorNode("##physics", "physics", physObject.name, "%s (model %s)", scriptUIName(physObject.name), scriptUIName(physObject.model));
 		},
 		[&](PhysObjectDesc& physObject, int) {
 			bool fieldsChanged = false;
-			if (ScriptUIBeginTable("##fields"))
+			if (scriptUIBeginTable("##fields"))
 			{
-				fieldsChanged |= ScriptUIField("Name", physObject.name, ScriptUIInBase(base, &PhysObjectDesc::name, physObject));
-				fieldsChanged |= ScriptUIRefField("Model", physObject.model, modelNames, s_scriptUIUnknownModel);
-				fieldsChanged |= ScriptUIField("Surface props###surfaceProps", physObject.surfaceProps);
+				fieldsChanged |= scriptUIField("Name", physObject.name, scriptUIInBase(base, &PhysObjectDesc::name, physObject));
+				fieldsChanged |= scriptUIRefField("Model", physObject.model, modelNames, s_scriptUIUnknownModel);
+				fieldsChanged |= scriptUIField("Surface props###surfaceProps", physObject.surfaceProps);
 				ImGui::SetItemTooltip("The surface parameters; \"default\" when empty (the ragdoll bones have none)");
-				fieldsChanged |= ScriptUIField("Mass", physObject.mass);
-				fieldsChanged |= ScriptUIOptional("Mass center###massCenter", physObject.massCenter, "the bounding box center");
-				fieldsChanged |= ScriptUIField("Margin", physObject.margin);
-				fieldsChanged |= ScriptUIOptionalBool("Group division###groupDivision", physObject.groupDivision);
+				fieldsChanged |= scriptUIField("Mass", physObject.mass);
+				fieldsChanged |= scriptUIOptional("Mass center###massCenter", physObject.massCenter, "the bounding box center");
+				fieldsChanged |= scriptUIField("Margin", physObject.margin);
+				fieldsChanged |= scriptUIOptionalBool("Group division###groupDivision", physObject.groupDivision);
 				ImGui::SetItemTooltip("An object per mesh island; default: on for the models with bones");
-				fieldsChanged |= ScriptUIOptionalBool("Compound", physObject.compound);
+				fieldsChanged |= scriptUIOptionalBool("Compound", physObject.compound);
 				ImGui::SetItemTooltip("One object of the mesh islands, replaces group division");
-				fieldsChanged |= ScriptUIField("Dynamic###isDynamic", physObject.isDynamic);
+				fieldsChanged |= scriptUIField("Dynamic###isDynamic", physObject.isDynamic);
 				ImGui::SetItemTooltip("A ragdoll model is dynamic");
-				fieldsChanged |= ScriptUIField("Static###static", physObject.isStatic);
-				fieldsChanged |= ScriptUIField("Concave", physObject.concave);
-				fieldsChanged |= ScriptUIField("Don't simplify###dont_simplify", physObject.dontSimplify);
-				fieldsChanged |= ScriptUIField("Comments", physObject.comments);
-				fieldsChanged |= ScriptUIField("Ragdoll###bones", physObject.bones.set);
+				fieldsChanged |= scriptUIField("Static###static", physObject.isStatic);
+				fieldsChanged |= scriptUIField("Concave", physObject.concave);
+				fieldsChanged |= scriptUIField("Don't simplify###dont_simplify", physObject.dontSimplify);
+				fieldsChanged |= scriptUIField("Comments", physObject.comments);
+				fieldsChanged |= scriptUIField("Ragdoll###bones", physObject.bones.set);
 				ImGui::SetItemTooltip("The bones section: makes a ragdoll of a model with bones");
 				ImGui::EndTable();
 			}
@@ -1266,18 +1266,18 @@ static bool ScriptUIPhysics(EGFManModelScript& script, const Array<EqString>& mo
 				return fieldsChanged;
 
 			ImGui::TextUnformatted("Ragdoll bones");
-			fieldsChanged |= ScriptUITreeList("##bones", physObject.bones.bones,
-				[](PhysBoneDesc& bone, int) { return ImGui::TreeNodeEx("##bone", s_scriptUITreeFlags, "%s", ScriptUIName(bone.name)); },
+			fieldsChanged |= scriptUITreeList("##bones", physObject.bones.bones,
+				[](PhysBoneDesc& bone, int) { return ImGui::TreeNodeEx("##bone", s_scriptUITreeFlags, "%s", scriptUIName(bone.name)); },
 				[&](PhysBoneDesc& bone, int) {
 					bool boneChanged = false;
-					if (ScriptUIBeginTable("##fields"))
+					if (scriptUIBeginTable("##fields"))
 					{
-						boneChanged |= ScriptUIRefField("Bone", bone.name, bones, unknownBone);
-						boneChanged |= ScriptUIOptional("Mass", bone.mass, "the object mass");
-						boneChanged |= ScriptUIField("Body part###bodyPart", bone.bodyPart);
-						boneChanged |= ScriptUIJointAxis("X axis###x_axis", bone.axes[0]);
-						boneChanged |= ScriptUIJointAxis("Y axis###y_axis", bone.axes[1]);
-						boneChanged |= ScriptUIJointAxis("Z axis###z_axis", bone.axes[2]);
+						boneChanged |= scriptUIRefField("Bone", bone.name, bones, unknownBone);
+						boneChanged |= scriptUIOptional("Mass", bone.mass, "the object mass");
+						boneChanged |= scriptUIField("Body part###bodyPart", bone.bodyPart);
+						boneChanged |= scriptUIJointAxis("X axis###x_axis", bone.axes[0]);
+						boneChanged |= scriptUIJointAxis("Y axis###y_axis", bone.axes[1]);
+						boneChanged |= scriptUIJointAxis("Z axis###z_axis", bone.axes[2]);
 						ImGui::EndTable();
 					}
 					return boneChanged;
@@ -1285,7 +1285,7 @@ static bool ScriptUIPhysics(EGFManModelScript& script, const Array<EqString>& mo
 				[](const PhysBoneDesc&) { return nullptr; });
 			return fieldsChanged;
 		},
-		[&](const PhysObjectDesc& physObject) { return ScriptUIInBase(base, &PhysObjectDesc::name, physObject) ? s_scriptUIInherited : nullptr; });
+		[&](const PhysObjectDesc& physObject) { return scriptUIInBase(base, &PhysObjectDesc::name, physObject) ? s_scriptUIInherited : nullptr; });
 
 	// a new physics object is of the first model
 	if (script.physics.numElem() > numPhysics && modelNames.numElem())
@@ -1302,64 +1302,64 @@ bool EGFManModelScript::DrawUI(const EGFManScriptRefs& refs)
 	s_scriptUIErrors = ScriptUIErrors{ &refs.errors };
 
 	bool changed = false;
-	if (ScriptUIHeader("General", "modelfilename,source_path,global_scale,global_offset,noTextures,noMaterials", ImGuiTreeNodeFlags_DefaultOpen) && ScriptUIBeginTable("##modelGeneral"))
+	if (scriptUIHeader("General", "modelfilename,source_path,global_scale,global_offset,noTextures,noMaterials", ImGuiTreeNodeFlags_DefaultOpen) && scriptUIBeginTable("##modelGeneral"))
 	{
-		changed |= ScriptUIField("Model file###modelfilename", modelFileName);
-		changed |= ScriptUIField("Source path", sourcePath);
-		changed |= ScriptUIField("Global scale", globalScale);
+		changed |= scriptUIField("Model file###modelfilename", modelFileName);
+		changed |= scriptUIField("Source path", sourcePath);
+		changed |= scriptUIField("Global scale", globalScale);
 		bool offsetGizmo = false;
-		changed |= ScriptUIGizmoField("Global offset", globalOffset, "G", refs.gizmo.globalOffset, "Move global_offset with the gizmo, the model moves after the preview", offsetGizmo);
+		changed |= scriptUIGizmoField("Global offset", globalOffset, "G", refs.gizmo.globalOffset, "Move global_offset with the gizmo, the model moves after the preview", offsetGizmo);
 		if (offsetGizmo)
 		{
 			refs.gizmo.globalOffset = !refs.gizmo.globalOffset;
 			refs.gizmo.attachment.Clear();
 			refs.gizmo.mode = EGizmoMode::TRANSLATE;
 		}
-		changed |= ScriptUIOptionalBool("No textures", noTextures);
-		changed |= ScriptUIOptionalBool("No materials", noMaterials);
+		changed |= scriptUIOptionalBool("No textures", noTextures);
+		changed |= scriptUIOptionalBool("No materials", noMaterials);
 		ImGui::EndTable();
 	}
 
 	// a new model opens its list
 	bool addedFBX = false;
 	const int numModels = models.numElem();
-	changed |= ScriptUIAddModel(*this, refs, addedFBX);
+	changed |= scriptUIAddModel(*this, refs, addedFBX);
 	if (addedFBX)
 		ImGui::SetNextItemOpen(true);
-	if (ScriptUIHeader("FBX sources", "FBXSource"))
-		changed |= ScriptUIFBXSources(fbxSources, refs);
+	if (scriptUIHeader("FBX sources", "FBXSource"))
+		changed |= scriptUIFBXSources(fbxSources, refs);
 
 	if (models.numElem() != numModels)
 		ImGui::SetNextItemOpen(true);
-	if (ScriptUIHeader("Models", "model"))
-		changed |= ScriptUIModels(models, refs);
+	if (scriptUIHeader("Models", "model"))
+		changed |= scriptUIModels(models, refs);
 
 	Array<EqString> modelNames(PP_SL);
-	ScriptUIModelNames(*this, modelNames);
+	scriptUIModelNames(*this, modelNames);
 
-	if (ScriptUIHeader("LODs", "lod"))
-		changed |= ScriptUILods(lods, modelNames, refs);
+	if (scriptUIHeader("LODs", "lod"))
+		changed |= scriptUILods(lods, modelNames, refs);
 
-	if (ScriptUIHeader("Body groups", "bodygroup"))
-		changed |= ScriptUIBodyGroups(bodyGroups, modelNames, refs);
+	if (scriptUIHeader("Body groups", "bodygroup"))
+		changed |= scriptUIBodyGroups(bodyGroups, modelNames, refs);
 
-	if (ScriptUIHeader("Skins", "skin"))
-		changed |= ScriptUISkins(*this, modelNames, refs);
+	if (scriptUIHeader("Skins", "skin"))
+		changed |= scriptUISkins(*this, modelNames, refs);
 
-	if (ScriptUIHeader("Material paths", "materialPath"))
-		changed |= ScriptUIStringList("##materialPaths", materialPaths, base.materialPaths);
+	if (scriptUIHeader("Material paths", "materialPath"))
+		changed |= scriptUIStringList("##materialPaths", materialPaths, base.materialPaths);
 
-	if (ScriptUIHeader("Motion packages", "addMotionPackage"))
-		changed |= ScriptUIStringList("##motionPackages", motionPackages, base.motionPackages);
+	if (scriptUIHeader("Motion packages", "addMotionPackage"))
+		changed |= scriptUIStringList("##motionPackages", motionPackages, base.motionPackages);
 
-	if (ScriptUIHeader("IK chains", "ikchain"))
-		changed |= ScriptUIIKChains(*this, modelNames, refs);
+	if (scriptUIHeader("IK chains", "ikchain"))
+		changed |= scriptUIIKChains(*this, modelNames, refs);
 
-	if (ScriptUIHeader("Attachments", "attachment"))
-		changed |= ScriptUIAttachments(*this, modelNames, refs);
+	if (scriptUIHeader("Attachments", "attachment"))
+		changed |= scriptUIAttachments(*this, modelNames, refs);
 
-	if (ScriptUIHeader("Physics", "physics"))
-		changed |= ScriptUIPhysics(*this, modelNames, refs);
+	if (scriptUIHeader("Physics", "physics"))
+		changed |= scriptUIPhysics(*this, modelNames, refs);
 	return changed;
 }
 
@@ -1369,7 +1369,7 @@ bool EGFManModelScript::DrawUI(const EGFManScriptRefs& refs)
 static constexpr const char* s_scriptUIUnknownPoseParam = "No such pose parameter in the script";
 
 // the FBX source as the compiler finds it: in the anims directory, then in the script directory
-static const EGFManSourceFile* ScriptUIMotionFBX(const MotionScriptDesc& script, const EGFManMotionScriptRefs& refs)
+static const EGFManSourceFile* scriptUIMotionFBX(const MotionScriptDesc& script, const EGFManMotionScriptRefs& refs)
 {
 	if (script.fbxSource.file.Length() == 0)
 		return nullptr;
@@ -1384,7 +1384,7 @@ static constexpr const char* s_scriptUIUnknownAnimation = "No such animation in 
 
 // the unknown text of an animation the compiler loads from an ESA file when it doesn't find it
 // (anims/<name>.esa, then <name>.esa in the script directory); nullptr when there is such a file
-static const char* ScriptUIUnknownESAAnimation(const EqString& name, const Array<EqString>& names, const EqString& refsDir)
+static const char* scriptUIUnknownESAAnimation(const EqString& name, const Array<EqString>& names, const EqString& refsDir)
 {
 	if (name.Length() == 0 || EGFManHasName(names, name))
 		return s_scriptUIUnknownAnimation;
@@ -1396,7 +1396,7 @@ static const char* ScriptUIUnknownESAAnimation(const EqString& name, const Array
 
 // the element of the base scripts with the name, nullptr if none
 template<typename T>
-static const T* ScriptUIBaseElement(const Array<T>& base, const EqString& name)
+static const T* scriptUIBaseElement(const Array<T>& base, const EqString& name)
 {
 	const int baseIdx = arrayFindIndexF(base, [&](const T& baseElement) { return baseElement.name == name; });
 	return baseIdx != -1 ? &base[baseIdx] : nullptr;
@@ -1405,7 +1405,7 @@ static const T* ScriptUIBaseElement(const Array<T>& base, const EqString& name)
 // the frames of the animation the compiler finds for the name when it loads the animation with the
 // index: an FBX animation, then a script animation before it with its crop and custom length; -1 when
 // it is not known (an ESA file)
-static int ScriptUIAnimationFrames(const Array<MotionAnimationDesc>& animations, const Array<SharedModel::FBXAnimationInfo>& fbxAnimations, const EqString& name, int animationIdx)
+static int scriptUIAnimationFrames(const Array<MotionAnimationDesc>& animations, const Array<SharedModel::FBXAnimationInfo>& fbxAnimations, const EqString& name, int animationIdx)
 {
 	const int fbxIdx = arrayFindIndexF(fbxAnimations, [&](const SharedModel::FBXAnimationInfo& fbxAnimation) { return !fbxAnimation.name.CompareCaseIns(name); });
 	if (fbxIdx != -1)
@@ -1417,7 +1417,7 @@ static int ScriptUIAnimationFrames(const Array<MotionAnimationDesc>& animations,
 		if (animation.name.CompareCaseIns(name))
 			continue;
 
-		int numFrames = ScriptUIAnimationFrames(animations, fbxAnimations, animation.externalFile.Length() ? animation.externalFile : animation.path, i);
+		int numFrames = scriptUIAnimationFrames(animations, fbxAnimations, animation.externalFile.Length() ? animation.externalFile : animation.path, i);
 		if (numFrames != -1 && animation.crop[0] >= 0)
 		{
 			const int cropEnd = animation.crop[1] == -1 ? numFrames - 1 : animation.crop[1];
@@ -1428,29 +1428,29 @@ static int ScriptUIAnimationFrames(const Array<MotionAnimationDesc>& animations,
 	return -1;
 }
 
-static bool ScriptUIMotionAnimationList(Array<MotionAnimationDesc>& animations, const Array<EqString>& names, const Array<SharedModel::FBXAnimationInfo>& fbxAnimations, const EGFManMotionScriptRefs& refs)
+static bool scriptUIMotionAnimationList(Array<MotionAnimationDesc>& animations, const Array<EqString>& names, const Array<SharedModel::FBXAnimationInfo>& fbxAnimations, const EGFManMotionScriptRefs& refs)
 {
 	const Array<MotionAnimationDesc>& base = refs.base.animations;
 
-	return ScriptUITreeList("##animations", animations,
-		[](MotionAnimationDesc& animation, int) { return ScriptUIErrorNode("##animation", "animation", animation.name, "%s", ScriptUIName(animation.name)); },
+	return scriptUITreeList("##animations", animations,
+		[](MotionAnimationDesc& animation, int) { return scriptUIErrorNode("##animation", "animation", animation.name, "%s", scriptUIName(animation.name)); },
 		[&](MotionAnimationDesc& animation, int index) {
 			bool changed = false;
-			if (ScriptUIBeginTable("##fields"))
+			if (scriptUIBeginTable("##fields"))
 			{
 				// the frames of the source animation, -1 when not known
-				const int sourceFrames = ScriptUIAnimationFrames(animations, fbxAnimations, animation.externalFile.Length() ? animation.externalFile : animation.path, index);
+				const int sourceFrames = scriptUIAnimationFrames(animations, fbxAnimations, animation.externalFile.Length() ? animation.externalFile : animation.path, index);
 
-				changed |= ScriptUIField("Name", animation.name, ScriptUIInBase(base, &MotionAnimationDesc::name, animation));
-				changed |= ScriptUIRefField("Path", animation.path, names, ScriptUIUnknownESAAnimation(animation.path, names, refs.refsDir));
-				changed |= ScriptUIField("External file", animation.externalFile);
-				changed |= ScriptUIRefField("Subtract", animation.subtract, names, s_scriptUIUnknownAnimation, true);
-				changed |= ScriptUIField("Offset", animation.offset);
-				changed |= ScriptUIField("Move velocity", animation.moveVelocity.velocity);
-				changed |= ScriptUIField("Velocity rate", animation.moveVelocity.rate);
+				changed |= scriptUIField("Name", animation.name, scriptUIInBase(base, &MotionAnimationDesc::name, animation));
+				changed |= scriptUIRefField("Path", animation.path, names, scriptUIUnknownESAAnimation(animation.path, names, refs.refsDir));
+				changed |= scriptUIField("External file", animation.externalFile);
+				changed |= scriptUIRefField("Subtract", animation.subtract, names, s_scriptUIUnknownAnimation, true);
+				changed |= scriptUIField("Offset", animation.offset);
+				changed |= scriptUIField("Move velocity", animation.moveVelocity.velocity);
+				changed |= scriptUIField("Velocity rate", animation.moveVelocity.rate);
 
 				// crop: the first and the last frame, off when the first is -1; it starts as the whole animation
-				ScriptUILabel("Crop");
+				scriptUILabel("Crop");
 				bool crop = animation.crop[0] >= 0;
 				if (ImGui::Checkbox("##cropOn", &crop))
 				{
@@ -1470,7 +1470,7 @@ static bool ScriptUIMotionAnimationList(Array<MotionAnimationDesc>& animations, 
 				ImGui::EndDisabled();
 
 				// custom length: the animation is resampled to the frames, off when -1; it starts as the cropped length
-				ScriptUILabel("Custom length");
+				scriptUILabel("Custom length");
 				bool customLength = animation.customLength != -1;
 				if (ImGui::Checkbox("##customLengthOn", &customLength))
 				{
@@ -1488,30 +1488,30 @@ static bool ScriptUIMotionAnimationList(Array<MotionAnimationDesc>& animations, 
 				ImGui::BeginDisabled(!customLength);
 				changed |= ImGui::DragInt("##customLength", &animation.customLength, 0.2f, customLength ? 1 : -1, INT_MAX, "%d frames");
 				ImGui::EndDisabled();
-				changed |= ScriptUIField("Reverse", animation.reverse);
+				changed |= scriptUIField("Reverse", animation.reverse);
 				ImGui::EndTable();
 			}
 			return changed;
 		},
-		[&](const MotionAnimationDesc& animation) { return ScriptUIInBase(base, &MotionAnimationDesc::name, animation) ? s_scriptUIInherited : nullptr; });
+		[&](const MotionAnimationDesc& animation) { return scriptUIInBase(base, &MotionAnimationDesc::name, animation) ? s_scriptUIInherited : nullptr; });
 }
 
-static bool ScriptUIMotionPoseParams(Array<MotionPoseParamDesc>& poseParameters, const EGFManMotionScriptRefs& refs)
+static bool scriptUIMotionPoseParams(Array<MotionPoseParamDesc>& poseParameters, const EGFManMotionScriptRefs& refs)
 {
 	static const char* const s_columns[] = { "Name", "Min", "Max" };
 	const Array<MotionPoseParamDesc>& base = refs.base.poseParameters;
 
-	return ScriptUIRowList("##poseParameters", poseParameters, s_columns,
+	return scriptUIRowList("##poseParameters", poseParameters, s_columns,
 		[&](MotionPoseParamDesc& poseParam, int) {
-			bool changed = ScriptUICell("##name", poseParam.name, ScriptUIInBase(base, &MotionPoseParamDesc::name, poseParam));
-			changed |= ScriptUICell("##min", poseParam.range.x);
-			changed |= ScriptUICell("##max", poseParam.range.y);
+			bool changed = scriptUICell("##name", poseParam.name, scriptUIInBase(base, &MotionPoseParamDesc::name, poseParam));
+			changed |= scriptUICell("##min", poseParam.range.x);
+			changed |= scriptUICell("##max", poseParam.range.y);
 			return changed;
 		},
-		[&](const MotionPoseParamDesc& poseParam) { return ScriptUIInBase(base, &MotionPoseParamDesc::name, poseParam) ? s_scriptUIInherited : nullptr; });
+		[&](const MotionPoseParamDesc& poseParam) { return scriptUIInBase(base, &MotionPoseParamDesc::name, poseParam) ? s_scriptUIInherited : nullptr; });
 }
 
-static bool ScriptUIMotionSequences(Array<MotionSequenceDesc>& sequences, const Array<EqString>& animations, const Array<MotionPoseParamDesc>& poseParams, const Array<EqString>& poseParamNames, const EGFManMotionScriptRefs& refs)
+static bool scriptUIMotionSequences(Array<MotionSequenceDesc>& sequences, const Array<EqString>& animations, const Array<MotionPoseParamDesc>& poseParams, const Array<EqString>& poseParamNames, const EGFManMotionScriptRefs& refs)
 {
 	static const char* const s_weightColumns[] = { "Animation", "Pose value" };
 	static const char* const s_layerColumns[] = { "##sequence" };
@@ -1530,36 +1530,36 @@ static bool ScriptUIMotionSequences(Array<MotionSequenceDesc>& sequences, const 
 	for (const MotionSequenceDesc& sequence : sequences)
 		EGFManAddUniqueName(sequenceNames, sequence.name);
 
-	return ScriptUITreeList("##sequences", sequences,
-		[](MotionSequenceDesc& sequence, int) { return ScriptUIErrorNode("##sequence", "sequence", sequence.name, "%s (%s)", ScriptUIName(sequence.name), sequence.activity.ToCString()); },
+	return scriptUITreeList("##sequences", sequences,
+		[](MotionSequenceDesc& sequence, int) { return scriptUIErrorNode("##sequence", "sequence", sequence.name, "%s (%s)", scriptUIName(sequence.name), sequence.activity.ToCString()); },
 		[&](MotionSequenceDesc& sequence, int) {
 			// the nested lists of an inherited sequence are written whole, making one empty is lost
-			const MotionSequenceDesc* baseSequence = ScriptUIBaseElement(base, sequence.name);
+			const MotionSequenceDesc* baseSequence = scriptUIBaseElement(base, sequence.name);
 			const MotionSequenceDesc noSequence;
 			const MotionSequenceDesc& baseLists = baseSequence ? *baseSequence : noSequence;
 
 			bool changed = false;
-			if (ScriptUIBeginTable("##fields"))
+			if (scriptUIBeginTable("##fields"))
 			{
-				changed |= ScriptUIField("Name", sequence.name, baseSequence != nullptr);
+				changed |= scriptUIField("Name", sequence.name, baseSequence != nullptr);
 
 				// the weights replace the animation
 				const bool weighted = sequence.weights.animations.numElem() > 0;
 				ImGui::BeginDisabled(weighted);
-				changed |= ScriptUIRefField("Animation", sequence.animation, animations, weighted ? nullptr : ScriptUIUnknownESAAnimation(sequence.animation, animations, refs.refsDir));
+				changed |= scriptUIRefField("Animation", sequence.animation, animations, weighted ? nullptr : scriptUIUnknownESAAnimation(sequence.animation, animations, refs.refsDir));
 				ImGui::EndDisabled();
 
-				changed |= ScriptUIRefField("Activity", sequence.activity, activities, "No such activity (anim_activity.h)");
+				changed |= scriptUIRefField("Activity", sequence.activity, activities, "No such activity (anim_activity.h)");
 				// the sequence timer SetActivity prefers
-				ScriptUILabel("Activity slot");
+				scriptUILabel("Activity slot");
 				changed |= ImGui::SliderInt("##activitySlot", &sequence.activitySlot, 0, MAX_SEQUENCE_TIMERS - 1);
-				changed |= ScriptUIRefField("Pose parameter", sequence.poseParameter, poseParamNames, s_scriptUIUnknownPoseParam, true);
-				changed |= ScriptUIRefField("Time parameter", sequence.timeParameter, poseParamNames, s_scriptUIUnknownPoseParam, true);
-				changed |= ScriptUIField("Frame rate", sequence.frameRate);
-				changed |= ScriptUIField("Transition time", sequence.transitionTime);
-				changed |= ScriptUIField("Loop", sequence.loop);
-				changed |= ScriptUIField("Slot blend", sequence.slotBlend);
-				changed |= ScriptUIField("Align lengths", sequence.alignLengths);
+				changed |= scriptUIRefField("Pose parameter", sequence.poseParameter, poseParamNames, s_scriptUIUnknownPoseParam, true);
+				changed |= scriptUIRefField("Time parameter", sequence.timeParameter, poseParamNames, s_scriptUIUnknownPoseParam, true);
+				changed |= scriptUIField("Frame rate", sequence.frameRate);
+				changed |= scriptUIField("Transition time", sequence.transitionTime);
+				changed |= scriptUIField("Loop", sequence.loop);
+				changed |= scriptUIField("Slot blend", sequence.slotBlend);
+				changed |= scriptUIField("Align lengths", sequence.alignLengths);
 				ImGui::EndTable();
 			}
 
@@ -1568,9 +1568,9 @@ static bool ScriptUIMotionSequences(Array<MotionSequenceDesc>& sequences, const 
 			// the weights are spread evenly over the pose parameter range in their order (ComputeAnimationBlend)
 			const int poseParamIdx = arrayFindIndexF(poseParams, [&](const MotionPoseParamDesc& poseParam) { return !poseParam.name.CompareCaseIns(sequence.poseParameter); });
 			const int numWeights = sequence.weights.animations.numElem();
-			changed |= ScriptUIRowList("##weights", sequence.weights.animations, s_weightColumns,
+			changed |= scriptUIRowList("##weights", sequence.weights.animations, s_weightColumns,
 				[&](EqString& animation, int index) {
-					const bool animationChanged = ScriptUIRefCell("##animation", animation, animations, ScriptUIUnknownESAAnimation(animation, animations, refs.refsDir));
+					const bool animationChanged = scriptUIRefCell("##animation", animation, animations, scriptUIUnknownESAAnimation(animation, animations, refs.refsDir));
 					ImGui::TableNextColumn();
 					ImGui::AlignTextToFramePadding();
 					if (poseParamIdx != -1)
@@ -1585,33 +1585,33 @@ static bool ScriptUIMotionSequences(Array<MotionSequenceDesc>& sequences, const 
 					}
 					return animationChanged;
 				},
-				[&](const EqString&) { return ScriptUIListRemoveReason(sequence.weights.animations, baseLists.weights.animations); }, true);
+				[&](const EqString&) { return scriptUIListRemoveReason(sequence.weights.animations, baseLists.weights.animations); }, true);
 
 			ImGui::TextUnformatted("Layers");
-			changed |= ScriptUIRowList("##layers", sequence.layers, s_layerColumns,
-				[&](EqString& layer, int) { return ScriptUIRefCell("##sequence", layer, sequenceNames, "No such sequence in the script"); },
-				[&](const EqString&) { return ScriptUIListRemoveReason(sequence.layers, baseLists.layers); });
+			changed |= scriptUIRowList("##layers", sequence.layers, s_layerColumns,
+				[&](EqString& layer, int) { return scriptUIRefCell("##sequence", layer, sequenceNames, "No such sequence in the script"); },
+				[&](const EqString&) { return scriptUIListRemoveReason(sequence.layers, baseLists.layers); });
 
 			ImGui::TextUnformatted("Events");
 			ImGui::SetItemTooltip("Raised when the sequence time passes the frame; the command is an event name or number (anim_events.h)");
-			changed |= ScriptUIRowList("##events", sequence.events, s_eventColumns,
+			changed |= scriptUIRowList("##events", sequence.events, s_eventColumns,
 				[&](MotionEventDesc& event, int) {
-					bool rowChanged = ScriptUICell("##frame", event.frame);
+					bool rowChanged = scriptUICell("##frame", event.frame);
 					// RaiseSequenceEvents takes an unknown name as the event number
 					const bool number = event.command.Length() && event.command[0] >= '0' && event.command[0] <= '9';
-					rowChanged |= ScriptUIRefCell("##command", event.command, eventNames, number ? nullptr : "No such event (anim_events.h)");
-					rowChanged |= ScriptUICell("##options", event.options);
+					rowChanged |= scriptUIRefCell("##command", event.command, eventNames, number ? nullptr : "No such event (anim_events.h)");
+					rowChanged |= scriptUICell("##options", event.options);
 					return rowChanged;
 				},
-				[&](const MotionEventDesc&) { return ScriptUIListRemoveReason(sequence.events, baseLists.events); });
+				[&](const MotionEventDesc&) { return scriptUIListRemoveReason(sequence.events, baseLists.events); });
 			return changed;
 		},
-		[&](const MotionSequenceDesc& sequence) { return ScriptUIInBase(base, &MotionSequenceDesc::name, sequence) ? s_scriptUIInherited : nullptr; });
+		[&](const MotionSequenceDesc& sequence) { return scriptUIInBase(base, &MotionSequenceDesc::name, sequence) ? s_scriptUIInherited : nullptr; });
 }
 
 // the Add animation button: an ESA file (the path is found in the script directory and its anims
 // directory, FindESAFile) or an animation of the FBX source that the script does not have yet
-static bool ScriptUIAddAnimation(EGFManMotionScript& script, const Array<SharedModel::FBXAnimationInfo>& fbxAnimations, const EGFManMotionScriptRefs& refs)
+static bool scriptUIAddAnimation(EGFManMotionScript& script, const Array<SharedModel::FBXAnimationInfo>& fbxAnimations, const EGFManMotionScriptRefs& refs)
 {
 	Array<EqString> names(PP_SL);
 	for (const MotionAnimationDesc& animation : script.animations)
@@ -1626,7 +1626,7 @@ static bool ScriptUIAddAnimation(EGFManMotionScript& script, const Array<SharedM
 
 	bool changed = false;
 	EqString file;
-	if (ScriptUIAddSourceItems(file, refs.refsDir, refs.newSources, "esa"))
+	if (scriptUIAddSourceItems(file, refs.refsDir, refs.newSources, "esa"))
 	{
 		fnmPathFixSeparators(file);
 		EqString path(fnmPathStripExt(file));
@@ -1635,7 +1635,7 @@ static bool ScriptUIAddAnimation(EGFManMotionScript& script, const Array<SharedM
 			path = path.Mid(animsPrefix.Length(), path.Length() - animsPrefix.Length());
 
 		MotionAnimationDesc& animation = script.animations.append();
-		animation.name = ScriptUIUniqueName(names, fnmPathExtractName(path));
+		animation.name = scriptUIUniqueName(names, fnmPathExtractName(path));
 		animation.path = path;
 		changed = true;
 	}
@@ -1652,7 +1652,7 @@ static bool ScriptUIAddAnimation(EGFManMotionScript& script, const Array<SharedM
 			if (!added && ImGui::MenuItem(fbxAnimation.name))
 			{
 				MotionAnimationDesc& animation = script.animations.append();
-				animation.name = ScriptUIUniqueName(names, fbxAnimation.name);
+				animation.name = scriptUIUniqueName(names, fbxAnimation.name);
 				animation.path = fbxAnimation.name;
 				changed = true;
 			}
@@ -1668,20 +1668,20 @@ static bool ScriptUIAddAnimation(EGFManMotionScript& script, const Array<SharedM
 
 bool EGFManMotionScript::DrawUI(const EGFManMotionScriptRefs& refs)
 {
-	const EGFManSourceFile* fbxFile = ScriptUIMotionFBX(*this, refs);
+	const EGFManSourceFile* fbxFile = scriptUIMotionFBX(*this, refs);
 
 	s_scriptUIErrors = ScriptUIErrors{ &refs.errors };
 
 	bool changed = false;
-	if (ScriptUIHeader("General", "package,model,fbxSource", ImGuiTreeNodeFlags_DefaultOpen) && ScriptUIBeginTable("##motionGeneral"))
+	if (scriptUIHeader("General", "package,model,fbxSource", ImGuiTreeNodeFlags_DefaultOpen) && scriptUIBeginTable("##motionGeneral"))
 	{
-		changed |= ScriptUIField("Package", package);
-		changed |= ScriptUIField("Model", model);
+		changed |= scriptUIField("Package", package);
+		changed |= scriptUIField("Model", model);
 
 		// the compiler looks the FBX source up in the anims directory first
-		ScriptUILabel("FBX source");
+		scriptUILabel("FBX source");
 		const bool missing = fbxSource.file.Length() && !fbxFile;
-		changed |= ScriptUISourceFileInput("##fbxSource", fbxSource.file, refs.refsDir, missing, "fbx");
+		changed |= scriptUISourceFileInput("##fbxSource", fbxSource.file, refs.refsDir, missing, "fbx");
 
 		Array<EqString> meshNames(PP_SL);
 		if (fbxFile)
@@ -1689,7 +1689,7 @@ bool EGFManMotionScript::DrawUI(const EGFManMotionScriptRefs& refs)
 			for (const EGFManSourceModel& sourceModel : fbxFile->models)
 				EGFManAddUniqueName(meshNames, sourceModel.name);
 		}
-		changed |= ScriptUIRefField("Mesh filter", fbxSource.meshFilter, meshNames, fbxFile ? "No such mesh in the FBX source" : nullptr);
+		changed |= scriptUIRefField("Mesh filter", fbxSource.meshFilter, meshNames, fbxFile ? "No such mesh in the FBX source" : nullptr);
 		ImGui::EndTable();
 	}
 
@@ -1709,17 +1709,17 @@ bool EGFManMotionScript::DrawUI(const EGFManMotionScriptRefs& refs)
 		EGFManAddUniqueName(poseParamNames, poseParam.name);
 
 	const int numAnimations = animations.numElem();
-	changed |= ScriptUIAddAnimation(*this, fbxAnimations, refs);
+	changed |= scriptUIAddAnimation(*this, fbxAnimations, refs);
 	if (animations.numElem() != numAnimations)
 		ImGui::SetNextItemOpen(true);
-	if (ScriptUIHeader("Animations", "animation"))
-		changed |= ScriptUIMotionAnimationList(animations, animationNames, fbxAnimations, refs);
+	if (scriptUIHeader("Animations", "animation"))
+		changed |= scriptUIMotionAnimationList(animations, animationNames, fbxAnimations, refs);
 
-	if (ScriptUIHeader("Pose parameters", "poseParameter"))
-		changed |= ScriptUIMotionPoseParams(poseParameters, refs);
+	if (scriptUIHeader("Pose parameters", "poseParameter"))
+		changed |= scriptUIMotionPoseParams(poseParameters, refs);
 
-	if (ScriptUIHeader("Sequences", "sequence"))
-		changed |= ScriptUIMotionSequences(sequences, animationNames, poseParameters, poseParamNames, refs);
+	if (scriptUIHeader("Sequences", "sequence"))
+		changed |= scriptUIMotionSequences(sequences, animationNames, poseParameters, poseParamNames, refs);
 
 	return changed;
 }

@@ -27,7 +27,7 @@ struct MovieYUVParams
 	float	cbToB;
 };
 
-static void MovGetMatrixWeights(int colorMatrix, float& kr, float& kb)
+static void movGetMatrixWeights(int colorMatrix, float& kr, float& kb)
 {
 	switch (colorMatrix)
 	{
@@ -48,7 +48,7 @@ static void MovGetMatrixWeights(int colorMatrix, float& kr, float& kb)
 	}
 }
 
-static void MovUploadPlane(ITexture* texture, const ubyte* data, int stride, int width, int height)
+static void movUploadPlane(ITexture* texture, const ubyte* data, int stride, int width, int height)
 {
 	ITexture::LockInOutData writeTo(TEXLOCK_DISCARD, IAARectangle(0, 0, width, height));
 	if (!texture->Lock(writeTo))
@@ -165,7 +165,7 @@ void CMovieYUVConverter::UpdateParams(IGPUCommandRecorder* cmdRecorder, const Mo
 	m_paramsFullRange = frame.fullRange;
 
 	float kr, kb;
-	MovGetMatrixWeights(frame.colorMatrix, kr, kb);
+	movGetMatrixWeights(frame.colorMatrix, kr, kb);
 	const float kg = 1.0f - kr - kb;
 
 	MovieYUVParams params{};
@@ -200,9 +200,9 @@ void CMovieYUVConverter::Convert(const MovieVideoFrame& frame)
 	const int chromaWidth = min((width + 1) / 2, m_planes[1]->GetWidth());
 	const int chromaHeight = min((height + 1) / 2, m_planes[1]->GetHeight());
 
-	MovUploadPlane(m_planes[0], frame.planes[0], frame.strides[0], width, height);
-	MovUploadPlane(m_planes[1], frame.planes[1], frame.strides[1], chromaWidth, chromaHeight);
-	MovUploadPlane(m_planes[2], frame.planes[2], frame.strides[2], chromaWidth, chromaHeight);
+	movUploadPlane(m_planes[0], frame.planes[0], frame.strides[0], width, height);
+	movUploadPlane(m_planes[1], frame.planes[1], frame.strides[1], chromaWidth, chromaHeight);
+	movUploadPlane(m_planes[2], frame.planes[2], frame.strides[2], chromaWidth, chromaHeight);
 
 	IGPUCommandRecorderPtr cmdRecorder = g_renderAPI->CreateCommandRecorder("MovieYUV");
 	cmdRecorder->DbgPushGroup("MovieYUV");

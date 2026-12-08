@@ -23,14 +23,14 @@ TEST(PPMEM_TESTS, Disabled)
 
 #else
 
-static void FillPattern(void* mem, int size, int seed)
+static void ppmemTestFillPattern(void* mem, int size, int seed)
 {
 	ubyte* bytes = reinterpret_cast<ubyte*>(mem);
 	for (int i = 0; i < size; ++i)
 		bytes[i] = static_cast<ubyte>(seed + i);
 }
 
-static bool CheckPattern(const void* mem, int size, int seed)
+static bool ppmemTestCheckPattern(const void* mem, int size, int seed)
 {
 	const ubyte* bytes = reinterpret_cast<const ubyte*>(mem);
 	for (int i = 0; i < size; ++i)
@@ -52,9 +52,9 @@ TEST(PPMEM_TESTS, AllocFree)
 	ASSERT_NE(mem, nullptr);
 	EXPECT_EQ(PPMemGetUsage(), baseUsage + 100);
 
-	FillPattern(mem, 100, 1);
+	ppmemTestFillPattern(mem, 100, 1);
 	PPDCheck(mem);
-	EXPECT_TRUE(CheckPattern(mem, 100, 1));
+	EXPECT_TRUE(ppmemTestCheckPattern(mem, 100, 1));
 
 	PPFree(mem);
 	EXPECT_EQ(PPMemGetUsage(), baseUsage);
@@ -88,8 +88,8 @@ TEST(PPMEM_TESTS, UntrackedAlloc)
 	ASSERT_NE(mem, nullptr);
 	EXPECT_EQ(PPMemGetUsage(), baseUsage);
 
-	FillPattern(mem, 100, 2);
-	EXPECT_TRUE(CheckPattern(mem, 100, 2));
+	ppmemTestFillPattern(mem, 100, 2);
+	EXPECT_TRUE(ppmemTestCheckPattern(mem, 100, 2));
 
 	PPFree(mem);
 	EXPECT_EQ(PPMemGetUsage(), baseUsage);
@@ -183,11 +183,11 @@ TEST(PPMEM_TESTS, ReAllocDetectsUnderflow)
 {
 	const size_t baseUsage = PPMemGetUsage();
 	ubyte* bytes = reinterpret_cast<ubyte*>(PPDAlloc(16, PP_SL));
-	FillPattern(bytes, 16, 9);
+	ppmemTestFillPattern(bytes, 16, 9);
 	bytes[-1] ^= 0xFF;
 
 	EXPECT_FATAL_FAILURE([&]() { bytes = reinterpret_cast<ubyte*>(PPDReAlloc(bytes, 64, PP_SL)); }, "buffer underflow");
-	EXPECT_TRUE(CheckPattern(bytes, 16, 9));
+	EXPECT_TRUE(ppmemTestCheckPattern(bytes, 16, 9));
 	EXPECT_EQ(PPMemGetUsage(), baseUsage + 64);
 
 	// guard is restored by reallocation
@@ -226,19 +226,19 @@ TEST(PPMEM_TESTS, ReAllocKeepsData)
 	const size_t baseUsage = PPMemGetUsage();
 
 	void* mem = PPDAlloc(32, PP_SL);
-	FillPattern(mem, 32, 3);
+	ppmemTestFillPattern(mem, 32, 3);
 
 	mem = PPDReAlloc(mem, 1000, PP_SL);
 	ASSERT_NE(mem, nullptr);
 	EXPECT_EQ(PPMemGetUsage(), baseUsage + 1000);
-	EXPECT_TRUE(CheckPattern(mem, 32, 3));
+	EXPECT_TRUE(ppmemTestCheckPattern(mem, 32, 3));
 	PPDCheck(mem);
 
-	FillPattern(mem, 1000, 4);
+	ppmemTestFillPattern(mem, 1000, 4);
 	mem = PPDReAlloc(mem, 8, PP_SL);
 	ASSERT_NE(mem, nullptr);
 	EXPECT_EQ(PPMemGetUsage(), baseUsage + 8);
-	EXPECT_TRUE(CheckPattern(mem, 8, 4));
+	EXPECT_TRUE(ppmemTestCheckPattern(mem, 8, 4));
 	PPDCheck(mem);
 
 	PPFree(mem);
@@ -248,11 +248,11 @@ TEST(PPMEM_TESTS, ReAllocKeepsData)
 TEST(PPMEM_TESTS, ReAllocDetectsOverflow)
 {
 	ubyte* bytes = reinterpret_cast<ubyte*>(PPDAlloc(16, PP_SL));
-	FillPattern(bytes, 16, 5);
+	ppmemTestFillPattern(bytes, 16, 5);
 	bytes[16] ^= 0xFF;
 
 	EXPECT_FATAL_FAILURE([&]() { bytes = reinterpret_cast<ubyte*>(PPDReAlloc(bytes, 64, PP_SL)); }, "buffer overflow");
-	EXPECT_TRUE(CheckPattern(bytes, 16, 5));
+	EXPECT_TRUE(ppmemTestCheckPattern(bytes, 16, 5));
 	PPDCheck(bytes);
 	PPFree(bytes);
 }
@@ -262,11 +262,11 @@ TEST(PPMEM_TESTS, ReAllocUntrackedKeepsData)
 	const size_t baseUsage = PPMemGetUsage();
 
 	void* mem = PPDAlloc(32, PPSourceLine::Empty());
-	FillPattern(mem, 32, 6);
+	ppmemTestFillPattern(mem, 32, 6);
 
 	mem = PPDReAlloc(mem, 1000, PPSourceLine::Empty());
 	ASSERT_NE(mem, nullptr);
-	EXPECT_TRUE(CheckPattern(mem, 32, 6));
+	EXPECT_TRUE(ppmemTestCheckPattern(mem, 32, 6));
 	EXPECT_EQ(PPMemGetUsage(), baseUsage);
 
 	PPFree(mem);
@@ -278,12 +278,12 @@ TEST(PPMEM_TESTS, ReAllocUntrackedWithSourceLineKeepsData)
 	const size_t baseUsage = PPMemGetUsage();
 
 	void* mem = PPDAlloc(32, PPSourceLine::Empty());
-	FillPattern(mem, 32, 7);
+	ppmemTestFillPattern(mem, 32, 7);
 
 	// untracked block stays untracked
 	mem = PPDReAlloc(mem, 1000, PP_SL);
 	ASSERT_NE(mem, nullptr);
-	EXPECT_TRUE(CheckPattern(mem, 32, 7));
+	EXPECT_TRUE(ppmemTestCheckPattern(mem, 32, 7));
 	EXPECT_EQ(PPMemGetUsage(), baseUsage);
 
 	PPFree(mem);
@@ -295,11 +295,11 @@ TEST(PPMEM_TESTS, ReAllocTrackedWithoutSourceLineStaysTracked)
 	const size_t baseUsage = PPMemGetUsage();
 
 	ubyte* bytes = reinterpret_cast<ubyte*>(PPDAlloc(32, PP_SL));
-	FillPattern(bytes, 32, 10);
+	ppmemTestFillPattern(bytes, 32, 10);
 
 	bytes = reinterpret_cast<ubyte*>(PPDReAlloc(bytes, 64, PPSourceLine::Empty()));
 	ASSERT_NE(bytes, nullptr);
-	EXPECT_TRUE(CheckPattern(bytes, 32, 10));
+	EXPECT_TRUE(ppmemTestCheckPattern(bytes, 32, 10));
 	EXPECT_EQ(PPMemGetUsage(), baseUsage + 64);
 
 	// guards are still in place
@@ -323,8 +323,8 @@ TEST(PPMEM_TESTS, ReAllocLoop)
 		mem = PPDReAlloc(mem, size, PP_SL);
 		ASSERT_NE(mem, nullptr);
 		if (size > 16)
-			EXPECT_TRUE(CheckPattern(mem, size / 2, size)) << "size " << size;
-		FillPattern(mem, size, size * 2);
+			EXPECT_TRUE(ppmemTestCheckPattern(mem, size / 2, size)) << "size " << size;
+		ppmemTestFillPattern(mem, size, size * 2);
 		EXPECT_EQ(PPMemGetUsage(), baseUsage + size);
 	}
 
@@ -347,7 +347,7 @@ TEST(PPMEM_TESTS, AlignedAlloc)
 		EXPECT_EQ(reinterpret_cast<uintptr_t>(mem) % alignment, 0u) << "alignment " << alignment;
 		EXPECT_EQ(PPMemGetUsage(), baseUsage + 100) << "alignment " << alignment;
 
-		FillPattern(mem, 100, 8);
+		ppmemTestFillPattern(mem, 100, 8);
 		PPDCheck(mem);
 
 		PPAlignedFree(mem);

@@ -86,20 +86,20 @@ static void FlushCache()
 	g_studioCache->PrecacheModel("models/error.egf");
 }
 
-static void MenuItemConVar(const char* label, const char* shortcut, ConVar& cvar)
+static void viewerMenuItemConVar(const char* label, const char* shortcut, ConVar& cvar)
 {
 	bool value = cvar.GetBool();
 	if (ImGui::MenuItem(label, shortcut, &value))
 		cvar.SetBool(value);
 }
 
-static void ToggleConVar(ConVar& cvar)
+static void viewerToggleConVar(ConVar& cvar)
 {
 	cvar.SetBool(!cvar.GetBool());
 }
 
 // strip at the scene viewport edge, dragging it changes the panel width (dragSign 1 for a panel on the left)
-static void PanelSplitter(const char* id, float height, ConVar& widthVar, float width, float dragSign)
+static void viewerPanelSplitter(const char* id, float height, ConVar& widthVar, float width, float dragSign)
 {
 	ImGui::InvisibleButton(id, ImVec2(s_splitterThickness, height));
 	if (ImGui::IsItemActive())
@@ -113,7 +113,7 @@ static void PanelSplitter(const char* id, float height, ConVar& widthVar, float 
 	ImGui::GetWindowDrawList()->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), splitterColor);
 }
 
-static int MouseButtonBit(int button)
+static int viewerMouseButtonBit(int button)
 {
 	if (button == MOU_B1)
 		return MOUSE_BIT_LEFT;
@@ -337,7 +337,7 @@ void CState_EGFViewer::OpenScriptDialog()
 }
 
 // a text field of an EqString with a hint shown while it is empty
-static bool InputTextHint(const char* label, const char* hint, EqString& value)
+static bool viewerInputTextHint(const char* label, const char* hint, EqString& value)
 {
 	char buffer[512];
 	strncpy(buffer, value.ToCString(), sizeof(buffer) - 1);
@@ -409,12 +409,12 @@ void CState_EGFViewer::DrawNewScriptPopup()
 	if (state.motion)
 	{
 		ImGui::SetNextItemWidth(fieldWidth);
-		InputTextHint("Model", "models/characters/ped01.egf", state.model);
+		viewerInputTextHint("Model", "models/characters/ped01.egf", state.model);
 		ImGui::SetItemTooltip("The .egf model the animations are made for: its skeleton is used");
 
 		ImGui::SetNextItemWidth(fieldWidth);
 		const EqString defaultPackage(state.model.Length() ? EqString(fnmPathApplyExt(state.model, "mop")) : EqString());
-		InputTextHint("Package", defaultPackage.Length() ? defaultPackage.ToCString() : "models/characters/ped01.mop", state.package);
+		viewerInputTextHint("Package", defaultPackage.Length() ? defaultPackage.ToCString() : "models/characters/ped01.mop", state.package);
 		ImGui::SetItemTooltip("The .mop motion package the script writes, empty: the model path with .mop");
 
 		const bool canAddPackage = m_script.IsOpen() && !m_script.IsMotion();
@@ -427,7 +427,7 @@ void CState_EGFViewer::DrawNewScriptPopup()
 	else
 	{
 		ImGui::SetNextItemWidth(fieldWidth);
-		InputTextHint("Model file", "models/vehicles/vette.egf", state.model);
+		viewerInputTextHint("Model file", "models/vehicles/vette.egf", state.model);
 		ImGui::SetItemTooltip("The .egf model the script writes, empty: a base script that writes nothing by itself");
 	}
 
@@ -875,7 +875,7 @@ void CState_EGFViewer::RenderFloor(IGPURenderPassRecorder* rendPassRecorder)
 }
 
 // as the editors rotate the points around a pivot with the gizmo rotation
-static Vector3D ViewerRotateVector(const Vector3D& vec, const Matrix3x3& rotation)
+static Vector3D viewerRotateVector(const Vector3D& vec, const Matrix3x3& rotation)
 {
 	return transpose(Matrix4x4(rotation) * translate(vec)).getTranslationComponent();
 }
@@ -937,7 +937,7 @@ void CState_EGFViewer::InitTransformGizmo()
 			return;
 		Matrix4x4 transform = m_gizmoDragStart;
 		for (int i = 0; i < 3; ++i)
-			transform.rows[i] = Vector4D(ViewerRotateVector(m_gizmoDragStart.rows[i].xyz(), rotation), 0.0f);
+			transform.rows[i] = Vector4D(viewerRotateVector(m_gizmoDragStart.rows[i].xyz(), rotation), 0.0f);
 		g_viewerModel.SetModelSpaceTransform(g_viewerModel.m_selectedAttachment, transform);
 	}, [this](bool cancel) {
 		// global_offset is moved in the script, the model moves after the preview
@@ -1166,16 +1166,16 @@ void CState_EGFViewer::HandleKeyPress(int key, bool down)
 	else if (key == KEY_R)
 		ResetView();
 	else if (key == KEY_P)
-		ToggleConVar(egfman_drawPhysics);
+		viewerToggleConVar(egfman_drawPhysics);
 	else if (key == KEY_B)
-		ToggleConVar(egfman_drawBones);
+		viewerToggleConVar(egfman_drawBones);
 	else if (key == KEY_W)
-		ToggleConVar(egfman_wireframe);
+		viewerToggleConVar(egfman_wireframe);
 }
 
 void CState_EGFViewer::HandleMouseClick(int x, int y, int buttons, bool down)
 {
-	const int buttonBit = MouseButtonBit(buttons);
+	const int buttonBit = viewerMouseButtonBit(buttons);
 	if (down)
 		m_mouseButtons |= buttonBit;
 	else
@@ -1373,14 +1373,14 @@ void CState_EGFViewer::DrawSceneViewport(const ImVec2& pos, const ImVec2& size, 
 		float viewportWidth = size.x - s_splitterThickness;
 		if (browserWidth > 0.0f)
 		{
-			PanelSplitter("##browserSplitter", size.y, egfman_browserWidth, browserWidth, 1.0f);
+			viewerPanelSplitter("##browserSplitter", size.y, egfman_browserWidth, browserWidth, 1.0f);
 			ImGui::SameLine();
 			viewportWidth -= s_splitterThickness;
 		}
 
 		m_viewport.DrawImGui(Vector2D(max(viewportWidth, 1.0f), size.y));
 		ImGui::SameLine();
-		PanelSplitter("##inspectorSplitter", size.y, egfman_inspectorWidth, inspectorWidth, -1.0f);
+		viewerPanelSplitter("##inspectorSplitter", size.y, egfman_inspectorWidth, inspectorWidth, -1.0f);
 	}
 	ImGui::End();
 	ImGui::PopStyleVar(3);
@@ -1794,7 +1794,7 @@ void CState_EGFViewer::DrawMenuBar()
 		if (ImGui::MenuItem("Compile scripts..."))
 			CompileScriptsDialog();
 
-		MenuItemConVar("Impostor baker...", nullptr, egfman_showImpostorBaker);
+		viewerMenuItemConVar("Impostor baker...", nullptr, egfman_showImpostorBaker);
 
 		ImGui::EndMenu();
 	}
@@ -1804,15 +1804,15 @@ void CState_EGFViewer::DrawMenuBar()
 		if (ImGui::MenuItem("Reset View", "R"))
 			ResetView();
 
-		MenuItemConVar("Model browser", nullptr, egfman_showBrowser);
+		viewerMenuItemConVar("Model browser", nullptr, egfman_showBrowser);
 		ImGui::Separator();
-		MenuItemConVar("Show physics objects", "P", egfman_drawPhysics);
-		MenuItemConVar("Show bones", "B", egfman_drawBones);
-		MenuItemConVar("Show attachments", nullptr, egfman_drawAttachments);
-		MenuItemConVar("Show ground", nullptr, egfman_drawFloor);
-		MenuItemConVar("Show grid", nullptr, egfman_drawGrid);
-		MenuItemConVar("Wireframe", "W", egfman_wireframe);
-		MenuItemConVar("Show impostor slices", nullptr, egfman_drawImpostorSlices);
+		viewerMenuItemConVar("Show physics objects", "P", egfman_drawPhysics);
+		viewerMenuItemConVar("Show bones", "B", egfman_drawBones);
+		viewerMenuItemConVar("Show attachments", nullptr, egfman_drawAttachments);
+		viewerMenuItemConVar("Show ground", nullptr, egfman_drawFloor);
+		viewerMenuItemConVar("Show grid", nullptr, egfman_drawGrid);
+		viewerMenuItemConVar("Wireframe", "W", egfman_wireframe);
+		viewerMenuItemConVar("Show impostor slices", nullptr, egfman_drawImpostorSlices);
 		ImGui::Separator();
 
 		static const char* s_vertexDisplayNames[] = { "No vertex data", "Normals", "Tangents", "Vertex colors", "Weights of the selected bone" };

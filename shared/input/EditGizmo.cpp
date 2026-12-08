@@ -14,7 +14,7 @@
 #include "materialsystem1/MeshBuilder.h"
 #include "render/IDebugOverlay.h"
 
-static void GizmoMakePolyCone(float baseSize, float height, int segments, const Vector3D& pos, const Quaternion& rot, int axis, CMeshBuilder& mb)
+static void gizmoMakePolyCone(float baseSize, float height, int segments, const Vector3D& pos, const Quaternion& rot, int axis, CMeshBuilder& mb)
 {
 	Vector3D vertex = vec3_zero;
 	vertex[axis] = height;
@@ -45,7 +45,7 @@ static void GizmoMakePolyCone(float baseSize, float height, int segments, const 
 	}
 }
 
-static void GizmoMakePolyCylinder(float baseSize, float height, int segments, const Vector3D& pos, const Quaternion& rot, int axis, CMeshBuilder& mb)
+static void gizmoMakePolyCylinder(float baseSize, float height, int segments, const Vector3D& pos, const Quaternion& rot, int axis, CMeshBuilder& mb)
 {
 	Vector3D vertex = vec3_zero;
 
@@ -445,27 +445,27 @@ void CEditGizmo::Draw(float camDist, int axes, EGizmoMode mode, IGPURenderPassRe
 		{
 			meshBuilder.Color4fv((highlightAxes& AXIS_X) ? color_yellow : MColor(0.75f, 0.0f, 0.0f, 0.5f));
 			if (mode == EGizmoMode::ROTATE)
-				GizmoMakePolyCylinder(size, height, segments, xPos, m_transform.r, 0, meshBuilder);
+				gizmoMakePolyCylinder(size, height, segments, xPos, m_transform.r, 0, meshBuilder);
 			else
-				GizmoMakePolyCone(size, height, segments, xPos, m_transform.r, 0, meshBuilder);
+				gizmoMakePolyCone(size, height, segments, xPos, m_transform.r, 0, meshBuilder);
 		}
 
 		if ((axes & AXIS_Y) && m_draggedAxes == 0 || (m_draggedAxes & AXIS_Y))
 		{
 			meshBuilder.Color4fv((highlightAxes& AXIS_Y) ? color_yellow : MColor(0.0f, 0.75f, 0.0f, 0.5f));
 			if (mode == EGizmoMode::ROTATE)
-				GizmoMakePolyCylinder(size, height, segments, yPos, m_transform.r, 1, meshBuilder);
+				gizmoMakePolyCylinder(size, height, segments, yPos, m_transform.r, 1, meshBuilder);
 			else
-				GizmoMakePolyCone(size, height, segments, yPos, m_transform.r, 1, meshBuilder);
+				gizmoMakePolyCone(size, height, segments, yPos, m_transform.r, 1, meshBuilder);
 		}
 
 		if ((axes & AXIS_Z) && m_draggedAxes == 0 || (m_draggedAxes & AXIS_Z))
 		{
 			meshBuilder.Color4fv((highlightAxes& AXIS_Z) ? color_yellow : MColor(0.0f, 0.0f, 0.75f, 0.5f));
 			if (mode == EGizmoMode::ROTATE)
-				GizmoMakePolyCylinder(size, height, segments, zPos, m_transform.r, 2, meshBuilder);
+				gizmoMakePolyCylinder(size, height, segments, zPos, m_transform.r, 2, meshBuilder);
 			else
-				GizmoMakePolyCone(size, height, segments, zPos, m_transform.r, 2, meshBuilder);
+				gizmoMakePolyCone(size, height, segments, zPos, m_transform.r, 2, meshBuilder);
 		}
 	}
 	if (meshBuilder.End(drawCmd))

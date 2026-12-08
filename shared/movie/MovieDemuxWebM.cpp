@@ -10,14 +10,14 @@
 #include "core/core_common.h"
 #include "MovieDemuxWebM.h"
 
-static int64_t MovNesteggRead(void* buffer, size_t length, void* userData)
+static int64_t movNesteggRead(void* buffer, size_t length, void* userData)
 {
 	IFileStream* stream = reinterpret_cast<IFileStream*>(userData);
 	const VSSize readBytes = stream->Read(buffer, static_cast<VSSize>(length), 1);
 	return readBytes > 0 ? readBytes : 0;
 }
 
-static int MovNesteggSeek(int64_t offset, int whence, void* userData)
+static int movNesteggSeek(int64_t offset, int whence, void* userData)
 {
 	IFileStream* stream = reinterpret_cast<IFileStream*>(userData);
 
@@ -41,13 +41,13 @@ static int MovNesteggSeek(int64_t offset, int whence, void* userData)
 	return 0;
 }
 
-static int64_t MovNesteggTell(void* userData)
+static int64_t movNesteggTell(void* userData)
 {
 	IFileStream* stream = reinterpret_cast<IFileStream*>(userData);
 	return stream->Tell();
 }
 
-static void MovNesteggLog(nestegg* ctx, unsigned int severity, const char* format, ...)
+static void movNesteggLog(nestegg* ctx, unsigned int severity, const char* format, ...)
 {
 	if (severity < NESTEGG_LOG_ERROR)
 		return;
@@ -121,12 +121,12 @@ bool CMovieDemuxWebM::Rewind()
 bool CMovieDemuxWebM::InitContext()
 {
 	nestegg_io io;
-	io.read = MovNesteggRead;
-	io.seek = MovNesteggSeek;
-	io.tell = MovNesteggTell;
+	io.read = movNesteggRead;
+	io.seek = movNesteggSeek;
+	io.tell = movNesteggTell;
 	io.userdata = m_stream.Ptr();
 
-	if (nestegg_init(&m_ctx, io, MovNesteggLog, -1) != 0)
+	if (nestegg_init(&m_ctx, io, movNesteggLog, -1) != 0)
 	{
 		m_ctx = nullptr;
 		MsgError("Unable to open WebM stream\n");

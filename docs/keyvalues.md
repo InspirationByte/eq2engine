@@ -431,22 +431,22 @@ struct TestRange
 };
 
 // range { from 1; to 5; }
-static bool ParseTestRange(const KVSection& key, TestRange& out)
+static bool kvTestParseRange(const KVSection& key, TestRange& out)
 {
 	key.Get("from").GetValues(out.from);
 	key.Get("to").GetValues(out.to);
 	return true;
 }
 
-static void WriteTestRange(KVSection& key, const TestRange& in)
+static void kvTestWriteRange(KVSection& key, const TestRange& in)
 {
 	key.SetKey("from", in.from);
 	key.SetKey("to", in.to);
 }
 
 BEGIN_KEYVALUES_DESC(SomeDef)
-	KV_DESC_CUSTOM(range, ParseTestRange, WriteTestRange)
-	KV_DESC_CUSTOM(valueCount, ParseValueCount, nullptr)	// read-only
+	KV_DESC_CUSTOM(range, kvTestParseRange, kvTestWriteRange)
+	KV_DESC_CUSTOM(valueCount, kvTestParseValueCount, nullptr)	// read-only
 END_KEYVALUES_DESC
 ```
 

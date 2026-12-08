@@ -191,7 +191,7 @@ static CStaticAutoPtr<CUIEditor> s_uiEditor;
 
 //-------------------------------------------------------------------------------------------------
 
-static void ScanResFiles(const EqString& dirPath, Array<EqString>& outFiles)
+static void uiEditScanResFiles(const EqString& dirPath, Array<EqString>& outFiles)
 {
 	CFileSystemFind fsFind(EqString::Format("%s/*", dirPath), SP_MOD);
 	while (fsFind.Next())
@@ -203,7 +203,7 @@ static void ScanResFiles(const EqString& dirPath, Array<EqString>& outFiles)
 		const EqString filePath = EqString::Format("%s/%s", dirPath, name);
 		if (fsFind.IsDirectory())
 		{
-			ScanResFiles(filePath, outFiles);
+			uiEditScanResFiles(filePath, outFiles);
 			continue;
 		}
 
@@ -220,7 +220,7 @@ static void ScanResFiles(const EqString& dirPath, Array<EqString>& outFiles)
 	}
 }
 
-static void RemoveEditorOnlySections(KVSection& sec)
+static void uiEditRemoveEditorOnlySections(KVSection& sec)
 {
 	for (int i = sec.KeyCount() - 1; i >= 0; --i)
 	{
@@ -228,21 +228,21 @@ static void RemoveEditorOnlySections(KVSection& sec)
 		if (!CString::CompareCaseIns(key.GetName(), "child") && IsEditorOnly(key))
 			sec.RemoveSection(&key);
 		else if (key.KeyCount() > 0)
-			RemoveEditorOnlySections(key);
+			uiEditRemoveEditorOnlySections(key);
 	}
 }
 
-static bool IsIncludeSection(const KVSection& childSec)
+static bool uiEditIsIncludeSection(const KVSection& childSec)
 {
 	return childSec.ValueCount() > 1 && !CString::CompareCaseIns(childSec.ValueAt(0).GetString(), "file");
 }
 
-static const char* GetChildSectionName(const KVSection& childSec)
+static const char* uiEditGetChildSectionName(const KVSection& childSec)
 {
 	return childSec.ValueCount() > 1 ? childSec.ValueAt(1).GetString() : "";
 }
 
-static void AddFontNames(const KVSection& sec, Array<EqString>& outNames)
+static void uiEditAddFontNames(const KVSection& sec, Array<EqString>& outNames)
 {
 	const KVSection* fontsSec = sec.FindSection("fonts", KV_FLAG_SECTION);
 	if (!fontsSec)
@@ -260,7 +260,7 @@ static void AddFontNames(const KVSection& sec, Array<EqString>& outNames)
 }
 
 // containers and controls with selfVisible off draw nothing
-static bool IsDrawnControl(const IUIControl* control)
+static bool uiEditIsDrawnControl(const IUIControl* control)
 {
 	return control->IsSelfVisible()
 		&& CString::CompareCaseIns(control->GetClassname(), "Container")
@@ -269,25 +269,25 @@ static bool IsDrawnControl(const IUIControl* control)
 
 // Unlike IUIControl::HitTest, children outside of the parent rectangle are tested, and controls
 // that draw nothing are picked only when no drawn control is under the point.
-static void EditorHitTest(IUIControl* control, const IVector2D& point, IUIControl*& drawnHit, IUIControl*& anyHit)
+static void uiEditHitTest(IUIControl* control, const IVector2D& point, IUIControl*& drawnHit, IUIControl*& anyHit)
 {
 	if (!control->IsVisible())
 		return;
 
 	// first children are drawn on top
 	for (auto it = control->GetFirstChild(); !it.atEnd() && !drawnHit; ++it)
-		EditorHitTest(*it, point, drawnHit, anyHit);
+		uiEditHitTest(*it, point, drawnHit, anyHit);
 
 	if (drawnHit || !control->GetClientRectangle().Contains(point))
 		return;
 
-	if (IsDrawnControl(control))
+	if (uiEditIsDrawnControl(control))
 		drawnHit = control;
 	else if (!anyHit)
 		anyHit = control;
 }
 
-static void SetIntPair(KVSection& sec, const char* name, int x, int y)
+static void uiEditSetIntPair(KVSection& sec, const char* name, int x, int y)
 {
 	KVSection& key = sec.CreateSection(name);
 	key.AddValue(x);
@@ -295,7 +295,7 @@ static void SetIntPair(KVSection& sec, const char* name, int x, int y)
 }
 
 // path of child names without the last one
-static EqString GetParentPath(const EqString& path)
+static EqString uiEditGetParentPath(const EqString& path)
 {
 	const char* separator = strrchr(path.ToCString(), '.');
 	if (!separator)
@@ -303,14 +303,14 @@ static EqString GetParentPath(const EqString& path)
 	return EqString(path.ToCString(), static_cast<int>(separator - path.ToCString()));
 }
 
-static EqString JoinPath(const EqString& parentPath, const char* name)
+static EqString uiEditJoinPath(const EqString& parentPath, const char* name)
 {
 	if (parentPath.Length() == 0)
 		return EqString(name);
 	return EqString::Format("%s.%s", parentPath, name);
 }
 
-static int KVTextResizeCb(ImGuiInputTextCallbackData* data)
+static int uiEditKVTextResizeCb(ImGuiInputTextCallbackData* data)
 {
 	if (data->EventFlag == ImGuiInputTextFlags_CallbackResize)
 	{
@@ -365,8 +365,8 @@ void CUIEditor::NewDocument()
 	m_mainDoc = CRefPtr_new(LayoutDoc);
 
 	KVSection& panelSec = m_mainDoc->root.CreateSection("panel", "NewPanel");
-	SetIntPair(panelSec, "position", 0, 0);
-	SetIntPair(panelSec, "size", 640, 480);
+	uiEditSetIntPair(panelSec, "position", 0, 0);
+	uiEditSetIntPair(panelSec, "size", 640, 480);
 
 	ResetDocumentState();
 }
@@ -392,7 +392,7 @@ bool CUIEditor::SaveDocument(LayoutDoc& doc, const char* filePath)
 {
 	KVSection document;
 	doc.root.CopyTo(document);
-	RemoveEditorOnlySections(document);
+	uiEditRemoveEditorOnlySections(document);
 
 	IFileStreamPtr file = g_fileSystem->Open(filePath, FS_OPEN_WRITE, SP_MOD);
 	if (!file)
@@ -575,15 +575,15 @@ void CUIEditor::FindChildSection(KVSection& sec, LayoutDoc* doc, const char* nam
 {
 	for (KVSection& childSec : sec.Keys("child"))
 	{
-		if (IsIncludeSection(childSec))
+		if (uiEditIsIncludeSection(childSec))
 		{
-			LayoutDoc* includeDoc = depth < s_maxIncludeDepth ? GetIncludeDoc(GetChildSectionName(childSec)) : nullptr;
+			LayoutDoc* includeDoc = depth < s_maxIncludeDepth ? GetIncludeDoc(uiEditGetChildSectionName(childSec)) : nullptr;
 			if (includeDoc)
 				FindChildSection(includeDoc->root, includeDoc, name, result, depth + 1, editorOnlyInclude || IsEditorOnly(childSec));
 			continue;
 		}
 
-		if (!CString::Compare(GetChildSectionName(childSec), name))
+		if (!CString::Compare(uiEditGetChildSectionName(childSec), name))
 			result = SectionRef{ &childSec, &sec, doc, editorOnlyInclude };
 	}
 }
@@ -678,7 +678,7 @@ void CUIEditor::AddChildSection(const SectionRef& parentRef, const EqString& par
 
 		bool nameUsed = false;
 		for (const KVSection& key : parentSec.Keys("child"))
-			nameUsed = nameUsed || !CString::Compare(GetChildSectionName(key), name);
+			nameUsed = nameUsed || !CString::Compare(uiEditGetChildSectionName(key), name);
 
 		if (!nameUsed)
 			break;
@@ -686,8 +686,8 @@ void CUIEditor::AddChildSection(const SectionRef& parentRef, const EqString& par
 
 	KVSection& childSec = parentSec.CreateSection("child", className);
 	childSec.AddValue(name);
-	SetIntPair(childSec, "position", 10, 10);
-	SetIntPair(childSec, "size", 100, 30);
+	uiEditSetIntPair(childSec, "position", 10, 10);
+	uiEditSetIntPair(childSec, "size", 100, 30);
 
 	if (!CString::CompareCaseIns(className, "label") || !CString::CompareCaseIns(className, "button"))
 		childSec.SetKey("label", name);
@@ -695,7 +695,7 @@ void CUIEditor::AddChildSection(const SectionRef& parentRef, const EqString& par
 	if (editorOnly)
 		childSec.SetKey(EDITOR_ONLY_KEY, 1);
 
-	Select(JoinPath(parentPath, name));
+	Select(uiEditJoinPath(parentPath, name));
 	OnDocumentChanged(parentRef.doc);
 }
 
@@ -710,7 +710,7 @@ void CUIEditor::RemoveChildSection(const EqString& path)
 	// selection inside of the removed control
 	const EqString childPrefix = EqString::Format("%s.", path);
 	if (m_hasSelection && (m_selection == path || !strncmp(m_selection, childPrefix, childPrefix.Length())))
-		Select(GetParentPath(path));
+		Select(uiEditGetParentPath(path));
 
 	OnDocumentChanged(ref.doc);
 }
@@ -778,16 +778,16 @@ void CUIEditor::CollectSectionFonts(const SectionRef& ref, Array<EqString>& outN
 	if (!ref.sec)
 		return;
 
-	AddFontNames(*ref.sec, outNames);
+	uiEditAddFontNames(*ref.sec, outNames);
 
 	// included files add their fonts to the control that includes them
 	for (const KVSection& childSec : ref.sec->Keys("child"))
 	{
-		if (!IsIncludeSection(childSec))
+		if (!uiEditIsIncludeSection(childSec))
 			continue;
 
-		if (const LayoutDoc* includeDoc = GetIncludeDoc(GetChildSectionName(childSec)))
-			AddFontNames(includeDoc->root, outNames);
+		if (const LayoutDoc* includeDoc = GetIncludeDoc(uiEditGetChildSectionName(childSec)))
+			uiEditAddFontNames(includeDoc->root, outNames);
 	}
 }
 
@@ -945,7 +945,7 @@ void CUIEditor::DrawMenuBar()
 void CUIEditor::RequestResFileList()
 {
 	m_resFiles.clear();
-	ScanResFiles(s_resourcesDir, m_resFiles);
+	uiEditScanResFiles(s_resourcesDir, m_resFiles);
 	arraySort(m_resFiles, [](const EqString& a, const EqString& b) {
 		return a.CompareCaseIns(b);
 	});
@@ -1299,8 +1299,8 @@ void CUIEditor::RenderPreview(const IVector2D& size)
 	if (m_previewRoot->GetSize() != size)
 	{
 		KVSection rootSec;
-		SetIntPair(rootSec, "position", 0, 0);
-		SetIntPair(rootSec, "size", size.x, size.y);
+		uiEditSetIntPair(rootSec, "position", 0, 0);
+		uiEditSetIntPair(rootSec, "size", size.x, size.y);
 		m_previewRoot->Parse(rootSec);
 	}
 
@@ -1424,7 +1424,7 @@ void CUIEditor::DrawPreviewTab()
 
 			IUIControl* drawnHit = nullptr;
 			IUIControl* anyHit = nullptr;
-			EditorHitTest(m_panel, point, drawnHit, anyHit);
+			uiEditHitTest(m_panel, point, drawnHit, anyHit);
 			hovered = drawnHit ? drawnHit : anyHit;
 		}
 
@@ -1700,7 +1700,7 @@ void CUIEditor::DrawKeyValuesTab()
 		m_kvText.append(0);
 
 	constexpr ImGuiInputTextFlags textFlags = ImGuiInputTextFlags_AllowTabInput | ImGuiInputTextFlags_CallbackResize;
-	if (ImGui::InputTextMultiline("##kvText", m_kvText.ptr(), m_kvText.numElem(), ImVec2(-FLT_MIN, -FLT_MIN), textFlags, KVTextResizeCb, &m_kvText))
+	if (ImGui::InputTextMultiline("##kvText", m_kvText.ptr(), m_kvText.numElem(), ImVec2(-FLT_MIN, -FLT_MIN), textFlags, uiEditKVTextResizeCb, &m_kvText))
 		m_kvTextEdited = true;
 }
 
@@ -1754,7 +1754,7 @@ void CUIEditor::DrawInspector()
 		{
 			sec->SetValue(nameBuffer, 1);
 
-			Select(JoinPath(GetParentPath(m_selection), nameBuffer));
+			Select(uiEditJoinPath(uiEditGetParentPath(m_selection), nameBuffer));
 			OnDocumentChanged(ref.doc);
 		}
 
@@ -1803,7 +1803,7 @@ void CUIEditor::DrawIncludes(const SectionRef& ref)
 	for (int i = 0; i < sec.KeyCount(); ++i)
 	{
 		KVSection& childSec = sec.KeyAt(i);
-		if (CString::CompareCaseIns(childSec.GetName(), "child") || !IsIncludeSection(childSec))
+		if (CString::CompareCaseIns(childSec.GetName(), "child") || !uiEditIsIncludeSection(childSec))
 			continue;
 
 		ImGui::PushID(i);
@@ -1811,7 +1811,7 @@ void CUIEditor::DrawIncludes(const SectionRef& ref)
 			removeKeyIdx = i;
 
 		ImGui::SameLine();
-		const char* includePath = GetChildSectionName(childSec);
+		const char* includePath = uiEditGetChildSectionName(childSec);
 		const int includeIdx = arrayFindIndexF(m_includeDocs, [&](const LayoutDocPtr& doc) {
 			return !doc->filePath.CompareCaseIns(includePath);
 		});

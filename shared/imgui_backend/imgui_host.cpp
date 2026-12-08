@@ -23,7 +23,7 @@ CEqImGuiHost* g_imGuiHost = &s_imGuiHost;
 
 #ifdef IMGUI_ENABLED
 
-static ImVec4 ParseImGuiColorValue(const KVSection& key)
+static ImVec4 imguiParseColorValue(const KVSection& key)
 {
 	const char* valueStr = key.ValueAt(0).GetString();
 	if (key.ValueCount() == 1 && valueStr[0] == '#')
@@ -74,7 +74,7 @@ template<> struct KVPairValuesGetter<ImGuiStyleValue<ImGuiDir>>
 
 template<> struct KVPairValuesGetter<ImGuiStyleValue<ImVec4>>
 {
-	static ImVec4 Get(const KVSection& section, int index) { return ParseImGuiColorValue(section); }
+	static ImVec4 Get(const KVSection& section, int index) { return imguiParseColorValue(section); }
 	static const int vcount = 1;
 };
 
@@ -224,7 +224,7 @@ END_KEYVALUES_DESC
 #undef IMGUI_STYLE_COLOR_LIST
 #undef IMGUI_STYLE_FIELD_LIST
 
-static void LoadImGuiStyle(const char* fileName)
+static void imguiLoadStyle(const char* fileName)
 {
 	KVSection styleKvs;
 	if (!KV_LoadFromFile(fileName, SP_DATA | SP_MOD, styleKvs))
@@ -302,7 +302,7 @@ void CEqImGuiHost::Init(EQWNDHANDLE window)
 		io.Fonts->AddFontFromMemoryTTF(buffer, length, 16.0f, &font_cfg, io.Fonts->GetGlyphRangesCyrillic());
 	}
 
-	LoadImGuiStyle("resources/imgui/style.txt");
+	imguiLoadStyle("resources/imgui/style.txt");
 
 	// TODO: ImGui networked console port (for Android)
 	if(window)

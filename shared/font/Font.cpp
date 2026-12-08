@@ -32,7 +32,7 @@ static bool IsVisibleChar( int ch )
 			(ch != '\r');
 }
 
-static int ApplyCharCase( int chrId, const FontStyleParam& params )
+static int fontApplyCharCase( int chrId, const FontStyleParam& params )
 {
 	if (params.styleFlag & TEXT_STYLE_UPPERCASE)
 		return CType::UpperChar<wchar_t>(chrId);
@@ -41,7 +41,7 @@ static int ApplyCharCase( int chrId, const FontStyleParam& params )
 	return chrId;
 }
 
-static uint KerningPairKey( int firstChrId, int secondChrId )
+static uint fontKerningPairKey( int firstChrId, int secondChrId )
 {
 	return (static_cast<uint>(firstChrId & 0xFFFF) << 16) | static_cast<uint>(secondChrId & 0xFFFF);
 }
@@ -157,7 +157,7 @@ float CFont::GetKerning( int firstChrId, int secondChrId, const FontStyleParam& 
 	if (m_kerning.isEmpty() || firstChrId == 0)
 		return 0.0f;
 
-	auto it = m_kerning.find(KerningPairKey(ApplyCharCase(firstChrId, params), ApplyCharCase(secondChrId, params)));
+	auto it = m_kerning.find(fontKerningPairKey(fontApplyCharCase(firstChrId, params), fontApplyCharCase(secondChrId, params)));
 	if (it.atEnd())
 		return 0.0f;
 
@@ -990,7 +990,7 @@ bool CFont::LoadFontV2(const KVSection* fontSec, const char* finalFileName)
 			int secondChrId = 0;
 			float kerning = 0.0f;
 			if (keySec.GetValues(firstChrId, secondChrId, kerning) == 3)
-				m_kerning.insert(KerningPairKey(firstChrId, secondChrId), kerning);
+				m_kerning.insert(fontKerningPairKey(firstChrId, secondChrId), kerning);
 		}
 	}
 

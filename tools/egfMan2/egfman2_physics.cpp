@@ -39,7 +39,7 @@ static Vector3D					s_floorVertices[PHYSICS_FLOOR_VERTS];
 static uint16					s_floorIndices[PHYSICS_FLOOR_INDICES];
 
 // Bullet triangle normal is cross(v1 - v0, v2 - v0), floor triangles face +Y
-static void BuildFloorGeometry()
+static void physBuildFloorGeometry()
 {
 	for (int c = 0; c < PHYSICS_FLOOR_GRID; c++)
 	{
@@ -103,7 +103,7 @@ void PhysicsSceneInit()
 	s_physWorld->InitWorld();
 	s_physWorld->InitGrid(BoundingBox(Vector3D(-PHYSICS_FLOOR_SIZE), Vector3D(PHYSICS_FLOOR_SIZE)));
 
-	BuildFloorGeometry();
+	physBuildFloorGeometry();
 
 	// Bullet classes have their own operator new
 	s_floorMesh = new CEqBulletIndexedMesh(reinterpret_cast<ubyte*>(s_floorVertices), sizeof(Vector3D),

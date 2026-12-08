@@ -27,7 +27,7 @@ using namespace Threading;
 static constexpr const char* P4_GLOBAL_OPTIONS = "-s -ztag -zprog=e2core";
 
 // 'add', 'edit' or 'reopen' with the file type option, SC_FILETYPE_AUTO leaves the type to the server
-static EqString P4TypedCommand(const char* command, ESourceControlFileType fileType)
+static EqString p4TypedCommand(const char* command, ESourceControlFileType fileType)
 {
 	if (fileType == SC_FILETYPE_BINARY)
 		return EqString::Format("%s -t binary", command);
@@ -41,7 +41,7 @@ static EqString P4TypedCommand(const char* command, ESourceControlFileType fileT
 #ifdef _WIN32
 
 // runs a command line, writes 'input' to its stdin and collects stdout and stderr
-static bool P4RunProcess(const char* cmdLine, const char* workDir, EqStringRef input, EqString& output, int& exitCode)
+static bool p4RunProcess(const char* cmdLine, const char* workDir, EqStringRef input, EqString& output, int& exitCode)
 {
 	SECURITY_ATTRIBUTES secAttrs{};
 	secAttrs.nLength = sizeof(secAttrs);
@@ -125,13 +125,13 @@ static bool P4RunProcess(const char* cmdLine, const char* workDir, EqStringRef i
 	return true;
 }
 
-static EqString P4QuoteArg(EqStringRef arg)
+static EqString p4QuoteArg(EqStringRef arg)
 {
 	// file paths can not contain quotes on Windows
 	return EqString::Format("\"%s\"", arg.ToCString());
 }
 
-static int P4GetFileAccess(EqStringRef fullPath)
+static int p4GetFileAccess(EqStringRef fullPath)
 {
 	EqWString pathW;
 	AnsiUnicodeConverter(pathW, fullPath);
@@ -144,7 +144,7 @@ static int P4GetFileAccess(EqStringRef fullPath)
 }
 
 // clears the read-only attribute p4 sets on files that are not opened
-static bool P4MakeWritable(EqStringRef fullPath)
+static bool p4MakeWritable(EqStringRef fullPath)
 {
 	EqWString pathW;
 	AnsiUnicodeConverter(pathW, fullPath);
@@ -158,7 +158,7 @@ static bool P4MakeWritable(EqStringRef fullPath)
 
 // p4.exe from PATH, otherwise from the Perforce installation directory (P4INSTROOT is set by the
 // installer). Debugging from Visual Studio replaces PATH with the binaries directory.
-static EqString P4FindExecutable()
+static EqString p4FindExecutable()
 {
 	wchar_t pathW[MAX_PATH]{ 0 };
 	if (SearchPathW(nullptr, L"p4.exe", nullptr, MAX_PATH, pathW, nullptr))
@@ -179,7 +179,7 @@ static EqString P4FindExecutable()
 		AnsiUnicodeConverter(installDir, pathW);
 
 		const EqString path = fnmPathCombine(installDir, "p4.exe");
-		if (P4GetFileAccess(path) != -1)
+		if (p4GetFileAccess(path) != -1)
 			return path;
 	}
 
@@ -188,7 +188,7 @@ static EqString P4FindExecutable()
 
 #else
 
-static bool P4RunProcess(const char* cmdLine, const char* workDir, EqStringRef input, EqString& output, int& exitCode)
+static bool p4RunProcess(const char* cmdLine, const char* workDir, EqStringRef input, EqString& output, int& exitCode)
 {
 	int outPipe[2];
 	if (pipe(outPipe) != 0)
@@ -251,7 +251,7 @@ static bool P4RunProcess(const char* cmdLine, const char* workDir, EqStringRef i
 	return exitCode != 127;
 }
 
-static EqString P4QuoteArg(EqStringRef arg)
+static EqString p4QuoteArg(EqStringRef arg)
 {
 	EqString quoted("'");
 	for (int i = 0; i < arg.Length(); ++i)
@@ -265,7 +265,7 @@ static EqString P4QuoteArg(EqStringRef arg)
 	return quoted;
 }
 
-static int P4GetFileAccess(EqStringRef fullPath)
+static int p4GetFileAccess(EqStringRef fullPath)
 {
 	if (access(fullPath, F_OK) != 0)
 		return -1;
@@ -273,7 +273,7 @@ static int P4GetFileAccess(EqStringRef fullPath)
 	return access(fullPath, W_OK) == 0 ? 1 : 0;
 }
 
-static bool P4MakeWritable(EqStringRef fullPath)
+static bool p4MakeWritable(EqStringRef fullPath)
 {
 	struct stat fileStat;
 	if (stat(fullPath, &fileStat) != 0)
@@ -283,7 +283,7 @@ static bool P4MakeWritable(EqStringRef fullPath)
 }
 
 // the shell finds p4 in PATH
-static EqString P4FindExecutable()
+static EqString p4FindExecutable()
 {
 	return "p4";
 }
@@ -294,7 +294,7 @@ static EqString P4FindExecutable()
 // Output parsing
 //-------------------------------------------------------------------------------------------------
 
-static int P4PathHash(EqStringRef path)
+static int p4PathHash(EqStringRef path)
 {
 	constexpr int MULTIPLIER = 37;
 
@@ -310,7 +310,7 @@ static int P4PathHash(EqStringRef path)
 	return hash;
 }
 
-static void P4ParseOutput(EqStringRef output, P4Result& result)
+static void p4ParseOutput(EqStringRef output, P4Result& result)
 {
 	int lineStart = 0;
 	while (lineStart < output.Length())
@@ -391,7 +391,7 @@ bool P4Result::HasError() const
 	return false;
 }
 
-static EP4FileState P4StateFromOpenAction(EqStringRef action)
+static EP4FileState p4StateFromOpenAction(EqStringRef action)
 {
 	if (!action.Compare("add") || !action.Compare("move/add") || !action.Compare("branch"))
 		return P4_FILE_OPENED_ADD;
@@ -402,7 +402,7 @@ static EP4FileState P4StateFromOpenAction(EqStringRef action)
 	return P4_FILE_OPENED_EDIT;
 }
 
-static int P4ChangeFromField(const P4Field* field)
+static int p4ChangeFromField(const P4Field* field)
 {
 	if (!field)
 		return -1;
@@ -412,13 +412,13 @@ static int P4ChangeFromField(const P4Field* field)
 }
 
 // state of an fstat record
-static P4FileInfo P4FileInfoFromRecord(const P4Field* action, const P4Field* change, const P4Field* headAction)
+static P4FileInfo p4FileInfoFromRecord(const P4Field* action, const P4Field* change, const P4Field* headAction)
 {
 	P4FileInfo info;
 	if (action)
 	{
-		info.state = P4StateFromOpenAction(action->value);
-		info.change = P4ChangeFromField(change);
+		info.state = p4StateFromOpenAction(action->value);
+		info.change = p4ChangeFromField(change);
 	}
 	else if (headAction && (!headAction->value.Compare("delete") || !headAction->value.Compare("move/delete")))
 	{
@@ -432,7 +432,7 @@ static P4FileInfo P4FileInfoFromRecord(const P4Field* action, const P4Field* cha
 	return info;
 }
 
-static void P4PrintMessages(const P4Result& result)
+static void p4PrintMessages(const P4Result& result)
 {
 	for (const EqString& message : result.messages)
 		MsgWarning("p4: %s\n", message.ToCString());
@@ -462,20 +462,20 @@ CSourceControlP4::~CSourceControlP4()
 bool CSourceControlP4::RunCommand(EqStringRef args, P4Result& result, EqStringRef input, int maxWait)
 {
 	if (!m_executable.Length())
-		m_executable = P4FindExecutable();
+		m_executable = p4FindExecutable();
 
-	EqString cmdLine(P4QuoteArg(m_executable));
+	EqString cmdLine(p4QuoteArg(m_executable));
 	cmdLine.AppendFmt(" %s -v net.maxwait=%d ", P4_GLOBAL_OPTIONS, maxWait > 0 ? maxWait : m_commandTimeout);
 	cmdLine.Append(args);
 
 	DevMsg(DEVMSG_FS, "%s\n", cmdLine.ToCString());
 
 	EqString output;
-	result.started = P4RunProcess(cmdLine, m_workDir, input, output, result.exitCode);
+	result.started = p4RunProcess(cmdLine, m_workDir, input, output, result.exitCode);
 	if (!result.started)
 		return false;
 
-	P4ParseOutput(output, result);
+	p4ParseOutput(output, result);
 	return result.Succeeded();
 }
 
@@ -501,7 +501,7 @@ bool CSourceControlP4::CheckConnectionError(const P4Result& result)
 		if (!result.HasMessage(errorText))
 			continue;
 
-		P4PrintMessages(result);
+		p4PrintMessages(result);
 		GoOffline("can not connect to the server, check P4PORT or run 'p4 login'");
 		return true;
 	}
@@ -526,7 +526,7 @@ void CSourceControlP4::TrackOfflineFile(EqStringRef fullPath)
 	if (!IsUnderClientRoot(fullPath))
 		return;
 
-	P4OfflineFile& file = m_offlineFiles[P4PathHash(fullPath)];
+	P4OfflineFile& file = m_offlineFiles[p4PathHash(fullPath)];
 	file.path = fullPath;
 	file.changelistDesc = GetCurrentChangelistDesc();
 }
@@ -537,8 +537,8 @@ void CSourceControlP4::PrepareOfflineFileWrite(EqStringRef fullPath)
 	if (!IsUnderClientRoot(fullPath))
 		return;
 
-	if (P4GetFileAccess(fullPath) == 0)
-		P4MakeWritable(fullPath);
+	if (p4GetFileAccess(fullPath) == 0)
+		p4MakeWritable(fullPath);
 
 	TrackOfflineFile(fullPath);
 }
@@ -628,7 +628,7 @@ bool CSourceControlP4::EnsureConnected()
 	const P4Field* userName = infoResult.FindField("userName");
 	if (!clientName || !userName || !clientName->value.Compare("*unknown*"))
 	{
-		P4PrintMessages(infoResult);
+		p4PrintMessages(infoResult);
 		GoOffline("no p4 client workspace for the working directory");
 		return false;
 	}
@@ -641,7 +641,7 @@ bool CSourceControlP4::EnsureConnected()
 
 	if (!loginResult.Succeeded())
 	{
-		P4PrintMessages(loginResult);
+		p4PrintMessages(loginResult);
 		GoOffline("not logged in, run 'p4 login'");
 		return false;
 	}
@@ -675,7 +675,7 @@ EqStringRef CSourceControlP4::GetCurrentChangelistDesc() const
 // finds a pending changelist with the description or creates a new one
 int CSourceControlP4::EnsureChangelist(EqStringRef desc)
 {
-	const int descHash = P4PathHash(desc);
+	const int descHash = p4PathHash(desc);
 	auto it = m_changelists.find(descHash);
 	if (!it.atEnd())
 		return *it;
@@ -684,7 +684,7 @@ int CSourceControlP4::EnsureChangelist(EqStringRef desc)
 	const EqString wantedDesc(desc.TrimSpaces());
 
 	P4Result changesResult;
-	RunCommand(EqString::Format("changes -s pending -l -c %s -u %s", P4QuoteArg(m_clientName).ToCString(), P4QuoteArg(m_userName).ToCString()), changesResult);
+	RunCommand(EqString::Format("changes -s pending -l -c %s -u %s", p4QuoteArg(m_clientName).ToCString(), p4QuoteArg(m_userName).ToCString()), changesResult);
 	if (CheckConnectionError(changesResult))
 		return -1;
 
@@ -733,7 +733,7 @@ int CSourceControlP4::EnsureChangelist(EqStringRef desc)
 
 		if (foundChange <= 0)
 		{
-			P4PrintMessages(createResult);
+			p4PrintMessages(createResult);
 			MsgWarning("p4: can not create changelist '%s'\n", wantedDesc.ToCString());
 			return -1;
 		}
@@ -775,7 +775,7 @@ bool CSourceControlP4::RunChangelistCommand(EqStringRef desc, EqStringRef comman
 		if (!staleChange)
 			break;
 
-		auto staleIt = m_changelists.find(P4PathHash(desc));
+		auto staleIt = m_changelists.find(p4PathHash(desc));
 		if (!staleIt.atEnd())
 			m_changelists.remove(staleIt);
 	}
@@ -812,7 +812,7 @@ const P4KnownDir* CSourceControlP4::FindKnownDir(EqStringRef fullPath) const
 
 P4FileInfo CSourceControlP4::GetCachedFileInfo(EqStringRef fullPath) const
 {
-	auto it = m_fileInfos.find(P4PathHash(fullPath));
+	auto it = m_fileInfos.find(p4PathHash(fullPath));
 
 	// a checked out directory has all its depot files cached, other files are not in the depot
 	const P4KnownDir* knownDir = FindKnownDir(fullPath);
@@ -835,7 +835,7 @@ void CSourceControlP4::SetFileInfo(EqStringRef fullPath, EP4FileState state, int
 	info.change = change;
 	info.generation = m_cacheGeneration;
 	info.prepared = prepared;
-	m_fileInfos[P4PathHash(fullPath)] = info;
+	m_fileInfos[p4PathHash(fullPath)] = info;
 }
 
 // cached state of a file in a checked out directory or of a prepared file, otherwise asks the server
@@ -852,13 +852,13 @@ P4FileInfo CSourceControlP4::QueryFileInfo(EqStringRef fullPath)
 	P4FileInfo info;
 
 	P4Result result;
-	RunCommand(EqString::Format("fstat %s", P4QuoteArg(fullPath).ToCString()), result);
+	RunCommand(EqString::Format("fstat %s", p4QuoteArg(fullPath).ToCString()), result);
 	if (CheckConnectionError(result))
 		return info;
 
 	if (result.FindField("depotFile"))
 	{
-		info = P4FileInfoFromRecord(result.FindField("action"), result.FindField("change"), result.FindField("headAction"));
+		info = p4FileInfoFromRecord(result.FindField("action"), result.FindField("change"), result.FindField("headAction"));
 	}
 	else if (result.HasMessage("no such file"))
 	{
@@ -880,9 +880,9 @@ bool CSourceControlP4::OpenForEdit(EqStringRef fullPath, const P4FileInfo& info,
 		return false;
 
 	P4Result result;
-	if (!RunChangelistCommand(P4TypedCommand("edit", fileType), P4QuoteArg(fullPath), result))
+	if (!RunChangelistCommand(p4TypedCommand("edit", fileType), p4QuoteArg(fullPath), result))
 	{
-		P4PrintMessages(result);
+		p4PrintMessages(result);
 		MsgWarning("p4: can not check out '%s'\n", fullPath.ToCString());
 		return false;
 	}
@@ -908,7 +908,7 @@ void CSourceControlP4::AddNewFile(EqStringRef fullPath, ESourceControlFileType f
 bool CSourceControlP4::AddFile(EqStringRef fullPath, ESourceControlFileType fileType)
 {
 	P4Result result;
-	if (!RunChangelistCommand(P4TypedCommand("add", fileType), P4QuoteArg(fullPath), result))
+	if (!RunChangelistCommand(p4TypedCommand("add", fileType), p4QuoteArg(fullPath), result))
 	{
 		if (result.HasMessage("ignored file") || result.HasMessage("not in client view"))
 		{
@@ -917,7 +917,7 @@ bool CSourceControlP4::AddFile(EqStringRef fullPath, ESourceControlFileType file
 			return false;
 		}
 
-		P4PrintMessages(result);
+		p4PrintMessages(result);
 		MsgWarning("p4: can not add '%s'\n", fullPath.ToCString());
 		return false;
 	}
@@ -939,9 +939,9 @@ bool CSourceControlP4::ReopenToCurrentChangelist(EqStringRef fullPath, const P4F
 		return true;
 
 	P4Result result;
-	if (!RunChangelistCommand(P4TypedCommand("reopen", fileType), P4QuoteArg(fullPath), result))
+	if (!RunChangelistCommand(p4TypedCommand("reopen", fileType), p4QuoteArg(fullPath), result))
 	{
-		P4PrintMessages(result);
+		p4PrintMessages(result);
 		return false;
 	}
 
@@ -952,17 +952,17 @@ bool CSourceControlP4::ReopenToCurrentChangelist(EqStringRef fullPath, const P4F
 bool CSourceControlP4::RevertKeepFile(EqStringRef fullPath)
 {
 	P4Result result;
-	RunCommand(EqString::Format("revert -k %s", P4QuoteArg(fullPath).ToCString()), result);
+	RunCommand(EqString::Format("revert -k %s", p4QuoteArg(fullPath).ToCString()), result);
 	if (CheckConnectionError(result))
 		return false;
 
 	if (!result.Succeeded())
 	{
-		P4PrintMessages(result);
+		p4PrintMessages(result);
 		return false;
 	}
 
-	auto it = m_fileInfos.find(P4PathHash(fullPath));
+	auto it = m_fileInfos.find(p4PathHash(fullPath));
 	if (!it.atEnd())
 		m_fileInfos.remove(it);
 
@@ -1013,7 +1013,7 @@ void CSourceControlP4::CheckoutDir(EqStringRef fullPath)
 		return;
 
 	const EqString dirPath(fullPath.TrimChar(CORRECT_PATH_SEPARATOR, false, true));
-	const EqString dirWildcard(P4QuoteArg(EqString::Format("%s%c...", dirPath.ToCString(), CORRECT_PATH_SEPARATOR)));
+	const EqString dirWildcard(p4QuoteArg(EqString::Format("%s%c...", dirPath.ToCString(), CORRECT_PATH_SEPARATOR)));
 
 	P4Result fstatResult;
 	RunCommand(EqString::Format("fstat %s", dirWildcard.ToCString()), fstatResult);
@@ -1041,7 +1041,7 @@ void CSourceControlP4::CheckoutDir(EqStringRef fullPath)
 		{
 			DirFile& file = dirFiles.append();
 			file.path = clientFile->value;
-			file.info = P4FileInfoFromRecord(action, actionChange, headAction);
+			file.info = p4FileInfoFromRecord(action, actionChange, headAction);
 		}
 		clientFile = action = actionChange = headAction = nullptr;
 	};
@@ -1077,7 +1077,7 @@ void CSourceControlP4::CheckoutDir(EqStringRef fullPath)
 		P4Result editResult;
 		edited = RunChangelistCommand("edit", dirWildcard, editResult);
 		if (!edited)
-			P4PrintMessages(editResult);
+			p4PrintMessages(editResult);
 	}
 
 	bool reopened = false;
@@ -1086,7 +1086,7 @@ void CSourceControlP4::CheckoutDir(EqStringRef fullPath)
 		P4Result reopenResult;
 		reopened = RunChangelistCommand("reopen", dirWildcard, reopenResult);
 		if (!reopened)
-			P4PrintMessages(reopenResult);
+			p4PrintMessages(reopenResult);
 	}
 
 	// states stored before are outdated, files missing in the listing are not in the depot
@@ -1184,7 +1184,7 @@ void CSourceControlP4::PrepareFilesWrite(ArrayCRef<EqString> fullPaths, ESourceC
 	auto flushRecord = [&]() {
 		if (clientFile)
 		{
-			const P4FileInfo info = P4FileInfoFromRecord(action, actionChange, headAction);
+			const P4FileInfo info = p4FileInfoFromRecord(action, actionChange, headAction);
 			const EqString& path = clientFile->value;
 			switch (info.state)
 			{
@@ -1205,7 +1205,7 @@ void CSourceControlP4::PrepareFilesWrite(ArrayCRef<EqString> fullPaths, ESourceC
 					break;
 				default:
 					// deleted files are handled when they are written
-					m_fileInfos.remove(P4PathHash(path));
+					m_fileInfos.remove(p4PathHash(path));
 					break;
 			}
 		}
@@ -1232,8 +1232,8 @@ void CSourceControlP4::PrepareFilesWrite(ArrayCRef<EqString> fullPaths, ESourceC
 	if (editList.Length())
 	{
 		P4Result editResult;
-		if (!RunChangelistCommand(P4TypedCommand("-x - edit", fileType), "", editResult, editList))
-			P4PrintMessages(editResult);
+		if (!RunChangelistCommand(p4TypedCommand("-x - edit", fileType), "", editResult, editList))
+			p4PrintMessages(editResult);
 
 		for (const P4Field& field : editResult.fields)
 		{
@@ -1248,14 +1248,14 @@ void CSourceControlP4::PrepareFilesWrite(ArrayCRef<EqString> fullPaths, ESourceC
 	if (reopenList.Length())
 	{
 		P4Result reopenResult;
-		if (RunChangelistCommand(P4TypedCommand("-x - reopen", fileType), "", reopenResult, reopenList))
+		if (RunChangelistCommand(p4TypedCommand("-x - reopen", fileType), "", reopenResult, reopenList))
 		{
 			for (const EqString& path : reopenPaths)
 				SetFileInfo(path, GetCachedFileInfo(path).state, change, true);
 		}
 		else
 		{
-			P4PrintMessages(reopenResult);
+			p4PrintMessages(reopenResult);
 		}
 	}
 
@@ -1286,7 +1286,7 @@ void CSourceControlP4::AddFiles(ArrayCRef<EqString> fullPaths, ESourceControlFil
 	// file names are read from stdin
 	P4Result result;
 	if (EnsureConnected())
-		RunChangelistCommand(P4TypedCommand("-x - add", fileType), "", result, fileList);
+		RunChangelistCommand(p4TypedCommand("-x - add", fileType), "", result, fileList);
 
 	if (m_offline)
 	{
@@ -1300,7 +1300,7 @@ void CSourceControlP4::AddFiles(ArrayCRef<EqString> fullPaths, ESourceControlFil
 	// files not reported are asked again when they are written
 	for (const EqString& fullPath : fullPaths)
 	{
-		auto it = m_fileInfos.find(P4PathHash(fullPath));
+		auto it = m_fileInfos.find(p4PathHash(fullPath));
 		if (!it.atEnd())
 			m_fileInfos.remove(it);
 	}
@@ -1425,7 +1425,7 @@ void CSourceControlP4::RemoveFiles(ArrayCRef<EqString> fullPaths)
 	// files not reported are asked again when they are written
 	for (const EqString& fullPath : fullPaths)
 	{
-		auto it = m_fileInfos.find(P4PathHash(fullPath));
+		auto it = m_fileInfos.find(p4PathHash(fullPath));
 		if (!it.atEnd())
 			m_fileInfos.remove(it);
 	}
@@ -1442,7 +1442,7 @@ void CSourceControlP4::RemoveFiles(ArrayCRef<EqString> fullPaths)
 		++numDeleted;
 	}
 
-	P4PrintMessages(revertResult);
+	p4PrintMessages(revertResult);
 	for (const EqString& message : deleteResult.messages)
 	{
 		if (!message.Left(6).Compare("error:") || !message.Left(8).Compare("warning:"))
@@ -1468,7 +1468,7 @@ void CSourceControlP4::PrepareConnectedFileWrite(EqStringRef fullPath, ESourceCo
 	if (!IsUnderClientRoot(fullPath))
 		return;
 
-	const int fileAccess = P4GetFileAccess(fullPath);
+	const int fileAccess = p4GetFileAccess(fullPath);
 
 	// missing files are added or checked out by FinishFileWrite
 	if (fileAccess == -1)
@@ -1557,7 +1557,7 @@ bool CSourceControlP4::RemoveFile(EqStringRef fullPath)
 	// removed by the caller, a read-only file can not be removed on Windows
 	if (m_offline && IsUnderClientRoot(fullPath))
 	{
-		P4MakeWritable(fullPath);
+		p4MakeWritable(fullPath);
 		TrackOfflineFile(fullPath);
 	}
 
@@ -1578,7 +1578,7 @@ bool CSourceControlP4::RemoveConnectedFile(EqStringRef fullPath)
 	const bool inDepotOrOpened = info.state == P4_FILE_SYNCED || info.state == P4_FILE_OPENED_EDIT || info.state == P4_FILE_OPENED_ADD;
 	if (inDepotOrOpened && DeferScopeRemove(fullPath))
 	{
-		P4MakeWritable(fullPath);
+		p4MakeWritable(fullPath);
 		return false;
 	}
 
@@ -1599,9 +1599,9 @@ bool CSourceControlP4::RemoveConnectedFile(EqStringRef fullPath)
 	}
 
 	P4Result result;
-	if (!RunChangelistCommand("delete", P4QuoteArg(fullPath), result))
+	if (!RunChangelistCommand("delete", p4QuoteArg(fullPath), result))
 	{
-		P4PrintMessages(result);
+		p4PrintMessages(result);
 		MsgWarning("p4: can not delete '%s'\n", fullPath.ToCString());
 		return false;
 	}
@@ -1610,7 +1610,7 @@ bool CSourceControlP4::RemoveConnectedFile(EqStringRef fullPath)
 	DevMsg(DEVMSG_FS, "p4: deleted '%s'\n", fullPath.ToCString());
 
 	// 'p4 delete' removes the workspace file, let the caller remove it otherwise
-	return P4GetFileAccess(fullPath) == -1;
+	return p4GetFileAccess(fullPath) == -1;
 }
 
 bool CSourceControlP4::RenameFile(EqStringRef oldFullPath, EqStringRef newFullPath)
@@ -1652,10 +1652,10 @@ bool CSourceControlP4::RenameConnectedFile(EqStringRef oldFullPath, EqStringRef 
 	}
 
 	P4Result result;
-	const EqString fileArgs = EqString::Format("%s %s", P4QuoteArg(oldFullPath).ToCString(), P4QuoteArg(newFullPath).ToCString());
+	const EqString fileArgs = EqString::Format("%s %s", p4QuoteArg(oldFullPath).ToCString(), p4QuoteArg(newFullPath).ToCString());
 	if (!RunChangelistCommand("move", fileArgs, result))
 	{
-		P4PrintMessages(result);
+		p4PrintMessages(result);
 		MsgWarning("p4: can not move '%s' to '%s'\n", oldFullPath.ToCString(), newFullPath.ToCString());
 		return false;
 	}

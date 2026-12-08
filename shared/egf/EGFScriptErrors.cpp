@@ -36,7 +36,7 @@ EGFScriptErrorScope::~EGFScriptErrorScope()
 	s_errorList = m_prev ? &m_prev->m_errors : nullptr;
 }
 
-static void ScriptErrorMsgV(bool warning, const char* key, const char* element, const char* field, const char* fmt, va_list args)
+static void scriptErrorMsgV(bool warning, const char* key, const char* element, const char* field, const char* fmt, va_list args)
 {
 	EqString message = EqString::FormatV(fmt, args);
 
@@ -76,7 +76,7 @@ void EGFScriptErrorMsg(const char* key, const char* element, const char* field, 
 {
 	va_list args;
 	va_start(args, fmt);
-	ScriptErrorMsgV(false, key, element, field, fmt, args);
+	scriptErrorMsgV(false, key, element, field, fmt, args);
 	va_end(args);
 }
 
@@ -84,6 +84,6 @@ void EGFScriptWarningMsg(const char* key, const char* element, const char* field
 {
 	va_list args;
 	va_start(args, fmt);
-	ScriptErrorMsgV(true, key, element, field, fmt, args);
+	scriptErrorMsgV(true, key, element, field, fmt, args);
 	va_end(args);
 }

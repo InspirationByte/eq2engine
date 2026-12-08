@@ -42,7 +42,7 @@ CImpostorBaker g_impostorBaker;
 //-------------------------------------------------------------------------------------------------
 // must match Impostor_GridToDir and Impostor_FrameBasis of shadersSRC/common/impostor.h
 
-static Vector3D ImpostorGridToDir(const Vector2D& grid, bool hemi)
+static Vector3D impostorGridToDir(const Vector2D& grid, bool hemi)
 {
 	const Vector2D g = grid * 2.0f - 1.0f;
 	if (hemi)
@@ -58,7 +58,7 @@ static Vector3D ImpostorGridToDir(const Vector2D& grid, bool hemi)
 	return normalize(Vector3D(xz.x, y, xz.y));
 }
 
-static void ImpostorFrameBasis(const Vector3D& dir, Vector3D& right, Vector3D& up)
+static void impostorFrameBasis(const Vector3D& dir, Vector3D& right, Vector3D& up)
 {
 	const Vector3D refUp = fabsf(dir.y) > 0.999f ? Vector3D(0.0f, 0.0f, 1.0f) : Vector3D(0.0f, 1.0f, 0.0f);
 	right = normalize(cross(dir, refUp));
@@ -67,7 +67,7 @@ static void ImpostorFrameBasis(const Vector3D& dir, Vector3D& right, Vector3D& u
 
 //-------------------------------------------------------------------------------------------------
 
-static bool ImpostorReadbackTarget(ITexture* texture, CImage& image)
+static bool impostorReadbackTarget(ITexture* texture, CImage& image)
 {
 	const int width = texture->GetWidth();
 	const int height = texture->GetHeight();
@@ -86,14 +86,14 @@ static bool ImpostorReadbackTarget(ITexture* texture, CImage& image)
 }
 
 // first texel of the frame cell: cells have fractional size, a texel belongs to the cell of its center
-static int ImpostorCellStart(int cellIdx, float cellSize)
+static int impostorCellStart(int cellIdx, float cellSize)
 {
 	return static_cast<int>(ceilf(cellIdx * cellSize - 0.5f));
 }
 
 // spreads the colors of the covered texels to the empty ones within the frame cells, so filtering and
 // mip maps don't bring the background color to the silhouette
-static void ImpostorDilate(CImage& albedo, CImage& normal, int frames)
+static void impostorDilate(CImage& albedo, CImage& normal, int frames)
 {
 	const int size = albedo.GetWidth();
 	const float cellSize = size / static_cast<float>(frames);
@@ -171,7 +171,7 @@ static void ImpostorDilate(CImage& albedo, CImage& normal, int frames)
 }
 
 // texel (slice, frame): [min, max] u of the covered texels in the slice of the frame cell, see Impostor_MakeVertex
-static void ImpostorMakeSlices(const CImage& albedo, int frames, int slices, CImage& sliceImage)
+static void impostorMakeSlices(const CImage& albedo, int frames, int slices, CImage& sliceImage)
 {
 	const int size = albedo.GetWidth();
 	const float cellSize = size / static_cast<float>(frames);
@@ -182,8 +182,8 @@ static void ImpostorMakeSlices(const CImage& albedo, int frames, int slices, CIm
 	{
 		for (int fx = 0; fx < frames; ++fx)
 		{
-			const int cellX0 = ImpostorCellStart(fx, cellSize);
-			const int cellX1 = ImpostorCellStart(fx + 1, cellSize);
+			const int cellX0 = impostorCellStart(fx, cellSize);
+			const int cellX1 = impostorCellStart(fx + 1, cellSize);
 			const float cellY = fy * cellSize;
 
 			for (int s = 0; s < slices; ++s)
@@ -226,7 +226,7 @@ static void ImpostorMakeSlices(const CImage& albedo, int frames, int slices, CIm
 	}
 }
 
-static bool ImpostorSaveImage(const CImage& image, const EqString& fileName)
+static bool impostorSaveImage(const CImage& image, const EqString& fileName)
 {
 	g_fileSystem->MakeDir(fnmPathStripName(fileName), SP_MOD);
 	if (image.SaveImage(fileName, SP_MOD))
@@ -236,7 +236,7 @@ static bool ImpostorSaveImage(const CImage& image, const EqString& fileName)
 	return false;
 }
 
-static bool ImpostorSaveKV(const KVSection& kvs, const EqString& fileName)
+static bool impostorSaveKV(const KVSection& kvs, const EqString& fileName)
 {
 	const EqString dirName = fnmPathStripName(fileName);
 	if (dirName.Length())
@@ -253,7 +253,7 @@ static bool ImpostorSaveKV(const KVSection& kvs, const EqString& fileName)
 	return true;
 }
 
-static void ImpostorAddTexture(KVSection& section, const char* name, const EqString& texturePath, const char* usage)
+static void impostorAddTexture(KVSection& section, const char* name, const EqString& texturePath, const char* usage)
 {
 	KVSection& textureKey = section.CreateSection(name);
 	textureKey.AddValue(texturePath.ToCString());
@@ -261,7 +261,7 @@ static void ImpostorAddTexture(KVSection& section, const char* name, const EqStr
 }
 
 // leaf quads of FluffyTree materials face the camera (fluffy_tree_vs.h), 0 for other materials
-static float ImpostorFluffyScale(IMaterial* material)
+static float impostorFluffyScale(IMaterial* material)
 {
 	const MatIntProxy fluffyVar = material->FindMaterialVar("FluffyTree");
 	if (!fluffyVar.IsValid() || !fluffyVar.Get())
@@ -272,13 +272,13 @@ static float ImpostorFluffyScale(IMaterial* material)
 }
 
 // models/trees/tree.egf -> models/trees/tree_imp
-static EqString ImpostorMaterialName(const EqString& modelPath)
+static EqString impostorMaterialName(const EqString& modelPath)
 {
 	return EqString(fnmPathStripExt(modelPath)) + "_imp";
 }
 
 // the model or all models in the directory and its subdirectories
-static void ImpostorCollectModels(const EqString& path, Array<EqString>& models)
+static void impostorCollectModels(const EqString& path, Array<EqString>& models)
 {
 	if (fnmPathExtractExt(path) == "egf")
 	{
@@ -327,7 +327,7 @@ void CImpostorBaker::Shutdown()
 void CImpostorBaker::QueuePaths(ArrayCRef<EqString> paths)
 {
 	for (const EqString& path : paths)
-		ImpostorCollectModels(path, m_queue);
+		impostorCollectModels(path, m_queue);
 
 	// all models are loaded at once by the loader jobs, PreloadQueue waits for them
 	for (const EqString& modelPath : m_queue)
@@ -343,7 +343,7 @@ void CImpostorBaker::PrepareOutputFiles()
 	Array<EqString> fileNames(PP_SL);
 	for (const EqString& modelPath : m_queue)
 	{
-		const EqString srcPath = fnmPathCombine(s_impostorMaterialsDir, ImpostorMaterialName(modelPath));
+		const EqString srcPath = fnmPathCombine(s_impostorMaterialsDir, impostorMaterialName(modelPath));
 		fileNames.append(srcPath + "_albedo.tga");
 		fileNames.append(srcPath + "_normal.tga");
 		fileNames.append(srcPath + "_slices.tga");
@@ -408,7 +408,7 @@ bool CImpostorBaker::PreloadQueue()
 }
 
 // paths of ImpostorPaths.cfg and of the browser are compared with '/' separators and without the last one
-static EqString ImpostorFixPath(EqStringRef pathRef)
+static EqString impostorFixPath(EqStringRef pathRef)
 {
 	EqString path(pathRef.TrimSpaces());
 	path.ReplaceChar('\\', '/');
@@ -417,7 +417,7 @@ static EqString ImpostorFixPath(EqStringRef pathRef)
 	return path;
 }
 
-static void ImpostorGetDefaultSettings(ImpostorBakeSettings& settings)
+static void impostorGetDefaultSettings(ImpostorBakeSettings& settings)
 {
 	settings.distance = egfman_impDistance.GetFloat();
 	settings.texelsPerMeter = egfman_impTexelsPerMeter.GetFloat();
@@ -426,7 +426,7 @@ static void ImpostorGetDefaultSettings(ImpostorBakeSettings& settings)
 	settings.hemi = egfman_impHemi.GetBool();
 }
 
-static void ImpostorSetDefaultSettings(const ImpostorBakeSettings& settings)
+static void impostorSetDefaultSettings(const ImpostorBakeSettings& settings)
 {
 	egfman_impDistance.SetFloat(settings.distance);
 	egfman_impTexelsPerMeter.SetFloat(settings.texelsPerMeter);
@@ -436,7 +436,7 @@ static void ImpostorSetDefaultSettings(const ImpostorBakeSettings& settings)
 }
 
 // keys missing in the section keep the values of settings
-static void ImpostorReadSettings(const KVSection& section, ImpostorBakeSettings& settings)
+static void impostorReadSettings(const KVSection& section, ImpostorBakeSettings& settings)
 {
 	settings.distance = KV_GetValueFloat(section.FindSection("distance"), 0, settings.distance);
 	settings.texelsPerMeter = KV_GetValueFloat(section.FindSection("texelsPerMeter"), 0, settings.texelsPerMeter);
@@ -445,7 +445,7 @@ static void ImpostorReadSettings(const KVSection& section, ImpostorBakeSettings&
 	settings.hemi = KV_GetValueBool(section.FindSection("hemi"), 0, settings.hemi);
 }
 
-static void ImpostorWriteSettings(KVSection& section, const ImpostorBakeSettings& settings)
+static void impostorWriteSettings(KVSection& section, const ImpostorBakeSettings& settings)
 {
 	section.SetKey("distance", settings.distance);
 	section.SetKey("texelsPerMeter", settings.texelsPerMeter);
@@ -454,7 +454,7 @@ static void ImpostorWriteSettings(KVSection& section, const ImpostorBakeSettings
 	section.SetKey("hemi", settings.hemi);
 }
 
-static void ImpostorClampSettings(ImpostorBakeSettings& settings)
+static void impostorClampSettings(ImpostorBakeSettings& settings)
 {
 	settings.distance = max(settings.distance, 1.0f);
 	settings.texelsPerMeter = max(settings.texelsPerMeter, 0.5f);
@@ -463,7 +463,7 @@ static void ImpostorClampSettings(ImpostorBakeSettings& settings)
 }
 
 // returns true when a value is changed
-static bool ImpostorSettingsWidgets(ImpostorBakeSettings& settings)
+static bool impostorSettingsWidgets(ImpostorBakeSettings& settings)
 {
 	bool changed = false;
 	changed |= ImGui::InputFloat("Switch distance", &settings.distance, 10.0f, 50.0f, "%.0f");
@@ -475,7 +475,7 @@ static bool ImpostorSettingsWidgets(ImpostorBakeSettings& settings)
 	changed |= ImGui::SliderInt("Slices", &settings.slices, 1, 32);
 
 	if (changed)
-		ImpostorClampSettings(settings);
+		impostorClampSettings(settings);
 	return changed;
 }
 
@@ -496,7 +496,7 @@ int CImpostorBaker::GetPathGroup(const EqString& path, bool* inherited)
 	if (!m_groupsLoaded)
 		LoadGroups();
 
-	const EqString fixedPath = ImpostorFixPath(path);
+	const EqString fixedPath = impostorFixPath(path);
 
 	// a path line wins over directories, the closest directory over its parents
 	int dirGroup = -1;
@@ -534,7 +534,7 @@ void CImpostorBaker::SetPathsGroup(ArrayCRef<EqString> paths, int groupIdx)
 
 	for (const EqString& path : paths)
 	{
-		const EqString fixedPath = ImpostorFixPath(path);
+		const EqString fixedPath = impostorFixPath(path);
 		if (!fixedPath.Length())
 			continue;
 
@@ -553,7 +553,7 @@ void CImpostorBaker::SetPathsGroup(ArrayCRef<EqString> paths, int groupIdx)
 
 		PathEntry& entry = m_groups[groupIdx].paths.append();
 		entry.path = fixedPath;
-		ImpostorCollectModels(fixedPath, entry.models);
+		impostorCollectModels(fixedPath, entry.models);
 	}
 
 	SaveGroups();
@@ -565,9 +565,9 @@ void CImpostorBaker::GetModelSettings(const EqString& modelPath, ImpostorBakeSet
 	if (groupIdx != -1)
 		settings = m_groups[groupIdx].settings;
 	else
-		ImpostorGetDefaultSettings(settings);
+		impostorGetDefaultSettings(settings);
 
-	ImpostorClampSettings(settings);
+	impostorClampSettings(settings);
 }
 
 EqString CImpostorBaker::MakeGroupName(const char* name, int ignoreIdx) const
@@ -607,19 +607,19 @@ void CImpostorBaker::LoadGroups()
 		Group& group = m_groups.append();
 		group.name = MakeGroupName(KV_GetValueString(&groupSec), m_groups.numElem() - 1);
 
-		ImpostorGetDefaultSettings(group.settings);
-		ImpostorReadSettings(groupSec, group.settings);
-		ImpostorClampSettings(group.settings);
+		impostorGetDefaultSettings(group.settings);
+		impostorReadSettings(groupSec, group.settings);
+		impostorClampSettings(group.settings);
 
 		for (const KVSection& pathSec : groupSec.Keys("path"))
 		{
-			const EqString path = ImpostorFixPath(KV_GetValueString(&pathSec));
+			const EqString path = impostorFixPath(KV_GetValueString(&pathSec));
 			if (!path.Length())
 				continue;
 
 			PathEntry& entry = group.paths.append();
 			entry.path = path;
-			ImpostorCollectModels(path, entry.models);
+			impostorCollectModels(path, entry.models);
 		}
 	}
 
@@ -635,12 +635,12 @@ void CImpostorBaker::SaveGroups()
 	for (const Group& group : m_groups)
 	{
 		KVSection& groupSec = kvs.CreateSection("group", group.name.ToCString());
-		ImpostorWriteSettings(groupSec, group.settings);
+		impostorWriteSettings(groupSec, group.settings);
 		for (const PathEntry& entry : group.paths)
 			groupSec.AddKey("path", entry.path.ToCString());
 	}
 
-	ImpostorSaveKV(kvs, s_impostorPathsFile);
+	impostorSaveKV(kvs, s_impostorPathsFile);
 }
 
 bool CImpostorBaker::PopBakeFinished()
@@ -663,7 +663,7 @@ IMaterialPtr CImpostorBaker::GetBakeMaterial(IMaterial* material)
 	MatStringProxy baseTextureVar = material->FindMaterialVar("BaseTexture");
 	const bool alphaTest = (material->GetFlags() & (MATERIAL_FLAG_ALPHATESTED | MATERIAL_FLAG_TRANSPARENT)) != 0;
 
-	const float fluffyScale = ImpostorFluffyScale(material);
+	const float fluffyScale = impostorFluffyScale(material);
 
 	KVSection shaderSec;
 	shaderSec.SetName("ImpostorBake");
@@ -704,7 +704,7 @@ bool CImpostorBaker::RenderModel(const EqString& modelPath)
 	for (const IMaterialPtr& material : geom->GetMaterials(0))
 	{
 		GetBakeMaterial(material)->WaitForLoading();
-		fluffyExtent = max(fluffyExtent, ImpostorFluffyScale(material) * sqrtf(2.0f));
+		fluffyExtent = max(fluffyExtent, impostorFluffyScale(material) * sqrtf(2.0f));
 	}
 
 	const BoundingBox& bbox = geom->GetBoundingBox();
@@ -786,9 +786,9 @@ bool CImpostorBaker::RenderModel(const EqString& modelPath)
 	{
 		for (int fx = 0; fx < frames; ++fx)
 		{
-			const Vector3D dir = ImpostorGridToDir(Vector2D(fx, fy) / static_cast<float>(frames - 1), m_bakeSettings.hemi);
+			const Vector3D dir = impostorGridToDir(Vector2D(fx, fy) / static_cast<float>(frames - 1), m_bakeSettings.hemi);
 			Vector3D right, up;
-			ImpostorFrameBasis(dir, right, up);
+			impostorFrameBasis(dir, right, up);
 
 			const Vector3D look = -dir;
 			const Vector3D eye = center + dir * radius * 2.0f;
@@ -812,7 +812,7 @@ bool CImpostorBaker::ReadbackModel(const EqString& modelPath)
 {
 	CImage albedo;
 	CImage normal;
-	if (!ImpostorReadbackTarget(m_albedoTarget, albedo) || !ImpostorReadbackTarget(m_normalTarget, normal))
+	if (!impostorReadbackTarget(m_albedoTarget, albedo) || !impostorReadbackTarget(m_normalTarget, normal))
 	{
 		MsgError("Impostor: can't read back atlas of %s\n", modelPath.ToCString());
 		return false;
@@ -821,22 +821,22 @@ bool CImpostorBaker::ReadbackModel(const EqString& modelPath)
 	const ImpostorBakeSettings& settings = m_bakeSettings;
 
 	CImage slices;
-	ImpostorMakeSlices(albedo, settings.frames, settings.slices, slices);
-	ImpostorDilate(albedo, normal, settings.frames);
+	impostorMakeSlices(albedo, settings.frames, settings.slices, slices);
+	impostorDilate(albedo, normal, settings.frames);
 
-	const EqString materialName = ImpostorMaterialName(modelPath);
+	const EqString materialName = impostorMaterialName(modelPath);
 	const EqString srcPath = fnmPathCombine(s_impostorMaterialsDir, materialName);
 
-	bool saved = ImpostorSaveImage(albedo, srcPath + "_albedo.tga");
-	saved = ImpostorSaveImage(normal, srcPath + "_normal.tga") && saved;
-	saved = ImpostorSaveImage(slices, srcPath + "_slices.tga") && saved;
+	bool saved = impostorSaveImage(albedo, srcPath + "_albedo.tga");
+	saved = impostorSaveImage(normal, srcPath + "_normal.tga") && saved;
+	saved = impostorSaveImage(slices, srcPath + "_slices.tga") && saved;
 
 	{
 		KVSection matKvs;
 		KVSection& shaderSec = matKvs.CreateSection("Impostor");
-		ImpostorAddTexture(shaderSec, "BaseTexture", materialName + "_albedo", "diffuse_alphatest");
-		ImpostorAddTexture(shaderSec, "NormalTexture", materialName + "_normal", "impostor_normal");
-		ImpostorAddTexture(shaderSec, "SliceTexture", materialName + "_slices", "gradients");
+		impostorAddTexture(shaderSec, "BaseTexture", materialName + "_albedo", "diffuse_alphatest");
+		impostorAddTexture(shaderSec, "NormalTexture", materialName + "_normal", "impostor_normal");
+		impostorAddTexture(shaderSec, "SliceTexture", materialName + "_slices", "gradients");
 		// material vars take only the first value, vectors are strings
 		shaderSec.SetKey("ImpostorCenter", EqString::Format("[%g %g %g]", m_bakeSphere.x, m_bakeSphere.y, m_bakeSphere.z).ToCString());
 		shaderSec.SetKey("ImpostorRadius", m_bakeSphere.w);
@@ -845,7 +845,7 @@ bool CImpostorBaker::ReadbackModel(const EqString& modelPath)
 		shaderSec.SetKey("ImpostorSlices", settings.slices);
 		shaderSec.SetKey("Address", "clamp");
 		// shadows are drawn by the game ImpostorShadowBuild shader
-		saved = ImpostorSaveKV(matKvs, srcPath + ".mat") && saved;
+		saved = impostorSaveKV(matKvs, srcPath + ".mat") && saved;
 	}
 
 	{
@@ -858,7 +858,7 @@ bool CImpostorBaker::ReadbackModel(const EqString& modelPath)
 		impKvs.SetKey("texelsPerMeter", settings.texelsPerMeter);
 		impKvs.SetKey("size", m_bakeAtlasSize);	// informative, made from texelsPerMeter
 		impKvs.SetKey("slices", settings.slices);
-		saved = ImpostorSaveKV(impKvs, EqString(fnmPathApplyExt(modelPath, s_egfImpostorExt))) && saved;
+		saved = impostorSaveKV(impKvs, EqString(fnmPathApplyExt(modelPath, s_egfImpostorExt))) && saved;
 	}
 
 	if (saved)
@@ -1135,7 +1135,7 @@ void CImpostorBaker::DrawSettings()
 		ImGui::Text("Group '%s'", group.name.ToCString());
 
 		ImGui::PushID("group");
-		m_groupsChanged |= ImpostorSettingsWidgets(group.settings);
+		m_groupsChanged |= impostorSettingsWidgets(group.settings);
 		ImGui::PopID();
 	}
 	else
@@ -1145,9 +1145,9 @@ void CImpostorBaker::DrawSettings()
 
 		ImGui::PushID("defaults");
 		ImpostorBakeSettings defaults;
-		ImpostorGetDefaultSettings(defaults);
-		if (ImpostorSettingsWidgets(defaults))
-			ImpostorSetDefaultSettings(defaults);
+		impostorGetDefaultSettings(defaults);
+		if (impostorSettingsWidgets(defaults))
+			impostorSetDefaultSettings(defaults);
 		ImGui::PopID();
 	}
 
@@ -1260,8 +1260,8 @@ void CImpostorBaker::DrawGroupPopups()
 			{
 				Group& group = m_groups.append();
 				group.name = groupName;
-				ImpostorGetDefaultSettings(group.settings);
-				ImpostorClampSettings(group.settings);
+				impostorGetDefaultSettings(group.settings);
+				impostorClampSettings(group.settings);
 				m_currentGroup = m_groups.numElem() - 1;
 			}
 

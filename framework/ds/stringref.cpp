@@ -325,7 +325,7 @@ int CompareCaseIns(const wchar_t* strA, const wchar_t* strB)
 
 // compares strings of known length, strings are not required to be null-terminated
 template<typename CH, bool CASE_INS>
-static int CompareLen(const CH* strA, int lenA, const CH* strB, int lenB)
+static int strCompareLen(const CH* strA, int lenA, const CH* strB, int lenB)
 {
 	using UCH = std::make_unsigned_t<CH>;
 
@@ -351,22 +351,22 @@ static int CompareLen(const CH* strA, int lenA, const CH* strB, int lenB)
 
 int Compare(const char* strA, int lenA, const char* strB, int lenB)
 {
-	return CompareLen<char, false>(strA, lenA, strB, lenB);
+	return strCompareLen<char, false>(strA, lenA, strB, lenB);
 }
 
 int Compare(const wchar_t* strA, int lenA, const wchar_t* strB, int lenB)
 {
-	return CompareLen<wchar_t, false>(strA, lenA, strB, lenB);
+	return strCompareLen<wchar_t, false>(strA, lenA, strB, lenB);
 }
 
 int CompareCaseIns(const char* strA, int lenA, const char* strB, int lenB)
 {
-	return CompareLen<char, true>(strA, lenA, strB, lenB);
+	return strCompareLen<char, true>(strA, lenA, strB, lenB);
 }
 
 int CompareCaseIns(const wchar_t* strA, int lenA, const wchar_t* strB, int lenB)
 {
-	return CompareLen<wchar_t, true>(strA, lenA, strB, lenB);
+	return strCompareLen<wchar_t, true>(strA, lenA, strB, lenB);
 }
 
 int PrintFV(char* buffer, int bufferCnt, const char* fmt, va_list argList)

@@ -8,7 +8,7 @@
 #include "egf/model.h"
 
 // two batches, a quad and a triangle, with colors
-static BlinkMesh BlinkTestMesh()
+static BlinkMesh blinkTestMesh()
 {
 	BlinkMesh mesh;
 	mesh.BeginBatch("mat_a");
@@ -28,7 +28,7 @@ static BlinkMesh BlinkTestMesh()
 	return mesh;
 }
 
-static CRefPtr<CMemoryStream> BlinkTestWrite(const BlinkMesh& mesh, KVSection& params)
+static CRefPtr<CMemoryStream> blinkTestWrite(const BlinkMesh& mesh, KVSection& params)
 {
 	CRefPtr<CMemoryStream> payload = CRefPtr_new(CMemoryStream);
 	payload->Open(FS_OPEN_READ | FS_OPEN_WRITE, nullptr, 0);
@@ -39,9 +39,9 @@ static CRefPtr<CMemoryStream> BlinkTestWrite(const BlinkMesh& mesh, KVSection& p
 
 TEST(BLINK_MESH_TESTS, WriteRead)
 {
-	const BlinkMesh mesh = BlinkTestMesh();
+	const BlinkMesh mesh = blinkTestMesh();
 	KVSection params;
-	CRefPtr<CMemoryStream> payload = BlinkTestWrite(mesh, params);
+	CRefPtr<CMemoryStream> payload = blinkTestWrite(mesh, params);
 
 	BlinkMesh read;
 	EqString error;
@@ -60,12 +60,12 @@ TEST(BLINK_MESH_TESTS, WriteRead)
 
 TEST(BLINK_MESH_TESTS, ReadWithoutColors)
 {
-	BlinkMesh mesh = BlinkTestMesh();
+	BlinkMesh mesh = blinkTestMesh();
 	mesh.colors.clear();
 
 	// a payload of the four arrays only, as an older writer sends it
 	KVSection params;
-	CRefPtr<CMemoryStream> full = BlinkTestWrite(mesh, params);
+	CRefPtr<CMemoryStream> full = blinkTestWrite(mesh, params);
 	CRefPtr<CMemoryStream> payload = CRefPtr_new(CMemoryStream);
 	payload->Open(FS_OPEN_READ | FS_OPEN_WRITE, nullptr, 0);
 	payload->Write(full->GetBasePointer(), 1, full->GetSize() - sizeof(int));	// without the empty colors array
@@ -79,11 +79,11 @@ TEST(BLINK_MESH_TESTS, ReadWithoutColors)
 
 TEST(BLINK_MESH_TESTS, ReadRejectsBadIndex)
 {
-	BlinkMesh mesh = BlinkTestMesh();
+	BlinkMesh mesh = blinkTestMesh();
 	mesh.indices[4] = 4;
 
 	KVSection params;
-	CRefPtr<CMemoryStream> payload = BlinkTestWrite(mesh, params);
+	CRefPtr<CMemoryStream> payload = blinkTestWrite(mesh, params);
 
 	BlinkMesh read;
 	EqString error;
@@ -93,9 +93,9 @@ TEST(BLINK_MESH_TESTS, ReadRejectsBadIndex)
 
 TEST(BLINK_MESH_TESTS, ReadRejectsBadBatches)
 {
-	const BlinkMesh mesh = BlinkTestMesh();
+	const BlinkMesh mesh = blinkTestMesh();
 	KVSection params;
-	CRefPtr<CMemoryStream> payload = BlinkTestWrite(mesh, params);
+	CRefPtr<CMemoryStream> payload = blinkTestWrite(mesh, params);
 
 	// the batches do not cover the indices
 	params.RemoveSectionByName("batch");
@@ -111,9 +111,9 @@ TEST(BLINK_MESH_TESTS, ReadRejectsBadBatches)
 
 TEST(BLINK_MESH_TESTS, ReadRejectsShortPayload)
 {
-	const BlinkMesh mesh = BlinkTestMesh();
+	const BlinkMesh mesh = blinkTestMesh();
 	KVSection params;
-	CRefPtr<CMemoryStream> full = BlinkTestWrite(mesh, params);
+	CRefPtr<CMemoryStream> full = blinkTestWrite(mesh, params);
 
 	// the positions count says more than there is
 	CRefPtr<CMemoryStream> payload = CRefPtr_new(CMemoryStream);
@@ -143,23 +143,23 @@ struct BlinkTestStudio
 	uint32					listIndices[3];
 };
 
-static int BlinkTestOffset(const void* from, const void* to)
+static int blinkTestOffset(const void* from, const void* to)
 {
 	return static_cast<int>(reinterpret_cast<const ubyte*>(to) - reinterpret_cast<const ubyte*>(from));
 }
 
-static void BlinkTestMakeStudio(BlinkTestStudio& studio)
+static void blinkTestMakeStudio(BlinkTestStudio& studio)
 {
 	memset(&studio, 0, sizeof(studio));
 	studioHdr_t& hdr = studio.hdr;
 	hdr.numBodyGroups = 2;
-	hdr.bodyGroupsOffset = BlinkTestOffset(&hdr, studio.bodyGroups);
+	hdr.bodyGroupsOffset = blinkTestOffset(&hdr, studio.bodyGroups);
 	hdr.numLods = 2;
-	hdr.lodsOffset = BlinkTestOffset(&hdr, studio.lodModels);
+	hdr.lodsOffset = blinkTestOffset(&hdr, studio.lodModels);
 	hdr.numMeshGroups = 2;
-	hdr.meshGroupsOffset = BlinkTestOffset(&hdr, studio.meshGroups);
+	hdr.meshGroupsOffset = blinkTestOffset(&hdr, studio.meshGroups);
 	hdr.numMaterials = 1;
-	hdr.materialsOffset = BlinkTestOffset(&hdr, studio.materials);
+	hdr.materialsOffset = blinkTestOffset(&hdr, studio.materials);
 	strcpy(studio.materials[0].materialname, "mat_egf");
 
 	for (int i = 0; i < 2; ++i)
@@ -169,13 +169,13 @@ static void BlinkTestMakeStudio(BlinkTestStudio& studio)
 		studio.lodModels[i].meshIndexes[0] = i;		// only LOD 0
 
 		studio.meshGroups[i].numMeshes = 1;
-		studio.meshGroups[i].meshesOffset = BlinkTestOffset(&studio.meshGroups[i], &studio.meshes[i]);
+		studio.meshGroups[i].meshesOffset = blinkTestOffset(&studio.meshGroups[i], &studio.meshes[i]);
 
 		studioMeshDesc_t& mesh = studio.meshes[i];
 		mesh.materialIndex = 0;
 		mesh.vertexType = STUDIO_VERTFLAG_POS_UV;
 		mesh.numVertices = i == 0 ? 4 : 3;
-		mesh.vertexOffset = BlinkTestOffset(&mesh, studio.vertices);
+		mesh.vertexOffset = blinkTestOffset(&mesh, studio.vertices);
 	}
 
 	for (int i = 0; i < 4; ++i)
@@ -188,19 +188,19 @@ static void BlinkTestMakeStudio(BlinkTestStudio& studio)
 	memcpy(studio.stripIndices, stripIndices, sizeof(stripIndices));
 	studio.meshes[0].primitiveType = STUDIO_PRIM_TRI_STRIP;
 	studio.meshes[0].numIndices = 6;
-	studio.meshes[0].indicesOffset = BlinkTestOffset(&studio.meshes[0], studio.stripIndices);
+	studio.meshes[0].indicesOffset = blinkTestOffset(&studio.meshes[0], studio.stripIndices);
 
 	const uint32 listIndices[] = { 0, 1, 2 };
 	memcpy(studio.listIndices, listIndices, sizeof(listIndices));
 	studio.meshes[1].primitiveType = STUDIO_PRIM_TRIANGLES;
 	studio.meshes[1].numIndices = 3;
-	studio.meshes[1].indicesOffset = BlinkTestOffset(&studio.meshes[1], studio.listIndices);
+	studio.meshes[1].indicesOffset = blinkTestOffset(&studio.meshes[1], studio.listIndices);
 }
 
 TEST(BLINK_MESH_TESTS, StudioMesh)
 {
 	BlinkTestStudio studio;
-	BlinkTestMakeStudio(studio);
+	blinkTestMakeStudio(studio);
 
 	// the first body group, LOD 2 falls back to LOD 0
 	BlinkMesh mesh;
@@ -228,7 +228,7 @@ TEST(BLINK_MESH_TESTS, StudioMesh)
 
 	// the mesh is valid for BlinkMesh::Read
 	KVSection params;
-	CRefPtr<CMemoryStream> payload = BlinkTestWrite(both, params);
+	CRefPtr<CMemoryStream> payload = blinkTestWrite(both, params);
 	BlinkMesh read;
 	EqString error;
 	EXPECT_TRUE(read.Read(params, *payload, error)) << error.ToCString();

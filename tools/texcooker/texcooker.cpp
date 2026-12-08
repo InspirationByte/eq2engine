@@ -19,7 +19,7 @@ void Usage()
 }
 
 // one source material name per line, '//' comments
-static void LoadMaterialList(const char* fileName, Array<EqString>& materials)
+static void texCookLoadMaterialList(const char* fileName, Array<EqString>& materials)
 {
 	IFileStreamPtr stream = g_fileSystem->Open(fileName, FS_OPEN_READ);
 	if (!stream)
@@ -84,7 +84,7 @@ int main(int argc, char* argv[])
 		if (!args[i].CompareCaseIns("-material") && g_cmdLine->GetArgumentsOf(i))
 			materials.append(g_cmdLine->GetArgumentsOf(i));
 		else if (!args[i].CompareCaseIns("-materialList") && g_cmdLine->GetArgumentsOf(i))
-			LoadMaterialList(g_cmdLine->GetArgumentsOf(i), materials);
+			texCookLoadMaterialList(g_cmdLine->GetArgumentsOf(i), materials);
 		else if (!args[i].CompareCaseIns("-noatlases"))
 			options.atlases = false;
 		else if (!args[i].CompareCaseIns("-nofonts"))
