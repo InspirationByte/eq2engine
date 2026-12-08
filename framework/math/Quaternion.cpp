@@ -469,7 +469,8 @@ Quaternion slerp(const Quaternion &x, const Quaternion &y, const float a)
 		cosTheta = -cosTheta;
 	}
 
-	if (fabs(1.0f - cosTheta) < F_EPS)
+	// also when quaternions are slightly longer than 1 (converted from half), acos is not defined for it
+	if (1.0 - cosTheta < F_EPS)
 	{
 		// perform linear interpolation, towards the negated one too (y close to -x is the same rotation)
 		Quaternion result = x * (1.0 - a) + z * a;
