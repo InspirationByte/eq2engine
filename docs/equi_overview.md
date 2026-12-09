@@ -66,7 +66,10 @@ Controls are created by class name (case-insensitive) through registered factori
 | `mask` | `Mask` | Masked children |
 | `progressBar` | `ProgressBar` | Horizontal fill bar |
 
-`CreateElement(name)` returns a new control; `Create<T>()` creates by `T::Classname()` and casts.
+`CreateElement(name)` returns a new control by the factory name (as in layout files); `Create<T>()` finds
+the factory by the class name `T::Classname()` from `EQUI_CLASS`, which may differ from the factory name
+(the game control `replaytimeline` is `DrvSynReplayTimeline`), and casts. `DECLARE_EQUI_CONTROL` defines both
+the factory and the class name function, the registration macros pass both to `RegisterFactory`.
 To add a control type, derive from `IUIControl` (or another control), add `EQUI_CLASS(Class, Base)`
 in the class body, implement `DrawSelf`, define the factory with
 `DECLARE_EQUI_CONTROL(name, Class)` in its `.cpp` and register it with

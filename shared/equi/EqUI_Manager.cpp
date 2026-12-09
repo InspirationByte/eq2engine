@@ -108,7 +108,7 @@ Panel* CUIManager::GetRootPanel() const
 }
 
 // the element loader
-void CUIManager::RegisterFactory(const char* name, ControlFactoryFn factory)
+void CUIManager::RegisterFactory(const char* name, const char* className, ControlFactoryFn factory)
 {
 	for(int i = 0; i < m_controlFactory.numElem(); i++)
 	{
@@ -121,7 +121,19 @@ void CUIManager::RegisterFactory(const char* name, ControlFactoryFn factory)
 
 	Factory& fac = m_controlFactory.append();
 	fac.factory = factory;
-	fac.name = name;	
+	fac.name = name;
+	fac.className = className;
+}
+
+IUIControl* CUIManager::CreateByClassname(const char* className) const
+{
+	for (const Factory& fac : m_controlFactory)
+	{
+		if (!CString::Compare(fac.className, className))
+			return (*fac.factory)();
+	}
+
+	return nullptr;
 }
 
 // the element loader
