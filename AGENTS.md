@@ -51,8 +51,10 @@ Before editing:
 
 ## Validation
 
-- TODO
-- run appropriate tests if test projects are available for covered source parts.
+- Validate changes by building the affected targets; see `docs/building.md`.
+- Tests live in a separate workspace (`premake5-tests.lua`, `build/auto_tests/`: `ds_tests`,
+  `ppmem_tests`, `scripting_tests`, `network_tests`). When a change touches code they cover,
+  build and run them as `docs/building.md` describes.
 
 ## Documentation
 
