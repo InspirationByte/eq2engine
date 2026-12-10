@@ -1166,6 +1166,15 @@ const MatSysShaderFactory* CMaterialSystem::GetShaderFactory(const char* szShade
 
 //------------------------------------------------------------------------------------------------
 
+void CMaterialSystem::MarkMaterialUsed(IMaterial* material)
+{
+	if (!material)
+		return;
+	static_cast<CMaterial*>(material)->m_frameBound = m_frame;
+}
+
+//------------------------------------------------------------------------------------------------
+
 // loads material or sends it to loader thread
 void CMaterialSystem::QueueLoading(const IMaterialPtr& pMaterial)
 {

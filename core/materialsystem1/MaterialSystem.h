@@ -106,6 +106,7 @@ public:
 	bool						WaitAllMaterialsLoaded(int timeout = -1);
 								
 	void						QueueLoading(const IMaterialPtr& pMaterial);
+	void						MarkMaterialUsed(IMaterial* material);
 	int							GetLoadingQueue() const;
 								
 	void						ReloadAllMaterials();

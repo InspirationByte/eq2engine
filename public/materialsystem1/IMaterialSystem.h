@@ -146,6 +146,9 @@ public:
 	virtual uint					GenerateRenderPassVersion() = 0;
 
 	virtual void					QueueLoading(const IMaterialPtr& pMaterial) = 0;
+	// counts the material as drawn in this frame, so the release of unused materials keeps it loaded
+	// (for example materials of objects near the view that are not drawn at the moment)
+	virtual void					MarkMaterialUsed(IMaterial* material) = 0;
 	virtual void					PreloadNewMaterials() = 0;
 	virtual bool					WaitAllMaterialsLoaded(int timeout = -1) = 0;
 	virtual int						GetLoadingQueue() const = 0;
