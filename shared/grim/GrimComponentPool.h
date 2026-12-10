@@ -176,6 +176,18 @@ public:
 #undef POOL_WRITE
 #undef POOL_READ 
 
+// A component whose values change the instance bounds in the spatial grid declares
+// INSTANCE_COMPONENT_UPDATES_GRID after its DEFINE_*_INSTANCE_COMPONENT.
+// Set / Add / Remove of other components do not mark the instance in the grid.
+#define INSTANCE_COMPONENT_UPDATES_GRID \
+	static constexpr bool UPDATES_GRID = true
+
+template<typename T, typename = void>
+struct GRIMComponentUpdatesGrid : std::false_type {};
+
+template<typename T>
+struct GRIMComponentUpdatesGrid<T, std::void_t<decltype(T::UPDATES_GRID)>> : std::bool_constant<T::UPDATES_GRID> {};
+
 #define DEFINE_INSTANCE_COMPONENT_GUTS(PoolType, ID, Name) \
 	using POOL_T = PoolType<Name>; \
 	static constexpr const char NAME[] = #Name; \

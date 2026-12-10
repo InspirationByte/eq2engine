@@ -26,6 +26,29 @@ struct GRIMDrawSettings
 	bool			dbgDrawIndices{ false };
 };
 
+// Bind group of buffers that is created again only when its pipeline, group or buffer views change.
+// Creating a bind group allocates the descriptors of the RHI binding set, so a group of the per view
+// buffers is kept between frames instead of being created by every dispatch.
+struct GRIMCachedBindGroup
+{
+	IGPUBindGroup*			Get(IGPUComputePipeline* pipeline, const BindGroupDesc& bindGroupDesc);
+
+private:
+	struct BufferEntry
+	{
+		IGPUBufferPtr	buffer;		// keeps the buffer, its pointer is not reused while the group exists
+		int64			offset{ 0 };
+		int64			size{ 0 };
+		int				binding{ 0 };
+	};
+	static constexpr int MAX_BUFFERS = 8;
+
+	IGPUBindGroupPtr		m_bindGroup;
+	IGPUComputePipelinePtr	m_pipeline;
+	FixedArray<BufferEntry, MAX_BUFFERS> m_buffers;
+	int						m_groupIdx{ -1 };
+};
+
 struct GRIMRenderState
 {
 	BitArray				visibleArchetypes{ PP_SL, 128 };		/// archetypes which are visible in this state.
@@ -47,6 +70,11 @@ struct GRIMRenderState
 	struct DbgStats
 	{
 		int		instances{ 0 };			// instances to prepare
+		int		gridCells{ 0 };			// 0 when the grid is off
+		int		testedGridCells{ 0 };		// cells with instances walked by the ring walk or all cells (GPU, after the readback)
+		int		visibleGridCells{ 0 };
+		int		visibleGridBlocks{ 0 };
+		int		filterBound{ 0 };		// upper bound of instances after the filter pass (GPU grid: after the readback)
 		int		drawnInstances{ 0 };	// instances of the draw commands (lods x batches), known after the readback
 		bool	software{ false };
 	};
@@ -58,9 +86,25 @@ struct GRIMRenderState
 	uint					instBindGroupUpdateToken{ 0 };
 	IGPUBindGroupPtr		instBindGroup;
 
+	struct BindGroups
+	{
+		GRIMCachedBindGroup	filterInstances;
+		GRIMCachedBindGroup	filterResult;
+		GRIMCachedBindGroup	cullDispatchArgs;
+		GRIMCachedBindGroup	fillDispatchArgs;
+		GRIMCachedBindGroup	initBounds;
+		GRIMCachedBindGroup	fillInstances;
+		GRIMCachedBindGroup	fillDrawData;
+		GRIMCachedBindGroup	indirectDrawData;
+	} bindGroups;
+
 	IGPUBufferPtr			filterParamsBuffer;
+	IGPUBufferPtr			visibleGridBlocksBuffer;
+	IGPUBufferPtr			gridBlocksCountBuffer;		// GRIMGridBlocksCount: indirect dispatch of the grid filter, statistics
+	IGPUBufferPtr			cullDispatchArgsBuffer;		// indirect dispatch of the cull pass, CalcIndirectWorkGroups of the filter result
+	IGPUBufferPtr			fillDispatchArgsBuffer;		// indirect dispatch of FillInstanceIds
 	IGPUBufferPtr			filteredInstancesBuffer;
-	IGPUBufferPtr			filteredInstancesCountBuffer;	// D3D11 HACK
+	IGPUBufferPtr			filteredInstancesCountBuffer;	// apart from filteredInstancesBuffer, D3D11 binds a buffer to one UAV slot of a pass
 	IGPUBufferPtr			culledInstanceInfosBuffer;
 	IGPUBufferPtr			culledInstanceCountBuffer;
 	IGPUBufferPtr			drawInstanceBoundsBuffer;
@@ -123,6 +167,28 @@ protected:
 	void			DbgValidate() const;
 	EqStringRef		DbgGetArchetypeName(GRIMArchetype archetypeId) const;
 	void			DbgInvalidateAllData();
+
+	// world bounds of the instance in the spatial grid; false puts it in the grid cell that is never culled
+	virtual bool	GetInstanceGridBounds(int instanceId, BoundingBox& outBounds) const { return false; }
+
+	// spatial grid cell test against the view; the cell bounds contain the bounds of its instances
+	virtual bool	IsGridCellVisible(const GRIMRenderState& renderState, const BoundingBox& cellBounds) const { return true; }
+
+	// view position and the real distance to the farthest drawn point; the grid is walked
+	// in rings around the view cell and cells farther than maxDistance are skipped.
+	// false: all cells are tested by IsGridCellVisible only
+	virtual bool	GetGridView(const GRIMRenderState& renderState, Vector3D& outViewPos, float& outMaxDistance) const { return false; }
+	void			CollectGridBlocks(IntermediateState& intermediate);
+
+	// GPU grid cell pass: appends the instance blocks of the visible cells to visibleGridBlocksBuffer
+	// (int2: block index, instance count) and counts them in gridBlocksCountBuffer (GRIMGridBlocksCount,
+	// zeroed with dispatch y and z set to 1). The default collects the blocks on the CPU (CollectGridBlocks).
+	virtual void	CullGridCells_Compute(IntermediateState& intermediate);
+
+	// computes the indirect dispatch work groups of a GPUVIS_GROUP_SIZE pass over a pass result count
+	// (the first int of countBuffer); outDispatchArgs is created on demand. The pass that reads the count
+	// must not use the count buffer as its indirect arguments.
+	void			CalcIndirectWorkGroups(IGPUComputePassRecorder* computeRecorder, const GPUBufferView& countBuffer, IGPUBufferPtr& outDispatchArgs, GRIMCachedBindGroup& bindGroup) const;
 
 	void			FilterInstances_Compute(IntermediateState& intermediate);
 	void			FilterInstances_Software(IntermediateState& intermediate);
@@ -205,12 +271,17 @@ protected:
 	};
 	Array<DbgDrawStats>			m_dbgDrawStats{ PP_SL };		// current frame
 	Array<DbgDrawStats>			m_dbgLastDrawStats{ PP_SL };	// last completed frame, shown in the debug UI
+	uint						m_dbgUIDrawFrame{ 0 };			// draw frame of the last debug UI of this renderer
+
+	// Draw collects its statistics only while the debug UI of the renderer is shown
+	bool						DbgIsDrawStatsEnabled() const;
 #endif
 
 	IGPUBufferPtr				m_updDataBuffer;
 	IGPUBufferPtr				m_updIdxsBuffer;
 
 	IGPUComputePipelinePtr		m_filterInstancesPipeline;
+	IGPUComputePipelinePtr		m_filterGridInstancesPipeline;
 	IGPUComputePipelinePtr		m_filterCalcWorkGroupsPipeline;
 	IGPUComputePipelinePtr		m_cullInstancesPipeline;
 	IGPUBindingLayoutPtr		m_cullInstancesBindingLayout;
@@ -265,6 +336,12 @@ struct GRIMBaseRenderer::IntermediateState
 	GPUBufferView			filteredInstanceInfosBuffer;
 	GPUBufferView			filteredInstanceCountBuffer;
 
+	// CollectGridBlocks: instance blocks of the visible grid cells (block index, instance count)
+	// and the counts of GRIMGridBlocksCount
+	Array<IVector2D>		visibleGridBlocks{ PP_SL };
+	int						testedGridCells{ 0 };
+	int						visibleGridCells{ 0 };
+	int						visibleGridInstances{ 0 };
 
 	// Software only
 	Array<GPUInstanceInfo>	instanceInfos{ PP_SL };

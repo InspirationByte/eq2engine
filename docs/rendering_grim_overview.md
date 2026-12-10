@@ -10,6 +10,7 @@ supports it, otherwise one `DrawIndexedIndirect` per batch.
 |---|---|
 | `GrimDefs.h` | Handle types (`GRIMArchetype`, `GRIMInstanceRef`), limits, `GRIMArchetypeDesc` |
 | `GrimInstanceAllocator.h/.cpp` | `GRIMBaseInstanceAllocator`, `GRIMInstanceAllocator<Components...>` — instances and their components |
+| `GrimSpatialGrid.h/.cpp` | `GRIMSpatialGrid` — loose XZ grid of instances in GPU instance blocks, owned by the allocator |
 | `GrimComponentPool.h` | Component pools and the component definition macros |
 | `GrimSynchronizedPool.h/.cpp` | `GRIMSyncrhronizedPool<T>` — CPU array mirrored to a GPU buffer or texture |
 | `GrimBaseRenderer.h/.cpp` | `GRIMBaseRenderer` — archetypes, compute passes, drawing; `GRIMInstanceDebug` ImGui UI |
@@ -87,7 +88,9 @@ Allocator API (`GRIMInstanceAllocator<...>`):
 - `SetArchetype(id, archetype)` (body group changes etc.), `SetGroupMask(id, mask)`,
   `FreeInstance(id)`, `FreeAll(dealloc, reserve)`.
 - `SyncInstances(cmdRecorder)` — uploads changes: grows GPU buffers when needed and runs the
-  update pipelines for the changed items. Call it once per frame before drawing.
+  update pipelines for the changed items, updates the [spatial grid](#spatial-grid). Call it once
+  per frame before drawing.
+- `GetGrid()` — the `GRIMSpatialGrid` of the instances, see [Spatial grid](#spatial-grid).
 - GPU buffers: `GetRootBuffer()`, `GetInstanceArchetypesBuffer()`, `GetInstanceGroupMaskBuffer()`,
   `GetComponentPool<T>().GetBuffer()` / `.GetTexture()`. They are re-created when they grow, so
   rebuild bind groups when `GetBufferUpdateToken()` changes.
@@ -103,6 +106,91 @@ Reserved values:
 The allocator and the pools guard their data with read-write locks, so instances can be added and
 updated from worker threads. `SyncInstances` records GPU commands and should not overlap with
 other changes.
+
+## Spatial grid
+
+The allocator can sort instances into a 2D grid on the XZ plane, so that the filter pass of a view
+runs only over instances of the visible cells instead of all instance slots. The grid is the
+`GRIMSpatialGrid` class (`allocator.GetGrid()`); it knows only instance ids and gets their state
+and bounds from the callback passed to `GRIMSpatialGrid::Sync` (`INSTANCE_FREE`,
+`INSTANCE_UNBOUNDED`, `INSTANCE_BOUNDED`). It keeps the cell, block and slot of every instance itself.
+The renderer synchronizes the grid in `SyncArchetypes` with `allocator.SyncGrid`, which runs
+`Sync` under the allocator read lock with a callback that frees instance 0 and freed instances and
+takes the bounds from the renderer.
+
+- `GetGrid().SetCellSize(size)` turns the grid on (`size > 0`) or off; the change is applied by the
+  next `SyncGrid`, which then puts all instances into the grid again. It is off by default.
+- The bounds come from the virtual `GRIMBaseRenderer::GetInstanceGridBounds(instanceId, bounds)`
+  of the renderer implementation, which knows its components (for example the same bounds as its
+  cull). An instance without bounds (default: `false`) goes to cell 0, which is never culled.
+  The components these bounds are read from declare `INSTANCE_COMPONENT_UPDATES_GRID` after their
+  `DEFINE_*_INSTANCE_COMPONENT` (`UPDATES_GRID`, checked by `GRIMComponentUpdatesGrid<T>`).
+- The cell is chosen by the center of the instance bounds; the cell bounds are the union of the
+  bounds of its instances (a loose grid, an instance is in one cell only). Cell bounds only grow
+  while the cell has instances.
+- The grid is unbounded (open world): cells live in a `GRIMSyncrhronizedPool<GRIMSpatialGrid::Cell>`
+  (`GetCells`, `GetCellsBuffer`, the `GRIMGridCell` variant of `InstancePreparePools`) and a map from
+  the packed cell coordinates to the cell slot. A cell is created by its first instance and freed
+  with its last one (cell 0 stays); free cell slots and instance blocks are reused. A freed cell is
+  uploaded empty, so the GPU can walk all cell slots.
+- Each cell keeps its instances in a linked list of instance blocks of
+  `GRIM_GRID_INSTANCE_SLOT_COUNT` (64) instance ids (`Cell::firstBlock`, `InstanceBlock::next`).
+  The first block of the list is the one being filled, all others are full. The blocks are items of
+  a `GRIMSyncrhronizedPool<GRIMSpatialGrid::InstanceBlock>` (`GetInstanceBlocks`,
+  `GetInstanceBlocksBuffer`): a block is taken from the pool and put first when the first block is
+  full, and returned when it is empty; changed blocks are uploaded by the pool with the
+  `GRIMGridInstanceBlock` variant of `InstancePreparePools`. Removing an instance moves the last
+  instance of the cell (in the first block) into its slot, so a change of the cell changes one or
+  two blocks.
+- A `Set` that changes a value of an `UPDATES_GRID` component, `Add` and `Remove` of such a
+  component, `AllocInstance` and `FreeInstance` mark the instance with
+  `GRIMSpatialGrid::MarkUpdated` (under the grid mutex: marks only write, they come from many
+  threads, `Set` runs under the allocator read lock). The `AllocInstance` mark places instances that
+  keep default values or have no grid components. `SyncGrid` takes the marks at once and
+  recomputes the cells of the marked instances only. Grid data (`GetCells`, `GetInstanceBlocks`) is
+  valid between `SyncGrid` calls.
+  `FindCell(GetCellCoord(pos))` finds a cell by position; `GetMaxHalfExtent` is the
+  largest XZ half size of the instance bounds (until the grid is reset), so cell bounds leave the cell
+  square by at most this distance.
+
+During `PrepareDraw` the filter pass first calls the virtual `CullGridCells_Compute`. It appends the
+instance blocks of the visible cells (block index, instance count) to
+`GRIMRenderState::visibleGridBlocksBuffer` and counts them in
+`GRIMRenderState::gridBlocksCountBuffer` (`GRIMGridBlocksCount`: the number of blocks with dispatch
+y and z set to 1, then tested cells, visible cells and their instances; the renderer zeroes it before
+the call). The filter pass runs the `FilterGrid` variant with one work group per block, dispatched
+indirectly from the count. The application replaces the pass with a GPU one (the world renderer of
+the game: the `InstancesCullGridCells` shader); the default `CullGridCells_Compute` and software mode
+select the cells on the CPU with `CollectGridBlocks`, which uploads the same buffers. The GPU pass
+receives the cell count of the pool slots and walks all of them; it must give the same result as
+the CPU selection below.
+
+`CollectGridBlocks`: when
+`GetGridView(renderState, viewPos, maxDistance)` returns true (default: false), the cells are walked
+as a spiral around the view cell (`SpiralIterator`), looked up by their coordinates. The walk ends at the ring that is farther than `maxDistance` plus
+`GetMaxHalfExtent`; when the rings hold more cells than the grid has, all cells are walked
+instead. A cell whose bounds are farther than `maxDistance` from `viewPos` is skipped. The other
+cells are tested with `IsGridCellVisible(renderState, bounds)` (default: always visible; the
+application overrides it with its frustum and occluder tests). Cell 0 (instances without grid
+bounds) is always taken. The cell test must be conservative: a cell is rejected only if every
+instance in it would be rejected by the cull pass.
+
+The cull and `FillInstanceIds` passes are dispatched indirectly: the `CalcWorkGroups` variant
+(`CalcIndirectWorkGroups`) turns the count of the filter result and of the cull result into the
+work groups in separate buffers, `GRIMRenderState::cullDispatchArgsBuffer` (the application cull
+pass dispatches from it) and `fillDispatchArgsBuffer`. A pass reads its count, so the count buffer
+can not be its indirect arguments: NVRHI keeps one state of a buffer in a dispatch. The grid counts are
+copied to the head of the draw invocations readback for the debug UI.
+
+The filter result count is a buffer of its own (`filteredInstancesCountBuffer`), next to the instance
+infos of `filteredInstancesBuffer`: the filter writes both, and D3D11 (WebGPU) can not bind one buffer
+to two UAV slots of a pass. The cull pass reads the count from it directly. The instance infos are not
+cleared, every pass after the filter reads only the instances below the count.
+
+The bind groups of the per view buffers are kept between frames in `GRIMRenderState::bindGroups`
+(`GRIMCachedBindGroup`): a group is created again only when its pipeline or one of its buffer views
+changes, because creating a bind group allocates the descriptors of the RHI binding set. A cached
+group keeps references to its buffers, so a released buffer pointer is never taken for a new buffer.
 
 ## Archetypes
 
@@ -169,7 +257,8 @@ public:
   instances. It writes the visible instances with their selected LOD and counts instances per
   `(archetype, LOD)` bound. `VisibilityCullInstances_Software` does the same on the CPU.
 - Extend `GRIMRenderState` with view data (frustum, camera position, parameter buffers) and cast
-  it in the cull functions.
+  it in the cull functions. Bind groups of buffers that are dispatched every frame go through a
+  `GRIMCachedBindGroup` of the state instead of `CreateBindGroup`.
 
 ### Frame
 
@@ -195,9 +284,10 @@ debug UI.
 
 | Step | Shader (variant) | Result |
 |---|---|---|
-| Filter | `InstanceFilter` (`Filter`, `CalcWorkGroups`) | Valid instances that pass the group masks, with the forced LOD (`overrideLodIdx`), plus dispatch sizes |
+| Grid cells | `CullGridCells_Compute` (application, or the CPU) | Instance blocks of the visible grid cells, the indirect dispatch of `FilterGrid` (see [Spatial grid](#spatial-grid)) |
+| Filter | `InstanceFilter` (`Filter`, `FilterGrid`, `CalcWorkGroups`) | Valid instances that pass the group masks, with the forced LOD (`overrideLodIdx`), plus the indirect dispatch of the cull pass. `FilterGrid` reads only the instance blocks of the visible grid cells |
 | Cull | `InstancesCull` (application) | Visible instances with their LOD; instance counts per bound |
-| Bounds | `InstanceCalcBounds` (`InitBounds`, `FillInstanceIds`) | Start offset of each `(archetype, LOD)` range; instance ids sorted into the ranges |
+| Bounds | `InstanceCalcBounds` (`InitBounds`, `FillInstanceIds`) | Start offset of each `(archetype, LOD)` range; instance ids sorted into the ranges (`FillInstanceIds` dispatched indirectly from the cull count) |
 | Indirect | `InstancePrepareDrawIndirect` | `GPUDrawIndexedIndirectCmd` for every batch: index range from the batch, instance range from the bound |
 
 - `PostPrepareDraw` maps the copy of the indirect commands back to the CPU and marks the draw
@@ -253,7 +343,7 @@ The shader sources live in the game data, not in this repository. They are compi
 
 | File | Shader | Purpose |
 |---|---|---|
-| `GRIMRenderer.def` | `InstanceFilter`, `InstanceCalcBounds`, `InstancePrepareDrawIndirect`, `InstancePreparePools` | GRIM compute shaders; `InstancePreparePools` updates the archetype buffers (`GPULodList`, `GPULodInfo`, `GPUIndexedBatch`) |
+| `GRIMRenderer.def` | `InstanceFilter`, `InstanceCalcBounds`, `InstancePrepareDrawIndirect`, `InstancePreparePools` | GRIM compute shaders; `InstancePreparePools` updates the archetype buffers (`GPULodList`, `GPULodInfo`, `GPUIndexedBatch`), the grid cells (`GRIMGridCell`) and instance blocks (`GRIMGridInstanceBlock`) |
 | `source_ComputeInstanceFilter.fx` | `InstanceFilter` | Filter pass |
 | `source_ComputeInstanceCalcBounds.fx` | `InstanceCalcBounds` | Bounds and instance id sorting |
 | `source_ComputeInstancePrepareDrawIndirect.fx` | `InstancePrepareDrawIndirect` | Indirect commands |
@@ -265,7 +355,7 @@ The shader sources live in the game data, not in this repository. They are compi
 
 | File | Purpose |
 |---|---|
-| `ComputeInstanceRendering.def` | `InstanceUtils` — update shader with variants `InstRoot`, `InstInt` (required) and one per component (`InstTransform`, `InstScale`); `InstancesCull` |
+| `ComputeInstanceRendering.def` | `InstanceUtils` — update shader with variants `InstRoot`, `InstInt` (required) and one per component (`InstTransform`, `InstScale`); `InstancesCull`; `InstancesCullGridCells` (optional, the GPU grid cell pass of the application) |
 | `source_ComputeCullInstances.fx` | Frustum culling by bounding sphere and LOD selection |
 | `game/instances.h` | Component ids and shader structs, instance buffer bindings in `BINDGROUP_INSTANCES`, `InstTransformVertex`, `InstRotateVector[Inv]` |
 | `game/instance_occlusion.h` | View parameters (`SViewParams`), `frustum_IsSphereInside` |
@@ -281,9 +371,11 @@ The shader sources live in the game data, not in this repository. They are compi
 Keep these in sync between C++ and shaders:
 
 - `GPUIndexedBatch`, `GPULodInfo`, `GPULodList`, `GPUInstanceBound`, `GPUInstanceInfo`
-  (`GrimBaseRenderer.h` ↔ `common/instance_defs.h`);
-- the work group sizes (`GPUVIS_*`), `ARCHETYPE_BITS` / `LOD_BITS`, `MAX_INSTANCE_LODS`,
-  `GPUINST_MAX_COMPONENTS`;
+  (`GrimBaseRenderer.h` ↔ `common/instance_defs.h`), `GRIMSpatialGrid::Cell` ↔ `GRIMGridCell`
+  and `GRIMSpatialGrid::InstanceBlock` (`GrimSpatialGrid.h`) ↔ `GRIMGridInstanceBlock`;
+  `GRIM_GRID_BLOCKS_COUNT_SIZE` (`GrimBaseRenderer.cpp`) ↔ `GRIMGridBlocksCount`;
+- the work group sizes (`GPUVIS_*`), `GPUVIS_GRID_INSTANCE_SLOT_COUNT` = `GRIM_GRID_INSTANCE_SLOT_COUNT`,
+  `ARCHETYPE_BITS` / `LOD_BITS`, `MAX_INSTANCE_LODS`, `GPUINST_MAX_COMPONENTS`;
 - component ids and struct layouts (application header ↔ `game/instances.h`);
 - the binding layouts created in C++ ↔ `vk_binding` indices in the shaders.
 
@@ -315,17 +407,20 @@ Debug UI: "ENGINE/RENDER/INSTANCE MANAGER DEBUG UI" menu (`DemoInstManagerDebugD
 ## Debugging
 
 - `GRIMInstanceDebug::DrawUI(renderer)` — ImGui window: statistics (archetypes, instances, draw
-  calls of the last frame, memory of every pool), the "Draws" table, software mode switch,
-  "Invalidate all data", the archetype list
+  calls of the last frame, memory of every pool, grid cells and instance blocks), the "Draws" table, software
+  mode switch, "Invalidate all data", the archetype list
   with per-archetype visibility, highlighting and details (LODs, batches, materials, vertex
   buffers). Available when `GRIM_INSTANCES_DEBUG_ENABLED` (not in `Profile` / `Retail`).
 - The "Draws" table lists every `Draw` of the last frame (between two `SyncArchetypes`) in call
   order: view (`dbgName`, `(SW)` in software mode) and pass name, then the `PrepareDraw` result of
-  the view — instances and drawn instances (lods × batches, after the readback) — and the pass
-  result: accepted draw commands, commands dropped by `beforeMaterialSetup`, material groups, draw
-  calls and archetypes with accepted commands. The view columns are shown once for consecutive draws
-  of the same view. A selected row limits "Show drawn" of the archetype list to the archetypes of
-  that call; without a selection it shows the archetypes drawn by any call of the last frame.
+  the view — instances, visible / tested / all grid cells, visible instance blocks, the filter bound, drawn
+  instances (lods × batches, after the readback) — and the pass result: accepted draw commands,
+  commands dropped by `beforeMaterialSetup`, material groups, draw calls and archetypes with accepted
+  commands. The view columns are shown once for consecutive draws of the same view. A selected row
+  limits "Show drawn" of the archetype list to the archetypes of that call; without a selection it
+  shows the archetypes drawn by any call of the last frame. `Draw` collects these statistics only
+  while the window of the renderer is shown (`DrawUI` called in the previous frame,
+  `DbgIsDrawStatsEnabled`), so a closed window takes no renderer mutex in `Draw`.
 - Cheat ConVars: `grim_dbgSoftwareMode`, `grim_dbgOnlyMaterial <name>` (draw only one material),
   `grim_dbgLogArchetypes`, `grim_dbgValidate`, `grim_dbgMultiDrawOff`.
 - `grim_dbgValidate` checks every `PrepareDraw` that archetypes have batches and commands, that

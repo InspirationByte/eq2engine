@@ -75,6 +75,8 @@ void GRIMBaseInstanceAllocator::Initialize(const char* instanceComputeShaderName
 		);
 	}
 
+	m_grid.Init();
+
 	m_instances.reserve(m_reservedInsts);
 
 	for (GRIMBaseComponentPool* pool : m_componentPools)
@@ -103,6 +105,7 @@ void GRIMBaseInstanceAllocator::Shutdown()
 	m_archetypesBuffer = nullptr;
 	m_groupMaskBuffer = nullptr;
 	m_singleInstIndexBuffer = nullptr;
+	m_grid.Shutdown();
 
 	for (GRIMBaseComponentPool* pool : m_componentPools)
 	{
@@ -135,6 +138,7 @@ void GRIMBaseInstanceAllocator::FreeAll(bool dealloc, bool reserve)
 	m_syncInstances.resize(1);
 
 	m_updated.insert(0);
+	ResetGrid();
 
 	if (reserve)
 		m_instances.reserve(m_reservedInsts);
@@ -169,6 +173,7 @@ void GRIMBaseInstanceAllocator::DbgInvalidateAllData()
 			pool->SetUpdated(i);
 	}
 	m_buffersUpdated = 0;
+	ResetGrid();
 
 	ASSERT_MSG(m_syncInstances.numBits() > 0, "Corrupt syncInstances");
 }
@@ -224,6 +229,10 @@ GRIMInstanceRef	GRIMBaseInstanceAllocator::AllocInstance(GRIMArchetype archetype
 
 	m_updated.insert(instanceRef);
 	m_syncInstances.setFalse(instanceRef);
+
+	// Set of a component marks only a changed value: an instance that keeps the default values
+	// or has no grid components is placed in the grid only by this mark
+	m_grid.MarkUpdated(instanceRef);
 
 	return instanceRef;
 }
@@ -313,6 +322,7 @@ void GRIMBaseInstanceAllocator::FreeInstance(GRIMInstanceRef instanceRef)
 		m_updated.insert(instanceRef);
 		m_syncInstances.setFalse(instanceRef);
 	}
+	m_grid.MarkUpdated(instanceRef);
 }
 
 void GRIMBaseInstanceAllocator::SyncInstances(IGPUCommandRecorder* cmdRecorder)
@@ -477,4 +487,30 @@ void GRIMBaseInstanceAllocator::SyncInstances(IGPUCommandRecorder* cmdRecorder)
 
 	if(buffersUpdatedThisFrame)
 		++m_buffersUpdated;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Spatial grid
+
+void GRIMBaseInstanceAllocator::SyncGrid(IGPUCommandRecorder* cmdRecorder, const GetInstanceBoundsFunc& getBounds, IGPUBufferPtr& updDataBuffer, IGPUBufferPtr& updIdxsBuffer)
+{
+	PROF_EVENT_F();
+
+	// instances are not allocated or freed while the grid reads them
+	CScopedReadLocker m(m_rwLock);
+	m_grid.Sync(cmdRecorder, m_instances.numElem(), [&](int instanceIdx, BoundingBox& outBounds) {
+		// instance 0 is the default one and is never drawn, FreeInstance invalidates all components
+		if (instanceIdx == 0 || m_instances[instanceIdx].root.components[0] == COM_UINT_MAX)
+			return GRIMSpatialGrid::INSTANCE_FREE;
+		return getBounds(instanceIdx, outBounds) ? GRIMSpatialGrid::INSTANCE_BOUNDED : GRIMSpatialGrid::INSTANCE_UNBOUNDED;
+	}, updDataBuffer, updIdxsBuffer);
+}
+
+void GRIMBaseInstanceAllocator::ResetGrid()
+{
+	m_grid.Reset();
+
+	// instance 0 is the default one
+	for (int i = 1; i < m_instances.numElem(); ++i)
+		m_grid.MarkUpdated(i);
 }

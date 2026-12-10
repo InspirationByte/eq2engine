@@ -66,6 +66,7 @@ Example of use:
 #include "materialsystem1/renderers/IShaderAPI.h"
 #include "GrimDefs.h"
 #include "GrimComponentPool.h"
+#include "GrimSpatialGrid.h"
 
 class GRIMBaseComponentPool;
 
@@ -79,7 +80,7 @@ class GRIMBaseInstanceAllocator
 	friend class GRIMInstanceDebug;
 public:
 	GRIMBaseInstanceAllocator();
-	~GRIMBaseInstanceAllocator() = default;
+	virtual ~GRIMBaseInstanceAllocator() = default;
 
 	void			Initialize(const char* instanceComputeShaderName, int instancesReserve = 1000);
 	void			Shutdown();
@@ -113,9 +114,19 @@ public:
 	// destroys instance and it's components
 	void			FreeInstance(GRIMInstanceRef instanceRef);
 
+	// spatial grid of the instances, item ids are instance ids. The allocator marks changed instances,
+	// the renderer gives the bounds and synchronizes it with SyncGrid
+	using GetInstanceBoundsFunc = EqFunction<bool(int instanceId, BoundingBox& outBounds)>;
+
+	GRIMSpatialGrid&		GetGrid() { return m_grid; }
+	const GRIMSpatialGrid&	GetGrid() const { return m_grid; }
+	void					SyncGrid(IGPUCommandRecorder* cmdRecorder, const GetInstanceBoundsFunc& getBounds, IGPUBufferPtr& updDataBuffer, IGPUBufferPtr& updIdxsBuffer);
+
 protected:
 	void			Construct();
 	void			DbgInvalidateAllData();
+
+	void			ResetGrid();
 
 	// TODO: instance refs
 	// in this way we can use data of the referenced intance on new instance with different
@@ -176,6 +187,8 @@ protected:
 	Map<GRIMArchetype, int>	m_archetypeRefCount{ PP_SL };
 
 	int						m_reservedInsts{ 0 };
+
+	GRIMSpatialGrid			m_grid;
 };
 
 //-----------------------------------------------------
@@ -237,12 +250,12 @@ protected:
 	template<typename ...TComps>
 	void 			AllocInstanceComponents(int instanceId);
 
-	// sets component values on instance
+	// sets component values on instance, returns true when a value of an UPDATES_GRID component changed
 	template<typename First, typename...Rest>
-	void			SetInternal(InstRoot& inst, const First& firstVal, const Rest&... values);
+	bool			SetInternal(InstRoot& inst, const First& firstVal, const Rest&... values);
 
 	// sets component values on instance
-	void			SetInternal(InstRoot& inst) {}
+	bool			SetInternal(InstRoot& inst) { return false; }
 
 	template<std::size_t... Is>
 	void			InitPools(std::index_sequence<Is...>);
@@ -271,27 +284,22 @@ inline GRIMInstanceAllocator<Ts...>::GRIMInstanceAllocator()
 
 template<typename...Ts>
 template<typename First, typename...Rest>
-inline void GRIMInstanceAllocator<Ts...>::SetInternal(InstRoot& inst, const First& firstVal, const Rest&... values)
+inline bool GRIMInstanceAllocator<Ts...>::SetInternal(InstRoot& inst, const First& firstVal, const Rest&... values)
 {
 	using Pool = typename First::POOL_T;
 	const uint32 inPoolIdx = inst.components[First::COMPONENT_ID];
 
 	// don't update invalid or default
 	if (inPoolIdx == COM_UINT_MAX || inPoolIdx == 0)
-	{
-		SetInternal(inst, values...);
-		return; // Instance was not allocated with specified component, so skipping
-	}
+		return SetInternal(inst, values...); // Instance was not allocated with specified component, so skipping
 
 	Pool& compPool = GetComponentPool<First>();
 	if (!memcmp(&compPool.Get(inPoolIdx), &firstVal, sizeof(First)))
-	{
-		SetInternal(inst, values...);
-		return;
-	}
+		return SetInternal(inst, values...);
 
 	compPool.Update(inPoolIdx, firstVal);
-	SetInternal(inst, values...);
+	const bool restUpdatesGrid = SetInternal(inst, values...);
+	return GRIMComponentUpdatesGrid<First>::value || restUpdatesGrid;
 }
 
 template<typename...Ts>
@@ -301,7 +309,8 @@ inline void GRIMInstanceAllocator<Ts...>::Set(int instanceId, const TComps&... v
 	if (instanceId == -1)
 		return;
 	Threading::CScopedReadLocker m(m_rwLock);
-	SetInternal(m_instances[instanceId].root, values...);
+	if (SetInternal(m_instances[instanceId].root, values...))
+		m_grid.MarkUpdated(instanceId);
 }
 
 // creates new empty instance with allocated components
@@ -344,6 +353,9 @@ void GRIMInstanceAllocator<Ts...>::Add(int instanceId)
 		inst.updateFlags |= Instance::UPD_ROOT;
 		m_updated.insert(instanceId);
 	}
+
+	if constexpr (GRIMComponentUpdatesGrid<TComp>::value)
+		m_grid.MarkUpdated(instanceId);
 }
 
 template<typename...Ts>
@@ -372,6 +384,9 @@ void GRIMInstanceAllocator<Ts...>::Remove(int instanceId)
 		inst.updateFlags |= Instance::UPD_ROOT;
 		m_updated.insert(instanceId);
 	}
+
+	if constexpr (GRIMComponentUpdatesGrid<TComp>::value)
+		m_grid.MarkUpdated(instanceId);
 }
 
 template<typename...Ts>

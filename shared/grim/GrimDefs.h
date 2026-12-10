@@ -22,6 +22,10 @@ static constexpr GRIMArchetype	GRIM_INVALID_ARCHETYPE = -1;
 static constexpr int			GRIM_MAX_INSTANCE_LODS = 8;
 static constexpr int			GRIM_INSTANCE_MAX_VERTEX_STREAMS = MAX_VERTEXSTREAM - 1;
 static constexpr int			GRIM_INSTANCE_MAX_COMPONENTS = 8;
+static constexpr int			GRIM_GRID_INSTANCE_SLOT_COUNT = 64;	// instance slots in a block of a grid cell, the grid filter work group size
+
+// updates GRIM pools: archetype buffers of the renderer, grid instance blocks of the allocator
+static constexpr char			GRIM_SHADERNAME_PREPARE_INSTANCE_POOLS[] = "InstancePreparePools";
 
 struct GRIMArchetypeDesc
 {
