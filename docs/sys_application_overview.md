@@ -108,6 +108,7 @@ A state is one mode of the application (menu, game, editor). Derive from `CAppSt
 | `OnEnter(from)` / `OnLeave(to)` | When the state becomes current / stops being current |
 | `PreUpdate(dt)` | Before `Update` |
 | `Update(dt)` | Every frame (required); return `false` to switch to the next state |
+| `Render()` | After `Update`: records the frame from the data `Update` prepared. Reads no game logic or script state, so it can run apart from the next `Update` later |
 | `HandleKeyPress`, `HandleMouseClick`, `HandleMouseMove`, `HandleMouseWheel`, `HandleJoyAxis` | Input not consumed by console / ImGui / EqUI |
 | `HandleTextInput(utfText)` | Typed UTF-8 text not consumed by ImGui and console |
 | `GetMouseCursorProperties(visible, centered)` | Cursor visibility and relative (centered) mouse mode |
@@ -146,7 +147,8 @@ frame the loop sleeps `sys_sleep` ms (default 1).
    (`g_imGuiHost->BeginFrame`, debug menus while the console is open), `r_wireframe` /
    `r_overdraw`.
 4. `eqAppStateMng::UpdateStates(dt × state timescale × sys_timescale)` — the current state
-   renders and queues its command buffers.
+   updates and prepares its frame, then `eqAppStateMng::RenderStates()` calls its `Render`, which
+   queues the command buffers. A state without `Render` still records in `Update`.
 5. EqUI render, full-screen edge AA, `g_matSystem->SubmitQueuedCommandsAwaitable()`.
 6. Debug overlay with engine statistics (FPS, draw / dispatch counts, GPU and system memory),
    `r_showFPS`, `r_showFPSGraph`. Screenshot (without console / ImGui), then one render pass with

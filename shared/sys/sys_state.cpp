@@ -138,6 +138,15 @@ bool UpdateStates( float fDt )
 	return true;
 }
 
+void RenderStates()
+{
+	if (!s_currentState)
+		return;
+
+	PROF_EVENT("Host Render States");
+	s_currentState->Render();
+}
+
 void GetStateMouseCursorProperties(bool& visible, bool& centered)
 {
 	if(!s_currentState)

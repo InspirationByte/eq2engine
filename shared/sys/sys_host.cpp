@@ -928,6 +928,8 @@ bool CGameHost::Frame()
 		return false;
 	}
 
+	eqAppStateMng::RenderStates();
+
 	// EqUI, console and debug stuff should be drawn as normal in overdraw mode
 	// this also resets matsystem from overdraw
 	g_matSystem->GetConfiguration().overdrawMode = false;

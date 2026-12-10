@@ -248,10 +248,10 @@ bool GRIMBaseSyncrhronizedPool::SyncImpl(IGPUCommandRecorder* cmdRecorder, const
 			else
 			{
 				// don't waste time on running pipeline and upload everything directly to GPU
-				// since buffer is brand new
-				cmdRecorder->WriteBuffer(newBuffer, dataPtr, currentNumSlots * stride, 0);
-
+				// since buffer is brand new.
+				// The write lock spans the copy and the clear: an element set in between would lose its upload
 				lock.LockWrite();
+				cmdRecorder->WriteBuffer(newBuffer, dataPtr, currentNumSlots * stride, 0);
 				m_updated.clear();
 				lock.UnlockWrite();
 
@@ -276,15 +276,14 @@ bool GRIMBaseSyncrhronizedPool::SyncImpl(IGPUCommandRecorder* cmdRecorder, const
 		buffersUpdated = true;
 	}
 
-	lock.LockRead();
+	// the write lock spans the copy of the updated elements and the clear:
+	// an element set in between would lose its upload
+	lock.LockWrite();
 	if (m_updated.size())
 	{
 		PrepareBuffers(cmdRecorder, m_updated, m_syncElementIds, reinterpret_cast<const ubyte*>(dataPtr), stride, stride, updIdxsBuffer, updDataBuffer);
 		RunUpdatePipeline(cmdRecorder, m_updatePipeline, updIdxsBuffer, m_updated.size(), updDataBuffer, m_gpuData);
 	}
-	lock.UnlockRead();
-
-	lock.LockWrite();
 	m_updated.clear();
 	lock.UnlockWrite();
 

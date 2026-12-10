@@ -43,6 +43,10 @@ public:
 	// when 'false' returned the next state goes on
 	virtual bool	Update( float fDt ) = 0;
 
+	// records the frame from the data its Update prepared, called after Update.
+	// Reads no game logic or script state: it is meant to run apart from the next Update.
+	virtual void	Render() {}
+
 	virtual void	HandleKeyPress( int key, bool down ) {}
 	virtual void	HandleTextInput( const char* utfText ) {}
 	virtual void	HandleMouseClick( int x, int y, int buttons, bool down ) {}
@@ -112,6 +116,7 @@ namespace eqAppStateMng
 
 	// updates and manages the states
 	bool				UpdateStates(float fDt);
+	void				RenderStates();
 	void				GetStateMouseCursorProperties(bool& visible, bool& centered);
 
 	bool				IsPauseAllowed();
