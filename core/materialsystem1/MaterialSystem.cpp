@@ -1945,9 +1945,11 @@ void CMaterialSystem::UpdateMaterialProxies(IMaterial* material, IGPUCommandReco
 
 	// step material proxies
 	const uint proxyFrame = m_frame;
-	if (m_proxyDeltaTime > 0.0f && matSysMaterial->m_frameBound != proxyFrame)
+	if (matSysMaterial->m_frameBound != proxyFrame)
 	{
-		matSysMaterial->UpdateProxy(m_proxyDeltaTime);
+		// the bound frame is stamped on pause too, it keeps the material from being flushed as unused
+		if (m_proxyDeltaTime > 0.0f)
+			matSysMaterial->UpdateProxy(m_proxyDeltaTime);
 		matSysMaterial->m_frameBound = proxyFrame;
 	}
 
@@ -2001,9 +2003,11 @@ bool CMaterialSystem::SetupMaterialPipeline(IMaterial* material, ArrayCRef<Rende
 
 	// step material proxies
 	const uint proxyFrame = m_frame;
-	if (m_proxyDeltaTime > 0.0f && matSysMaterial->m_frameBound != proxyFrame)
+	if (matSysMaterial->m_frameBound != proxyFrame)
 	{
-		matSysMaterial->UpdateProxy(m_proxyDeltaTime);
+		// the bound frame is stamped on pause too, it keeps the material from being flushed as unused
+		if (m_proxyDeltaTime > 0.0f)
+			matSysMaterial->UpdateProxy(m_proxyDeltaTime);
 		matSysMaterial->m_frameBound = proxyFrame;
 	}
 
