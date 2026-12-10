@@ -780,6 +780,14 @@ void GRIMBaseRenderer::SyncArchetypes(IGPUCommandRecorder* cmdRecorder)
 {
 	++m_drawFrame;
 
+#ifdef GRIM_INSTANCES_DEBUG_ENABLED
+	{
+		CScopedMutex m(s_grimRendererMutex);
+		m_dbgLastDrawStats.swap(m_dbgDrawStats);
+		m_dbgDrawStats.clear();
+	}
+#endif
+
 	if(IsSync())
 		return;
 
@@ -1197,7 +1205,7 @@ void GRIMBaseRenderer::UpdateIndirectInstances_Software(IntermediateState& inter
 				drawCmd.instanceCount = bound.last - bound.first;
 
 #ifdef GRIM_INSTANCES_DEBUG_ENABLED
-				m_dbgStatsDrawnInstances += drawCmd.instanceCount;
+				intermediate.renderState.dbgStats.drawnInstances += drawCmd.instanceCount;
 #endif
 
 				ASSERT_MSG(IsValidDrawInfo(drawBatch.cmdIdx), "Draw archetype might not be present");
@@ -1222,12 +1230,15 @@ void GRIMBaseRenderer::PrepareDraw(IGPUCommandRecorder* cmdRecorder, GRIMRenderS
 	DbgValidate();
 
 	renderState.drawFrame = m_drawFrame;
-#ifdef GRIM_INSTANCES_DEBUG_ENABLED
-	m_dbgStatsDrawnInstances = 0;
-#endif
 
 	if (maxNumberOfObjects < 0)
 		maxNumberOfObjects = m_instAllocator.GetInstanceCount();
+
+#ifdef GRIM_INSTANCES_DEBUG_ENABLED
+	renderState.dbgStats = GRIMRenderState::DbgStats{};
+	renderState.dbgStats.instances = maxNumberOfObjects;
+	renderState.dbgStats.software = IsSoftwareMode();
+#endif
 
 	if (maxNumberOfObjects == 0)
 		return;
@@ -1315,10 +1326,13 @@ void GRIMBaseRenderer::PostPrepareDraw(GRIMRenderState& renderState)
 	}
 
 	BitArray& activeDrawInvocations = renderState.activeDrawInvocations;
+#ifdef GRIM_INSTANCES_DEBUG_ENABLED
+	GRIMRenderState::DbgStats& dbgStats = renderState.dbgStats;
+#endif
 
 	// read draw invocations
 	renderState.drawInvocationsReadbackFuture = drawInvocationsReadbackBuffer->Lock(0, drawInvocationsSize, 0);
-	renderState.drawInvocationsReadbackFuture.AddCallback([this, &activeDrawInvocations, drawInvocationsReadbackBuffer](const FutureResult<BufferMapData>& result) {
+	renderState.drawInvocationsReadbackFuture.AddCallback([&, drawInvocationsReadbackBuffer](const FutureResult<BufferMapData>& result) {
 		if (result.IsError())
 		{
 			ASSERT_FAIL("Readback failure: %s", result.GetErrorMessage());
@@ -1338,7 +1352,7 @@ void GRIMBaseRenderer::PostPrepareDraw(GRIMRenderState& renderState)
 		drawInvocationsReadbackBuffer->Unlock();
 
 #ifdef GRIM_INSTANCES_DEBUG_ENABLED
-		m_dbgStatsDrawnInstances += drawnInstances;
+		dbgStats.drawnInstances = drawnInstances;
 #endif
 	});
 }
@@ -1486,7 +1500,7 @@ void GRIMBaseRenderer::DbgValidate() const
 }
 
 
-void GRIMBaseRenderer::Draw(GRIMRenderState& renderState, const RenderPassContext& renderPassCtx)
+void GRIMBaseRenderer::Draw(GRIMRenderState& renderState, const RenderPassContext& renderPassCtx, const char* dbgPassName)
 {
 	if (renderState.drawInvocationsBuffer == nullptr || renderState.instanceIdsBuffer == nullptr)
 		return;
@@ -1516,6 +1530,14 @@ void GRIMBaseRenderer::Draw(GRIMRenderState& renderState, const RenderPassContex
 	thread_local Map<uint64, int> drawInfosByMaterial(PP_SL);
 	drawInfosByMaterial.clear();
 
+#ifdef GRIM_INSTANCES_DEBUG_ENABLED
+	int numRejectedCmds = 0;
+	int numDrawnArchetypes = 0;
+	thread_local BitArray dbgDrawnArchetypes(PP_SL);
+	dbgDrawnArchetypes.resize(m_drawLodsList.NumSlots() + 1);
+	dbgDrawnArchetypes.reset(false);
+#endif
+
 	for (int i = 0; i < numDrawCmds; ++i)
 	{
 		if (!IsValidDrawInfo(i))
@@ -1542,7 +1564,12 @@ void GRIMBaseRenderer::Draw(GRIMRenderState& renderState, const RenderPassContex
 			material = renderPassCtx.beforeMaterialSetup(material);
 
 		if (!material)
+		{
+#ifdef GRIM_INSTANCES_DEBUG_ENABLED
+			++numRejectedCmds;
+#endif
 			continue;
+		}
 
 		if(m_drawSettings.waitForMaterials || drawInfo.material->GetState() == MATERIAL_LOAD_NEED_LOAD)
 		{
@@ -1580,6 +1607,14 @@ void GRIMBaseRenderer::Draw(GRIMRenderState& renderState, const RenderPassContex
 			it = drawInfosByMaterial.insert(materialId, 0); // insert list end
 
 		*it = renderState.drawInfoLinkList.append(GRIMRenderState::ListItm{ (uint16)i, (uint16)*it }); // link to last element
+
+#ifdef GRIM_INSTANCES_DEBUG_ENABLED
+		if (!dbgDrawnArchetypes[drawInfo.ownerArchetype])
+		{
+			dbgDrawnArchetypes.set(drawInfo.ownerArchetype, true);
+			++numDrawnArchetypes;
+		}
+#endif
 	}
 
 	thread_local Array<int> groupCmds(PP_SL);
@@ -1664,21 +1699,28 @@ void GRIMBaseRenderer::Draw(GRIMRenderState& renderState, const RenderPassContex
 #ifdef GRIM_INSTANCES_DEBUG_ENABLED
 	{
 		CScopedMutex m(s_grimRendererMutex);
-		m_dbgLastVisibleArchetypes.reset();
-		m_dbgLastVisibleArchetypes.resize(renderState.visibleArchetypes.numBits());
-		
-		const int listSize = bitArray2Dword(renderState.visibleArchetypes.numBits());
-		for(int i = 0; i < listSize; ++i)
-			m_dbgLastVisibleArchetypes.ptr()[i] |= renderState.visibleArchetypes.ptr()[i];
+
+		DbgDrawStats stats;
+		stats.state = &renderState;
+		stats.viewName = renderState.dbgName;
+		stats.passName = dbgPassName;
+		stats.prepare = renderState.dbgStats;
+		stats.drawCommands = renderState.drawInfoLinkList.numElem() - 1;
+		stats.rejectedCommands = numRejectedCmds;
+		stats.materials = drawInfosByMaterial.size();
+		stats.drawCalls = numDrawCalls;
+		stats.archetypes = numDrawnArchetypes;
+		stats.drawnArchetypes = dbgDrawnArchetypes;
+		m_dbgDrawStats.append(stats);
 	}
-	m_dbgStatsDrawCalls = numDrawCalls;
-	m_dbgStatsDrawInfos = drawInfosByMaterial.size();
 #endif
 }
 
 
 static GRIMArchetype s_highlightArchetype = -1;
 static GRIMBaseRenderer* s_inspectedRenderer = nullptr;
+static const GRIMRenderState* s_selectedDrawState = nullptr;	// Draw call selected in the Draws table
+static const char* s_selectedDrawPass = nullptr;
 
 GRIMArchetype GRIMInstanceDebug::GetHighlightArchetype()
 {
@@ -1754,14 +1796,99 @@ void GRIMInstanceDebug::DrawUI(GRIMBaseRenderer& renderer)
 		ImGui::TextDisabled("Instances: %d (%d slots)", instances.m_instances.numElem() - instances.m_freeIndices.numElem() - 1, instances.m_instances.numElem());
 		ImGui::TextDisabled("Buffer ref updates: %u", instances.m_buffersUpdated);
 
-		ImGui::TextDisabled("Draw materials: %d", renderer.m_dbgStatsDrawInfos);
-		ImGui::TextDisabled("Draw calls: %d", renderer.m_dbgStatsDrawCalls);
-		ImGui::TextDisabled("Drawn instances (Lods x Archetypes): %d", renderer.m_dbgStatsDrawnInstances);		
+		int frameDrawCalls = 0;
+		int frameMaterials = 0;
+		for (const GRIMBaseRenderer::DbgDrawStats& stats : renderer.m_dbgLastDrawStats)
+		{
+			frameDrawCalls += stats.drawCalls;
+			frameMaterials += stats.materials;
+		}
+		ImGui::TextDisabled("Frame: %d GRIM draws, %d materials, %d draw calls", renderer.m_dbgLastDrawStats.numElem(), frameMaterials, frameDrawCalls);
 
 		ImGui::TextDisabled(" %d draw infos: %.2f KB", renderer.m_numDrawInfos, memBytesToKB(renderer.m_drawInfos.numElem() * sizeof(GRIMBaseRenderer::DrawInfo)));
 		ImGui::TextDisabled(" %d batchs: %.2f KB", renderer.m_drawBatchs.NumElem(), memBytesToKB(renderer.m_drawBatchs.NumSlots() * sizeof(renderer.m_drawBatchs[0])));
 		ImGui::TextDisabled(" %d lod infos: %.2f KB", renderer.m_drawLodInfos.NumElem(), memBytesToKB(renderer.m_drawLodInfos.NumSlots() * sizeof(renderer.m_drawLodInfos[0])));
 		ImGui::TextDisabled(" %d lod lists: %.2f KB", renderer.m_drawLodsList.NumElem(), memBytesToKB(renderer.m_drawLodsList.NumSlots() * sizeof(renderer.m_drawLodsList[0])));
+	}
+
+	if (ImGui::CollapsingHeader("Draws"))
+	{
+		// GRIM Draw calls of the last frame in call order; the view columns come from its PrepareDraw
+		constexpr ImGuiTableFlags tableFlags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit;
+		// a selected row shows only the archetypes of its call in the archetype list
+		ImGui::TextDisabled("Click a row to list the archetypes drawn by the call");
+		if (ImGui::BeginTable("##grimDraws", 9, tableFlags))
+		{
+			ImGui::TableSetupColumn("View");
+			ImGui::TableSetupColumn("Pass");
+			ImGui::TableSetupColumn("Instances");
+			ImGui::TableSetupColumn("Drawn");
+			ImGui::TableSetupColumn("Commands");
+			ImGui::TableSetupColumn("Rejected");
+			ImGui::TableSetupColumn("Materials");
+			ImGui::TableSetupColumn("Draw calls");
+			ImGui::TableSetupColumn("Archetypes");
+			ImGui::TableHeadersRow();
+
+			const GRIMRenderState* prevState = nullptr;
+			for (int drawIdx = 0; drawIdx < renderer.m_dbgLastDrawStats.numElem(); ++drawIdx)
+			{
+				const GRIMBaseRenderer::DbgDrawStats& stats = renderer.m_dbgLastDrawStats[drawIdx];
+				const GRIMRenderState::DbgStats& prep = stats.prepare;
+				const bool sameView = stats.state == prevState;
+				prevState = stats.state;
+
+				ImGui::TableNextRow();
+				ImGui::TableNextColumn();
+
+				const bool selected = stats.state == s_selectedDrawState && stats.passName == s_selectedDrawPass;
+				// the stats arrays are swapped every frame, the ID must not depend on the element address
+				ImGui::PushID(drawIdx);
+				if (ImGui::Selectable("##drawRow", selected, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap))
+				{
+					s_selectedDrawState = selected ? nullptr : stats.state;
+					s_selectedDrawPass = selected ? nullptr : stats.passName;
+				}
+				ImGui::PopID();
+				ImGui::SameLine();
+
+				if (!sameView)
+				{
+					if (stats.viewName)
+						ImGui::TextUnformatted(stats.viewName);
+					else
+						ImGui::Text("%p", stats.state);
+					if (prep.software)
+					{
+						ImGui::SameLine();
+						ImGui::TextDisabled("(SW)");
+					}
+				}
+
+				ImGui::TableNextColumn();
+				ImGui::TextUnformatted(stats.passName ? stats.passName : "-");
+
+				ImGui::TableNextColumn();
+				if (!sameView)
+					ImGui::Text("%d", prep.instances);
+
+				ImGui::TableNextColumn();
+				if (!sameView)
+					ImGui::Text("%d", prep.drawnInstances);
+
+				ImGui::TableNextColumn();
+				ImGui::Text("%d", stats.drawCommands);
+				ImGui::TableNextColumn();
+				ImGui::Text("%d", stats.rejectedCommands);
+				ImGui::TableNextColumn();
+				ImGui::Text("%d", stats.materials);
+				ImGui::TableNextColumn();
+				ImGui::Text("%d", stats.drawCalls);
+				ImGui::TableNextColumn();
+				ImGui::Text("%d", stats.archetypes);
+			}
+			ImGui::EndTable();
+		}
 	}
 
 	if (ImGui::CollapsingHeader("Components"))
@@ -1804,8 +1931,50 @@ void GRIMInstanceDebug::DrawUI(GRIMBaseRenderer& renderer)
 	ImGui::Checkbox("Show all archetypes", &showAllArchetypes);
 	ImGui::SameLine();
 
+	// archetypes drawn by the selected Draw call or by all calls of the last frame
+	BitArray drawnArchetypes(PP_SL);
+	const GRIMBaseRenderer::DbgDrawStats* selectedDraw = nullptr;
+	for (const GRIMBaseRenderer::DbgDrawStats& stats : renderer.m_dbgLastDrawStats)
+	{
+		if (stats.state == s_selectedDrawState && stats.passName == s_selectedDrawPass)
+			selectedDraw = &stats;
+	}
+
+	if (selectedDraw)
+	{
+		drawnArchetypes = selectedDraw->drawnArchetypes;
+	}
+	else
+	{
+		for (const GRIMBaseRenderer::DbgDrawStats& stats : renderer.m_dbgLastDrawStats)
+		{
+			if (drawnArchetypes.numBits() < stats.drawnArchetypes.numBits())
+				drawnArchetypes.resize(stats.drawnArchetypes.numBits());
+			for (int i = 0; i < stats.drawnArchetypes.numBits(); ++i)
+			{
+				if (stats.drawnArchetypes[i])
+					drawnArchetypes.set(i, true);
+			}
+		}
+	}
+
 	static bool showOnScreen = false;
-	ImGui::Checkbox("Show on screen", &showOnScreen);
+	ImGui::Checkbox("Show drawn", &showOnScreen);
+	ImGui::SameLine();
+	if (selectedDraw)
+	{
+		ImGui::TextDisabled("by %s / %s", selectedDraw->viewName ? selectedDraw->viewName : "?", selectedDraw->passName ? selectedDraw->passName : "-");
+		ImGui::SameLine();
+		if (ImGui::SmallButton("All draws"))
+		{
+			s_selectedDrawState = nullptr;
+			s_selectedDrawPass = nullptr;
+		}
+	}
+	else
+	{
+		ImGui::TextDisabled("by all draws");
+	}
 
 	static bool detailsOpen = false;
 	if(!detailsOpen)
@@ -1842,7 +2011,7 @@ void GRIMInstanceDebug::DrawUI(GRIMBaseRenderer& renderer)
 			}
 		}
 
-		const bool archetypeVisibleOnScreen = renderer.m_dbgLastVisibleArchetypes[archetypeId];
+		const bool archetypeVisibleOnScreen = archetypeId < drawnArchetypes.numBits() && drawnArchetypes[archetypeId];
 		if(!archetypeVisibleOnScreen && showOnScreen)
 			continue;
 		
@@ -1893,7 +2062,9 @@ void GRIMInstanceDebug::DrawUI(GRIMBaseRenderer& renderer)
 		ImGui::PopID();
 	}
 
-	if(detailsOpen && ImGui::Begin("GRIM Archetype details", &detailsOpen))
+	// End is called even when Begin returns false (collapsed window)
+	const bool detailsWindow = detailsOpen;
+	if(detailsWindow && ImGui::Begin("GRIM Archetype details", &detailsOpen))
 	{
 		Set<IMaterial*> materials(PP_SL);
 
@@ -1981,8 +2152,9 @@ void GRIMInstanceDebug::DrawUI(GRIMBaseRenderer& renderer)
 				ImGui::Text("Invalid archetype %d", s_highlightArchetype);
 			}
 		}
-
-		ImGui::End();
 	}
+
+	if (detailsWindow)
+		ImGui::End();
 #endif // IMGUI_ENABLED
 }

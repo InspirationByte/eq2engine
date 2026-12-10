@@ -40,6 +40,18 @@ struct GRIMRenderState
 	int						groupMaskExclude{ 0 };
 	int						drawCallMaterialGroupByFlags{ 0 };
 	uint					drawFrame{ COM_UINT_MAX };
+	const char*				dbgName{ nullptr };						/// view name in the GRIM debug UI
+
+#ifdef GRIM_INSTANCES_DEBUG_ENABLED
+	// filled by PrepareDraw for the GRIM debug UI
+	struct DbgStats
+	{
+		int		instances{ 0 };			// instances to prepare
+		int		drawnInstances{ 0 };	// instances of the draw commands (lods x batches), known after the readback
+		bool	software{ false };
+	};
+	DbgStats				dbgStats;
+#endif
 
 	// these buffers are intermediate ones
 	// and cached there for performance.
@@ -90,7 +102,8 @@ public:
 
 	void					PrepareDraw(IGPUCommandRecorder* cmdRecorder, GRIMRenderState& renderState, int maxNumberOfObjects = -1);
 	void					PostPrepareDraw(GRIMRenderState& renderState);
-	void					Draw(GRIMRenderState& renderState, const RenderPassContext& renderCtx);
+	// dbgPassName labels the call in the GRIM debug UI
+	void					Draw(GRIMRenderState& renderState, const RenderPassContext& renderCtx, const char* dbgPassName = nullptr);
 
 protected:
 
@@ -175,10 +188,23 @@ protected:
 
 #ifdef GRIM_INSTANCES_DEBUG_ENABLED
 	BitArray					m_dbgHiddenArchetypes{ PP_SL };
-	BitArray					m_dbgLastVisibleArchetypes{ PP_SL };
-	int							m_dbgStatsDrawCalls{ 0 };
-	int							m_dbgStatsDrawInfos{ 0 };
-	int							m_dbgStatsDrawnInstances{ 0 };
+
+	// one Draw call
+	struct DbgDrawStats
+	{
+		const GRIMRenderState*		state{ nullptr };
+		const char*					viewName{ nullptr };
+		const char*					passName{ nullptr };
+		GRIMRenderState::DbgStats	prepare;
+		int							drawCommands{ 0 };		// active draw commands accepted by the pass
+		int							rejectedCommands{ 0 };	// rejected by the pass material filter
+		int							materials{ 0 };
+		int							drawCalls{ 0 };
+		int							archetypes{ 0 };
+		BitArray					drawnArchetypes{ PP_SL };	// archetypes with draw commands accepted by the pass
+	};
+	Array<DbgDrawStats>			m_dbgDrawStats{ PP_SL };		// current frame
+	Array<DbgDrawStats>			m_dbgLastDrawStats{ PP_SL };	// last completed frame, shown in the debug UI
 #endif
 
 	IGPUBufferPtr				m_updDataBuffer;

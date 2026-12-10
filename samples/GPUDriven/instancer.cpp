@@ -231,10 +231,12 @@ void DemoInstManagerDebugDrawUI(bool& open)
 {
 #ifdef IMGUI_ENABLED
 	ImGui::SetNextWindowSize(ImVec2(512, 256), ImGuiCond_FirstUseEver);
-	if (open && ImGui::Begin("GRIM Debug", &open))
-	{
+	if (!open)
+		return;
+
+	// End is called even when Begin returns false (collapsed window)
+	if (ImGui::Begin("GRIM Debug", &open))
 		GRIMInstanceDebug::DrawUI(s_grimRenderer);
-		ImGui::End();
-	}
+	ImGui::End();
 #endif // IMGUI_ENABLED
 }

@@ -185,8 +185,11 @@ submit(cmdRecorder);
 renderer.PostPrepareDraw(renderState);
 
 // in a render pass
-renderer.Draw(renderState, RenderPassContext(rendPassRecorder, nullptr));
+renderer.Draw(renderState, RenderPassContext(rendPassRecorder, nullptr), "Opaque");
 ```
+
+`GRIMRenderState::dbgName` and the last `Draw` argument only label the view and the pass in the
+debug UI.
 
 `PrepareDraw` records the compute passes:
 
@@ -312,9 +315,17 @@ Debug UI: "ENGINE/RENDER/INSTANCE MANAGER DEBUG UI" menu (`DemoInstManagerDebugD
 ## Debugging
 
 - `GRIMInstanceDebug::DrawUI(renderer)` — ImGui window: statistics (archetypes, instances, draw
-  calls, memory of every pool), software mode switch, "Invalidate all data", the archetype list
+  calls of the last frame, memory of every pool), the "Draws" table, software mode switch,
+  "Invalidate all data", the archetype list
   with per-archetype visibility, highlighting and details (LODs, batches, materials, vertex
   buffers). Available when `GRIM_INSTANCES_DEBUG_ENABLED` (not in `Profile` / `Retail`).
+- The "Draws" table lists every `Draw` of the last frame (between two `SyncArchetypes`) in call
+  order: view (`dbgName`, `(SW)` in software mode) and pass name, then the `PrepareDraw` result of
+  the view — instances and drawn instances (lods × batches, after the readback) — and the pass
+  result: accepted draw commands, commands dropped by `beforeMaterialSetup`, material groups, draw
+  calls and archetypes with accepted commands. The view columns are shown once for consecutive draws
+  of the same view. A selected row limits "Show drawn" of the archetype list to the archetypes of
+  that call; without a selection it shows the archetypes drawn by any call of the last frame.
 - Cheat ConVars: `grim_dbgSoftwareMode`, `grim_dbgOnlyMaterial <name>` (draw only one material),
   `grim_dbgLogArchetypes`, `grim_dbgValidate`, `grim_dbgMultiDrawOff`.
 - `grim_dbgValidate` checks every `PrepareDraw` that archetypes have batches and commands, that
