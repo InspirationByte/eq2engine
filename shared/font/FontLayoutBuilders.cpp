@@ -68,10 +68,12 @@ bool CRectangleTextLayoutBuilder::LayoutChar(
 	{
 		m_wordWrapMode = true;
 		m_wordStartPtr = strCurPos;
+
+		// the word ends at a space or at the line end, the last word of a line must not include the next line
 		if (isWideChar)
-			m_wordWidth = font->GetStringWidth((wchar_t*)strCurPos, params, -1, ' ');
+			m_wordWidth = min(font->GetStringWidth((wchar_t*)strCurPos, params, -1, ' '), font->GetStringWidth((wchar_t*)strCurPos, params, -1, '\n'));
 		else
-			m_wordWidth = font->GetStringWidth((char*)strCurPos, params, -1, ' ');
+			m_wordWidth = min(font->GetStringWidth((char*)strCurPos, params, -1, ' '), font->GetStringWidth((char*)strCurPos, params, -1, '\n'));
 	}
 
 	float charWidth;

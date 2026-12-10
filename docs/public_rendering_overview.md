@@ -343,7 +343,10 @@ const float width = font->GetStringWidth(L"Some text", params);
   pass (narrow UTF-8 or wide strings). Text is usually drawn from UI or debug draw callbacks that
   provide the `IGPURenderPassRecorder`.
 - Measuring: `GetStringWidth(text, params, charCount, breakOnChar)`, `GetLineHeight(params)`,
-  `GetBaselineOffs(params)`; glyph data: `GetFontCharById`, `GetScaledCharacter`.
+  `GetBaselineOffs(params)`, `GetCapHeight(params)` (top of `H` above the baseline); glyph data:
+  `GetFontCharById`, `GetScaledCharacter`.
+- The text position `start` is on the baseline of the first line; with `TEXT_STYLE_FROM_CAP` it is the
+  cap line (the top of capital letters); to center capital letters on `y`, pass `y - GetCapHeight(params) * 0.5f`.
 - `FontStyleParam`: `align` (`ETextAlignment`), `styleFlag` (`ETextStyleFlag`), `textColor`,
   shadow settings (`shadowOffset`, `shadowColor`, `shadowAlpha`, `shadowWeight`), `scale` and
   `textWeight` (for SDF fonts), `layoutBuilder`.

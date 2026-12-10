@@ -140,6 +140,9 @@ public:
 	// returns font baseline offset in pixels
 	virtual float				GetBaselineOffs(const FontStyleParam& params) const = 0;
 
+	// returns height of capital letters above the baseline in pixels, TEXT_STYLE_FROM_CAP puts their top at the text position
+	virtual float				GetCapHeight(const FontStyleParam& params) const = 0;
+
 	// returns the character data
 	virtual const FontChar&		GetFontCharById( const int chrId ) const = 0;
 

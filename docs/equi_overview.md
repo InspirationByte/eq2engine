@@ -143,7 +143,7 @@ panel
 | `label "text"` | UTF-8 text, or `#TOKEN` for a localized string |
 | `align ...` | Alignment inside the parent: `left`, `right`, `hcenter`, `top`, `bottom`, `vcenter`, `center` |
 | `anchors ...` | Sides kept at the same distance when the parent is resized: `left`, `top`, `right`, `bottom`, `all` |
-| `scaling mode` | How the parent's resize scales the control: `none`, `inherit`, `inherit_min`, `inherit_max`, `aspectw`, `aspecth` / `uniform`, `aspect_min`, `aspect_max` |
+| `scaling mode` | How the parent's size ratio scales the control: `none`, `inherit`, `inherit_min`, `inherit_max`, `aspectw`, `aspecth` / `uniform`, `aspect_min`, `aspect_max`; see [Size and scaling](#size-and-scaling) |
 | `transform { rotate deg; translate x y; elementScale x y; skew x y; }` | Extra transform around the control center (does not affect hit testing). `skew` is a shear in degrees, applied before rotation and scale: `x > 0` leans the vertical sides like `/` (top edge moves right), `y > 0` raises the right side; a single value is `x`. Clamped to ±80 |
 | `clipChilds 0/1`, `clipTransform 0/1` | Clip children to this control's rectangle; apply the transform to the clip rectangle. Default is inherited from the parent |
 | `command <args>` | Handler for the `command` event, see [Events](#events) |
@@ -162,14 +162,34 @@ Control-specific keys:
 
 ### Size and scaling
 
-Positions and sizes are in layout units. When the manager resizes the root panel to the view
-frame, the difference between the current and the parsed size (`GetSizeDiff()`,
-`GetSizeDiffPerc()`) is used by children:
+Positions and sizes are in layout units. Every control remembers the size it was parsed with
+(`size` of its section, read by `InitFromKeyValues`); `SetSize` changes only the current size. The
+ratio of the two is the control's size ratio (`GetSizeDiffPerc()`, current / parsed), the difference
+is `GetSizeDiff()`. Only children use them: a control's own rectangle does not depend on its own
+ratio.
 
-- **Scaling** multiplies position, size and font scale by the parent's size ratio
-  (`CalcScaling()`). `uniform` keeps the aspect ratio by using the vertical ratio, so a layout
-  made for 640×480 keeps its proportions on wide screens.
-- **Anchors** move or stretch the control by the parent's size difference.
+- **Scaling.** `CalcScaling()` of a control is the size ratio of its parent multiplied by the
+  scaling of the parent, so the ratios of all ancestors accumulate. Position, size and font scale
+  are multiplied by it. Children of the root panel are not scaled; screen overlay panels
+  (`AddPanel` panels with `screenOverlay`) are resized to the view frame every frame, so a layout
+  made for `size 640 480` is scaled to the screen through them.
+- **Modes** (`scaling`) only change how the parent's ratio is applied:
+
+  | Mode | Parent's ratio `(x, y)` used as |
+  |---|---|
+  | `none` (default), `inherit` | `(x, y)`; `none` does not turn scaling off |
+  | `aspecth` / `uniform` | `(y, y)`: keeps proportions, a 640×480 layout keeps its look on wide screens |
+  | `aspectw` | `(x, x)` |
+  | `aspect_min` | the larger component on both axes (the name is swapped with `aspect_max` in code) |
+  | `aspect_max` | the smaller component on both axes |
+  | `inherit_min`, `inherit_max` | `(x, y)`, the accumulated ancestor scaling is made uniform by its min / max |
+
+- **Resizing a control scales its children.** `SetSize` on a control with children stretches them by
+  the new ratio, it does not lay them out again. For a list that changes its length (a background
+  fitted to rows), create the control from a section that already has the final `size`, so its
+  ratio is 1, and put the children inside it; or resize only a control without children.
+- **Anchors** move or stretch the control by the parent's size difference (`GetSizeDiff()`, in the
+  parent's layout units).
 - **Alignment** places the control relative to the parent's client rectangle; with `right` /
   `bottom`, `position` is an offset from that side.
 

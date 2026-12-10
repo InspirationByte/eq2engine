@@ -152,6 +152,14 @@ float CFont::GetBaselineOffs( const FontStyleParam& params ) const
 	return m_baseline;
 }
 
+float CFont::GetCapHeight( const FontStyleParam& params ) const
+{
+	// the top of 'H' is the cap line, character offsets are from the line top
+	FontChar chr;
+	GetScaledCharacter(chr, 'H', params);
+	return GetBaselineOffs(params) - chr.ofsY;
+}
+
 float CFont::GetKerning( int firstChrId, int secondChrId, const FontStyleParam& params ) const
 {
 	if (m_kerning.isEmpty() || firstChrId == 0)
@@ -486,8 +494,11 @@ void CFont::BuildCharVertexBuffer(CMeshBuilder& builder, const CHAR_T* str, cons
 		FontChar chr;
 		GetScaledCharacter(chr, *str, fontStyle);
 
-		// build default character pos and size
-		const float baseLine = GetBaselineOffs(fontStyle);
+		// build default character pos and size, the text position is the baseline or the cap line
+		float baseLine = GetBaselineOffs(fontStyle);
+		if (fontStyle.styleFlag & TEXT_STYLE_FROM_CAP)
+			baseLine -= GetCapHeight(fontStyle);
+
 		Vector2D cPos(curStartPos.x + chr.ofsX, curStartPos.y - baseLine + chr.ofsY);
 		Vector2D cSize(chr.x1 - chr.x0, chr.y1 - chr.y0);
 
@@ -509,9 +520,6 @@ void CFont::BuildCharVertexBuffer(CMeshBuilder& builder, const CHAR_T* str, cons
 #endif
 			return false;
 		}
-
-		if (fontStyle.styleFlag & TEXT_STYLE_FROM_CAP)
-			cPos.y = curStartPos.y - (cSize.y - baseLine) + chr.ofsY;
 
 		// set character color
 		builder.Color4fv(fontStyle.textColor);

@@ -44,6 +44,7 @@ public:
 
 	float			GetLineHeight( const FontStyleParam& params ) const;
 	float			GetBaselineOffs( const FontStyleParam& params ) const;
+	float			GetCapHeight( const FontStyleParam& params ) const;
 
 	// renders text (wide char)
 	void			SetupRenderText(const wchar_t* pszText,
