@@ -1184,11 +1184,13 @@ void CGameHost::OnFocusChanged(bool inFocus)
 
 void CGameHost::BeginScene()
 {
-	// a state change, a viewport or a screenshot draws the frame inline
+	// a state change, a viewport or a screenshot draws the frame inline.
+	// ImGui debug menus run in BeginFrame below, before Update, and may record rendering (EqUI scheme editor)
 	const CAppStateBase* state = eqAppStateMng::GetCurrentState();
+	const bool imGuiMenusShown = g_consoleInput->IsVisible() || g_imGuiHost->IsShown();
 	m_useRenderThread = sys_renderThread.GetBool() && s_hostRenderThread.IsRunning()
 		&& state && state->UsesRenderThread() && !eqAppStateMng::GetNextState()
-		&& !sysHostGetStateViewport() && !requestScreenshotName.Length();
+		&& !sysHostGetStateViewport() && !requestScreenshotName.Length() && !imGuiMenusShown;
 
 	if (!m_useRenderThread)
 		BeginRender();
