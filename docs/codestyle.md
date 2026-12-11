@@ -113,6 +113,11 @@ The reference shows the general layout; where it disagrees with this document, t
   Place shared aliases in the header next to the aliased type; keep local
   ones in the narrowest scope (class or function).
 - Use `const` for locals that are not modified after initialization.
+- Both branches of a conditional `?:` have the same type. Engine strings convert into each other
+  (`EqString` / `EqWString` and `EqStringRef` / `EqWStringRef`), so a conditional that mixes them
+  is ambiguous for clang while MSVC builds it; use `if` / `else` with a typed variable instead.
+- Do not bind a string reference to a temporary string: `EqWStringRef str = EqWString::Format(...)`
+  points to a destroyed string after the statement; keep the result in `EqWString`.
 - Initialize members in the class declaration with brace initializers: `int m_fileIdx{ -1 };`.
 - In size computations take `sizeof` of the variable or element rather than of its type, when
   possible: `arr.numElem() * sizeof(arr[0])`, not `arr.numElem() * sizeof(ushort)`. The size then
