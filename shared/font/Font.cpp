@@ -154,6 +154,10 @@ float CFont::GetBaselineOffs( const FontStyleParam& params ) const
 
 float CFont::GetCapHeight( const FontStyleParam& params ) const
 {
+	// fonts with padded glyph cells give the cap height in the file
+	if (m_capHeight > 0.0f)
+		return IsDistanceField() ? m_capHeight * params.scale.y : m_capHeight;
+
 	// the top of 'H' is the cap line, character offsets are from the line top
 	FontChar chr;
 	GetScaledCharacter(chr, 'H', params);
@@ -881,6 +885,7 @@ bool CFont::LoadFontV1(const KVSection* fontSec, const char* finalFileName)
 
 	m_baseline = KV_GetValueFloat(fontSec->FindSection("baseline")) * m_scale.y;
 	m_lineHeight = KV_GetValueFloat(fontSec->FindSection("lineheight")) * m_scale.y;
+	m_capHeight = KV_GetValueFloat(fontSec->FindSection("capheight")) * m_scale.y;
 
 	for (const KVSection& charSec : fontSec->Keys())
 	{

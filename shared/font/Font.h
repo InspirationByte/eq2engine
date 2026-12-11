@@ -101,6 +101,7 @@ protected:
 
 	float			m_spacing{ 0.0f };
 	float			m_baseline{ 0.0f };
+	float			m_capHeight{ 0.0f };	// from the font file, 0 - measured by the 'H' glyph
 	float			m_lineHeight{ 0.0f };
 	float			m_distanceRange{ 0.0f };	// eqfont2 distance range in atlas pixels
 

@@ -345,7 +345,8 @@ const float width = font->GetStringWidth(L"Some text", params);
   pass (narrow UTF-8 or wide strings). Text is usually drawn from UI or debug draw callbacks that
   provide the `IGPURenderPassRecorder`.
 - Measuring: `GetStringWidth(text, params, charCount, breakOnChar)`, `GetLineHeight(params)`,
-  `GetBaselineOffs(params)`, `GetCapHeight(params)` (top of `H` above the baseline); glyph data:
+  `GetBaselineOffs(params)`, `GetCapHeight(params)` (top of `H` above the baseline, or `capheight`
+  of an `eqfont` file); glyph data:
   `GetFontCharById`, `GetScaledCharacter`.
 - The text position `start` is on the baseline of the first line; with `TEXT_STYLE_FROM_CAP` it is the
   cap line (the top of capital letters); to center capital letters on `y`, pass `y - GetCapHeight(params) * 0.5f`.
@@ -370,6 +371,9 @@ const float width = font->GetStringWidth(L"Some text", params);
 | `Font` | fixed grid bitmap font | legacy SDF |
 | `eqfont` | customized BMFont (`isSDF 1` for its outer-distance SDF) | bitmap or legacy SDF |
 | `eqfont2` | msdf-atlas-gen + `tools/fontconv/msdf_to_eqfont.py` ([tools_overview.md](tools_overview.md)) | MSDF / MTSDF / SDF |
+
+An `eqfont` file may set `capheight` (in its pixels, like `baseline`): BMFont glyphs with fixed cells
+and SDF padding do not show the top of capital letters, `GetCapHeight` returns this value instead.
 
 All of them are drawn with the `SDFFont` shader (`_sdfRegular` material of the font cache);
 `FontParams.w` selects the legacy or the `eqfont2` path.
