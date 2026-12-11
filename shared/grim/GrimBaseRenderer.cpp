@@ -1092,7 +1092,7 @@ void GRIMBaseRenderer::FilterInstances_Compute(IntermediateState& intermediate)
 	const bool useGrid = m_instAllocator.GetGrid().IsEnabled();
 
 	Params params;
-	params.maxInstanceIds = m_instAllocator.GetInstanceSlotsCount();
+	params.maxInstanceIds = m_instAllocator.GetSyncedInstanceSlotsCount();
 	params.groupMaskInclude = intermediate.renderState.groupMaskInclude & m_drawSettings.groupMaskInclude;
 	params.groupMaskExclude = intermediate.renderState.groupMaskExclude | m_drawSettings.groupMaskExclude;
 	params.overrideLodIdx = m_drawSettings.overrideLodIdx;
@@ -1245,7 +1245,7 @@ void GRIMBaseRenderer::FilterInstances_Software(IntermediateState& intermediate)
 		return;
 	}
 
-	for (int i = 0; i < m_instAllocator.GetInstanceSlotsCount(); ++i)
+	for (int i = 0; i < m_instAllocator.GetSyncedInstanceSlotsCount(); ++i)
 		filterInstance(i);
 }
 
@@ -1517,7 +1517,7 @@ void GRIMBaseRenderer::PrepareDraw(IGPUCommandRecorder* cmdRecorder, GRIMRenderS
 
 #ifdef GRIM_INSTANCES_DEBUG_ENABLED
 	renderState.dbgStats.gridCells = m_instAllocator.GetGrid().IsEnabled() ? m_instAllocator.GetGrid().GetCells().NumElem() : 0;
-	renderState.dbgStats.filterBound = m_instAllocator.GetInstanceSlotsCount();
+	renderState.dbgStats.filterBound = m_instAllocator.GetSyncedInstanceSlotsCount();
 #endif
 
 	if (IsSoftwareMode())

@@ -11,6 +11,8 @@
 #undef KeyPress
 #endif
 
+#include "ds/function.h"
+
 class IEqFont;
 class ConCommand;
 class CGameSystemJob;
@@ -90,6 +92,21 @@ public:
 
 	int					GetQuitState() const {return m_quitState;}
 
+	//---------------------------------
+	// RENDER THREAD
+	//---------------------------------
+
+	// starts the frame of the material system, waits for the render thread first.
+	// A state that uses the render thread calls it at its snapshot point, the host calls it before Render
+	void				BeginRender();
+
+	// waits until the render thread presents the previous frame
+	void				WaitForRender();
+
+	// runs work on the render thread before the commands queued after this call,
+	// or at once when the frame does not use the render thread
+	void				QueueRenderWork(EqFunction<void()>&& work);
+
 // static
 
 	static void			HostQuitToDesktop();
@@ -125,6 +142,8 @@ protected:
 	bool				m_skipMouseMove{ false };
 	bool				m_cursorCentered{ false };
 	bool				m_wantsToggleFullscreen{ false };
+	bool				m_renderBegun{ false };
+	bool				m_useRenderThread{ false };
 };
 
 extern CStaticAutoPtr<CGameHost> g_pHost;

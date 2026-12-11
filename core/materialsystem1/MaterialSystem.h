@@ -180,6 +180,7 @@ public:
 
 	void						SubmitQueuedCommands();
 	Future<bool>				SubmitQueuedCommandsAwaitable();
+	void						TakeQueuedCommands(Array<IGPUCommandBufferPtr>& outCmdBuffers);
 
 	void						UpdateMaterialProxies(IMaterial* material, IGPUCommandRecorder* commandRecorder, bool force = false) const;
 

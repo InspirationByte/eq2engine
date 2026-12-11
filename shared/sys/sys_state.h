@@ -47,6 +47,10 @@ public:
 	// Reads no game logic or script state: it is meant to run apart from the next Update.
 	virtual void	Render() {}
 
+	// the frame may be presented on the render thread while the next Update runs (sys_renderThread).
+	// Update then calls g_pHost->BeginRender before it records any rendering
+	virtual bool	UsesRenderThread() const { return false; }
+
 	virtual void	HandleKeyPress( int key, bool down ) {}
 	virtual void	HandleTextInput( const char* utfText ) {}
 	virtual void	HandleMouseClick( int x, int y, int buttons, bool down ) {}

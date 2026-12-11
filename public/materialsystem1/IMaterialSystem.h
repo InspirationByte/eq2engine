@@ -219,6 +219,9 @@ public:
 	// submits all queued command buffers to RHI.
 	virtual void					SubmitQueuedCommands() = 0;
 	virtual Future<bool>			SubmitQueuedCommandsAwaitable() = 0;
+
+	// moves the queued command buffers out, to be queued again after the ones of another thread
+	virtual void					TakeQueuedCommands(Array<IGPUCommandBufferPtr>& outCmdBuffers) = 0;
 	virtual void					UpdateMaterialProxies(IMaterial* material, IGPUCommandRecorder* commandRecorder, bool force = false) const = 0;
 
 	virtual bool					SetupMaterialPipeline(IMaterial* material, ArrayCRef<RenderBufferInfo> uniformBuffers, EPrimTopology primTopology, const MeshInstanceFormatRef& meshInstFormat, const RenderPassContext& passContext, IShaderMeshInstanceProvider* meshInstProvider = nullptr) = 0;

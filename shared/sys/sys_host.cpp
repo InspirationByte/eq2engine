@@ -72,6 +72,7 @@ DECLARE_CVAR(vid_bpp, "32", "Screen bits per pixel", CV_ARCHIVE);
 
 DECLARE_CVAR_CLAMP(sys_maxfps, "0", 0.0f, 300.0f, "Frame rate limit", CV_ARCHIVE);
 DECLARE_CVAR(sys_timescale, "1.0", "Frame time scale factor", CV_CHEAT);
+DECLARE_CVAR(sys_renderThread, "1", "Present the frame on the render thread while the next frame updates, when the state allows it", CV_ARCHIVE);
 
 DECLARE_CVAR(m_sensitivity, "1.0", "mouse sensitivity", CV_ARCHIVE);
 DECLARE_CVAR(m_clicks_to_touch, "0", "Convert mouse clicks to touch input", CV_ARCHIVE);
@@ -155,9 +156,10 @@ void ScreenshotSaveJob::Execute()
 		MsgError("Failed to save screenshot\n");
 }
 
-static void sysHostSaveScreenshot()
+// a frame on the render thread has no world in the backbuffer yet, the next frame is drawn inline and saved
+static void sysHostSaveScreenshot(bool useRenderThread)
 {
-	if (!requestScreenshotName.Length())
+	if (!requestScreenshotName.Length() || useRenderThread)
 		return;
 
 	g_matSystem->SubmitQueuedCommands();
@@ -223,6 +225,31 @@ enum CursorCode
 static EQCURSOR s_defaultCursor[20];
 
 CStaticAutoPtr<CGameHost> g_pHost;
+
+// runs the work given to QueueRenderWork, submits the commands queued after it and presents the frame
+class CHostRenderThread : public Threading::CEqThread
+{
+public:
+	EqFunction<void()>			work;
+	Array<IGPUCommandBufferPtr>	tailCmdBuffers{ PP_SL };
+
+protected:
+	int Run() override
+	{
+		PROF_EVENT("Host Render Thread");
+		if (work)
+		{
+			work();
+			work = nullptr;
+		}
+		g_matSystem->QueueCommandBuffers(tailCmdBuffers);
+		tailCmdBuffers.clear();
+
+		g_matSystem->EndFrame();
+		return 0;
+	}
+};
+static CHostRenderThread s_hostRenderThread;
 CStaticAutoPtr<CRenderFullScreenEdgeAA> g_fullScreenEdgeAA;
 
 static void r_aa_changed(ConVar* cvar, const char* oldValue)
@@ -328,6 +355,8 @@ bool CGameHost::IsWindowed() const
 
 void CGameHost::SetFullscreenMode(bool screenSize)
 {
+	WaitForRender();
+
 	if (screenSize)
 	{
 		int adjustedWide;
@@ -365,6 +394,8 @@ void CGameHost::SetFullscreenMode(bool screenSize)
 
 void CGameHost::SetWindowedMode()
 {
+	WaitForRender();
+
 	const int adjustedPosX = SDL_WINDOWPOS_CENTERED;
 	const int adjustedPosY = SDL_WINDOWPOS_CENTERED;
 	int adjustedWide = 800;
@@ -399,6 +430,8 @@ void CGameHost::ToggleFullscreen()
 
 void CGameHost::ApplyVideoMode()
 {
+	WaitForRender();
+
 #ifndef PLAT_ANDROID
 	int adjustedWide = 800;
 	int adjustedTall = 600;
@@ -555,6 +588,8 @@ bool CGameHost::InitSystems()
 
 	if (!LoadModules())
 		return false;
+
+	s_hostRenderThread.StartWorkerThread("HostRenderThread", Threading::TP_ABOVE_NORMAL);
 
 	// init game states and proceed
 	if (!eqAppStateMng::InitAppStates())
@@ -779,6 +814,9 @@ void CGameHost::ShutdownSystems()
 {
 	Msg("---------  ShutdownSystems ---------\n");
 
+	WaitForRender();
+	s_hostRenderThread.StopThread();
+
 	eqAppStateMng::ChangeState(nullptr);
 	g_parallelJobs->Wait();
 
@@ -928,6 +966,8 @@ bool CGameHost::Frame()
 		return false;
 	}
 
+	// the state did not start the frame at its snapshot point
+	BeginRender();
 	eqAppStateMng::RenderStates();
 
 	// EqUI, console and debug stuff should be drawn as normal in overdraw mode
@@ -969,8 +1009,10 @@ bool CGameHost::Frame()
 
 	// submit all command buffers queued inside UpdateStates
 	// this is made to display Debug Overlays and, console input 
-	// and ImGui in case of some command buffers were invalid
-	g_matSystem->SubmitQueuedCommandsAwaitable();
+	// and ImGui in case of some command buffers were invalid.
+	// The work given to the render thread goes before them
+	if (!s_hostRenderThread.work)
+		g_matSystem->SubmitQueuedCommandsAwaitable();
 
 	debugoverlay->Text(Vector4D(1, 1, 0, 1), "-----ENGINE STATISTICS-----");
 
@@ -1033,7 +1075,7 @@ bool CGameHost::Frame()
 	// save screenshots without ImGui/Console visible
 	// viewport is in the backbuffer only after ImGui is drawn, so screenshot includes UI
 	if (!viewport)
-		sysHostSaveScreenshot();
+		sysHostSaveScreenshot(m_useRenderThread);
 
 	{
 		IGPURenderPassRecorderPtr rendPassRecorder = g_renderAPI->BeginRenderPass(
@@ -1090,7 +1132,7 @@ bool CGameHost::Frame()
 		g_imGuiHost->EndFrame(m_winSize.x, m_winSize.y, rendPassRecorder);
 		g_matSystem->QueueCommandBuffer(rendPassRecorder->End());
 
-		sysHostSaveScreenshot();
+		sysHostSaveScreenshot(m_useRenderThread);
 	}
 
 	// End frame from render lib
@@ -1126,6 +1168,8 @@ void CGameHost::SignalPause()
 
 void CGameHost::OnWindowResize(int width, int height)
 {
+	WaitForRender();
+
 	m_winSize.x = width;
 	m_winSize.y = height;
 
@@ -1134,19 +1178,24 @@ void CGameHost::OnWindowResize(int width, int height)
 
 void CGameHost::OnFocusChanged(bool inFocus)
 {
+	WaitForRender();
 	g_matSystem->SetDeviceFocused(inFocus);
 }
 
 void CGameHost::BeginScene()
 {
-	g_matSystem->BeginFrame(nullptr);
+	// a state change, a viewport or a screenshot draws the frame inline
+	const CAppStateBase* state = eqAppStateMng::GetCurrentState();
+	m_useRenderThread = sys_renderThread.GetBool() && s_hostRenderThread.IsRunning()
+		&& state && state->UsesRenderThread() && !eqAppStateMng::GetNextState()
+		&& !sysHostGetStateViewport() && !requestScreenshotName.Length();
+
+	if (!m_useRenderThread)
+		BeginRender();
+
 	g_consoleInput->BeginFrame();
 
 	g_imGuiHost->BeginFrame(g_consoleInput->IsVisible());
-
-	MatSysRenderSettings& rendSettings = g_matSystem->GetConfiguration();
-	rendSettings.wireframeMode = r_wireframe.GetBool();
-	rendSettings.overdrawMode = r_overdraw.GetBool();
 
 	const bool cursorVisible = SDL_ShowCursor(SDL_QUERY);
 	const bool cursorIsActive = cursorVisible && !m_cursorCentered;
@@ -1155,7 +1204,58 @@ void CGameHost::BeginScene()
 
 void CGameHost::EndScene()
 {
+	if (!m_renderBegun)
+		return;
+
+	m_renderBegun = false;
+	if (m_useRenderThread)
+	{
+		// commands queued after QueueRenderWork go after its work
+		g_matSystem->TakeQueuedCommands(s_hostRenderThread.tailCmdBuffers);
+		s_hostRenderThread.SignalWork();
+		return;
+	}
+
 	g_matSystem->EndFrame();
+}
+
+void CGameHost::BeginRender()
+{
+	if (m_renderBegun)
+		return;
+
+	WaitForRender();
+	m_renderBegun = true;
+
+	g_matSystem->BeginFrame(nullptr);
+
+	MatSysRenderSettings& rendSettings = g_matSystem->GetConfiguration();
+	rendSettings.wireframeMode = r_wireframe.GetBool();
+	rendSettings.overdrawMode = r_overdraw.GetBool();
+}
+
+void CGameHost::WaitForRender()
+{
+	if (!s_hostRenderThread.IsRunning() || s_hostRenderThread.IsWorkDone())
+		return;
+
+	PROF_EVENT("Host Wait For Render");
+	s_hostRenderThread.WaitForThread();
+}
+
+void CGameHost::QueueRenderWork(EqFunction<void()>&& work)
+{
+	if (!m_useRenderThread)
+	{
+		work();
+		return;
+	}
+
+	ASSERT_MSG(m_renderBegun && !s_hostRenderThread.work, "QueueRenderWork outside of the frame or twice");
+
+	// commands queued before it go first
+	g_matSystem->SubmitQueuedCommandsAwaitable();
+	s_hostRenderThread.work = std::move(work);
 }
 
 void CGameHost::RequestTextInput()

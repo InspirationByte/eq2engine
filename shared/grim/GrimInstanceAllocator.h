@@ -96,6 +96,7 @@ public:
 	uint			GetBufferUpdateToken() const { return m_buffersUpdated; }
 
 	int				GetInstanceSlotsCount() const { return m_instances.numElem(); }
+	int				GetSyncedInstanceSlotsCount() const { return m_syncedSlotsCount; }	// slots in the GPU buffers, set by SyncInstances
 	int				GetInstanceCount() const { return m_instances.numElem() - m_freeIndices.numElem() - 1; }
 	int				GetInstanceCount(GRIMArchetype archetypeId) const;
 
@@ -173,6 +174,7 @@ protected:
 	Array<GRIMInstanceRef>	m_tempInstances{ PP_SL };
 
 	Array<Instance>			m_instances;
+	int						m_syncedSlotsCount{ 0 };
 	Array<int>				m_freeIndices;
 	Set<int>				m_updated{ PP_SL };
 	BitArray				m_syncInstances{ PP_SL };

@@ -108,7 +108,8 @@ A state is one mode of the application (menu, game, editor). Derive from `CAppSt
 | `OnEnter(from)` / `OnLeave(to)` | When the state becomes current / stops being current |
 | `PreUpdate(dt)` | Before `Update` |
 | `Update(dt)` | Every frame (required); return `false` to switch to the next state |
-| `Render()` | After `Update`: records the frame from the data `Update` prepared. Reads no game logic or script state, so it can run apart from the next `Update` later |
+| `Render()` | After `Update`: records the frame from the data `Update` prepared. Reads no game logic or script state, so it can run apart from the next `Update` |
+| `UsesRenderThread()` | `true` when the frame may be presented by the render thread while the next `Update` runs (see [Render thread](#render-thread)); `false` by default |
 | `HandleKeyPress`, `HandleMouseClick`, `HandleMouseMove`, `HandleMouseWheel`, `HandleJoyAxis` | Input not consumed by console / ImGui / EqUI |
 | `HandleTextInput(utfText)` | Typed UTF-8 text not consumed by ImGui and console |
 | `GetMouseCursorProperties(visible, centered)` | Cursor visibility and relative (centered) mouse mode |
@@ -143,21 +144,49 @@ frame the loop sleeps `sys_sleep` ms (default 1).
 1. Measures time. With `sys_maxfps` set, the frame is skipped until enough time passed; the frame
    time is clamped to 0.001–0.1 s.
 2. `g_onBeginFrame`, controller button repeats, cursor state.
-3. `BeginScene`: `g_matSystem->BeginFrame`, console frame start, ImGui frame start
-   (`g_imGuiHost->BeginFrame`, debug menus while the console is open), `r_wireframe` /
-   `r_overdraw`.
+3. `BeginScene`: decides whether the frame uses the render thread, otherwise `BeginRender`; console
+   frame start, ImGui frame start (`g_imGuiHost->BeginFrame`, debug menus while the console is
+   open).
 4. `eqAppStateMng::UpdateStates(dt × state timescale × sys_timescale)` — the current state
-   updates and prepares its frame, then `eqAppStateMng::RenderStates()` calls its `Render`, which
-   queues the command buffers. A state without `Render` still records in `Update`.
-5. EqUI render, full-screen edge AA, `g_matSystem->SubmitQueuedCommandsAwaitable()`.
+   updates and prepares its frame, then `BeginRender` (when the state did not call it) and
+   `eqAppStateMng::RenderStates()` calls its `Render`, which queues the command buffers. A state
+   without `Render` still records in `Update`.
+5. EqUI render, full-screen edge AA, `g_matSystem->SubmitQueuedCommandsAwaitable()` (skipped while
+   work given to `QueueRenderWork` waits for the render thread).
 6. Debug overlay with engine statistics (FPS, draw / dispatch counts, GPU and system memory),
    `r_showFPS`, `r_showFPSGraph`. Screenshot (without console / ImGui), then one render pass with
    the debug overlay, input debug drawing, console (`g_consoleInput->EndFrame`) and ImGui
    (`g_imGuiHost->EndFrame`). With a visible state viewport, EqUI, debug overlays, input debug
    drawing and the console go to the viewport target, ImGui is drawn in a separate backbuffer pass
    and the screenshot is taken after it (see [Host viewport](#host-viewport--chostviewport)).
-7. `EndScene`: `g_matSystem->EndFrame()`.
+7. `EndScene`: `g_matSystem->EndFrame()`, or hands the frame to the render thread.
 8. Pending fullscreen toggle, `g_onEndFrame`.
+
+### Render thread
+
+`CGameHost` owns a worker thread (`HostRenderThread`) that presents the frame of a state that
+uses it while the main thread runs the next frame: `Update`, Lua and spawns stay on the main
+thread. The frame uses the render thread when `sys_renderThread` is on (default), the current state
+returns `UsesRenderThread()`, no state change is pending, no state viewport is shown and no screenshot
+is requested; otherwise it is drawn inline as before.
+
+| Method | Contract |
+|---|---|
+| `BeginRender()` | Waits for the render thread, then `g_matSystem->BeginFrame`, `r_wireframe` / `r_overdraw`. Once per frame; the state calls it at its snapshot point, before it records any rendering. The host calls it before `Render` and, for an inline frame, in `BeginScene` |
+| `QueueRenderWork(work)` | Inline frame: runs `work` at once. Frame on the render thread: submits the commands queued so far and keeps `work` for the render thread |
+| `WaitForRender()` | Waits until the render thread presents the previous frame. Window resize, focus, video mode changes and shutdown call it; the game calls it before it unloads or resets the world |
+
+Order of a frame on the render thread:
+
+```
+main:    Update (… BeginRender: wait for frame N-1, BeginFrame …)  Render: QueueRenderWork(work), UI
+         EndScene: g_matSystem->TakeQueuedCommands(UI) → signal      next Update …
+render:                                                              work, queue UI, EndFrame (present)
+```
+
+The material system command queue is shared by both threads under a lock. Commands the main
+thread queues in the next `Update` are submitted with the work's commands, before the UI of the
+frame. A screenshot request draws the next frame inline.
 
 ### Full-screen anti-aliasing — `shared/render/EdgeAA.cpp`
 

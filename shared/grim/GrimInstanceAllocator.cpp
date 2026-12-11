@@ -485,6 +485,9 @@ void GRIMBaseInstanceAllocator::SyncInstances(IGPUCommandRecorder* cmdRecorder)
 
 	m_tempInstances.clear();
 
+	// the draw reads the slots of the GPU buffers, instances can be added while it runs
+	m_syncedSlotsCount = m_instances.numElem();
+
 	if(buffersUpdatedThisFrame)
 		++m_buffersUpdated;
 }

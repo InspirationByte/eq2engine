@@ -32,6 +32,7 @@ using namespace Threading;
 static CEqMutex s_matSystemMutex;
 static CEqMutex s_matSystemPipelineMutex;
 static CEqMutex s_matSystemBufferMutex;
+static CEqMutex s_matSystemPendingMutex;	// m_pendingCmdBuffers, queued by the main and render threads
 static CEqMutex s_uniformPoolMutex;
 
 DECLARE_INTERNAL_SHADERS()
@@ -1430,16 +1431,21 @@ void CMaterialSystem::FrameCompleteInternal()
 	for (CDynamicMesh& dynMesh : m_dynamicMeshes)
 		dynMesh.OnEndFrame();
 
-	for (int i = 0; i < m_proxyUpdateCmdRecorders.numElem(); ++i)
+	bool hasPending;
 	{
-		IGPUCommandRecorderPtr cmdRecorder = *m_proxyUpdateCmdRecorders[i];
-		*m_proxyUpdateCmdRecorders[i] = nullptr;
+		CScopedMutex m(s_matSystemPendingMutex);
+		for (int i = 0; i < m_proxyUpdateCmdRecorders.numElem(); ++i)
+		{
+			IGPUCommandRecorderPtr cmdRecorder = *m_proxyUpdateCmdRecorders[i];
+			*m_proxyUpdateCmdRecorders[i] = nullptr;
 
-		if (cmdRecorder)
-			m_pendingCmdBuffers.append(cmdRecorder->End());
+			if (cmdRecorder)
+				m_pendingCmdBuffers.append(cmdRecorder->End());
+		}
+		hasPending = m_pendingCmdBuffers.numElem() > 0;
 	}
 
-	if(m_pendingCmdBuffers.numElem())
+	if(hasPending)
 		SubmitQueuedCommandsAwaitable();
 }
 
@@ -1480,16 +1486,26 @@ bool CMaterialSystem::EndFrame()
 
 void CMaterialSystem::SubmitQueuedCommands()
 {
+	CScopedMutex m(s_matSystemPendingMutex);
 	m_shaderAPI->SubmitCommandBuffers(m_pendingCmdBuffers);
 	m_pendingCmdBuffers.clear();
 }
 
 Future<bool> CMaterialSystem::SubmitQueuedCommandsAwaitable()
 {
+	CScopedMutex m(s_matSystemPendingMutex);
 	Future<bool> future = m_shaderAPI->SubmitCommandBuffersAwaitable(m_pendingCmdBuffers);
 	m_pendingCmdBuffers.clear();
 
 	return future;
+}
+
+void CMaterialSystem::TakeQueuedCommands(Array<IGPUCommandBufferPtr>& outCmdBuffers)
+{
+	CScopedMutex m(s_matSystemPendingMutex);
+	QueueCommitInternalBuffers();
+	outCmdBuffers.append(m_pendingCmdBuffers);
+	m_pendingCmdBuffers.clear();
 }
 
 ITexturePtr CMaterialSystem::GetCurrentBackbuffer() const
@@ -1841,6 +1857,7 @@ PooledBufferView CMaterialSystem::CreatePooledUniformBuffer(const void* data, in
 
 void CMaterialSystem::QueueCommandBuffers(ArrayCRef<IGPUCommandBufferPtr> cmdBuffers)
 {
+	CScopedMutex m(s_matSystemPendingMutex);
 	QueueCommitInternalBuffers();
 	for (const IGPUCommandBufferPtr& buffer : cmdBuffers)
 		m_pendingCmdBuffers.append(buffer);
@@ -1848,6 +1865,7 @@ void CMaterialSystem::QueueCommandBuffers(ArrayCRef<IGPUCommandBufferPtr> cmdBuf
 
 void CMaterialSystem::QueueCommandBuffer(const IGPUCommandBuffer* cmdBuffer)
 {
+	CScopedMutex m(s_matSystemPendingMutex);
 	QueueCommitInternalBuffers();
 	m_pendingCmdBuffers.append(IGPUCommandBufferPtr(const_cast<IGPUCommandBuffer*>(cmdBuffer)));
 }
