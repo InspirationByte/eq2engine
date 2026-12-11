@@ -1273,6 +1273,18 @@ bool CGameHost::IsTextInputShown() const
 	return SDL_IsTextInputActive();
 }
 
+// keys pressed in the state, a release while ImGui has the keyboard goes only to them
+static bool s_stateKeysDown[SDL_NUM_SCANCODES];
+
+static void sysHostStateKeyPress(int key, bool down)
+{
+	if (key >= 0 && key < SDL_NUM_SCANCODES)
+		s_stateKeysDown[key] = down;
+
+	if (eqAppStateMng::GetCurrentState())
+		eqAppStateMng::GetCurrentState()->HandleKeyPress(key, down);
+}
+
 void CGameHost::Key_Event( int key, bool down )
 {
 	// checking for toggle console event
@@ -1300,9 +1312,9 @@ void CGameHost::Key_Event( int key, bool down )
 		{
 			g_consoleInput->KeyPress(key, down);
 
-			// key could be pressed while viewport was focused
-			if (viewport && eqAppStateMng::GetCurrentState())
-				eqAppStateMng::GetCurrentState()->HandleKeyPress(key, down);
+			// key could be pressed while viewport was focused, keys typed into ImGui are not released in the state
+			if (viewport && key >= 0 && key < SDL_NUM_SCANCODES && s_stateKeysDown[key])
+				sysHostStateKeyPress(key, down);
 		}
 		return;
 	}
@@ -1313,8 +1325,7 @@ void CGameHost::Key_Event( int key, bool down )
 	if( equi::Manager->ProcessKeyboardEvents(key, down ? equi::UI_EVENT_DOWN : equi::UI_EVENT_UP ) )
 		return;
 
-	if(eqAppStateMng::GetCurrentState())
-		eqAppStateMng::GetCurrentState()->HandleKeyPress( key, down );
+	sysHostStateKeyPress(key, down);
 }
 
 void CGameHost::Mouse_Event( float x, float y, int buttons, bool down )

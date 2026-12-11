@@ -341,8 +341,9 @@ g_renderAPI->BeginRenderPass(
 - Input: mouse coordinates passed to the state handlers are relative to the viewport. A button
   pressed over the viewport captures the mouse until all captured buttons are released, so drags
   continue outside the viewport. Mouse movement and wheel reach the state while the mouse is over
-  the viewport or captured. Key releases always reach the state, so keys do not stick when focus
-  moves away.
+  the viewport or captured. The release of a key the state got pressed always reaches it, so
+  keys do not stick when focus moves away; keys pressed while ImGui had the keyboard (typing into
+  a text field) are not released in the state.
 - `CGameHost::SetCursorPosition` takes viewport coordinates, and a centered cursor
   (`GetMouseCursorProperties`) is warped to the viewport center.
 - `GetScreenRect`, `ToViewport`, `ToWindow` convert between window and viewport coordinates.
