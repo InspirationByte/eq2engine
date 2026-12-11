@@ -37,7 +37,13 @@ void ChangeState(CAppStateBase* state)
 	// perform state transition
 	g_onLeaveState(s_currentState, state);
 	if( s_currentState )
+	{
 		s_currentState->OnLeave( state );
+
+		// the next state scheduled in the left state is stale (a state changed by ChangeState
+		// leaves it set), it would be taken the next time its Update returns false
+		s_currentState->SetNextState(nullptr);
+	}
 
 	// call the set of callbacks provided by states
 	if( state )

@@ -120,7 +120,8 @@ State management (`eqAppStateMng`):
 
 - `SetCurrentState(state)` / `SetCurrentStateType(type)` — switch at the start of the next frame
   (`OnLeave` / `OnEnter` are called from `UpdateStates`).
-- `ChangeState(state)` / `ChangeStateType(type)` — switch immediately.
+- `ChangeState(state)` / `ChangeStateType(type)` — switch immediately. The left state loses its
+  scheduled next state (`SetNextState`).
 - `ScheduleNextState(state)` / `ScheduleNextStateType(type)` — set the state to switch to when the
   current state's `Update` returns `false` (`CAppStateBase::SetNextState(state, force)` does the
   same from inside a state).
