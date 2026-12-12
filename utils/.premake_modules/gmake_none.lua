@@ -48,3 +48,25 @@
 	if p.modules.gmake then
 		patch(p.modules.gmake)
 	end
+
+-- The target rules of a project that exists in some configurations only are written per
+-- configuration, after the directory rules. make without a target takes the first rule, the target
+-- directory, as the default goal then: the workspace build passes no target and the project is never
+-- linked. Make 'all' the default goal of every project makefile.
+	local gmake2 = p.action.get("gmake2")
+	if gmake2 and not gmake2.defaultGoalPatched then
+		gmake2.defaultGoalPatched = true
+
+		p.override(gmake2, "onProject", function(base, prj)
+			local result = base(prj)
+			if prj.location then
+				local makefile = path.join(prj.location, "Makefile")
+				local file = io.open(makefile, "ab")
+				if file then
+					file:write("\n.DEFAULT_GOAL := all\n")
+					file:close()
+				end
+			end
+			return result
+		end)
+	end
