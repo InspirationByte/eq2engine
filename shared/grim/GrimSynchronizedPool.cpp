@@ -11,6 +11,10 @@
 
 static constexpr int GPU_POOL_BUFFER_USAGE_FLAGS = BUFFERUSAGE_STORAGE | BUFFERUSAGE_COPY_DST;
 
+// a pool can recreate its texture at a size it used before while the old texture is still alive in
+// the named texture list, the name gets a serial to not look like a duplicate
+static int32 s_poolTextureSerial = 0;
+
 GRIMLock GRIMLock::EmptyLock = {};
 
 GRIMResource::GRIMResource(Type type)
@@ -263,7 +267,10 @@ bool GRIMBaseSyncrhronizedPool::SyncImpl(IGPUCommandRecorder* cmdRecorder, const
 			ITexturePtr oldTexture(m_gpuData.Get<ITexture>());
 
 			const int textureFlags = m_extraResourceFlags | TEXFLAG_STORAGE | TEXFLAG_COPY_DST | TEXFLAG_COPY_SRC;
-			ITexturePtr newTexture = g_renderAPI->CreateRenderTarget(TextureDesc(EqString::Format("%s_%d", m_name, allocInstElems), textureFlags, m_texFormat, m_texSize.x, m_texSize.y, allocInstElems));
+			const int textureSerial = Atomic::Increment(s_poolTextureSerial);
+			ITexturePtr newTexture = g_renderAPI->CreateRenderTarget(TextureDesc(
+				EqString::Format("%s_%d_%d", m_name, allocInstElems, textureSerial),
+				textureFlags, m_texFormat, m_texSize.x, m_texSize.y, allocInstElems));
 			m_gpuData.Set(newTexture.Ptr());
 
 			if (oldInstElems > 0 && oldTexture)
