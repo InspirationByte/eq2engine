@@ -208,7 +208,7 @@ BEGIN_SHADER_CLASS(Water)
 		materials->GetFogInfo(fog);
 
 		// retranslate
-		view = view*translate(fog.viewPos);
+		view = view*maTranslate(fog.viewPos);
 
 		g_pShaderAPI->SetShaderConstantMatrix4("InvViewProj", !(proj*view)); // inverse view projection
 

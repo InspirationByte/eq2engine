@@ -100,8 +100,8 @@ bool CRectanglePacker::AssignCoords(float& width, float& height, COMPRECTFUNC co
 			const float x = rect.x + rect.width;
 			const float y = rect.y + rect.height;
 
-			width = max(x, width);
-			height = max(y, height);
+			width = maMax(x, width);
+			height = maMax(y, height);
 		}
 		else
 			return false;

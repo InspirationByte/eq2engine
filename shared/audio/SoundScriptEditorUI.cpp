@@ -719,14 +719,14 @@ void CSoundScriptEditor::SerializeNodesToKeyValues(KVSection& out)
 				// add a numeric constant and we're done
 				if(uiNode.c.paramId >= SOUND_PARAM_SAMPLE_VOLUME)
 				{
-					if (!fsimilar(s_soundParamDefaults[uiNode.c.paramId], uiNode.lhsValue[i]))
+					if (!maSimilar(s_soundParamDefaults[uiNode.c.paramId], uiNode.lhsValue[i]))
 					{
 						KVSection& sec = out.CreateSection(uiNode.name);
 						sec.AddValue(i);
 						sec.AddValue(uiNode.lhsValue[i]);
 					}
 				}
-				else if(!fsimilar(s_soundParamDefaults[uiNode.c.paramId], uiNode.lhsValue[i]))
+				else if(!maSimilar(s_soundParamDefaults[uiNode.c.paramId], uiNode.lhsValue[i]))
 				{
 					KVSection& sec = out.CreateSection(uiNode.name);
 					sec.AddValue(uiNode.lhsValue[i]);

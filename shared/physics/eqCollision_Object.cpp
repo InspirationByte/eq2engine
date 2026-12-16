@@ -329,7 +329,7 @@ void CEqCollisionObject::UpdateBoundingBoxTransform()
 	BoundingBox srcBox = m_localAABB;
 	BoundingBox finalBox;
 	for(int i = 0; i < BoundingBox::VertexCount; i++)
-		finalBox.AddVertex(rotateVector(srcBox.GetVertex(i), m_orientation));
+		finalBox.AddVertex(maRotateVector(srcBox.GetVertex(i), m_orientation));
 
 	const Vector3D offset = m_position;
 	finalBox.Expand(EQPHYSICS_AABB_EXPAND);

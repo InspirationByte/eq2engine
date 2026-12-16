@@ -271,8 +271,8 @@ void CMotionPackageGenerator::InterpolateBoneAnimationFrames(DSBoneFrames& bone)
 					EGFScriptErrorMsg(nullptr, nullptr, nullptr, "Can't interpolate when end frame is NULL");
 
 				// do basic interpolation
-				bone.keyFrames[i].position = lerp(lastKeyFrame->position, nextInterpKeyFrame->position, (float)(i - lastKeyframeTime) / (float)(nextKeyframeTime - lastKeyframeTime));
-				bone.keyFrames[i].angles = lerp(lastKeyFrame->angles, nextInterpKeyFrame->angles, (float)(i - lastKeyframeTime) / (float)(nextKeyframeTime - lastKeyframeTime));
+				bone.keyFrames[i].position = maLerp(lastKeyFrame->position, nextInterpKeyFrame->position, (float)(i - lastKeyframeTime) / (float)(nextKeyframeTime - lastKeyframeTime));
+				bone.keyFrames[i].angles = maLerp(lastKeyFrame->angles, nextInterpKeyFrame->angles, (float)(i - lastKeyframeTime) / (float)(nextKeyframeTime - lastKeyframeTime));
 			}
 		}
 		else if(lastKeyFrame && !nextInterpKeyFrame)
@@ -307,8 +307,8 @@ void CMotionPackageGenerator::InterpolateBoneAnimationFrames(DSBoneFrames& bone)
 //************************************
 inline void InterpolateFrameTransform(DSAnimFrame& frame1, DSAnimFrame& frame2, float value, DSAnimFrame& out)
 {
-	out.angles = lerp(frame1.angles, frame2.angles, value);
-	out.position = lerp(frame1.position, frame2.position, value);
+	out.angles = maLerp(frame1.angles, frame2.angles, value);
+	out.position = maLerp(frame1.position, frame2.position, value);
 }
 
 //************************************
@@ -370,7 +370,7 @@ void CMotionPackageGenerator::ReverseAnimation(DSAnimData& animData)
 static void GetCurrAndNextFrameFromTime(float time, int max, int *curr, int *next)
 {
 	// compute frame numbers
-	*curr = floor(time+1)-1;
+	*curr = maFloor(static_cast<double>(time+1))-1;
 
 	if(next)
 		*next = *curr+1;
@@ -394,7 +394,7 @@ static void GetCurrAndNextFrameFromTime(float time, int max, int *curr, int *nex
 //************************************
 void CMotionPackageGenerator::RemapBoneFrames(DSBoneFrames& bone, int newLength)
 {
-	BitArray setFrames(PP_SL, max(bone.numFrames, newLength));
+	BitArray setFrames(PP_SL, maMax(bone.numFrames, newLength));
 
 	DSAnimFrame* newFrames = PPNew DSAnimFrame[newLength];
 	for(int i = 0; i < newLength; i++)
@@ -569,7 +569,7 @@ void CMotionPackageGenerator::LoadAnimation(const MotionAnimationDesc& animDesc)
 	// TODO: validate animation bone count
 
 	const Vector3D animRootOffset = animDesc.offset;
-	if (length(animRootOffset) > 0)
+	if (maLength(animRootOffset) > 0)
 		Msg("...animation offset: %f %f %f\n", animRootOffset.x, animRootOffset.y, animRootOffset.z);
 
 	const Vector3D animRootVelocity = animDesc.moveVelocity.velocity / animDesc.moveVelocity.rate;
@@ -701,7 +701,7 @@ void CMotionPackageGenerator::LoadSequence(const MotionSequenceDesc& seqDesc)
 			for(int i = 0; i < desc.numAnimations; i++)
 			{
 				const int frameCount = m_animations[desc.animations[i]].bones[0].numFrames;
-				checkFrameCount = max(checkFrameCount, frameCount);
+				checkFrameCount = maMax(checkFrameCount, frameCount);
 			}
 
 			desc.framerate *= (float)checkFrameCount / (float)oldFrameCount;

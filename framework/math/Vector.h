@@ -401,269 +401,269 @@ using IVector4D = TVec4D<int>;
 
 // compares vector2 with epsilon
 template <typename T>
-bool		vecSimilar(const TVec2D<T> &u, const TVec2D<T> &v, const T eps);
+bool		maSimilar(const TVec2D<T> &u, const TVec2D<T> &v, const T eps);
 
 // compares vector3 with epsilon
 template <typename T>
-bool		vecSimilar(const TVec3D<T> &u, const TVec3D<T> &v, const T eps);
+bool		maSimilar(const TVec3D<T> &u, const TVec3D<T> &v, const T eps);
 
 // compares vector4 with epsilon
 template <typename T>
-bool		vecSimilar(const TVec4D<T> &u, const TVec4D<T> &v, const T eps);
+bool		maSimilar(const TVec4D<T> &u, const TVec4D<T> &v, const T eps);
 
 template <typename T>
-bool		vecIsValid(const TVec2D<T>& vec);
+bool		maIsValid(const TVec2D<T>& vec);
 
 template <typename T>
-bool		vecIsValid(const TVec3D<T>& vec);
+bool		maIsValid(const TVec3D<T>& vec);
 
 template <typename T>
-bool		vecIsValid(const TVec4D<T>& vec);
+bool		maIsValid(const TVec4D<T>& vec);
 
 template <typename T>
-bool		vecIsFinite(const TVec2D<T>& vec);
+bool		maIsFinite(const TVec2D<T>& vec);
 
 template <typename T>
-bool		vecIsFinite(const TVec3D<T>& vec);
+bool		maIsFinite(const TVec3D<T>& vec);
 
 template <typename T>
-bool		vecIsFinite(const TVec4D<T>& vec);
+bool		maIsFinite(const TVec4D<T>& vec);
 
 // vector2 dot product
 template <typename T>
-T			dot(const TVec2D<T> &u, const TVec2D<T> &v);
+T			maDot(const TVec2D<T> &u, const TVec2D<T> &v);
 
 // vector3 dot product
 template <typename T>
-T			dot(const TVec3D<T> &u, const TVec3D<T> &v);
+T			maDot(const TVec3D<T> &u, const TVec3D<T> &v);
 
 // vector4 dot product
 template <typename T>
-T			dot(const TVec4D<T> &u, const TVec4D<T> &v);
+T			maDot(const TVec4D<T> &u, const TVec4D<T> &v);
 
 // linear interpolation by single value
 template <typename T>
-T			lerp(const T u, const T v, const float x);
+T			maLerp(const T u, const T v, const float x);
 
 // quadratic bezier interpolation
-float		bezierQuadratic(const float p0, const float p1, const float p2, const float t);
+float		maBezierQuadratic(const float p0, const float p1, const float p2, const float t);
 
 // quadratic bezier interpolation
-Vector3D	bezierQuadratic(const Vector3D& p1, const Vector3D& p2, const Vector3D& p3, float t);
+Vector3D	maBezierQuadratic(const Vector3D& p1, const Vector3D& p2, const Vector3D& p3, float t);
 
 // cubic bezier interpolation
-float		bezierCubic(const float p0, const float t0, const float t1, const float p1, const float s);
+float		maBezierCubic(const float p0, const float t0, const float t1, const float p1, const float s);
 
 // vector2 linear interpolation by single value
 template <typename T>
-TVec2D<T>	lerp(const TVec2D<T> &u, const TVec2D<T> &v, const float x);
+TVec2D<T>	maLerp(const TVec2D<T> &u, const TVec2D<T> &v, const float x);
 
 // vector3 linear interpolation by single value
 template <typename T>
-TVec3D<T>	lerp(const TVec3D<T> &u, const TVec3D<T> &v, const float x);
+TVec3D<T>	maLerp(const TVec3D<T> &u, const TVec3D<T> &v, const float x);
 
 // vector4 linear interpolation by single value
 template <typename T>
-TVec4D<T>	lerp(const TVec4D<T> &u, const TVec4D<T> &v, const float x);
+TVec4D<T>	maLerp(const TVec4D<T> &u, const TVec4D<T> &v, const float x);
 
 // vector2 linear interpolation by vector value
 template <typename T>
-TVec2D<T>	lerp(const TVec2D<T> &u, const TVec2D<T> &v, const TVec2D<T> &x);
+TVec2D<T>	maLerp(const TVec2D<T> &u, const TVec2D<T> &v, const TVec2D<T> &x);
 
 // vector3 linear interpolation by vector value
 template <typename T>
-TVec3D<T>	lerp(const TVec3D<T> &u, const TVec3D<T> &v, const TVec3D<T> &x);
+TVec3D<T>	maLerp(const TVec3D<T> &u, const TVec3D<T> &v, const TVec3D<T> &x);
 
 // vector4 linear interpolation by vector value
 template <typename T>
-TVec4D<T>	lerp(const TVec4D<T> &u, const TVec4D<T> &v, const TVec4D<T> &x);
+TVec4D<T>	maLerp(const TVec4D<T> &u, const TVec4D<T> &v, const TVec4D<T> &x);
 
 // cubic interpolation
 template <typename T>
-T			cerp(const T u0, const T u1, const T u2, const T u3, float x);
+T			maCerp(const T u0, const T u1, const T u2, const T u3, float x);
 
 // vector2 cubic interpolation
 template <typename T>
-TVec2D<T>	cerp(const TVec2D<T> &u0, const TVec2D<T> &u1, const TVec2D<T> &u2, const TVec2D<T> &u3, float x);
+TVec2D<T>	maCerp(const TVec2D<T> &u0, const TVec2D<T> &u1, const TVec2D<T> &u2, const TVec2D<T> &u3, float x);
 
 // vector3 cubic interpolation
 template <typename T>
-TVec3D<T>	cerp(const TVec3D<T> &u0, const TVec3D<T> &u1, const TVec3D<T> &u2, const TVec3D<T> &u3, float x);
+TVec3D<T>	maCerp(const TVec3D<T> &u0, const TVec3D<T> &u1, const TVec3D<T> &u2, const TVec3D<T> &u3, float x);
 
 // vector4 cubic interpolation
 template <typename T>
-TVec4D<T>	cerp(const TVec4D<T> &u0, const TVec4D<T> &u1, const TVec4D<T> &u2, const TVec4D<T> &u3, float x);
+TVec4D<T>	maCerp(const TVec4D<T> &u0, const TVec4D<T> &u1, const TVec4D<T> &u2, const TVec4D<T> &u3, float x);
 
 // sign comparison
 template <typename T>
-T			sameSign(T a, T b);
+T			maSameSign(T a, T b);
 
 // returns sign of value (-1 or 1)
 template <typename T>
-T			sign(const T v);
+T			maSign(const T v);
 
 // returns vector2 sign of value (-1 or 1)
 template <typename T>
-TVec2D<T>	sign(const TVec2D<T> &v);
+TVec2D<T>	maSign(const TVec2D<T> &v);
 
 // returns vector3 sign of value (-1 or 1)
 template <typename T>
-TVec3D<T>	sign(const TVec3D<T> &v);
+TVec3D<T>	maSign(const TVec3D<T> &v);
 
 // returns vector4 sign of value (-1 or 1)
 template <typename T>
-TVec4D<T>	sign(const TVec4D<T> &v);
+TVec4D<T>	maSign(const TVec4D<T> &v);
 
 // returns value + step with error correction of difference overflowing a target value
 template <typename T>
-T			approachValue(T v, T t, T s);
+T			maApproachValue(T v, T t, T s);
 
 // clamps value (v) to min (c0) and max (c1)
 template <typename T, typename T2>
-T			clamp(const T v, const T2 c0, const T2 c1);
+T			maClamp(const T v, const T2 c0, const T2 c1);
 
 // clamps vector2 value (v) to min (c0) and max (c1)
 template <typename T, typename T2>
-TVec2D<T>	clamp(const TVec2D<T> &v, const T2 c0, const T2 c1);
+TVec2D<T>	maClamp(const TVec2D<T> &v, const T2 c0, const T2 c1);
 
 // clamps vector2 value (v) to min vector2 (c0) and max vector2 (c1)
 template <typename T>
-TVec2D<T>	clamp(const TVec2D<T> &v, const TVec2D<T> &c0, const TVec2D<T> &c1);
+TVec2D<T>	maClamp(const TVec2D<T> &v, const TVec2D<T> &c0, const TVec2D<T> &c1);
 
 // clamps vector3 value (v) to min (c0) and max (c1)
 template <typename T, typename T2>
-TVec3D<T>	clamp(const TVec3D<T> &v, const T2 c0, const T2 c1);
+TVec3D<T>	maClamp(const TVec3D<T> &v, const T2 c0, const T2 c1);
 
 // clamps vector3 value (v) to min vector3 (c0) and max vector3 (c1)
 template <typename T>
-TVec3D<T>	clamp(const TVec3D<T> &v, const TVec3D<T> &c0, const TVec3D<T> &c1);
+TVec3D<T>	maClamp(const TVec3D<T> &v, const TVec3D<T> &c0, const TVec3D<T> &c1);
 
 // clamps vector2 value (v) to min (c0) and max (c1)
 template <typename T, typename T2>
-TVec4D<T>	clamp(const TVec4D<T> &v, const T2 c0, const T2 c1);
+TVec4D<T>	maClamp(const TVec4D<T> &v, const T2 c0, const T2 c1);
 
 // clamps vector4 value (v) to min vector4 (c0) and max vector4 (c1)
 template <typename T>
-TVec4D<T>	clamp(const TVec4D<T> &v, const TVec4D<T> &c0, const TVec4D<T> &c1);
+TVec4D<T>	maClamp(const TVec4D<T> &v, const TVec4D<T> &c0, const TVec4D<T> &c1);
 
 // OpenGL-like function, returns vec copy
-#define		saturate(x) clamp(x, 0.0f, 1.0f)
+#define		maSaturate(x) maClamp(x, 0.0f, 1.0f)
 
 // normalizes vector2, returns copy
 template <typename T>
-TVec2D<T>	normalize(const TVec2D<T> &v);
+TVec2D<T>	maNormalize(const TVec2D<T> &v);
 
 // normalizes vector2, returning length
 template <typename T>
-T			normalizeSelf(TVec2D<T> &v);
+T			maNormalizeSelf(TVec2D<T> &v);
 
 // normalizes vector3, returns vec copy
 template <typename T>
-TVec3D<T>	normalize(const TVec3D<T> &v);
+TVec3D<T>	maNormalize(const TVec3D<T> &v);
 
 // normalizes vector3, returning length
 template <typename T>
-T			normalizeSelf(TVec3D<T> &v);
+T			maNormalizeSelf(TVec3D<T> &v);
 
 // normalizes vector4, returns vec copy
 template <typename T>
-TVec4D<T>	normalize(const TVec4D<T> &v);
+TVec4D<T>	maNormalize(const TVec4D<T> &v);
 
 // normalizes vector4, returning length
 template <typename T>
-T			normalizeSelf(TVec4D<T> &v);
+T			maNormalizeSelf(TVec4D<T> &v);
 
 // normalizes vector2, returns vec copy (fast)
 template <typename T>
-TVec2D<T>	fastNormalize(const TVec2D<T> &v);
+TVec2D<T>	maFastNormalize(const TVec2D<T> &v);
 
 // normalizes vector3, returns vec copy (fast)
 template <typename T>
-TVec3D<T>	fastNormalize(const TVec3D<T> &v);
+TVec3D<T>	maFastNormalize(const TVec3D<T> &v);
 
 // normalizes vector4, returns vec copy (fast)
 template <typename T>
-TVec4D<T>	fastNormalize(const TVec4D<T> &v);
+TVec4D<T>	maFastNormalize(const TVec4D<T> &v);
 
 // computes length of vector2
 template <typename T>
-T			length(const TVec2D<T> &v);
+T			maLength(const TVec2D<T> &v);
 
 // computes length of vector3
 template <typename T>
-T			length(const TVec3D<T> &v);
+T			maLength(const TVec3D<T> &v);
 
 // computes length of vector4
 template <typename T>
-T			length(const TVec4D<T> &v);
+T			maLength(const TVec4D<T> &v);
 
 // computes squared length of vector2
 template <typename T>
-T			lengthSqr(const TVec2D<T> &v);
+T			maLengthSqr(const TVec2D<T> &v);
 
 // computes squared length of vector3
 template <typename T>
-T			lengthSqr(const TVec3D<T> &v);
+T			maLengthSqr(const TVec3D<T> &v);
 
 // computes squared length of vector4
 template <typename T>
-T			lengthSqr(const TVec4D<T> &v);
+T			maLengthSqr(const TVec4D<T> &v);
 
 // reflects vector3 point by normal
 template <typename T>
-TVec3D<T>	reflect(const TVec3D<T> &v, const TVec3D<T> &normal);
+TVec3D<T>	maReflect(const TVec3D<T> &v, const TVec3D<T> &normal);
 
 // computes distance from u to v vector2
 template <typename T>
-T			distance(const TVec2D<T> &u, const TVec2D<T> &v);
+T			maDistance(const TVec2D<T> &u, const TVec2D<T> &v);
 
 // computes distance from u to v vector3
 template <typename T>
-T			distance(const TVec3D<T> &u, const TVec3D<T> &v);
+T			maDistance(const TVec3D<T> &u, const TVec3D<T> &v);
 
 // computes distance from u to v vector4
 template <typename T>
-T			distance(const TVec4D<T> &u, const TVec4D<T> &v);
+T			maDistance(const TVec4D<T> &u, const TVec4D<T> &v);
 
 // computes squared distance from u to v vector2
 template <typename T>
-T			distanceSqr(const TVec2D<T>& u, const TVec2D<T>& v);
+T			maDistanceSqr(const TVec2D<T>& u, const TVec2D<T>& v);
 
 // computes squared distance from u to v vector3
 template <typename T>
-T			distanceSqr(const TVec3D<T>& u, const TVec3D<T>& v);
+T			maDistanceSqr(const TVec3D<T>& u, const TVec3D<T>& v);
 
 // computes squared distance from u to v vector4
 template <typename T>
-T			distanceSqr(const TVec4D<T>& u, const TVec4D<T>& v);
+T			maDistanceSqr(const TVec4D<T>& u, const TVec4D<T>& v);
 
 // performs normalized balance vector2
 template <typename T>
-TVec2D<T>	balance(const TVec2D<T> &v);
+TVec2D<T>	maBalance(const TVec2D<T> &v);
 
 // performs normalized balance vector3
 template <typename T>
-TVec3D<T>	balance(const TVec3D<T> &v);
+TVec3D<T>	maBalance(const TVec3D<T> &v);
 
 // performs normalized balance vector4
 template <typename T>
-TVec4D<T>	balance(const TVec4D<T> &v);
+TVec4D<T>	maBalance(const TVec4D<T> &v);
 
 // rotates vector around specified axis
 template <typename T>
-TVec3D<T> 	rotateVectorAroundAxis(const TVec3D<T>& v, float theta, const TVec3D<T>& axis);
+TVec3D<T> 	maRotateVectorAroundAxis(const TVec3D<T>& v, float theta, const TVec3D<T>& axis);
 
 // rotates vector around y axis
 template <typename T>
-TVec3D<T>	rotateVectorXZ(const TVec3D<T>& v, float theta);
+TVec3D<T>	maRotateVectorXZ(const TVec3D<T>& v, float theta);
 
 // rotates vector around z axis
 template <typename T>
-TVec3D<T>	rotateVectorXY(const TVec3D<T>& v, float theta);
+TVec3D<T>	maRotateVectorXY(const TVec3D<T>& v, float theta);
 
 // rotates vector around x axis
 template <typename T>
-TVec3D<T>	rotateVectorYZ(const TVec3D<T>& v, float theta);
+TVec3D<T>	maRotateVectorYZ(const TVec3D<T>& v, float theta);
 
 // computes direction vectors from angles (degrees)
 void		AngleVectors(const Vector3D& angles, Vector3D& forward);
@@ -678,35 +678,35 @@ void		VectorVectors( const Vector3D& forward, Vector3D& right, Vector3D& up );
 
 // computes distance to plane
 template <typename T>
-T			planeDistance(const TVec3D<T> &normal, const T offset, const TVec3D<T> &point);
+T			maPlaneDistance(const TVec3D<T> &normal, const T offset, const TVec3D<T> &point);
 
 // computes distance to plane (TVec4D<T> threats as plane equation)
 template <typename T>
-T			planeDistance(const TVec4D<T> &plane, const TVec3D<T> &point);
+T			maPlaneDistance(const TVec4D<T> &plane, const TVec3D<T> &point);
 
 // computes S-Curve
 template <typename T>
-T			sCurve(const T t);
+T			maSCurve(const T t);
 
 // computes fractional of value
-float		fract(float value);
+float		maFract(float value);
 
 // crossproduct of two vectors
 template <typename T>
-TVec3D<T>	cross(const TVec3D<T> &u, const TVec3D<T> &v);
+TVec3D<T>	maCross(const TVec3D<T> &u, const TVec3D<T> &v);
 
 // z of the crossproduct of two 2D vectors (u.x * v.y - u.y * v.x): positive when v turns
 // counter-clockwise from u with X to the right and Y up
 template <typename T>
-T			cross(const TVec2D<T> &u, const TVec2D<T> &v);
+T			maCross(const TVec2D<T> &u, const TVec2D<T> &v);
 
 // returns interpolation offset (a.k.a backwards lerp)
 template <typename T>
-T			lineProjection(const TVec2D<T> &start, const TVec2D<T> &end, const TVec2D<T> &point);
+T			maLineProjection(const TVec2D<T> &start, const TVec2D<T> &end, const TVec2D<T> &point);
 
 // returns interpolation offset (a.k.a backwards lerp)
 template <typename T>
-T			lineProjection(const TVec3D<T> &start, const TVec3D<T> &end, const TVec3D<T> &point);
+T			maLineProjection(const TVec3D<T> &start, const TVec3D<T> &end, const TVec3D<T> &point);
 
 static const TVec2D<float> vec2_zero = TVec2D<float>(0.0f);
 static const TVec3D<float> vec3_zero = TVec3D<float>(0.0f);
@@ -823,10 +823,10 @@ struct MColor
 			K = -2.0f / 6.0f - K;
 		}
 
-		const float chroma = vec.x - min(vec.y, vec.z);
+		const float chroma = vec.x - maMin(vec.y, vec.z);
 
 		Vector3D hsv;
-		hsv.x = fabsf(K + (vec.y - vec.z) / (6.0f * chroma + 1e-20f));
+		hsv.x = maAbs(K + (vec.y - vec.z) / (6.0f * chroma + 1e-20f));
 		hsv.y = chroma / (vec.x + 1e-20f);
 		hsv.z = vec.x;
 		return hsv;
@@ -848,7 +848,7 @@ struct MColor
 			return;
 		}
 
-		h = fmodf(h, 1.0f) / (60.0f / 360.0f);
+		h = maMod(h, 1.0f) / (60.0f / 360.0f);
 		const int   i = (int)h;
 		const float f = h - (float)i;
 		const float p = v * (1.0f - s);
@@ -869,22 +869,22 @@ struct MColor
 };
 
 // converts Ting-point colors to single UINT color (as in D3D)
-uint		toRGBA(const MColor& u);
+uint		maToRGBA(const MColor& u);
 
 // converts Ting-point colors to single UINT color (as in D3D)
-uint		toBGRA(const MColor& u);
+uint		maToBGRA(const MColor& u);
 
 template <typename CHAR_T>
-MColor		hexToColor3(CHAR_T* rgb);
+MColor		maHexToColor3(CHAR_T* rgb);
 
 template <typename CHAR_T>
-MColor		hexToColor4(CHAR_T* rgba);
+MColor		maHexToColor4(CHAR_T* rgba);
 
-MColor		rgbeToRGB(unsigned char* rgbe);
-uint		rgbToRGBE8(const MColor& rgb);
-uint		rgbToRGB9E5(const MColor& rgb);
+MColor		maRgbeToRGB(unsigned char* rgbe);
+uint		maRgbToRGBE8(const MColor& rgb);
+uint		maRgbToRGB9E5(const MColor& rgb);
 
-uint 		lerpRGBAPacked(uint a, uint b, float v);
+uint 		maLerpRGBAPacked(uint a, uint b, float v);
 
 // pre-defined colors
 static const MColor color_black		= MColor(0xFF000000, true);

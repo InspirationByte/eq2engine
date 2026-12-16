@@ -92,7 +92,7 @@ int main(int argc, char* argv[])
 	}
 	options.materials = materials;
 
-	CEqJobManager jobMng("shadersJobs", max(4, g_cpuCaps->GetCPUCount()), 16384);
+	CEqJobManager jobMng("shadersJobs", maMax(4, g_cpuCaps->GetCPUCount()), 16384);
 	for (int i = 0; i < args.numElem(); i++)
 	{
 		EqStringRef argStr = args[i];

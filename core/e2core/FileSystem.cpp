@@ -1255,7 +1255,7 @@ const char* CFileSystem::FindFirst(const char* wildcard, FSFindData** findData, 
 	newFind->searchPaths = searchPath;
 	newFind->wildcard = wildcard;
 	fnmPathFixSeparators(newFind->wildcard);
-	newFind->dirIndex = max(0, dirIndex);
+	newFind->dirIndex = maMax(0, dirIndex);
 	newFind->singleDir = (dirIndex >= 0);
 
 	if (!InitNextPath(newFind))

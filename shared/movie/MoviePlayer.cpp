@@ -229,7 +229,7 @@ static void PlayerDemuxStep(MoviePlayerData* player, MovieCompletedEvent& comple
 	}
 
 	packet->ptsNs += player->ptsOffsetNs;
-	player->lastPtsNs = max(player->lastPtsNs, packet->ptsNs);
+	player->lastPtsNs = maMax(player->lastPtsNs, packet->ptsNs);
 
 	if (packet->track == MOVIE_TRACK_VIDEO)
 		player->videoPacketQueue.append(packet);
@@ -415,7 +415,7 @@ int CMovieAudioSource::GetSamples(void* out, int samplesToRead, int startOffset,
 		if (PlayerPtsSeconds(player, buffer->ptsNs) - clock > F_EPS)
 			break;
 
-		const int paintSamples = min(samplesToRead, buffer->numFrames - buffer->cursor);
+		const int paintSamples = maMin(samplesToRead, buffer->numFrames - buffer->cursor);
 		memcpy(reinterpret_cast<ubyte*>(out) + numSamplesRead * sampleSize,
 			buffer->samples.ptr() + buffer->cursor * m_format.channels,
 			paintSamples * sampleSize);

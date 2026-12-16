@@ -340,7 +340,7 @@ void GRIMBaseInstanceAllocator::SyncInstances(IGPUCommandRecorder* cmdRecorder)
 		if (!m_rootBuffer || m_instances.numElem() > oldBufferElems)
 		{
 			// alloc (or re-create) new buffer and upload entire data
-			const int allocInstBufferElems = max(instGranulatedCapacity(m_instances.numElem()), GPU_INSTANCE_INITIAL_POOL_SIZE);
+			const int allocInstBufferElems = maMax(instGranulatedCapacity(m_instances.numElem()), GPU_INSTANCE_INITIAL_POOL_SIZE);
 
 			// update roots, bloody roots
 			{

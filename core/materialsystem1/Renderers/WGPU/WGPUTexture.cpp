@@ -54,8 +54,8 @@ bool CWGPUTexture::Init(const CRefPtr<CImage> image, const SamplerStateParams& s
 	const ETextureFormat imgFmt = image->GetFormat();
 	const int imgMipCount = image->GetMipMapCount();
 	const bool imgHasMipMaps = (imgMipCount > 1);
-	const int mipStart = imgHasMipMaps ? min(quality, imgMipCount - 1) : 0;
-	const int mipCount = max(imgMipCount - quality, 1);
+	const int mipStart = imgHasMipMaps ? maMin(quality, imgMipCount - 1) : 0;
+	const int mipCount = maMax(imgMipCount - quality, 1);
 	const int texWidth = image->GetWidth(mipStart);
 	const int texHeight = image->GetHeight(mipStart);
 
@@ -80,7 +80,7 @@ bool CWGPUTexture::Init(const CRefPtr<CImage> image, const SamplerStateParams& s
 
 	// since texture is initialized from image buffer, it neeeds copy destination flag
 	m_samplerState = sampler;
-	m_samplerState.maxAnisotropy = max(CWGPURenderAPI::Instance.GetCaps().maxTextureAnisotropicLevel, sampler.maxAnisotropy);
+	m_samplerState.maxAnisotropy = maMax(CWGPURenderAPI::Instance.GetCaps().maxTextureAnisotropicLevel, sampler.maxAnisotropy);
 	
 	WGPUTextureUsage rhiUsageFlags = WGPUTextureUsage_TextureBinding;
 	if (flags & TEXFLAG_STORAGE) rhiUsageFlags |= WGPUTextureUsage_StorageBinding;
@@ -182,8 +182,8 @@ bool CWGPUTexture::Init(const CRefPtr<CImage> image, const SamplerStateParams& s
 
 				if (IsCompressedFormat(imgFmt))
 				{
-					mipWidth = max(4, mipWidth & ~3);
-					mipHeight = max(4, mipHeight & ~3);
+					mipWidth = maMax(4, mipWidth & ~3);
+					mipHeight = maMax(4, mipHeight & ~3);
 				}
 
 				const WGPUExtent3D rhiTexSize{ (uint)mipWidth, (uint)mipHeight, (uint)mipDepth };

@@ -73,8 +73,8 @@ bool CSoundingObject::UpdateEmitters(const Vector3D& listenerPos)
 			bool isAudible = true;
 			if (!virtualParams.relative)
 			{
-				const float distToSound = lengthSqr(virtualParams.position - listenerPos);
-				const float maxDistSqr = M_SQR(script->maxDistance);
+				const float distToSound = maLengthSqr(virtualParams.position - listenerPos);
+				const float maxDistSqr = maSqr(script->maxDistance);
 				isAudible = distToSound < maxDistSqr;
 			}
 

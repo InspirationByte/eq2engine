@@ -324,7 +324,7 @@ void CAnimatedModel::Render(int nViewRenderFlags, float fDist, int startLod, boo
 	else
 		startLOD = startLod;
 
-	startLOD = max(startLOD, 0);
+	startLOD = maMax(startLOD, 0);
 	m_drawnLod = startLOD;
 
 	RenderBoneTransform boneTransforms[128];
@@ -338,7 +338,7 @@ void CAnimatedModel::Render(int nViewRenderFlags, float fDist, int startLod, boo
 		drawProperties.boneTransforms = g_matSystem->GetTransientUniformBuffer(boneTransforms, numBones * sizeof(RenderBoneTransform));
 	drawProperties.lod = startLOD;
 	drawProperties.bodyGroupFlags = m_bodyGroupFlags;
-	drawProperties.skinIdx = clamp(m_skinIdx, 0, max(0, m_model->GetSkinCount() - 1));
+	drawProperties.skinIdx = maClamp(m_skinIdx, 0, maMax(0, m_model->GetSkinCount() - 1));
 	m_model->Draw(drawProperties, instData, RenderPassContext(rendPassRecorder, nullptr));
 
 	if(nViewRenderFlags & RFLAG_PHYSICS)
@@ -387,7 +387,7 @@ Matrix4x4 CAnimatedModel::GetWorldMatrix() const
 static void animatedModelDrawBone(const Vector3D& head, const Vector3D& tail, const MColor& color)
 {
 	const Vector3D dir = tail - head;
-	const float boneLength = length(dir);
+	const float boneLength = maLength(dir);
 	if (boneLength < F_EPS)
 		return;
 
@@ -418,7 +418,7 @@ void CAnimatedModel::VisualizeBones(bool all)
 	const Matrix4x4 posMatrix = GetWorldMatrix();
 	const Matrix3x3 posRotation = posMatrix.getRotationComponent();
 	const auto bonePosition = [&](int boneIdx) {
-		return transformPointTransposed(m_boneTransforms[boneIdx].rows[3].xyz(), posMatrix);
+		return maTransformPointTransposed(m_boneTransforms[boneIdx].rows[3].xyz(), posMatrix);
 	};
 
 	for (int i = 0; i < m_joints.numElem(); i++)
@@ -434,22 +434,22 @@ void CAnimatedModel::VisualizeBones(bool all)
 		// the tail is a child; a bone without children continues its parent by a third
 		float boneLength = 0.1f;
 		if (joint.parent != -1)
-			boneLength = length(head - bonePosition(joint.parent));
+			boneLength = maLength(head - bonePosition(joint.parent));
 
 		if (joint.childs.numElem())
 		{
 			for (const int childIdx : joint.childs)
 				animatedModelDrawBone(head, bonePosition(childIdx), color);
-			boneLength = length(bonePosition(joint.childs[0]) - head);
+			boneLength = maLength(bonePosition(joint.childs[0]) - head);
 		}
 		else
 		{
-			const Vector3D dir = joint.parent != -1 ? normalize(head - bonePosition(joint.parent)) : posRotation * m_boneTransforms[i].rows[0].xyz();
+			const Vector3D dir = joint.parent != -1 ? maNormalize(head - bonePosition(joint.parent)) : posRotation * m_boneTransforms[i].rows[0].xyz();
 			animatedModelDrawBone(head, head + dir * boneLength * 0.3f, color);
 		}
 
 		const Matrix3x3 boneRotation(posRotation * m_boneTransforms[i].rows[0].xyz(), posRotation * m_boneTransforms[i].rows[1].xyz(), posRotation * m_boneTransforms[i].rows[2].xyz());
-		animatedModelDrawAxes(head, boneRotation, selected ? max(boneLength * 0.5f, 0.05f) : boneLength * 0.2f);
+		animatedModelDrawAxes(head, boneRotation, selected ? maMax(boneLength * 0.5f, 0.05f) : boneLength * 0.2f);
 		DbgText3D().Position(head).Distance(100.0f).Color(color).Text("%s", joint.bone->name);
 	}
 }
@@ -466,7 +466,7 @@ void CAnimatedModel::VisualizeAttachments(bool all)
 			continue;
 
 		const Matrix4x4 attachTransform = GetLocalStudioTransformMatrix(i);
-		const Vector3D pos = transformPointTransposed(attachTransform.rows[3].xyz(), posMatrix);
+		const Vector3D pos = maTransformPointTransposed(attachTransform.rows[3].xyz(), posMatrix);
 		const Matrix3x3 rotation(posRotation * attachTransform.rows[0].xyz(), posRotation * attachTransform.rows[1].xyz(), posRotation * attachTransform.rows[2].xyz());
 
 		animatedModelDrawAxes(pos, rotation, selected ? 0.3f : 0.1f);

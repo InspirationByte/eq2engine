@@ -10,10 +10,10 @@
 
 /* --------------------------------------------------------------------------------- */
 
-Matrix4x4 perspectiveMatrix(const float fov, const float zNear, const float zFar)
+Matrix4x4 maPerspectiveMatrix(const float fov, const float zNear, const float zFar)
 {
 	float sinF, cosF;
-	SinCos(0.5f * fov,&sinF,&cosF);
+	maSinCos(0.5f * fov,&sinF,&cosF);
 
 	const float s = cosF / sinF;
 
@@ -24,10 +24,10 @@ Matrix4x4 perspectiveMatrix(const float fov, const float zNear, const float zFar
 		0, 0, 1, 0);
 }
 
-Matrix4x4 perspectiveMatrixX(const float fov, const int width, const int height, const float zNear, const float zFar)
+Matrix4x4 maPerspectiveMatrixX(const float fov, const int width, const int height, const float zNear, const float zFar)
 {
 	float sinF, cosF;
-	SinCos(0.5f * fov,&sinF,&cosF);
+	maSinCos(0.5f * fov,&sinF,&cosF);
 
 	const float w = cosF / sinF;
 	const float h = (w * width) / height;
@@ -39,10 +39,10 @@ Matrix4x4 perspectiveMatrixX(const float fov, const int width, const int height,
 		0, 0, 1, 0);
 }
 
-Matrix4x4 perspectiveMatrixY(const float fov, const int width, const int height, const float zNear, const float zFar)
+Matrix4x4 maPerspectiveMatrixY(const float fov, const int width, const int height, const float zNear, const float zFar)
 {
 	float sinF, cosF;
-	SinCos(0.5f * fov, &sinF, &cosF);
+	maSinCos(0.5f * fov, &sinF, &cosF);
 
 	const float h = cosF / sinF;
 	const float w = (h * height) / width;
@@ -54,7 +54,7 @@ Matrix4x4 perspectiveMatrixY(const float fov, const int width, const int height,
 		0, 0, 1, 0);
 }
 
-Matrix4x4 orthoMatrixR(const float left, const float right, const float top, const float bottom, const float zNear, const float zFar)
+Matrix4x4 maOrthoMatrixR(const float left, const float right, const float top, const float bottom, const float zNear, const float zFar)
 {
 	Matrix4x4 mat = _identity4<float>();
 
@@ -71,7 +71,7 @@ Matrix4x4 orthoMatrixR(const float left, const float right, const float top, con
 	return mat;
 }
 
-Matrix4x4 orthoMatrix(const float left, const float right, const float top, const float bottom, const float zNear, const float zFar)
+Matrix4x4 maOrthoMatrix(const float left, const float right, const float top, const float bottom, const float zNear, const float zFar)
 {
 	Matrix4x4 mat = _identity4<float>();
 
@@ -89,7 +89,7 @@ Matrix4x4 orthoMatrix(const float left, const float right, const float top, cons
 	return mat;
 }
 
-Matrix4x4 projection2DScreen(float wide, float tall)
+Matrix4x4 maProjection2DScreen(float wide, float tall)
 {
 	// create valid screen matrix
 	Matrix4x4 mat = _identity4<float>();
@@ -103,7 +103,7 @@ Matrix4x4 projection2DScreen(float wide, float tall)
 	return mat;
 }
 
-Matrix4x4 toD3DProjection(const Matrix4x4 &m)
+Matrix4x4 maToD3DProjection(const Matrix4x4 &m)
 {
 	Matrix4x4 mat;
 
@@ -115,7 +115,7 @@ Matrix4x4 toD3DProjection(const Matrix4x4 &m)
 	return mat;
 }
 
-Matrix4x4 toGLProjection(const Matrix4x4 &m)
+Matrix4x4 maToGLProjection(const Matrix4x4 &m)
 {
 	Matrix4x4 mat;
 
@@ -127,7 +127,7 @@ Matrix4x4 toGLProjection(const Matrix4x4 &m)
 	return mat;
 }
 
-Matrix4x4 cubeViewMatrix(ECubeSide side)
+Matrix4x4 maCubeViewMatrix(ECubeSide side)
 {
 	switch(side)
 	{
@@ -171,7 +171,7 @@ Matrix4x4 cubeViewMatrix(ECubeSide side)
 	}
 }
 
-Matrix4x4 cubeProjectionMatrixGL(const float zNear, const float zFar)
+Matrix4x4 maCubeProjectionMatrixGL(const float zNear, const float zFar)
 {
 	const float zz = 1.0f / (zFar - zNear);
 	return Matrix4x4(
@@ -181,7 +181,7 @@ Matrix4x4 cubeProjectionMatrixGL(const float zNear, const float zFar)
 		0,  0, 1, 0);
 }
 
-Matrix4x4 cubeProjectionMatrixD3D(const float zNear, const float zFar)
+Matrix4x4 maCubeProjectionMatrixD3D(const float zNear, const float zFar)
 {
 	return Matrix4x4(
 		1, 0, 0, 0,
@@ -196,8 +196,8 @@ Vector3D EulerMatrixXYZ(const Matrix3x3 &matrix)
 	double angle_x,angle_y,angle_z;
 	double ftrx,ftry;
 
-	angle_y = -asin( (double)matrix.rows[0][2]);
-	const double C =  cos( (double)angle_y );
+	angle_y = -maAsin( (double)matrix.rows[0][2]);
+	const double C =  maCos( (double)angle_y );
 
 	if ( C * 8192.0f > FLT_EPSILON )
 	{
@@ -206,12 +206,12 @@ Vector3D EulerMatrixXYZ(const Matrix3x3 &matrix)
 		ftrx      =  matrix.rows[2][2] * onyByC;
 		ftry      = -matrix.rows[1][2] * onyByC;
 
-		angle_x  = atan2( ftry, ftrx );
+		angle_x  = maAtan2( ftry, ftrx );
 
 		ftrx      =  matrix.rows[0][0] * onyByC;
 		ftry      = -matrix.rows[0][1] * onyByC;
 
-		angle_z  = atan2( ftry, ftrx );
+		angle_z  = maAtan2( ftry, ftrx );
 	}
 	else
 	{
@@ -220,7 +220,7 @@ Vector3D EulerMatrixXYZ(const Matrix3x3 &matrix)
 		ftrx      = matrix.rows[1][1];
 		ftry      = matrix.rows[1][0];
 
-		angle_z  = atan2( ftry, ftrx );
+		angle_z  = maAtan2( ftry, ftrx );
 	}
 
 	return Vector3D(-angle_x,angle_y,-angle_z);
@@ -229,24 +229,24 @@ Vector3D EulerMatrixXYZ(const Matrix3x3 &matrix)
 // converts matrix to euler angles of Z-X-Y order
 Vector3D EulerMatrixZXY(const Matrix3x3 &matrix)
 {
-	const float a = asinf(matrix.rows[1][2]);
-	const float ca = cosf(a);
+	const float a = maAsin(matrix.rows[1][2]);
+	const float ca = maCos(a);
 
-	if (fabs(ca) > 0.0005f) // handle gimbal lock
+	if (maAbs(static_cast<double>(ca)) > 0.0005f) // handle gimbal lock
 	{
 		const double onyByCa = 1.0f / ca;
 
 		return Vector3D(
 			a,
-			atan2f(-matrix.rows[0][2] * onyByCa, matrix.rows[2][2] * onyByCa),
-			atan2f(-matrix.rows[1][0] * onyByCa, matrix.rows[1][1] * onyByCa)
+			maAtan2(static_cast<float>(-matrix.rows[0][2] * onyByCa), static_cast<float>(matrix.rows[2][2] * onyByCa)),
+			maAtan2(static_cast<float>(-matrix.rows[1][0] * onyByCa), static_cast<float>(matrix.rows[1][1] * onyByCa))
 		);
 	}
 	else // gimbal lock has occurred
 	{
 		return Vector3D(
 			a,
-			atan2f(matrix.rows[2][0], matrix.rows[0][0]),
+			maAtan2(matrix.rows[2][0], matrix.rows[0][0]),
 			0
 		);
 	}

@@ -191,7 +191,7 @@ void CState_GpuDrivenDemo::InitGame()
 		Object& obj = s_objects.append();
 		obj.instId = DemoGRIMRenderer::GetAllocator().AddInstance<InstTransform>(*it);
 		obj.trs.t = Vector3D(RandomFloat(-2900, 2900), RandomFloat(-100, 100), RandomFloat(-2900, 2900));
-		obj.trs.r = rotateXYZ(RandomFloat(-M_PI_2_F, M_PI_2_F), RandomFloat(-M_PI_2_F, M_PI_2_F), RandomFloat(-M_PI_2_F, M_PI_2_F));
+		obj.trs.r = maRotateXYZ(RandomFloat(-M_PI_2_F, M_PI_2_F), RandomFloat(-M_PI_2_F, M_PI_2_F), RandomFloat(-M_PI_2_F, M_PI_2_F));
 
 		obj.trs.t *= 0.25f;
 
@@ -221,8 +221,8 @@ void CState_GpuDrivenDemo::StepGame(float fDt)
 	if(m_cameraButtons & CAM_SIDE_RIGHT)
 		moveVec += right;
 
-	if(length(moveVec) > F_EPS)
-		moveVec = normalize(moveVec);
+	if(maLength(moveVec) > F_EPS)
+		moveVec = maNormalize(moveVec);
 
 	s_currentView.SetOrigin(s_currentView.GetOrigin() + moveVec * cam_speed.GetFloat() * fDt);
 	s_currentView.SetFOV(cam_fov.GetFloat());
@@ -235,7 +235,7 @@ void CState_GpuDrivenDemo::StepGame(float fDt)
 		{
 			Object& obj = s_objects[i];
 
-			obj.trs.r = obj.trs.r * rotateXYZ(DEG2RAD(35) * fDt, DEG2RAD(25) * fDt, DEG2RAD(5) * fDt);
+			obj.trs.r = obj.trs.r * maRotateXYZ(maDeg2Rad(35) * fDt, maDeg2Rad(25) * fDt, maDeg2Rad(5) * fDt);
 
 			InstTransform transform;
 			transform.position = obj.trs.t;

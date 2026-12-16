@@ -133,8 +133,8 @@ void ComputeBlurShader::SetupExecute(IGPUCommandRecorder* commandRecorder, int a
 	blurPassRecorder->SetPipeline(m_pipeline);
 	blurPassRecorder->SetBindGroup(0, m_bindGroupConst);
 
-	IVector2D invocations1(ceil(dstSize.x * m_oneByBlockDim), ceil(dstSize.y * m_oneByBatchSizeY));
-	IVector2D invocations2(ceil(dstSize.y * m_oneByBlockDim), ceil(dstSize.x * m_oneByBatchSizeY));
+	IVector2D invocations1(maCeil(static_cast<double>(dstSize.x * m_oneByBlockDim)), maCeil(static_cast<double>(dstSize.y * m_oneByBatchSizeY)));
+	IVector2D invocations2(maCeil(static_cast<double>(dstSize.y * m_oneByBlockDim)), maCeil(static_cast<double>(dstSize.x * m_oneByBatchSizeY)));
 
 	if (m_blurFlags == BLUR_VERTICAL)
 		invocations1 = invocations2;

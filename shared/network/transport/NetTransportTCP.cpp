@@ -272,7 +272,7 @@ bool CNetTransportTCP::ConfigureLanes(NetConnectionId connId, ArrayCRef<NetLaneC
 	{
 		Lane* lane = PPNew Lane();
 		lane->config = config;
-		lane->config.weight = max(1, config.weight);
+		lane->config.weight = maMax(1, config.weight);
 		conn->lanes.append(lane);
 	}
 	return true;
@@ -490,7 +490,7 @@ int CNetTransportTCP::Receive(Connection* conn, NetTransportEventList& events)
 		{
 			if (!conn->recvMessage)
 			{
-				const int headerBytes = min(static_cast<int>(sizeof(conn->recvHeader)) - conn->recvHeaderSize, received - offset);
+				const int headerBytes = maMin(static_cast<int>(sizeof(conn->recvHeader)) - conn->recvHeaderSize, received - offset);
 				memcpy(conn->recvHeader + conn->recvHeaderSize, buffer + offset, headerBytes);
 				conn->recvHeaderSize += headerBytes;
 				offset += headerBytes;
@@ -512,7 +512,7 @@ int CNetTransportTCP::Receive(Connection* conn, NetTransportEventList& events)
 			}
 			else
 			{
-				const int messageBytes = min(conn->recvRemaining, received - offset);
+				const int messageBytes = maMin(conn->recvRemaining, received - offset);
 				conn->recvMessage->Write(buffer + offset, 1, messageBytes);
 				conn->recvRemaining -= messageBytes;
 				offset += messageBytes;

@@ -48,8 +48,8 @@ void CEqPointConstraint::PreApply(float dt)
 {
 	m_satisfied = false;
 
-	m_R0 = rotateVector(m_body0Pos, m_body0->GetOrientation());
-	m_R1 = rotateVector(m_body1Pos, m_body1->GetOrientation());
+	m_R0 = maRotateVector(m_body0Pos, m_body0->GetOrientation());
+	m_R1 = maRotateVector(m_body1Pos, m_body1->GetOrientation());
 
 	const FVector3D worldPos0(m_body0->GetPosition() + m_R0);
 	const FVector3D worldPos1(m_body1->GetPosition() + m_R1);
@@ -57,11 +57,11 @@ void CEqPointConstraint::PreApply(float dt)
 
 	// add a "correction" based on the deviation of point 0
 	const Vector3D deviation(worldPos0 - worldPos1);
-	float deviationAmount = length(deviation);
+	float deviationAmount = maLength(deviation);
 	
 	if (deviationAmount > m_allowedDistance)
 	{
-		m_VrExtra = ((deviationAmount - m_allowedDistance) / (deviationAmount * max(m_timescale, dt)))* deviation;
+		m_VrExtra = ((deviationAmount - m_allowedDistance) / (deviationAmount * maMax(m_timescale, dt)))* deviation;
 	}
 	else
 	{
@@ -84,13 +84,13 @@ bool CEqPointConstraint::Apply(float dt)
 	for(int i = 0; i < CONSTRAINT_STEPS; i++)
 	{		
 		// velocity at point, but computed a bit differently
-		const Vector3D currentVel0(m_body0->GetLinearVelocity() + cross(m_R0, m_body0->GetAngularVelocity()));
-		const Vector3D currentVel1(m_body1->GetLinearVelocity() + cross(m_R1, m_body1->GetAngularVelocity()));
+		const Vector3D currentVel0(m_body0->GetLinearVelocity() + maCross(m_R0, m_body0->GetAngularVelocity()));
+		const Vector3D currentVel1(m_body1->GetLinearVelocity() + maCross(m_R1, m_body1->GetAngularVelocity()));
 		
 		// add a "correction" based on the deviation of point 0
 		Vector3D Vr(m_VrExtra + currentVel0 - currentVel1);
 
-		float normalVel = length(Vr);
+		float normalVel = maLength(Vr);
 		if (normalVel < minVelForProcessing)
 			return false;
 	
@@ -105,8 +105,8 @@ bool CEqPointConstraint::Apply(float dt)
 
 		const float numerator = -normalVel - dstep;
 		const float denominator = dstep + m_body0->GetInvMass() + m_body1->GetInvMass() + 
-			dot(N, cross(m_body0->GetWorldInvInertiaTensor() * (cross(m_R0, N)), m_R0)) + 
-			dot(N, cross(m_body1->GetWorldInvInertiaTensor() * (cross(m_R1, N)), m_R1));
+			maDot(N, maCross(m_body0->GetWorldInvInertiaTensor() * (maCross(m_R0, N)), m_R0)) + 
+			maDot(N, maCross(m_body1->GetWorldInvInertiaTensor() * (maCross(m_R1, N)), m_R1));
 
 		if (denominator < F_EPS)
 			return false;

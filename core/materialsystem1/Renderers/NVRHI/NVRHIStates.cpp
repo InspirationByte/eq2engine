@@ -47,7 +47,7 @@ void nvrhiFillBindingDesc(const BindGroupDesc::Entry& bindGroupEntry, const Shad
 			CNVRHIRenderAPI::Instance.GetCaps().minUniformBufferOffsetAlignment :
 			CNVRHIRenderAPI::Instance.GetCaps().minStorageBufferOffsetAlignment;
 
-		const int64 alignedSize = min(ALIGN(bindGroupEntry.buffer.size, minAligment), buffer->GetSize() - bindGroupEntry.buffer.offset);
+		const int64 alignedSize = maMin(ALIGN(bindGroupEntry.buffer.size, minAligment), buffer->GetSize() - bindGroupEntry.buffer.offset);
 		nvrhi::BufferRange bufferRange = bindGroupEntry.buffer.size < 0 ? nvrhi::EntireBuffer : nvrhi::BufferRange(bindGroupEntry.buffer.offset, alignedSize);
 
 		auto rhiBindingSetItemDesc = nvrhi::BindingSetItem();
@@ -303,7 +303,7 @@ void nvrhiCreateBindingLayouts(const ShaderInfo& shaderInfo, const CNVRHIBinding
 					continue;
 
 				const ShaderInfo::Binding& binding = shaderInfo.bindings[bindingIdx];
-				maxBindGroupIdx = max(maxBindGroupIdx, binding.descriptorSetIdx);
+				maxBindGroupIdx = maMax(maxBindGroupIdx, binding.descriptorSetIdx);
 
 #ifdef USE_ASSERTS
 				const int registerId = binding.rangeType | (binding.registerIdx << 2);

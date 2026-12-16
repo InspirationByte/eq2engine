@@ -647,7 +647,7 @@ void GRIMBaseRenderer::DestroyArchetypeData(GRIMArchetype slot)
 		const GPULodInfo lodInfo = m_drawLodInfos[lodIdx];
 		for (int batchIdx = lodInfo.firstBatch; batchIdx != -1; batchIdx = m_drawBatchs[batchIdx].next)
 		{
-			firstCmdIdx = min(firstCmdIdx, m_drawBatchs[batchIdx].cmdIdx);
+			firstCmdIdx = maMin(firstCmdIdx, m_drawBatchs[batchIdx].cmdIdx);
 			++numCmds;
 			delItems.appendEmplace(batchIdx, ItemInfo::BATCH);
 		}
@@ -940,7 +940,7 @@ void GRIMBaseRenderer::CollectGridBlocks(IntermediateState& intermediate)
 		// cell 0 has instances without grid bounds
 		if (cellIdx > 0)
 		{
-			if (distanceLimit && distance(viewPos, cell.bounds.ClampPoint(viewPos)) > maxDistance)
+			if (distanceLimit && maDistance(viewPos, cell.bounds.ClampPoint(viewPos)) > maxDistance)
 				return;
 
 			if (!IsGridCellVisible(renderState, cell.bounds))
@@ -971,7 +971,7 @@ void GRIMBaseRenderer::CollectGridBlocks(IntermediateState& intermediate)
 		if (ringReach < SHRT_MAX)
 		{
 			const int rings = static_cast<int>(ringReach) + 1;
-			if (sqr(2 * rings + 1) < gridCells.NumElem())
+			if (maSqr(2 * rings + 1) < gridCells.NumElem())
 				maxRing = rings;
 		}
 	}
@@ -1101,7 +1101,7 @@ void GRIMBaseRenderer::FilterInstances_Compute(IntermediateState& intermediate)
 
 	// the count is in its own buffer: D3D11 (WebGPU) can not bind one buffer to two UAV slots of a pass
 	const int countBufferSize = sizeof(IVector4D) * 2;
-	const int bufferSize = sizeof(GPUInstanceInfo) * max(1, intermediate.maxNumberOfObjects);
+	const int bufferSize = sizeof(GPUInstanceInfo) * maMax(1, intermediate.maxNumberOfObjects);
 
 	const BufferInfo filterParamsBufferInfo(1, sizeof(params));
 	if (!rendState.filterParamsBuffer)
@@ -1123,7 +1123,7 @@ void GRIMBaseRenderer::FilterInstances_Compute(IntermediateState& intermediate)
 	if (useGrid)
 	{
 		// every instance block can be visible
-		const BufferInfo visibleGridBlocksBufferInfo(sizeof(IVector2D), max(1, m_instAllocator.GetGrid().GetInstanceBlocks().NumSlots()));
+		const BufferInfo visibleGridBlocksBufferInfo(sizeof(IVector2D), maMax(1, m_instAllocator.GetGrid().GetInstanceBlocks().NumSlots()));
 		if (!rendState.visibleGridBlocksBuffer || rendState.visibleGridBlocksBuffer->GetSize() < visibleGridBlocksBufferInfo.GetBufferSize())
 			rendState.visibleGridBlocksBuffer = g_renderAPI->CreateBuffer(visibleGridBlocksBufferInfo, BUFFERUSAGE_STORAGE | BUFFERUSAGE_COPY_DST, "InstVisibleGridBlocks");
 
@@ -1568,7 +1568,7 @@ bool GRIMBaseRenderer::IsSoftwareMode() const
 void GRIMBaseRenderer::PostPrepareDraw(GRIMRenderState& renderState)
 {
 	IGPUBufferPtr& drawInvocationsReadbackBuffer = renderState.drawInvocationsReadbackBuffer;
-	const int drawInvocationsSize = min(m_drawInfos.numElem() * static_cast<int>(sizeof(GPUDrawIndexedIndirectCmd)), drawInvocationsReadbackBuffer ? static_cast<int>(drawInvocationsReadbackBuffer->GetSize()) - GRIM_GRID_BLOCKS_COUNT_SIZE : 0);
+	const int drawInvocationsSize = maMin(m_drawInfos.numElem() * static_cast<int>(sizeof(GPUDrawIndexedIndirectCmd)), drawInvocationsReadbackBuffer ? static_cast<int>(drawInvocationsReadbackBuffer->GetSize()) - GRIM_GRID_BLOCKS_COUNT_SIZE : 0);
 	if (IsSoftwareMode() || renderState.drawFrame != m_drawFrame || drawInvocationsSize <= 0)
 	{
 		renderState.drawInvocationsReadbackFuture = nullptr;
@@ -1591,7 +1591,7 @@ void GRIMBaseRenderer::PostPrepareDraw(GRIMRenderState& renderState)
 		}
 
 		ASSERT(result->data);
-		const int numIndirectCmds = min(static_cast<int>((result->size - GRIM_GRID_BLOCKS_COUNT_SIZE) / sizeof(GPUDrawIndexedIndirectCmd)), activeDrawInvocations.numBits());
+		const int numIndirectCmds = maMin(static_cast<int>((result->size - GRIM_GRID_BLOCKS_COUNT_SIZE) / sizeof(GPUDrawIndexedIndirectCmd)), activeDrawInvocations.numBits());
 
 #ifdef GRIM_INSTANCES_DEBUG_ENABLED
 		if (gridEnabled)
@@ -1781,7 +1781,7 @@ void GRIMBaseRenderer::Draw(GRIMRenderState& renderState, const RenderPassContex
 	const bool useMultiDraw = caps.multiDrawIndexedIndirectSupport && !grim_dbgMultiDrawOff.GetBool();
 
 	// draw infos added after PrepareDraw have no commands in the indirect buffer
-	const int numDrawCmds = min(min(m_drawInfos.numElem(), renderState.activeDrawInvocations.numBits()),
+	const int numDrawCmds = maMin(maMin(m_drawInfos.numElem(), renderState.activeDrawInvocations.numBits()),
 		static_cast<int>(renderState.drawInvocationsBuffer->GetSize() / sizeof(GPUDrawIndexedIndirectCmd)));
 
 	renderState.drawInfoLinkList.clear();
@@ -2043,7 +2043,7 @@ void GRIMInstanceDebug::DrawUI(GRIMBaseRenderer& renderer)
 	for (auto it = instances.m_archetypeRefCount.begin(); !it.atEnd(); ++it)
 	{
 		usedArchetypes += it.value() > 0;
-		maxInst = max(maxInst, *it);
+		maxInst = maMax(maxInst, *it);
 	}
 
 	ImGui::Checkbox("Show Instance Ids", &renderer.m_drawSettings.dbgDrawIndices);
@@ -2433,7 +2433,7 @@ void GRIMInstanceDebug::DrawUI(GRIMBaseRenderer& renderer)
 					if (!archetypeInfo)
 						archetypeInfo = drawInfo.archetypeInfo;
 				}
-				maxBatchesPerLod = max(maxBatchesPerLod, numBatches);
+				maxBatchesPerLod = maMax(maxBatchesPerLod, numBatches);
 				++totalLods;
 			}
 

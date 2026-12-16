@@ -10,10 +10,10 @@
 
 Vector3D BezierCubicPoint(const Vector3D& p0, const Vector3D& p1, const Vector3D& p2, const Vector3D& p3, float t)
 {
-	const float t_2 = sqr(t);
+	const float t_2 = maSqr(t);
 	const float t_3 = t_2 * t;
 	const float oneMinusT = 1.0f - t;
-	const float oneMinusT_2 = sqr(oneMinusT);
+	const float oneMinusT_2 = maSqr(oneMinusT);
 	const float oneMinusT_3 = oneMinusT_2 * oneMinusT;
 	return oneMinusT_3 * p0 
 		+ 3.0f * oneMinusT_2 * t * p1 
@@ -23,9 +23,9 @@ Vector3D BezierCubicPoint(const Vector3D& p0, const Vector3D& p1, const Vector3D
 
 Vector3D BezierCubicTangent(const Vector3D& d0, const Vector3D& d1, const Vector3D& d2, float t)
 {
-	const float t_2 = sqr(t);
+	const float t_2 = maSqr(t);
 	const float oneMinusT = 1.0f - t;
-	const float oneMinusT_2 = sqr(oneMinusT);
+	const float oneMinusT_2 = maSqr(oneMinusT);
 
 	return 3.0f * oneMinusT_2 * d0
 		 + 3.0f * 2.0f * t * oneMinusT * d1
@@ -118,7 +118,7 @@ float CSpline3D::GetDistanceAtTime(float time) const
 	const Vector2D firstDist = m_distances[idx];
 	const Vector2D nextDist = m_distances[idx+1];
 	const float factor = (time - firstDist.x) / (nextDist.x - firstDist.x);
-	return lerp(firstDist.y, nextDist.y, factor);
+	return maLerp(firstDist.y, nextDist.y, factor);
 }
 
 float CSpline3D::GetTimeAtDistance(float distance) const
@@ -136,7 +136,7 @@ float CSpline3D::GetTimeAtDistance(float distance) const
 	const Vector2D firstDist = m_distances[idx];
 	const Vector2D nextDist = m_distances[idx + 1];
 	const float factor = (distance - firstDist.y) / (nextDist.y - firstDist.y);
-	return lerp(firstDist.x, nextDist.x, factor);
+	return maLerp(firstDist.x, nextDist.x, factor);
 }
 
 // distance utils
@@ -159,14 +159,14 @@ void CSpline3D::UpdateDistances()
 		{
 			const float t = float(j) * oneByStepsPerSegment;
 			const Vector3D point = Spline3DPositionAtLocalTime(m_points, i, t);
-			length += distance(prevPt, point);
+			length += maDistance(prevPt, point);
 			m_distances.append(Vector2D(i + t, length));
 			prevPt = point;
 		}
 	}
 
 	const Vector3D lastPt = Spline3DPositionAtLocalTime(m_points, numPoints-1, 1.0f);
-	length += distance(prevPt, lastPt);
+	length += maDistance(prevPt, lastPt);
 	m_distances.append(Vector2D(numPoints, length));
 }
 
@@ -175,7 +175,7 @@ Vector3D CSpline3D::GetPositionAtDistance(float distance) const
 	const float t = GetTimeAtDistance(distance);
 
 	const int startPtIdx = (int)t;
-	const float localTime = t - floor(t);
+	const float localTime = t - maFloor(static_cast<double>(t));
 
 	return Spline3DPositionAtLocalTime(m_points, startPtIdx, localTime);
 }
@@ -185,7 +185,7 @@ Vector3D CSpline3D::GetTangentAtDistance(float distance) const
 	const float t = GetTimeAtDistance(distance);
 
 	const int startPtIdx = (int)t;
-	const float localTime = t - floor(t);
+	const float localTime = t - maFloor(static_cast<double>(t));
 
 	return Spline3DTangentAtLocalTime(m_points, startPtIdx, localTime);
 }
@@ -209,7 +209,7 @@ int CSpline3D::GetSegmentIndexByLocalTime(float time) const
 	{
 		if (!m_loop)
 			return m_points.numElem()-1;
-		time -= floorf(time / m_duration) * m_duration;
+		time -= maFloor(time / m_duration) * m_duration;
 	}
 
 	for (int i = 0; i < m_points.numElem(); ++i) 
@@ -228,7 +228,7 @@ int CSpline3D::GetSegmentIndexByDistance(float dist) const
 	{
 		if (!m_loop)
 			return m_points.numElem()-1;
-		dist -= floorf(dist / splineLen) * splineLen;
+		dist -= maFloor(dist / splineLen) * splineLen;
 	}
 
 	auto distComparator = [](const Vector2D& a, float d) -> int {

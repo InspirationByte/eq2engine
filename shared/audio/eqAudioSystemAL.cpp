@@ -309,7 +309,7 @@ void CEqAudioSystemAL::InitEffects()
 
 bool CEqAudioSystemAL::CreateALEffect(const char* pszName, const KVSection& section, EffectInfo& effect)
 {
-#define PARAM_VALUE(type, name, str_name)  AL_##type##_##name, clamp(KV_GetValueFloat(section.FindSection(str_name), 0, AL_##type##_DEFAULT_##name), AL_##type##_MIN_##name, AL_##type##_MAX_##name)
+#define PARAM_VALUE(type, name, str_name)  AL_##type##_##name, maClamp(KV_GetValueFloat(section.FindSection(str_name), 0, AL_##type##_DEFAULT_##name), AL_##type##_MIN_##name, AL_##type##_MAX_##name)
 
 
 	if (!CString::CompareCaseIns(pszName, "reverb"))

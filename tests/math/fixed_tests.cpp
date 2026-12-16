@@ -63,14 +63,14 @@ TEST(MATH_FIXED_TESTS, LengthsDoNotOverflow)
 	const FVector3D origin(0);
 	const FVector3D far(Vector3D(300.0f, 0.0f, 400.0f));
 
-	EXPECT_EQ(float(distance(origin, far)), 500.0f);
-	EXPECT_EQ(float(distance(far, origin)), 500.0f);
-	EXPECT_EQ(float(length(FVector3D(Vector3D(-3000.0f, 0.0f, 0.0f)))), 3000.0f);
-	EXPECT_EQ(float(lengthSqr(far)), 250000.0f);
-	EXPECT_EQ(float(distanceSqr(origin, far)), 250000.0f);
-	EXPECT_EQ(float(dot(far, FVector3D(Vector3D(2.0f, 0.0f, 0.0f)))), 600.0f);
+	EXPECT_EQ(float(maDistance(origin, far)), 500.0f);
+	EXPECT_EQ(float(maDistance(far, origin)), 500.0f);
+	EXPECT_EQ(float(maLength(FVector3D(Vector3D(-3000.0f, 0.0f, 0.0f)))), 3000.0f);
+	EXPECT_EQ(float(maLengthSqr(far)), 250000.0f);
+	EXPECT_EQ(float(maDistanceSqr(origin, far)), 250000.0f);
+	EXPECT_EQ(float(maDot(far, FVector3D(Vector3D(2.0f, 0.0f, 0.0f)))), 600.0f);
 
-	const Vector3D dir = Vector3D(normalize(far));
+	const Vector3D dir = Vector3D(maNormalize(far));
 	EXPECT_NEAR(dir.x, 0.6f, 1e-6f);
 	EXPECT_NEAR(dir.z, 0.8f, 1e-6f);
 
@@ -79,8 +79,8 @@ TEST(MATH_FIXED_TESTS, LengthsDoNotOverflow)
 	{
 		const FVector3D a = fixedTestPos(in, 8000.0f);
 		const FVector3D b = fixedTestPos(in, 8000.0f);
-		const float ref = length(Vector3D(a) - Vector3D(b));
-		EXPECT_NEAR(float(distance(a, b)), ref, ref * 1e-6f + 1e-3f);
+		const float ref = maLength(Vector3D(a) - Vector3D(b));
+		EXPECT_NEAR(float(maDistance(a, b)), ref, ref * 1e-6f + 1e-3f);
 	}
 }
 
@@ -161,8 +161,8 @@ TEST(MATH_FIXED_TESTS, SinCos)
 		const FReal large = in.Float(-30000.0f, 30000.0f);
 		for (const FReal rad : { small, large })
 		{
-			EXPECT_NEAR(fixedToDouble(FPmath::sin(rad)), sin(fixedToDouble(rad)), FIXED_ULP) << fixedToDouble(rad);
-			EXPECT_NEAR(fixedToDouble(FPmath::cos(rad)), cos(fixedToDouble(rad)), FIXED_ULP) << fixedToDouble(rad);
+			EXPECT_NEAR(fixedToDouble(FPmath::sin(rad)), maSin(fixedToDouble(rad)), FIXED_ULP) << fixedToDouble(rad);
+			EXPECT_NEAR(fixedToDouble(FPmath::cos(rad)), maCos(fixedToDouble(rad)), FIXED_ULP) << fixedToDouble(rad);
 		}
 	}
 }

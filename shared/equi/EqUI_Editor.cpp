@@ -1382,10 +1382,10 @@ void CUIEditor::DrawPreviewTab()
 
 	const ImVec2 availSize = ImGui::GetContentRegionAvail();
 	if (fitToWindow)
-		size = IVector2D(max(static_cast<int>(availSize.x), 1), max(static_cast<int>(availSize.y), 1));
+		size = IVector2D(maMax(static_cast<int>(availSize.x), 1), maMax(static_cast<int>(availSize.y), 1));
 
 	const float zoom = fitToWindow ? 1.0f : m_zoomPercent / 100.0f;
-	const ImVec2 displaySize(floorf(size.x * zoom), floorf(size.y * zoom));
+	const ImVec2 displaySize(maFloor(size.x * zoom), maFloor(size.y * zoom));
 
 	if (m_panel)
 	{
@@ -1400,8 +1400,8 @@ void CUIEditor::DrawPreviewTab()
 			rulerSize = ImVec2(ImGui::CalcTextSize("0000").x + 6.0f, ImGui::GetFontSize() + 4.0f);
 
 			const ImVec2 blockSize(rulerSize.x + displaySize.x, rulerSize.y + displaySize.y);
-			const ImVec2 offset(max((availSize.x - blockSize.x) * 0.5f, 0.0f), max((availSize.y - blockSize.y) * 0.5f, 0.0f));
-			origin = ImVec2(floorf(origin.x + offset.x + rulerSize.x), floorf(origin.y + offset.y + rulerSize.y));
+			const ImVec2 offset(maMax((availSize.x - blockSize.x) * 0.5f, 0.0f), maMax((availSize.y - blockSize.y) * 0.5f, 0.0f));
+			origin = ImVec2(maFloor(origin.x + offset.x + rulerSize.x), maFloor(origin.y + offset.y + rulerSize.y));
 			ImGui::SetCursorScreenPos(origin);
 		}
 
@@ -1414,7 +1414,7 @@ void CUIEditor::DrawPreviewTab()
 
 		const ImGuiIO& io = ImGui::GetIO();
 		if (previewHovered && !fitToWindow && io.KeyCtrl && io.MouseWheel != 0.0f)
-			m_zoomPercent = clamp(m_zoomPercent + static_cast<int>(io.MouseWheel) * 10, s_minZoomPercent, s_maxZoomPercent);
+			m_zoomPercent = maClamp(m_zoomPercent + static_cast<int>(io.MouseWheel) * 10, s_minZoomPercent, s_maxZoomPercent);
 
 		IUIControl* hovered = nullptr;
 		if (previewHovered)
@@ -1529,7 +1529,7 @@ void CUIEditor::MoveSelectedControl(const IVector2D& move)
 
 void CUIEditor::DrawPreviewRulers(const ImVec2& origin, const IVector2D& size, float zoom, const ImVec2& rulerSize)
 {
-	const ImVec2 displaySize(floorf(size.x * zoom), floorf(size.y * zoom));
+	const ImVec2 displaySize(maFloor(size.x * zoom), maFloor(size.y * zoom));
 
 	ImDrawList* drawList = ImGui::GetWindowDrawList();
 	const ImU32 backColor = ImGui::GetColorU32(ImGuiCol_FrameBg);
@@ -1551,7 +1551,7 @@ void CUIEditor::DrawPreviewRulers(const ImVec2& origin, const IVector2D& size, f
 	};
 
 	const int tickStep = pickStep(5.0f);
-	const int labelStep = max(pickStep(ImGui::CalcTextSize("0000").x + 8.0f), tickStep);
+	const int labelStep = maMax(pickStep(ImGui::CalcTextSize("0000").x + 8.0f), tickStep);
 
 	const auto tickLength = [&](int pos, float rulerLength) {
 		if (pos % labelStep == 0)
@@ -1561,7 +1561,7 @@ void CUIEditor::DrawPreviewRulers(const ImVec2& origin, const IVector2D& size, f
 
 	for (int x = 0; x <= size.x; x += tickStep)
 	{
-		const float tickX = origin.x + floorf(x * zoom);
+		const float tickX = origin.x + maFloor(x * zoom);
 		drawList->AddLine(ImVec2(tickX, origin.y), ImVec2(tickX, origin.y - tickLength(x, rulerSize.y)), tickColor);
 		if (x % labelStep == 0)
 			drawList->AddText(ImVec2(tickX + 2.0f, origin.y - rulerSize.y), textColor, EqString::Format("%d", x));
@@ -1569,7 +1569,7 @@ void CUIEditor::DrawPreviewRulers(const ImVec2& origin, const IVector2D& size, f
 
 	for (int y = 0; y <= size.y; y += tickStep)
 	{
-		const float tickY = origin.y + floorf(y * zoom);
+		const float tickY = origin.y + maFloor(y * zoom);
 		drawList->AddLine(ImVec2(origin.x, tickY), ImVec2(origin.x - tickLength(y, rulerSize.x), tickY), tickColor);
 		if (y % labelStep == 0)
 			drawList->AddText(ImVec2(origin.x - rulerSize.x + 2.0f, tickY + 1.0f), textColor, EqString::Format("%d", y));
@@ -1591,8 +1591,8 @@ void CUIEditor::DrawPreviewOverlay(const ImVec2& origin, float zoom, IUIControl*
 	const auto drawControlRect = [&](const IUIControl* control, ImU32 color, float thickness) {
 		const IAARectangle rect = control->GetClientRectangle();
 		drawList->AddRect(
-			ImVec2(origin.x + floorf(rect.leftTop.x * zoom), origin.y + floorf(rect.leftTop.y * zoom)),
-			ImVec2(origin.x + floorf(rect.rightBottom.x * zoom), origin.y + floorf(rect.rightBottom.y * zoom)),
+			ImVec2(origin.x + maFloor(rect.leftTop.x * zoom), origin.y + maFloor(rect.leftTop.y * zoom)),
+			ImVec2(origin.x + maFloor(rect.rightBottom.x * zoom), origin.y + maFloor(rect.rightBottom.y * zoom)),
 			color, 0.0f, 0, thickness);
 	};
 
@@ -1626,9 +1626,9 @@ void CUIEditor::DrawPreviewOverlay(const ImVec2& origin, float zoom, IUIControl*
 	const ImVec2 textSize = ImGui::CalcTextSize(label);
 	const float padding = 2.0f;
 
-	ImVec2 labelPos(origin.x + floorf(rect.leftTop.x * zoom), origin.y + floorf(rect.leftTop.y * zoom) - textSize.y - padding * 2.0f);
+	ImVec2 labelPos(origin.x + maFloor(rect.leftTop.x * zoom), origin.y + maFloor(rect.leftTop.y * zoom) - textSize.y - padding * 2.0f);
 	if (labelPos.y < ImGui::GetWindowPos().y)
-		labelPos.y = origin.y + floorf(rect.rightBottom.y * zoom) + padding * 2.0f;
+		labelPos.y = origin.y + maFloor(rect.rightBottom.y * zoom) + padding * 2.0f;
 
 	drawList->AddRectFilled(ImVec2(labelPos.x - padding, labelPos.y - padding), ImVec2(labelPos.x + textSize.x + padding, labelPos.y + textSize.y + padding), IM_COL32(0, 0, 0, 200));
 	drawList->AddText(labelPos, s_selectionColor, label);

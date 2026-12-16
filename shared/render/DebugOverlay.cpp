@@ -318,7 +318,7 @@ static bool DbgSetupEffect(CMeshBuilder& meshBuilder, const DbgDrawPass& pass, c
 
 	// the pattern and its whole pixel size are exact in half
 	const EDbgPattern pattern = pass.occluded ? effect.occludedPattern : effect.pattern;
-	const float patternSize = clamp(roundf(effect.patternSize), 1.0f, 255.0f);
+	const float patternSize = maClamp(maRound(effect.patternSize), 1.0f, 255.0f);
 	meshBuilder.TexCoord2f(pattern * 256.0f + patternSize, effect.gapAlpha);
 	meshBuilder.Normal4fv(Vector4D(0.0f, 0.0f, 0.0f, lit ? 1.0f : 0.0f));
 	return true;
@@ -465,7 +465,7 @@ static void DrawBoxWire(CMeshBuilder& meshBuilder, const Vector3D& position, con
 	int firstVert = -1;
 	for (const Vector3D& v : verts)
 	{
-		meshBuilder.Position3fv(position + rotateVector(v, orientation));
+		meshBuilder.Position3fv(position + maRotateVector(v, orientation));
 		const int vIdx = meshBuilder.AdvanceVertex();
 		if (firstVert < 0)
 			firstVert = vIdx;
@@ -515,7 +515,7 @@ static void DrawBoxFilled(CMeshBuilder& meshBuilder, const Vector3D& position, c
 	int firstVert = -1;
 	for (const Vector3D& v : verts)
 	{
-		meshBuilder.Position3fv(position + rotateVector(v, orientation));
+		meshBuilder.Position3fv(position + maRotateVector(v, orientation));
 		const int vIdx = meshBuilder.AdvanceVertex();
 		if (firstVert < 0)
 			firstVert = vIdx;
@@ -678,8 +678,8 @@ static void DrawCylinder(CMeshBuilder& meshBuilder, DDCylinder& cylinder)
 		for (int i = 0; i < NUM_SEG; ++i)
 		{
 			const float a = (float)i / (float)NUM_SEG * M_PI_F * 2;
-			dir[i * 2] = cosf(a);
-			dir[i * 2 + 1] = sinf(a);
+			dir[i * 2] = maCos(a);
+			dir[i * 2 + 1] = maSin(a);
 		}
 	}
 
@@ -732,7 +732,7 @@ static void DrawCylinderArray(ArrayRef<DDCylinder> cylArray, const DbgDrawPass& 
 		DDCylinder& node = cylArray[i];
 		node.lifetime -= pass.frameTime;
 
-		if (!pass.frustum.IsSphereInside(node.origin, max(node.radius, node.height)))
+		if (!pass.frustum.IsSphereInside(node.origin, maMax(node.radius, node.height)))
 			continue;
 
 		if (i > 0 && (i % BOXES_DRAW_SUBDIV) == 0)
@@ -811,7 +811,7 @@ static void DrawGraph(DDGraphBucket* graph, int position, IEqFont* pFont, float 
 		DDGraphBucket::DbgGraphValue& graphVal = graph->values[graphIdx];
 
 		// get a value of it.
-		float value = clamp(graphVal.value, 0.0f, graph->maxValue);
+		float value = maClamp(graphVal.value, 0.0f, graph->maxValue);
 
 		if(graphVal.value > graphMaxVal )
 			graphMaxVal = graphVal.value;
@@ -938,7 +938,7 @@ static bool SortWindingIndices(ArrayCRef<Vector3D> vertices, ArrayRef<int> indic
 		float smallestAngle = -1;
 		int smallestIdx = -1;
 
-		Vector3D a = normalize(iVert - center);
+		Vector3D a = maNormalize(iVert - center);
 		Plane p(iVert, center, center + plane.normal, true);
 
 		for (int j = i + 1; j < indices.numElem(); j++)
@@ -948,8 +948,8 @@ static bool SortWindingIndices(ArrayCRef<Vector3D> vertices, ArrayRef<int> indic
 			// the vertex is in front or lies on the plane
 			if (p.ClassifyPoint(jVert) != CP_BACK)
 			{
-				const Vector3D b = normalize(jVert - center);
-				const float cosAngle = dot(b, a);
+				const Vector3D b = maNormalize(jVert - center);
+				const float cosAngle = maDot(b, a);
 				if (cosAngle > smallestAngle)
 				{
 					smallestAngle = cosAngle;
@@ -991,7 +991,7 @@ const void DebugDrawVolume(const ArrayCRef<Plane>& volume, const MColor& color)
 
 				const int vertexId = tempVerts.addUnique(point, [](const Vector3D& a, const Vector3D& b) {
 					constexpr float VERTEX_PRECISION = 0.001f;
-					return vecSimilar(a, b, VERTEX_PRECISION);
+					return maSimilar(a, b, VERTEX_PRECISION);
 				});
 
 				Set<int>& windingIDs = intersectedWindings[vertexId];
@@ -1059,9 +1059,9 @@ static void DrawVolumes(ArrayRef<DDVolume> volumes, float frameTime, IGPURenderP
 static Vector3D v3sphere(float theta, float phi)
 {
 	return Vector3D(
-		cos(theta) * cos(phi),
-		sin(theta) * cos(phi),
-		sin(phi));
+		maCos(static_cast<double>(theta)) * maCos(static_cast<double>(phi)),
+		maSin(static_cast<double>(theta)) * maCos(static_cast<double>(phi)),
+		maSin(static_cast<double>(phi)));
 }
 
 // use PRIM_LINES
@@ -1079,8 +1079,8 @@ static void DrawSphereWireframe(CMeshBuilder& meshBuilder, DDSphere& sphere, int
 	{
 		for (int i = 0; i < sides; i++)
 		{
-			const double ds = sin((i * 2 * M_PI_D) * oneBySides);
-			const double dc = cos((i * 2 * M_PI_D) * oneBySides);
+			const double ds = maSin((i * 2 * M_PI_D) * oneBySides);
+			const double dc = maCos((i * 2 * M_PI_D) * oneBySides);
 
 			meshBuilder.Position3f(
 						static_cast<float>(sphere.origin.x + sphere.radius * dc),
@@ -1095,8 +1095,8 @@ static void DrawSphereWireframe(CMeshBuilder& meshBuilder, DDSphere& sphere, int
 	{
 		for (int i = 0; i < sides; i++)
 		{
-			const double ds = sin((i * 2 * M_PI_D) * oneBySides);
-			const double dc = cos((i * 2 * M_PI_D) * oneBySides);
+			const double ds = maSin((i * 2 * M_PI_D) * oneBySides);
+			const double dc = maCos((i * 2 * M_PI_D) * oneBySides);
 
 			meshBuilder.Position3f(
 						static_cast<float>(sphere.origin.x + sphere.radius * dc),
@@ -1111,8 +1111,8 @@ static void DrawSphereWireframe(CMeshBuilder& meshBuilder, DDSphere& sphere, int
 	{
 		for (int i = 0; i < sides; i++)
 		{
-			const double ds = sin((i * 2 * M_PI_D) * oneBySides);
-			const double dc = cos((i * 2 * M_PI_D) * oneBySides);
+			const double ds = maSin((i * 2 * M_PI_D) * oneBySides);
+			const double dc = maCos((i * 2 * M_PI_D) * oneBySides);
 
 			meshBuilder.Position3f(
 						sphere.origin.x,
@@ -1275,7 +1275,7 @@ void CDebugOverlay::SetMatrices( const Matrix4x4 &proj, const Matrix4x4 &view )
 	m_projMat = proj;
 	m_viewMat = view;
 
-	m_viewPos = inverse(m_viewMat).getTranslationComponentTransposed();
+	m_viewPos = maInverse(m_viewMat).getTranslationComponentTransposed();
 
 	Matrix4x4 viewProj = m_projMat*m_viewMat;
 	m_frustum.LoadAsFrustum(viewProj);
@@ -1384,7 +1384,7 @@ void CDebugOverlay::Draw(int winWide, int winTall, float timescale, ITexture* co
 
 			MColor curColor(current.color);
 			if (current.initialLifetime > 0.05f)
-				curColor.a = clamp(current.lifetime, 0.0f, 1.0f);
+				curColor.a = maClamp(current.lifetime, 0.0f, 1.0f);
 			else
 				curColor.a = 1.0f;
 
@@ -1415,7 +1415,7 @@ void CDebugOverlay::Draw(int winWide, int winTall, float timescale, ITexture* co
 			if (behind)
 				continue;
 
-			if (current.dist > 0 && distanceSqr(current.origin, m_viewPos) > sqr(current.dist))
+			if (current.dist > 0 && maDistanceSqr(current.origin, m_viewPos) > maSqr(current.dist))
 				continue;
 
 			textStl.textColor = current.color;
@@ -1457,7 +1457,7 @@ void CDebugOverlay::Draw(int winWide, int winTall, float timescale, ITexture* co
 
 				MColor curColor(current.color);
 				if (current.initialLifetime > 0.05f)
-					curColor.a = clamp(current.lifetime, 0.0f, 1.0f);
+					curColor.a = maClamp(current.lifetime, 0.0f, 1.0f);
 				else
 					curColor.a = 1.0f;
 

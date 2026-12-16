@@ -267,7 +267,7 @@ void CEqConsoleInput::EndFrame(int width, int height, float frameTime, IGPURende
 	{
 		int conHeight = con_size.GetFloat() * height;
 		if (conHeight < 400)
-			conHeight = min(height, 400);
+			conHeight = maMin(height, 400);
 
 		IAARectangle consoleViewport(64, 26, width - 64, conHeight - 26);
 		DrawSelf(consoleViewport, frameTime, rendPassRecorder);
@@ -369,7 +369,7 @@ static float conLineTextOffset(IEqFont* font, const FontStyleParam& style)
 {
 	const float lineHeight = font->GetLineHeight(style);
 	const float descent = lineHeight - font->GetBaselineOffs(style);
-	return floorf((lineHeight - font->GetCapHeight(style) - descent) * 0.5f);
+	return maFloor((lineHeight - font->GetCapHeight(style) - descent) * 0.5f);
 }
 
 void CEqConsoleInput::DrawListBox(const IVector2D& pos, int width, ArrayCRef<EqString> items, const char* tooltipText, int maxItems, int startItem, int& selection, IGPURenderPassRecorder* rendPassRecorder)
@@ -385,7 +385,7 @@ void CEqConsoleInput::DrawListBox(const IVector2D& pos, int width, ArrayCRef<EqS
 	FontStyleParam selectedItemStyle(itemStyle);
 	selectedItemStyle.textColor = s_conListItemSelectedColor;
 
-	const int linesToDraw = min(items.numElem() - startItem, maxItems);	// +1 because tooltip
+	const int linesToDraw = maMin(items.numElem() - startItem, maxItems);	// +1 because tooltip
 
 	if (width == 0)
 	{
@@ -394,7 +394,7 @@ void CEqConsoleInput::DrawListBox(const IVector2D& pos, int width, ArrayCRef<EqS
 		for (int cnt = 0; cnt < linesToDraw; cnt++)
 		{
 			int itemIdx = cnt + startItem;
-			width = max(width, (int)m_font->GetStringWidth(items[itemIdx], itemStyle));
+			width = maMax(width, (int)m_font->GetStringWidth(items[itemIdx], itemStyle));
 		}
 
 		width += m_font->GetStringWidth(" ", itemStyle);
@@ -544,7 +544,7 @@ void CEqConsoleInput::DrawFastFind(float x, float y, float w, IGPURenderPassReco
 
 		int maxStringLen = 35;
 		for(int i = 0; i < numElemsToDraw; i++)
-			maxStringLen = max((uint)maxStringLen, strlen(m_foundCmdList[i]->GetName()));
+			maxStringLen = maMax((uint)maxStringLen, strlen(m_foundCmdList[i]->GetName()));
 
 		const float lineHeight = m_font->GetLineHeight(variantsTextParams);
 		const float textOffset = conLineTextOffset(m_font, variantsTextParams);
@@ -966,13 +966,13 @@ void CEqConsoleInput::DrawAutoCompletion(float x, float y, float w, IGPURenderPa
 void CEqConsoleInput::SetLastLine()
 {
 	CScopedMutex m(s_conInputMutex);
-	m_logScrollPosition = clamp(s_spewMessages.numElem() - m_maxLines, 0, s_spewMessages.numElem());
+	m_logScrollPosition = maClamp(s_spewMessages.numElem() - m_maxLines, 0, s_spewMessages.numElem());
 }
 
 void CEqConsoleInput::AddToLinePos(int num)
 {
 	CScopedMutex m(s_conInputMutex);
-	m_logScrollPosition = clamp(m_logScrollPosition + num, 0, s_spewMessages.numElem());
+	m_logScrollPosition = maClamp(m_logScrollPosition + num, 0, s_spewMessages.numElem());
 }
 
 void CEqConsoleInput::DrawSelf(const IAARectangle& viewport, float frameTime, IGPURenderPassRecorder* rendPassRecorder)
@@ -995,20 +995,20 @@ void CEqConsoleInput::DrawSelf(const IAARectangle& viewport, float frameTime, IG
 #ifdef EXTENDED_DEVELOPER_CONSOLE
 	if(m_logScrollDir != 0)
 	{
-		const int maxScroll = max(0, s_spewMessages.numElem() - 1);
+		const int maxScroll = maMax(0, s_spewMessages.numElem() - 1);
 		m_logScrollAccumTime += frameTime;
 		m_logScrollTime += frameTime;
 
 		const float timeToReachMaxSpeed = 3.0f;
 		const float scrollTimeStep = 0.005f;
-		const float scrollTimeFactor = min(m_logScrollTime, timeToReachMaxSpeed) / timeToReachMaxSpeed;
-		const float timeToScroll = (pow(1.0f - scrollTimeFactor, 2.0f) * 16.0f) * scrollTimeStep;
+		const float scrollTimeFactor = maMin(m_logScrollTime, timeToReachMaxSpeed) / timeToReachMaxSpeed;
+		const float timeToScroll = (maPow(static_cast<double>(1.0f - scrollTimeFactor), 2.0) * 16.0f) * scrollTimeStep;
 
 		if(m_logScrollAccumTime > timeToScroll)
 		{
-			const float deltaMultiplier = 1.0f + pow(scrollTimeFactor, 8.0f) * 8.0f;
-			const int scrollDelta = m_logScrollDir * floor(deltaMultiplier);
-			m_logScrollPosition = clamp(m_logScrollPosition + scrollDelta, 0, maxScroll);
+			const float deltaMultiplier = 1.0f + maPow(static_cast<double>(scrollTimeFactor), 8.0) * 8.0f;
+			const int scrollDelta = m_logScrollDir * maFloor(static_cast<double>(deltaMultiplier));
+			m_logScrollPosition = maClamp(m_logScrollPosition + scrollDelta, 0, maxScroll);
 			m_logScrollAccumTime = 0.0f;
 		}
 	}
@@ -1079,7 +1079,7 @@ void CEqConsoleInput::DrawSelf(const IAARectangle& viewport, float frameTime, IG
 
 		const float outputLineHeight = m_font->GetLineHeight(outputTextStyle);
 
-		m_maxLines = floor((float)consoleSize.y / outputLineHeight) - 1;
+		m_maxLines = maFloor(static_cast<double>((float)consoleSize.y / outputLineHeight)) - 1;
 		if (m_maxLines < -4)
 			return;
 		m_maxLines = (outputRectangle.GetSize().y / outputLineHeight) - 2;
@@ -1092,7 +1092,7 @@ void CEqConsoleInput::DrawSelf(const IAARectangle& viewport, float frameTime, IG
 		outputTextStyle.layoutBuilder = &rectLayout;
 
 		const int firstLine = m_logScrollPosition;
-		const int maxLinesToRender = min(s_spewMessages.numElem(), firstLine + m_maxLines);
+		const int maxLinesToRender = maMin(s_spewMessages.numElem(), firstLine + m_maxLines);
 		for (int i = firstLine; i < maxLinesToRender; ++i)
 		{
 			outputTextStyle.textColor = s_spewColors[s_spewMessages[i]->type];
@@ -1226,8 +1226,8 @@ bool CEqConsoleInput::KeyPress(int key, bool pressed)
 			{
 				if(m_startCursorPos != m_cursorPos)
 				{
-					const int selStart = min(m_startCursorPos, m_cursorPos);
-					const int selEnd = max(m_startCursorPos, m_cursorPos);
+					const int selStart = maMin(m_startCursorPos, m_cursorPos);
+					const int selEnd = maMax(m_startCursorPos, m_cursorPos);
 
 					DelText(selStart, selEnd - selStart);
 
@@ -1272,7 +1272,7 @@ bool CEqConsoleInput::KeyPress(int key, bool pressed)
 			case KEY_LEFTARROW:
 			{
 				m_cursorPos--;
-				m_cursorPos = max(m_cursorPos, 0);
+				m_cursorPos = maMax(m_cursorPos, 0);
 
 				if(!m_shiftModifier)	// drop secondary cursor position
 					m_startCursorPos = m_cursorPos;
@@ -1282,7 +1282,7 @@ bool CEqConsoleInput::KeyPress(int key, bool pressed)
 			case KEY_RIGHTARROW:
 			{
 				m_cursorPos++;
-				m_cursorPos = min(m_cursorPos, (int)m_inputText.Length());
+				m_cursorPos = maMin(m_cursorPos, (int)m_inputText.Length());
 
 				if(!m_shiftModifier)	// drop secondary cursor position
 					m_startCursorPos = m_cursorPos;
@@ -1308,8 +1308,8 @@ bool CEqConsoleInput::KeyPress(int key, bool pressed)
 				{
 					if(m_startCursorPos != m_cursorPos)
 					{
-						const int selStart = min(m_startCursorPos, m_cursorPos);
-						const int selEnd = max(m_startCursorPos, m_cursorPos);
+						const int selStart = maMin(m_startCursorPos, m_cursorPos);
+						const int selEnd = maMax(m_startCursorPos, m_cursorPos);
 
 						SDL_SetClipboardText( m_inputText.Mid(selStart, selEnd - selStart) );
 					}
@@ -1320,8 +1320,8 @@ bool CEqConsoleInput::KeyPress(int key, bool pressed)
 				{
 					if(m_startCursorPos != m_cursorPos)
 					{
-						const int selStart = min(m_startCursorPos, m_cursorPos);
-						const int selEnd = max(m_startCursorPos, m_cursorPos);
+						const int selStart = maMin(m_startCursorPos, m_cursorPos);
+						const int selEnd = maMax(m_startCursorPos, m_cursorPos);
 
 						SDL_SetClipboardText( m_inputText.Mid(selStart, selEnd - selStart) );
 
@@ -1340,11 +1340,11 @@ bool CEqConsoleInput::KeyPress(int key, bool pressed)
 					if (!clipBoardText)
 						break;
 
-					const int selStart = min(m_startCursorPos, m_cursorPos);
+					const int selStart = maMin(m_startCursorPos, m_cursorPos);
 
 					if(m_startCursorPos != m_cursorPos)
 					{
-						const int selEnd = max(m_startCursorPos, m_cursorPos);
+						const int selEnd = maMax(m_startCursorPos, m_cursorPos);
 						DelText(selStart, selEnd - selStart);
 					}
 
@@ -1398,7 +1398,7 @@ bool CEqConsoleInput::KeyPress(int key, bool pressed)
 				if(m_fastfind_cmdbase && m_variantList.numElem())
 				{
 					m_variantSelection++;
-					m_variantSelection = min(m_variantSelection, m_variantList.numElem()-1);
+					m_variantSelection = maMin(m_variantSelection, m_variantList.numElem()-1);
 					break;
 				}
 				else
@@ -1406,7 +1406,7 @@ bool CEqConsoleInput::KeyPress(int key, bool pressed)
 					if(m_foundCmdList.numElem())
 					{
 						m_cmdSelection++;
-						m_cmdSelection = min(m_cmdSelection, m_foundCmdList.numElem()-1);
+						m_cmdSelection = maMin(m_cmdSelection, m_foundCmdList.numElem()-1);
 						break;
 					}
 				}
@@ -1415,7 +1415,7 @@ bool CEqConsoleInput::KeyPress(int key, bool pressed)
 					break;
 
 				m_histIndex++;
-				m_histIndex = min(m_histIndex, m_commandHistory.numElem()-1);
+				m_histIndex = maMin(m_histIndex, m_commandHistory.numElem()-1);
 
 				if(m_commandHistory.numElem() > 0)
 					SetText(m_commandHistory[m_histIndex], true);
@@ -1426,7 +1426,7 @@ bool CEqConsoleInput::KeyPress(int key, bool pressed)
 				if(m_fastfind_cmdbase && m_variantList.numElem())
 				{
 					m_variantSelection--;
-					m_variantSelection = max(m_variantSelection, 0);
+					m_variantSelection = maMax(m_variantSelection, 0);
 					break;
 				}
 				else
@@ -1434,7 +1434,7 @@ bool CEqConsoleInput::KeyPress(int key, bool pressed)
 					if(m_foundCmdList.numElem())
 					{
 						m_cmdSelection--;
-						m_cmdSelection = max(m_cmdSelection, 0);
+						m_cmdSelection = maMax(m_cmdSelection, 0);
 						break;
 					}
 				}
@@ -1446,7 +1446,7 @@ bool CEqConsoleInput::KeyPress(int key, bool pressed)
 					m_histIndex = m_commandHistory.numElem();
 
 				m_histIndex--;
-				m_histIndex = max(m_histIndex, 0);
+				m_histIndex = maMax(m_histIndex, 0);
 
 				if(m_commandHistory.numElem() > 0)
 					SetText(m_commandHistory[m_histIndex], true);
@@ -1461,8 +1461,8 @@ bool CEqConsoleInput::KeyPress(int key, bool pressed)
 
 				if(m_startCursorPos != m_cursorPos)
 				{
-					const int selStart = min(m_startCursorPos, m_cursorPos);
-					const int selEnd = max(m_startCursorPos, m_cursorPos);
+					const int selStart = maMin(m_startCursorPos, m_cursorPos);
+					const int selEnd = maMax(m_startCursorPos, m_cursorPos);
 					m_inputText.Remove(selStart, selEnd - selStart);
 
 					m_cursorPos = selStart;

@@ -383,10 +383,10 @@ static void fontAtlasSetupGlyphBox(FontGlyph& glyph, const FontAtlasParams& para
 	const msdfgen::Shape::Bounds bounds = glyph.shape->getBounds();
 	const double border = 0.5 * params.pxRange + params.padding;
 
-	const int left = static_cast<int>(floor(bounds.l * params.emSize - border));
-	const int bottom = static_cast<int>(floor(bounds.b * params.emSize - border));
-	const int right = static_cast<int>(ceil(bounds.r * params.emSize + border));
-	const int top = static_cast<int>(ceil(bounds.t * params.emSize + border));
+	const int left = static_cast<int>(maFloor(bounds.l * params.emSize - border));
+	const int bottom = static_cast<int>(maFloor(bounds.b * params.emSize - border));
+	const int right = static_cast<int>(maCeil(bounds.r * params.emSize + border));
+	const int top = static_cast<int>(maCeil(bounds.t * params.emSize + border));
 
 	glyph.boxLeft = left;
 	glyph.boxBottom = bottom;

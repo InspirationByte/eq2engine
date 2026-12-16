@@ -520,8 +520,8 @@ void CEGFPhysicsGenerator::CreateRagdollObjects(ArrayRef<DSVertex> vertices, Arr
 			for (int axisIdx = 0; axisIdx < 3; ++axisIdx)
 			{
 				const PhysJointAxisDesc& axis = thisBoneDesc->axes[axisIdx];
-				joint.minLimit[axisIdx] = DEG2RAD(axis.limit.x) + DEG2RAD(axis.limitOffset);
-				joint.maxLimit[axisIdx] = DEG2RAD(axis.limit.y) + DEG2RAD(axis.limitOffset);
+				joint.minLimit[axisIdx] = maDeg2Rad(axis.limit.x) + maDeg2Rad(axis.limitOffset);
+				joint.maxLimit[axisIdx] = maDeg2Rad(axis.limit.y) + maDeg2Rad(axis.limitOffset);
 			}
 		}
 

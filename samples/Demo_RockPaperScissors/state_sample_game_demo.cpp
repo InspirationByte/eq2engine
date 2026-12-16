@@ -303,7 +303,7 @@ bool CState_SampleGameDemo::Update(float fDt)
 	const IVector2D& screenSize = g_pHost->GetWindowSize();
 
 	g_matSystem->SetupOrtho((-screenSize.x / 2) * m_zoomLevel, (screenSize.x / 2) * m_zoomLevel, (screenSize.y / 2) * m_zoomLevel, (-screenSize.y / 2) * m_zoomLevel, -1000, 1000);
-	g_matSystem->SetMatrix(MATRIXMODE_VIEW, translate(-m_pan.x, -m_pan.y, 0.0f));
+	g_matSystem->SetMatrix(MATRIXMODE_VIEW, maTranslate(-m_pan.x, -m_pan.y, 0.0f));
 
 	const AtlasEntry* atlRock = m_pfxGroup->FindEntry("rock");
 	const AtlasEntry* atlPaper = m_pfxGroup->FindEntry("paper");
@@ -332,16 +332,16 @@ bool CState_SampleGameDemo::Update(float fDt)
 				continue;
 
 			const RPSBeating whoDefeats = CheckWhoDefeats(curObj.type, otherObj.type);
-			const float distSqr = distanceSqr(curObj.pos, otherObj.pos);
+			const float distSqr = maDistanceSqr(curObj.pos, otherObj.pos);
 
 			if (whoDefeats == RPSBeating::WON_A)
-				moveVector += normalize(otherObj.pos - curObj.pos) / distSqr;
+				moveVector += maNormalize(otherObj.pos - curObj.pos) / distSqr;
 			else if (whoDefeats == RPSBeating::WON_B)
-				moveVector -= normalize(otherObj.pos - curObj.pos) / distSqr * 0.25f;
+				moveVector -= maNormalize(otherObj.pos - curObj.pos) / distSqr * 0.25f;
 			else
-				criticalMass += rsqrtf(distSqr);
+				criticalMass += maRsqrt(distSqr);
 
-			if (distanceSqr(curObj.pos, otherObj.pos) > s_radiusSqr)
+			if (maDistanceSqr(curObj.pos, otherObj.pos) > s_radiusSqr)
 				continue;
 
 			if (whoDefeats == RPSBeating::WON_A) // a beaten b
@@ -457,7 +457,7 @@ void CState_SampleGameDemo::HandleMouseMove(int x, int y, float deltaX, float de
 void CState_SampleGameDemo::HandleMouseWheel(int x, int y, int scroll)
 {
 	m_zoomLevel -= scroll * 0.05f;
-	m_zoomLevel = clamp(m_zoomLevel, 0.05f, 10.0f);
+	m_zoomLevel = maClamp(m_zoomLevel, 0.05f, 10.0f);
 }
 
 void CState_SampleGameDemo::HandleJoyAxis(short axis, short value)

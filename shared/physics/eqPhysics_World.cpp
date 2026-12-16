@@ -211,9 +211,9 @@ struct CEqManifoldResult : public btManifoldResult
 		for(eqCollisionInfo& coll : m_collisions)
 		{
 			if(	coll.materialIndex == materialIndex &&
-				fsimilar(coll.position.x, position.x, CONTACT_GROUPING_POSITION_TOLERANCE) &&
-				fsimilar(coll.position.y, position.y, CONTACT_GROUPING_POSITION_TOLERANCE) &&
-				fsimilar(coll.position.z, position.z, CONTACT_GROUPING_POSITION_TOLERANCE))
+				maSimilar(coll.position.x, position.x, CONTACT_GROUPING_POSITION_TOLERANCE) &&
+				maSimilar(coll.position.y, position.y, CONTACT_GROUPING_POSITION_TOLERANCE) &&
+				maSimilar(coll.position.z, position.z, CONTACT_GROUPING_POSITION_TOLERANCE))
 				//dot(coll.normal, normal) > CONTACT_GROUPING_NORMAL_TOLERANCE)
 			{
 				coll.position += position;
@@ -271,7 +271,7 @@ struct CEqBroadphaseRayCallback : btBroadphaseRayCallback
 	CEqBroadphaseRayCallback(const Vector3D& rayVec, F func)
 		: m_func(func)
 	{
-		const Vector3D rayDir = normalize(rayVec);
+		const Vector3D rayDir = maNormalize(rayVec);
 
 		///what about division by zero? --> just set rayDirection[i] to INF/BT_LARGE_FLOAT
 		m_rayDirectionInverse[0] = rayDir[0] == btScalar(0.0) ? btScalar(BT_LARGE_FLOAT) : btScalar(1.0) / rayDir[0];
@@ -281,7 +281,7 @@ struct CEqBroadphaseRayCallback : btBroadphaseRayCallback
 		m_signs[1] = m_rayDirectionInverse[1] < 0.0;
 		m_signs[2] = m_rayDirectionInverse[2] < 0.0;
 
-		m_lambda_max = dot(rayDir, rayVec);
+		m_lambda_max = maDot(rayDir, rayVec);
 	}
 
 	bool process(const btBroadphaseProxy* proxy) override
@@ -706,12 +706,12 @@ void CEqPhysicsWorld::DetectBodyCollisions(CEqRigidBody* bodyA, CEqRigidBody* bo
 		return;
 
 	// test radius between bodies
-	const float lenA = lengthSqr(bodyA->GetLocalAABB().GetSize());
-	const float lenB = lengthSqr(bodyB->GetLocalAABB().GetSize());
+	const float lenA = maLengthSqr(bodyA->GetLocalAABB().GetSize());
+	const float lenB = maLengthSqr(bodyB->GetLocalAABB().GetSize());
 
 	const FVector3D centerOffset = (bodyA->GetPosition()-bodyB->GetPosition());
 
-	const float distBetweenObjects = lengthSqr(Vector3D(centerOffset));
+	const float distBetweenObjects = maLengthSqr(Vector3D(centerOffset));
 
 	// yep, center is a length also...
 	if(distBetweenObjects > lenA+lenB)
@@ -736,13 +736,13 @@ void CEqPhysicsWorld::DetectBodyCollisions(CEqRigidBody* bodyA, CEqRigidBody* bo
 	// body a
 	Matrix4x4 eqTransA = Matrix4x4( bodyA->GetOrientation() );
 	eqTransA.translate(bodyA->GetShapeCenter());
-	eqTransA = transpose(eqTransA);
+	eqTransA = maTranspose(eqTransA);
 	eqTransA.rows[3] += Vector4D(bodyA->GetPosition()+centerOffset, 1.0f);
 
 	// body b
 	Matrix4x4 eqTransB = Matrix4x4( bodyB->GetOrientation() );
 	eqTransB.translate(bodyB->GetShapeCenter());
-	eqTransB = transpose(eqTransB);
+	eqTransB = maTranspose(eqTransB);
 	eqTransB.rows[3] += Vector4D(bodyB->GetPosition()+centerOffset, 1.0f);
 
 	btTransform transA;
@@ -854,7 +854,7 @@ void CEqPhysicsWorld::DetectStaticVsBodyCollision(CEqCollisionObject* staticObj,
 		// body a
 		eqTransA = Matrix4x4( staticObj->GetOrientation() );
 		eqTransA.translate(staticObj->GetShapeCenter());
-		eqTransA = transpose(eqTransA);
+		eqTransA = maTranspose(eqTransA);
 		eqTransA.rows[3] += Vector4D(staticObj->GetPosition()+center, 1.0f);
 	}
 
@@ -866,15 +866,15 @@ void CEqPhysicsWorld::DetectStaticVsBodyCollision(CEqCollisionObject* staticObj,
 		// body B
 		eqTransB_orig = Matrix4x4( bodyB->GetOrientation() );
 		eqTransB_orig.translate(bodyB->GetShapeCenter());
-		eqTransB_orig = transpose(eqTransB_orig);
+		eqTransB_orig = maTranspose(eqTransB_orig);
 		eqTransB_orig.rows[3] += Vector4D(bodyB->GetPosition()+center, 1.0f);
 	}
 
 	{
-		FVector3D addVelToPos = normalize(bodyB->GetLinearVelocity());
+		FVector3D addVelToPos = maNormalize(bodyB->GetLinearVelocity());
 		eqTransB_vel = Matrix4x4(bodyB->GetOrientation());
 		eqTransB_vel.translate(bodyB->GetShapeCenter());
-		eqTransB_vel = transpose(eqTransB_vel);
+		eqTransB_vel = maTranspose(eqTransB_vel);
 		eqTransB_vel.rows[3] += Vector4D(bodyB->GetPosition() + center + addVelToPos, 1.0f);
 	}
 
@@ -1097,13 +1097,13 @@ void CEqPhysicsWorld::ProcessContactPair(eqContactPair& pair)
 		// correct position
 		if (!(pair.flags & COLLPAIRFLAG_OBJECTB_NO_RESPONSE) && !(bodyAFlags & COLLOBJ_DISABLE_RESPONSE) && pair.depth > 0)
 		{
-			impactVelocity = fabs(dot(pair.normal, bodyB->GetVelocityAtWorldPoint(pair.position)));
+			impactVelocity = maAbs(static_cast<double>(maDot(pair.normal, bodyB->GetVelocityAtWorldPoint(pair.position))));
 
 			// apply response
 			pair.normal *= -1.0f;
 			pair.depth *= -1.0f;
 
-			const float combinedErp = ph_erp.GetFloat() + max(0.0f, pair.bodyA->m_erp + pair.bodyB->m_erp);
+			const float combinedErp = ph_erp.GetFloat() + maMax(0.0f, pair.bodyA->m_erp + pair.bodyB->m_erp);
 			const float positionalError = pair.depth * pair.dt;
 
 			bodyB->m_position += pair.normal * positionalError * combinedErp;
@@ -1125,10 +1125,10 @@ void CEqPhysicsWorld::ProcessContactPair(eqContactPair& pair)
 		const int bodyAFlags = pair.bodyA->m_flags;
 		const int bodyBFlags = bodyB->m_flags;
 
-		const float combinedErp = varyErp + max(0.0f, pair.bodyA->m_erp + pair.bodyB->m_erp);
+		const float combinedErp = varyErp + maMax(0.0f, pair.bodyA->m_erp + pair.bodyB->m_erp);
 		const float positionalError = pair.depth * pair.dt;
 
-		impactVelocity = fabs( dot(pair.normal, bodyA->GetVelocityAtWorldPoint(pair.position) - bodyB->GetVelocityAtWorldPoint(pair.position)) );
+		impactVelocity = maAbs( static_cast<double>(maDot(pair.normal, bodyA->GetVelocityAtWorldPoint(pair.position) - bodyB->GetVelocityAtWorldPoint(pair.position))));
 
 		// correct position
 		if (pair.depth > 0 &&
@@ -1417,7 +1417,7 @@ bool CEqPhysicsWorld::TestLineCollision(
 		m_broadphase->RayTest(start, end, broadphaseCb, objectTypeTesting);
 	}
 
-	coll.fract = min(coll.fract, 1.0f);
+	coll.fract = maMin(coll.fract, 1.0f);
 	return coll.fract < 1.0f;
 }
 
@@ -1519,7 +1519,7 @@ bool CEqPhysicsWorld::TestConvexSweepCollision(
 		m_broadphase->RayTest(start, end, broadphaseCb, objectTypeTesting, shapeBox);
 	}
 
-	coll.fract = min(coll.fract, 1.0f);
+	coll.fract = maMin(coll.fract, 1.0f);
 	return coll.fract < 1.0f;
 }
 

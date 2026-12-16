@@ -67,35 +67,35 @@ float CViewParams::GetZNear() const
 
 float CViewParams::GetLodScale() const
 {
-	return min(1.0f, m_fFOV * BASE_LOD_FOV);
+	return maMin(1.0f, m_fFOV * BASE_LOD_FOV);
 }
 
 float CViewParams::GetLODScaledDistFrom( const Vector3D& position ) const
 {
-	return distance(position, m_vecOrigin) * GetLodScale();
+	return maDistance(position, m_vecOrigin) * GetLodScale();
 }
 
 void CViewParams::GetMatrices(Matrix4x4& proj, Matrix4x4& view, float width, float height, float zNear, float zFar, bool orthographic) const
 {
-	Vector3D vRadianRotation = DEG2RAD(m_vecAngles);
+	Vector3D vRadianRotation = maDeg2Rad(m_vecAngles);
 
 	if(orthographic)
-		proj = orthoMatrixR(width*-m_fFOV, width*m_fFOV, height*-m_fFOV, height*m_fFOV, zNear, zFar);
+		proj = maOrthoMatrixR(width*-m_fFOV, width*m_fFOV, height*-m_fFOV, height*m_fFOV, zNear, zFar);
 	else
-		proj = perspectiveMatrixY(DEG2RAD(m_fFOV), width, height, zNear, zFar);
+		proj = maPerspectiveMatrixY(maDeg2Rad(m_fFOV), width, height, zNear, zFar);
 
-	view = rotateZXY4(-vRadianRotation.x,-vRadianRotation.y,-vRadianRotation.z);
+	view = maRotateZXY4(-vRadianRotation.x,-vRadianRotation.y,-vRadianRotation.z);
 
 	view.translate(-m_vecOrigin);
 }
 
 void CViewParams::GetMatricesOrtho(Matrix4x4& proj, Matrix4x4& view, AARectangle rect, float zNear, float zFar) const
 {
-	Vector3D vRadianRotation = DEG2RAD(m_vecAngles);
+	Vector3D vRadianRotation = maDeg2Rad(m_vecAngles);
 
-	proj = orthoMatrixR(rect.leftTop.x, rect.rightBottom.x, rect.leftTop.y, rect.rightBottom.y , zNear, zFar);
+	proj = maOrthoMatrixR(rect.leftTop.x, rect.rightBottom.x, rect.leftTop.y, rect.rightBottom.y , zNear, zFar);
 
-	view = rotateZXY4(-vRadianRotation.x,-vRadianRotation.y,-vRadianRotation.z);
+	view = maRotateZXY4(-vRadianRotation.x,-vRadianRotation.y,-vRadianRotation.z);
 
 	view.translate(-m_vecOrigin);
 }
@@ -104,20 +104,20 @@ void CViewParams::Interpolate(const CViewParams& from, const CViewParams& to, fl
 {
 	const Vector3D anglesA = from.GetAngles();
 	const Vector3D anglesB = to.GetAngles();
-	const Vector3D vRadianRotationA = DEG2RAD(anglesA);
-	const Vector3D vRadianRotationB = DEG2RAD(anglesB);
+	const Vector3D vRadianRotationA = maDeg2Rad(anglesA);
+	const Vector3D vRadianRotationB = maDeg2Rad(anglesB);
 
-	Quaternion qA = rotateXYZ(vRadianRotationA.x, vRadianRotationA.y, vRadianRotationA.z);
-	Quaternion qB = rotateXYZ(vRadianRotationB.x, vRadianRotationB.y, vRadianRotationB.z);
+	Quaternion qA = maRotateXYZ(vRadianRotationA.x, vRadianRotationA.y, vRadianRotationA.z);
+	Quaternion qB = maRotateXYZ(vRadianRotationB.x, vRadianRotationB.y, vRadianRotationB.z);
 	qA.normalize();
 	qB.normalize();
-	Quaternion qR = slerp(qA, qB, factor);
+	Quaternion qR = maSlerp(qA, qB, factor);
 	qR.normalize();
 
-	Vector3D qRotationEulers = quaternionToEulers(qR, QuatRot_yzx);
+	Vector3D qRotationEulers = maQuaternionToEulers(qR, QuatRot_yzx);
 	qRotationEulers = Vector3D(qRotationEulers.x, qRotationEulers.z, qRotationEulers.y);
 
-	out.SetOrigin(lerp(from.GetOrigin(), to.GetOrigin(), factor));
-	out.SetAngles(RAD2DEG(qRotationEulers));
-	out.SetFOV(lerp(from.GetFOV(), to.GetFOV(), factor));
+	out.SetOrigin(maLerp(from.GetOrigin(), to.GetOrigin(), factor));
+	out.SetAngles(maRad2Deg(qRotationEulers));
+	out.SetFOV(maLerp(from.GetFOV(), to.GetFOV(), factor));
 }

@@ -55,7 +55,7 @@ int main(int argc, char* argv[])
 	{
 		EqString shaderFilter;
 
-		CEqJobManager jobMng("shadersJobs", max(4, g_cpuCaps->GetCPUCount() * 2), 16384);
+		CEqJobManager jobMng("shadersJobs", maMax(4, g_cpuCaps->GetCPUCount() * 2), 16384);
 		for (auto [i, argStr] : arrayEnumerate(args))
 		{
 			if(argStr[0] == '+')

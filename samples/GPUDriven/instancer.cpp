@@ -150,7 +150,7 @@ bool DemoGRIMRenderer::CullInstance_Software(const GRIMRenderState& renderState,
 	if (!frustum.IsSphereInside(trs.position, trs.boundingSphere))
 		return false;
 
-	outViewDistanceSqr = distanceSqr(viewPos, trs.position);
+	outViewDistanceSqr = maDistanceSqr(viewPos, trs.position);
 
 	return true;
 }
@@ -193,7 +193,7 @@ void DemoGRIMRenderer::VisibilityCullInstances_Software(IntermediateState& inter
 			int lodIdx = lodList.firstLodInfo;
 			for (int i = 0; i < GRIM_MAX_INSTANCE_LODS; ++i)
 			{
-				if (lodIdx == -1 || distFromCameraSqr < sqr(m_drawLodInfos[lodIdx].distance))
+				if (lodIdx == -1 || distFromCameraSqr < maSqr(m_drawLodInfos[lodIdx].distance))
 					break;
 
 				++lodIndex;

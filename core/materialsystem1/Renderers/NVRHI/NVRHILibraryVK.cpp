@@ -434,8 +434,8 @@ bool CNVRHIRenderLibVK::InitAPI(const ShaderAPIParams& params)
 	{
 		auto surfaceCaps = m_vkPhysicalDevice.getSurfaceCapabilitiesKHR(m_defaultSwapChain->m_vkWindowSurface);
 		uint32 swapBufferCount = VULKAN_SWAP_CHAIN_BUFFERS;
-		swapBufferCount = max(surfaceCaps.minImageCount, swapBufferCount);
-		swapBufferCount = surfaceCaps.maxImageCount > 0 ? min(swapBufferCount, surfaceCaps.maxImageCount) : swapBufferCount;
+		swapBufferCount = maMax(surfaceCaps.minImageCount, swapBufferCount);
+		swapBufferCount = surfaceCaps.maxImageCount > 0 ? maMin(swapBufferCount, surfaceCaps.maxImageCount) : swapBufferCount;
 		m_swapChainBufferCount = swapBufferCount;
 	}
 

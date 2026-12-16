@@ -62,7 +62,7 @@ void GRIMSpatialGrid::Shutdown()
 void GRIMSpatialGrid::SetCellSize(float cellSize)
 {
 	CScopedMutex m(m_mutex);
-	m_pendingCellSize = max(cellSize, 0.0f);
+	m_pendingCellSize = maMax(cellSize, 0.0f);
 }
 
 void GRIMSpatialGrid::MarkUpdated(int instanceId)
@@ -96,8 +96,8 @@ IVector2D GRIMSpatialGrid::GetCellCoord(const Vector3D& position) const
 {
 	const float invCellSize = 1.0f / m_cellSize;
 	return IVector2D(
-		clamp(static_cast<int>(floorf(position.x * invCellSize)), SHRT_MIN, SHRT_MAX),
-		clamp(static_cast<int>(floorf(position.z * invCellSize)), SHRT_MIN, SHRT_MAX));
+		maClamp(static_cast<int>(maFloor(position.x * invCellSize)), SHRT_MIN, SHRT_MAX),
+		maClamp(static_cast<int>(maFloor(position.z * invCellSize)), SHRT_MIN, SHRT_MAX));
 }
 
 int GRIMSpatialGrid::FindCell(const IVector2D& cellCoord) const
@@ -257,7 +257,7 @@ void GRIMSpatialGrid::Sync(IGPUCommandRecorder* cmdRecorder, int numInstances, c
 
 			// the center is in the cell, so the bounds leave its square by at most the half size
 			const Vector3D halfSize = bounds.GetSize() * 0.5f;
-			m_maxHalfExtent = max(m_maxHalfExtent, max(halfSize.x, halfSize.z));
+			m_maxHalfExtent = maMax(m_maxHalfExtent, maMax(halfSize.x, halfSize.z));
 		}
 	}
 

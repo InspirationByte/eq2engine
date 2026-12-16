@@ -99,22 +99,22 @@ static void GetFBXConvertMatrix(const ofbx::GlobalSettings& settings, Matrix3x3&
 	const float scaleFactor = settings.UnitScaleFactor * 0.01f;
 
 	invertFaces = (settings.CoordAxis == ofbx::CoordinateAxis::NEGATIVE_X);
-	convertMatrix = scale3(scaleFactor, scaleFactor, scaleFactor);
+	convertMatrix = maScale3(scaleFactor, scaleFactor, scaleFactor);
 }
 
 static void TransformModelGeom(DSModel& model, const Matrix4x4& transform)
 {
 	Matrix3x3 normalsRotateVec = transform.getRotationComponent();
-	normalsRotateVec.rows[0] = normalize(normalsRotateVec.rows[0]);
-	normalsRotateVec.rows[1] = normalize(normalsRotateVec.rows[1]);
-	normalsRotateVec.rows[2] = normalize(normalsRotateVec.rows[2]);
+	normalsRotateVec.rows[0] = maNormalize(normalsRotateVec.rows[0]);
+	normalsRotateVec.rows[1] = maNormalize(normalsRotateVec.rows[1]);
+	normalsRotateVec.rows[2] = maNormalize(normalsRotateVec.rows[2]);
 
 	for (DSMesh* group : model.meshes)
 	{
 		for (DSVertex& vert : group->verts)
 		{
-			vert.position = transformPoint(vert.position, transform);
-			vert.normal = rotateVector(vert.normal, normalsRotateVec);
+			vert.position = maTransformPoint(vert.position, transform);
+			vert.normal = maRotateVector(vert.normal, normalsRotateVec);
 		}
 	}
 }
@@ -124,16 +124,16 @@ static void TransformShapeDataGeom(DSShapeData* shapeData, const Matrix4x4& tran
 	// the shape positions are differences from the mesh, they are not moved
 	const Matrix3x3 linearTransform = transform.getRotationComponent();
 	Matrix3x3 normalsRotateVec = linearTransform;
-	normalsRotateVec.rows[0] = normalize(normalsRotateVec.rows[0]);
-	normalsRotateVec.rows[1] = normalize(normalsRotateVec.rows[1]);
-	normalsRotateVec.rows[2] = normalize(normalsRotateVec.rows[2]);
+	normalsRotateVec.rows[0] = maNormalize(normalsRotateVec.rows[0]);
+	normalsRotateVec.rows[1] = maNormalize(normalsRotateVec.rows[1]);
+	normalsRotateVec.rows[2] = maNormalize(normalsRotateVec.rows[2]);
 
 	for (DSShapeKey* shapeKey : shapeData->shapes)
 	{
 		for (DSShapeVert& vert : shapeKey->verts)
 		{
-			vert.position = rotateVector(vert.position, linearTransform);
-			vert.normal = rotateVector(vert.normal, normalsRotateVec);
+			vert.position = maRotateVector(vert.position, linearTransform);
+			vert.normal = maRotateVector(vert.normal, normalsRotateVec);
 		}
 	}
 }
@@ -260,8 +260,8 @@ static void GetFBXBonesAsDSM(const ofbx::Mesh& mesh, Array<DSBone>& bones, Array
 
 			if (matDet < 0)
 			{
-				dsBone.angles *= -Vector3D(sign(matDet), 1.0f, 1.0f);
-				dsBone.position *= Vector3D(sign(matDet), 1.0f, 1.0f);
+				dsBone.angles *= -Vector3D(maSign(matDet), 1.0f, 1.0f);
+				dsBone.position *= Vector3D(maSign(matDet), 1.0f, 1.0f);
 			}
 		}		
 	}
@@ -332,10 +332,10 @@ static void ConvertFBXMeshToDSM(int meshId, DSModel& model, DSShapeData* shapeDa
 
 					vert.vertexId = vertices.indices ? vertices.indices[idx] : idx;
 
-					ASSERT(length(vert.position) < F_INFINITY);
-					ASSERT(vecIsFinite(vert.position) && vecIsValid(vert.position));
-					ASSERT(vecIsValid(vert.normal));
-					ASSERT(vecIsValid(vert.texcoord));
+					ASSERT(maLength(vert.position) < F_INFINITY);
+					ASSERT(maIsFinite(vert.position) && maIsValid(vert.position));
+					ASSERT(maIsValid(vert.normal));
+					ASSERT(maIsValid(vert.texcoord));
 
 					tempWeights.clear();
 					tempWeightBones.clear();
@@ -491,7 +491,7 @@ bool LoadFBX(Array<DSModelContainer>& modelContainerList, const char* filename, 
 
 			const float localDuration = takeInfo->local_time_to - takeInfo->local_time_from;
 			if (localDuration > F_EPS)
-				animations->append(FBXAnimationInfo{ stack->name, max(int(localDuration * frameRate + 0.5f), 2) });
+				animations->append(FBXAnimationInfo{ stack->name, maMax(int(localDuration * frameRate + 0.5f), 2) });
 		}
 	}
 
@@ -709,7 +709,7 @@ void CollectFBXAnimations(Array<DSAnimData>& animations, ofbx::IScene* scene, co
 		}
 
 		const int animationDuration = int(localDuration * frameRate + 0.5f);
-		const int numAnimFrames = max(animationDuration, 2);
+		const int numAnimFrames = maMax(animationDuration, 2);
 		const ofbx::AnimationLayer* layer = stack->getLayer(0);
 
 		for (ObjectData& objData : objectDatas)
@@ -791,8 +791,8 @@ void CollectFBXAnimations(Array<DSAnimData>& animations, ofbx::IScene* scene, co
 
 						if (matDet < 0)
 						{
-							outFrame.angles *= -Vector3D(sign(matDet), 1.0f, 1.0f);
-							outFrame.position *= Vector3D(sign(matDet), 1.0f, 1.0f);
+							outFrame.angles *= -Vector3D(maSign(matDet), 1.0f, 1.0f);
+							outFrame.position *= Vector3D(maSign(matDet), 1.0f, 1.0f);
 						}
 					}
 				}

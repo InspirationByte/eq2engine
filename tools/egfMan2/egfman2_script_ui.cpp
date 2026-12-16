@@ -349,7 +349,7 @@ static bool scriptUIRefInput(const char* id, EqString& value, const Array<EqStri
 
 	if (unknown)
 		ImGui::PushStyleColor(ImGuiCol_Text, s_scriptUIErrorColor);
-	ImGui::SetNextItemWidth(max(1.0f, width - ImGui::GetFrameHeight()));
+	ImGui::SetNextItemWidth(maMax(1.0f, width - ImGui::GetFrameHeight()));
 	bool changed = scriptUIInput("##value", value);
 	if (unknown)
 	{
@@ -477,7 +477,7 @@ static bool scriptUISourceFileInput(const char* id, EqString& value, const EqStr
 
 	if (missing)
 		ImGui::PushStyleColor(ImGuiCol_Text, s_scriptUIErrorColor);
-	ImGui::SetNextItemWidth(max(1.0f, ImGui::GetContentRegionAvail().x - buttonWidth - style.ItemSpacing.x));
+	ImGui::SetNextItemWidth(maMax(1.0f, ImGui::GetContentRegionAvail().x - buttonWidth - style.ItemSpacing.x));
 	bool changed = scriptUIInput("##value", value);
 	if (missing)
 	{
@@ -1211,7 +1211,7 @@ static bool scriptUIJointAxis(const char* label, PhysJointAxisDesc& axis)
 	const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
 	const float width = ImGui::GetContentRegionAvail().x;
 
-	ImGui::SetNextItemWidth(max(1.0f, (width - spacing) * 2.0f / 3.0f));
+	ImGui::SetNextItemWidth(maMax(1.0f, (width - spacing) * 2.0f / 3.0f));
 	bool changed = ImGui::DragFloat2("##limit", &axis.limit.x, 0.5f, -180.0f, 180.0f, "%.1f");
 	ImGui::SetItemTooltip("Limit: min and max, degrees");
 
@@ -1480,7 +1480,7 @@ static bool scriptUIMotionAnimationList(Array<MotionAnimationDesc>& animations, 
 						const int cropEnd = animation.crop[1] == -1 ? numFrames - 1 : animation.crop[1];
 						numFrames = animation.crop[0] == cropEnd ? 2 : cropEnd - animation.crop[0] + 1;
 					}
-					animation.customLength = customLength ? max(numFrames, 2) : -1;
+					animation.customLength = customLength ? maMax(numFrames, 2) : -1;
 					changed = true;
 				}
 				ImGui::SameLine();
@@ -1576,7 +1576,7 @@ static bool scriptUIMotionSequences(Array<MotionSequenceDesc>& sequences, const 
 					if (poseParamIdx != -1)
 					{
 						const Vector2D& range = poseParams[poseParamIdx].range;
-						ImGui::TextDisabled("%g", lerp(range.x, range.y, numWeights > 1 ? float(index) / float(numWeights - 1) : 0.0f));
+						ImGui::TextDisabled("%g", maLerp(range.x, range.y, numWeights > 1 ? float(index) / float(numWeights - 1) : 0.0f));
 					}
 					else
 					{

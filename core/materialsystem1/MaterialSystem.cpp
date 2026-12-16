@@ -1635,7 +1635,7 @@ const ITexturePtr& CMaterialSystem::GetEnvironmentMapTexture() const
 // sets up a 2D mode
 void CMaterialSystem::Setup2D(float wide, float tall)
 {
-	SetMatrix(MATRIXMODE_PROJECTION, projection2DScreen(wide,tall));
+	SetMatrix(MATRIXMODE_PROJECTION, maProjection2DScreen(wide,tall));
 	SetMatrix(MATRIXMODE_VIEW, identity4);
 	SetMatrix(MATRIXMODE_WORLD, identity4);
 	SetMatrix(MATRIXMODE_WORLD2, identity4);
@@ -1644,14 +1644,14 @@ void CMaterialSystem::Setup2D(float wide, float tall)
 // sets up 3D mode, projection
 void CMaterialSystem::SetupProjection(float wide, float tall, float fFOV, float zNear, float zFar)
 {
-	SetMatrix(MATRIXMODE_PROJECTION, perspectiveMatrixY(DEG2RAD(fFOV), wide, tall, zNear, zFar));
+	SetMatrix(MATRIXMODE_PROJECTION, maPerspectiveMatrixY(maDeg2Rad(fFOV), wide, tall, zNear, zFar));
 }
 
 // sets up 3D mode, orthogonal
 void CMaterialSystem::SetupOrtho(float left, float right, float top, float bottom, float zNear, float zFar)
 {
 	// using orthoMatrixR, because renderer fucks with Z-far plane
-	SetMatrix(MATRIXMODE_PROJECTION, orthoMatrixR(left,right,top,bottom,zNear,zFar));
+	SetMatrix(MATRIXMODE_PROJECTION, maOrthoMatrixR(left,right,top,bottom,zNear,zFar));
 }
 
 //-----------------------------
@@ -1699,7 +1699,7 @@ GPUBufferView CMaterialSystem::GetTransientUniformBuffer(const void* data, int64
 	CScopedMutex m(s_matSystemBufferMutex);
 
 	const ShaderAPICapabilities& caps = m_shaderAPI->GetCaps();
-	const int bufferAlignment = max(caps.minUniformBufferOffsetAlignment, caps.minStorageBufferOffsetAlignment);
+	const int bufferAlignment = maMax(caps.minUniformBufferOffsetAlignment, caps.minStorageBufferOffsetAlignment);
 	constexpr int64 maxTransientBufferSize = 512 * 1024;
 
 	TransientBufferCollection& collection = m_transientUniformBuffers;

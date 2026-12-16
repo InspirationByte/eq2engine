@@ -233,7 +233,7 @@ bool GRIMBaseSyncrhronizedPool::SyncImpl(IGPUCommandRecorder* cmdRecorder, const
 	if (!m_gpuData || currentNumSlots > oldInstElems)
 	{
 		// alloc (or re-create) new buffer and upload entire data
-		const int allocInstElems = max(GetGranulatedCapacity(currentNumSlots, m_gpuItemsGranularity), m_initialSize);
+		const int allocInstElems = maMax(GetGranulatedCapacity(currentNumSlots, m_gpuItemsGranularity), m_initialSize);
 
 		if (m_gpuData.GetType() == GRIMResource::BUFFER)
 		{

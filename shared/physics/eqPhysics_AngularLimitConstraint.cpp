@@ -15,17 +15,17 @@ static Vector3D physQuaternionToRotationVector(const Quaternion& q)
 	const Quaternion shortest = (q.w < 0.0f) ? -q : q;
 	const Vector3D v = shortest.asVector4D().xyz();
 
-	const float sinHalfAngle = length(v);
+	const float sinHalfAngle = maLength(v);
 	if (sinHalfAngle < F_EPS)
 		return v * 2.0f;
 
-	const float angle = 2.0f * atan2f(sinHalfAngle, shortest.w);
+	const float angle = 2.0f * maAtan2(sinHalfAngle, shortest.w);
 	return v * (angle / sinHalfAngle);
 }
 
 static Quaternion physRotationVectorToQuaternion(const Vector3D& rotVec)
 {
-	const float angle = length(rotVec);
+	const float angle = maLength(rotVec);
 	if (angle < F_EPS)
 		return qidentity;
 
@@ -57,8 +57,8 @@ void CEqAngularLimitConstraint::Init(CEqRigidBody* body0, const Quaternion& body
 
 	for (int i = 0; i < 3; ++i)
 	{
-		m_minLimit[i] = min(minLimit[i], maxLimit[i]);
-		m_maxLimit[i] = max(minLimit[i], maxLimit[i]);
+		m_minLimit[i] = maMin(minLimit[i], maxLimit[i]);
+		m_maxLimit[i] = maMax(minLimit[i], maxLimit[i]);
 	}
 
 	if (m_body0)
@@ -85,9 +85,9 @@ void CEqAngularLimitConstraint::PreApply(float dt)
 
 	Vector3D limitedAngles;
 	for (int i = 0; i < 3; ++i)
-		limitedAngles[i] = clamp(jointAngles[i], m_minLimit[i], m_maxLimit[i]);
+		limitedAngles[i] = maClamp(jointAngles[i], m_minLimit[i], m_maxLimit[i]);
 
-	if (lengthSqr(limitedAngles - jointAngles) < sqr(F_EPS))
+	if (maLengthSqr(limitedAngles - jointAngles) < maSqr(F_EPS))
 		return;
 
 	const Vector3D limitedRotVec = -limitedAngles;
@@ -97,12 +97,12 @@ void CEqAngularLimitConstraint::PreApply(float dt)
 	const Quaternion targetOrientation0 = frame1 * physRotationVectorToQuaternion(limitedRotVec) * !m_body0Frame;
 
 	const Vector3D error = physQuaternionToRotationVector(targetOrientation0 * !m_body0->GetOrientation());
-	const float errorAmount = lengthSqr(error);
-	if (errorAmount < sqr(F_EPS))
+	const float errorAmount = maLengthSqr(error);
+	if (errorAmount < maSqr(F_EPS))
 		return;
 
 	m_axis = error / errorAmount;
-	m_targetVel = errorAmount / max(m_timescale, dt);
+	m_targetVel = errorAmount / maMax(m_timescale, dt);
 }
 
 bool CEqAngularLimitConstraint::Apply(float dt)
@@ -112,16 +112,16 @@ bool CEqAngularLimitConstraint::Apply(float dt)
 	if (m_targetVel <= 0.0f)
 		return false;
 
-	const float relativeVel = dot(m_body0->GetAngularVelocity() - m_body1->GetAngularVelocity(), m_axis);
+	const float relativeVel = maDot(m_body0->GetAngularVelocity() - m_body1->GetAngularVelocity(), m_axis);
 	if (relativeVel >= m_targetVel)
 		return false;
 
 	float denominator = 0.0f;
 	if (!(m_flags & CONSTRAINT_FLAG_BODYA_NOIMPULSE))
-		denominator += dot(m_axis, m_body0->GetWorldInvInertiaTensor() * m_axis);
+		denominator += maDot(m_axis, m_body0->GetWorldInvInertiaTensor() * m_axis);
 
 	if (!(m_flags & CONSTRAINT_FLAG_BODYB_NOIMPULSE))
-		denominator += dot(m_axis, m_body1->GetWorldInvInertiaTensor() * m_axis);
+		denominator += maDot(m_axis, m_body1->GetWorldInvInertiaTensor() * m_axis);
 
 	if (denominator < F_EPS)
 		return false;

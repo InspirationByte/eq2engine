@@ -121,7 +121,7 @@ void CEqPhysicsBroadphase::RayTest(const Vector3D& rayFrom, const Vector3D& rayT
 
 	// what about division by zero? --> just set rayDirection[i] to INF/BT_LARGE_FLOAT
 	const Vector3D rayVec = rayTo - rayFrom;
-	const Vector3D rayDir = normalize(rayVec);
+	const Vector3D rayDir = maNormalize(rayVec);
 	btVector3 rayDirectionInverse;
 	rayDirectionInverse[0] = rayDir[0] == btScalar(0.0) ? btScalar(BT_LARGE_FLOAT) : btScalar(1.0) / rayDir[0];
 	rayDirectionInverse[1] = rayDir[1] == btScalar(0.0) ? btScalar(BT_LARGE_FLOAT) : btScalar(1.0) / rayDir[1];
@@ -132,7 +132,7 @@ void CEqPhysicsBroadphase::RayTest(const Vector3D& rayFrom, const Vector3D& rayT
 	signs[1] = rayDirectionInverse[1] < 0.0;
 	signs[2] = rayDirectionInverse[2] < 0.0;
 
-	const float maxLambda = dot(rayDir, rayVec);
+	const float maxLambda = maDot(rayDir, rayVec);
 
 	btVector3 from, to;
 	ConvertDKToBulletVectors(from, rayFrom);

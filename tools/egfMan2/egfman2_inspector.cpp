@@ -61,7 +61,7 @@ static EqString inspectorVertexStreams(int vertexType)
 static int inspectorTriangleCount(const studioMeshDesc_t& mesh)
 {
 	if (mesh.primitiveType == STUDIO_PRIM_TRI_STRIP)
-		return max(static_cast<int>(mesh.numIndices) - 2, 0);
+		return maMax(static_cast<int>(mesh.numIndices) - 2, 0);
 	return mesh.numIndices / 3;
 }
 
@@ -69,7 +69,7 @@ static int inspectorTriangleCount(const studioMeshDesc_t& mesh)
 static int inspectorBodyGroupMeshGroup(const studioHdr_t& studio, int bodyGroupIdx, int lod)
 {
 	const studioLodModel_t* lodModel = studio.pLodModel(studio.pBodyGroups(bodyGroupIdx)->lodModelIndex);
-	for (int i = clamp(lod, 0, MAX_MODEL_LODS - 1); i >= 0; --i)
+	for (int i = maClamp(lod, 0, MAX_MODEL_LODS - 1); i >= 0; --i)
 	{
 		if (lodModel->meshIndexes[i] != EGF_INVALID_IDX)
 			return lodModel->meshIndexes[i];
@@ -331,14 +331,14 @@ void CState_EGFViewer::DrawModelTab()
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth(90.0f);
 		if (ImGui::InputInt("##lod", &m_lod))
-			m_lod = clamp(m_lod, 0, MAX_MODEL_LODS - 1);
+			m_lod = maClamp(m_lod, 0, MAX_MODEL_LODS - 1);
 		ImGui::SameLine();
 		ImGui::Checkbox("override", &m_lodOverride);
 		ImGui::SameLine();
 		ImGui::TextDisabled(m_lodOverride ? "(the LOD drawn)" : "(added to the distance LOD)");
 
 		// a column per LOD: the mesh group of each body group, the drawn one highlighted
-		const int numLods = clamp(static_cast<int>(studio.numLodParams), 1, MAX_MODEL_LODS);
+		const int numLods = maClamp(static_cast<int>(studio.numLodParams), 1, MAX_MODEL_LODS);
 
 		// a scrolling table without a height fills the window: the header, the rows and the scroll bar
 		const ImGuiStyle& style = ImGui::GetStyle();
@@ -409,7 +409,7 @@ void CState_EGFViewer::DrawModelTab()
 				return EqString(skinIdx == 0 ? "0: default" : name ? EqString::Format("%d: %s", skinIdx, name) : EqString::Format("%d", skinIdx));
 			};
 
-			const int skinIdx = clamp(g_viewerModel.m_skinIdx, 0, geom.GetSkinCount() - 1);
+			const int skinIdx = maClamp(g_viewerModel.m_skinIdx, 0, geom.GetSkinCount() - 1);
 			ImGui::AlignTextToFramePadding();
 			ImGui::TextUnformatted("Skin");
 			ImGui::SameLine();
@@ -476,7 +476,7 @@ void CState_EGFViewer::DrawMeshGroups()
 		for (int j = 0; j < meshGroup->numMeshes; ++j)
 		{
 			const studioMeshDesc_t* mesh = meshGroup->pMesh(j);
-			const IMaterialPtr& material = geom.GetMaterial(mesh->materialIndex, clamp(g_viewerModel.m_skinIdx, 0, max(0, geom.GetSkinCount() - 1)));
+			const IMaterialPtr& material = geom.GetMaterial(mesh->materialIndex, maClamp(g_viewerModel.m_skinIdx, 0, maMax(0, geom.GetSkinCount() - 1)));
 
 			ImGui::PushID(j);
 			if (ImGui::Selectable(EqString::Format("%d: %s", j, material ? material->GetName() : "-"), m_selectedMeshGroup == i && m_selectedMesh == j))
@@ -499,7 +499,7 @@ void CState_EGFViewer::DrawMaterials()
 {
 	const CEqStudioGeom& geom = *g_viewerModel.m_model;
 	const studioHdr_t& studio = geom.GetStudioHdr();
-	const int skinIdx = clamp(g_viewerModel.m_skinIdx, 0, max(0, geom.GetSkinCount() - 1));
+	const int skinIdx = maClamp(g_viewerModel.m_skinIdx, 0, maMax(0, geom.GetSkinCount() - 1));
 	ArrayCRef<IMaterialPtr> materials = geom.GetMaterials(skinIdx);
 
 	// the skins of the EGF follow the first one; the ones of a .skin file have no EGF names
@@ -603,7 +603,7 @@ void CState_EGFViewer::DrawSkeletonTab()
 		if (selected >= 0 && selected < studio.numTransforms)
 		{
 			const Matrix4x4& local = g_viewerModel.GetTransform(selected).transform;
-			const Vector3D rotation = EGFManRotationAngles(Matrix3x3(normalize(local.rows[0].xyz()), normalize(local.rows[1].xyz()), normalize(local.rows[2].xyz())));
+			const Vector3D rotation = EGFManRotationAngles(Matrix3x3(maNormalize(local.rows[0].xyz()), maNormalize(local.rows[1].xyz()), maNormalize(local.rows[2].xyz())));
 
 			if (ImGui::BeginTable("##transform", 2, s_inspectorTableFlags))
 			{
@@ -778,7 +778,7 @@ void CState_EGFViewer::DrawMotionTab()
 		ImGui::Text("Frame (%d)", slot);
 		ImGui::TableNextColumn();
 		ImGui::SetNextItemWidth(-FLT_MIN);
-		if (ImGui::SliderInt("##timeline", &motionTimer.frame, 0, max(motionTimer.frameMax, 0)))
+		if (ImGui::SliderInt("##timeline", &motionTimer.frame, 0, maMax(motionTimer.frameMax, 0)))
 			g_viewerModel.SetSequenceTime(motionTimer.frame, slot);
 
 		ImGui::TableNextRow();
@@ -1119,12 +1119,12 @@ static InspectorSkinnedVertex inspectorSkinVertex(const studioMeshDesc_t& mesh, 
 
 		const Matrix4x4& matrix = skinning[weights->bones[i]];
 		const float weight = weights->weight[i];
-		result.position += transformPoint(position, matrix) * weight;
+		result.position += maTransformPoint(position, matrix) * weight;
 		if (tbn)
 		{
-			result.normal += rotateVector(tbn->normal, matrix) * weight;
-			result.tangent += rotateVector(tbn->tangent, matrix) * weight;
-			result.binormal += rotateVector(tbn->binormal, matrix) * weight;
+			result.normal += maRotateVector(tbn->normal, matrix) * weight;
+			result.tangent += maRotateVector(tbn->tangent, matrix) * weight;
+			result.binormal += maRotateVector(tbn->binormal, matrix) * weight;
 		}
 	}
 	return result;
@@ -1197,7 +1197,7 @@ void CState_EGFViewer::RenderOverlays(IGPURenderPassRecorder* rendPassRecorder)
 
 	g_matSystem->SetMatrix(MATRIXMODE_WORLD, g_viewerModel.GetWorldMatrix());
 
-	const float vectorLength = length(geom.GetBoundingBox().GetSize()) * 0.01f;
+	const float vectorLength = maLength(geom.GetBoundingBox().GetSize()) * 0.01f;
 	const float colorOffset = vectorLength * 0.05f;		// the colored triangles are moved out of the model surface
 
 	// vertex data of the drawn meshes: the enabled body groups at the drawn LOD

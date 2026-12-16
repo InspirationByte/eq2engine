@@ -612,7 +612,7 @@ IGPUBindingLayoutPtr CNVRHIRenderAPI::CreateBindingLayout(const BindingLayoutDes
 		for (const BindGroupLayoutDesc::Entry& entry : bindGroupDesc.entries)
 		{
 			layoutOrder.append(CNVRHIBindingLayout::EntryId{ entry.nameId, entry.visibility });
-			pipelineLayout->m_maxBindingIndex[bindGroupIdx] = max(pipelineLayout->m_maxBindingIndex[bindGroupIdx], entry.binding);
+			pipelineLayout->m_maxBindingIndex[bindGroupIdx] = maMax(pipelineLayout->m_maxBindingIndex[bindGroupIdx], entry.binding);
 		}
 		++bindGroupIdx;
 	}

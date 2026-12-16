@@ -72,7 +72,7 @@ inline Quaternion operator * (const Quaternion& u, const Quaternion& v)
 
 	const Vector3D im = q1.w * q2.xyz()
 					  + q2.w * q1.xyz()
-					  + cross(q1.xyz(), q2.xyz());
+					  + maCross(q1.xyz(), q2.xyz());
 
 	// w1 * w2 - dot(v1, v2): the same bits as the dot product with (-1, -1, -1, 1) without its multiplications
 	const float re = q1.w * q2.w - (q1.x * q2.x + q1.y * q2.y + q1.z * q2.z);
@@ -103,17 +103,17 @@ inline Quaternion operator / (const Quaternion &v, const float d)
 	return Quaternion(v.w * invD, v.x * invD, v.y * invD, v.z * invD);
 }
 
-inline float length(const Quaternion &q)
+inline float maLength(const Quaternion &q)
 {
-	return fsqrt(q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z);
+	return maSqrt(q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z);
 }
 
 // vector rotation
-inline Vector3D rotateVector(const Vector3D& v, const Quaternion& q)
+inline Vector3D maRotateVector(const Vector3D& v, const Quaternion& q)
 {
 	const Vector3D& u = -q.asVector4D().xyz();
 	const float s = q.w;
-	return 2.0f * dot(u, v) * u
-		   + (sqr(s) - dot(u, u)) * v
-		   + 2.0f * s * cross(u, v);
+	return 2.0f * maDot(u, v) * u
+		   + (maSqr(s) - maDot(u, u)) * v
+		   + 2.0f * s * maCross(u, v);
 }

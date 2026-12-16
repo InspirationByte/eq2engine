@@ -195,10 +195,10 @@ void CMovieYUVConverter::Convert(const MovieVideoFrame& frame)
 	if (!m_bindGroup)
 		return;
 
-	const int width = min(frame.width, m_planes[0]->GetWidth());
-	const int height = min(frame.height, m_planes[0]->GetHeight());
-	const int chromaWidth = min((width + 1) / 2, m_planes[1]->GetWidth());
-	const int chromaHeight = min((height + 1) / 2, m_planes[1]->GetHeight());
+	const int width = maMin(frame.width, m_planes[0]->GetWidth());
+	const int height = maMin(frame.height, m_planes[0]->GetHeight());
+	const int chromaWidth = maMin((width + 1) / 2, m_planes[1]->GetWidth());
+	const int chromaHeight = maMin((height + 1) / 2, m_planes[1]->GetHeight());
 
 	movUploadPlane(m_planes[0], frame.planes[0], frame.strides[0], width, height);
 	movUploadPlane(m_planes[1], frame.planes[1], frame.strides[1], chromaWidth, chromaHeight);

@@ -221,7 +221,7 @@ static void CVEndMarker(int depth)
 	ASSERT_MSG(writeEvt.type == EVT_DURATION_BEGIN, "profiler begin event type is invalid");
 
 	writeEvt.id = tlsJSON_events->numElem();
-	writeEvt.duration = max<int64>(static_cast<int64>(GetPerfClock()) - writeEvt.timeStamp, 1);
+	writeEvt.duration = maMax<int64>(static_cast<int64>(GetPerfClock()) - writeEvt.timeStamp, 1);
 	writeEvt.type = EVT_DURATION_BEGIN_END;
 
 	s_jsonTracer.WriteEvent(writeEvt);

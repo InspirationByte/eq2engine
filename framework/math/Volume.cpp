@@ -186,7 +186,7 @@ bool Volume::IsBoxInside(ArrayCRef<Plane> planes, const float minX, const float 
 		// the larger product of each axis gives the largest of the 8 corner distances,
 		// bit for bit, with the min and max corners in any order
 		const Vector3D& n = pl->normal;
-		const float farDist = max(n.x * minX, n.x * maxX) + max(n.y * minY, n.y * maxY) + max(n.z * minZ, n.z * maxZ) + pl->offset;
+		const float farDist = maMax(n.x * minX, n.x * maxX) + maMax(n.y * minY, n.y * maxY) + maMax(n.z * minZ, n.z * maxZ) + pl->offset;
 		if (farDist > -eps)
 			continue;
 
@@ -217,7 +217,7 @@ bool Volume::IsIntersectsRay(ArrayCRef<Plane> planes, const Vector3D& start, con
 			continue;
 
 		const Vector3D v = start - isectPos;
-		const float dist = lengthSqr(start - isectPos);
+		const float dist = maLengthSqr(start - isectPos);
 
 		// check sphere because we have epsilon
 		if (dist < bestDist && IsSphereInside(planes, isectPos + dir * eps, eps))

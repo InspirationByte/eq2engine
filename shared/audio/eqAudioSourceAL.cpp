@@ -47,7 +47,7 @@ static int WrapAroundSampleOffset(int sampleOffset, const ISoundSource* sample, 
 			sampleOffset = sampleMin;
 	}
 	else
-		sampleOffset = min(sampleOffset, sampleCount);
+		sampleOffset = maMin(sampleOffset, sampleCount);
 
 	return sampleOffset;
 }
@@ -584,16 +584,16 @@ ALsizei CEqAudioSourceAL::GetSampleBuffer(void* data, ALsizei size)
 	for(SourceStream& stream : m_streams)
 	{
 		const ISoundSource* sample = stream.sample;
-		const float sampleVolume = min(stream.volume, 1.0f);
-		const float samplePitch = min(stream.pitch, 8.0f);
+		const float sampleVolume = maMin(stream.volume, 1.0f);
+		const float samplePitch = maMin(stream.pitch, 8.0f);
 
-		const int numSamplesToRead = max(MIN_SAMPLES, requestedSamples * samplePitch + (samplePitch < 1.0f ? EXTRA_SAMPLES_CORRECTION : 0));
+		const int numSamplesToRead = maMax(MIN_SAMPLES, requestedSamples * samplePitch + (samplePitch < 1.0f ? EXTRA_SAMPLES_CORRECTION : 0));
 
 		if (sampleVolume <= 0.0f || !stream.mixFunc)
 		{
 			// update playback progress still but don't mix
 			stream.curPos = WrapAroundSampleOffset(stream.curPos + numSamplesToRead, sample, looping);
-			totalMixed = max(totalMixed, requestedSamples);
+			totalMixed = maMax(totalMixed, requestedSamples);
 			continue;
 		}
 
@@ -603,7 +603,7 @@ ALsizei CEqAudioSourceAL::GetSampleBuffer(void* data, ALsizei size)
 		const int mixedSamples = stream.mixFunc(streamSamples, samplesRead, data, requestedSamples, sampleVolume, samplePitch);
 		
 		stream.curPos = WrapAroundSampleOffset(stream.curPos + samplesRead, sample, looping);
-		totalMixed = max(totalMixed, mixedSamples);
+		totalMixed = maMax(totalMixed, mixedSamples);
 	}
 
 	return totalMixed * sizeOfChannels;
@@ -680,7 +680,7 @@ void CEqAudioSourceAL::SetupSamples(ArrayCRef<const ISoundSource*> samples)
 				continue;
 			}
 			SetupStreamMixer(stream);
-			channels = max(stream.sample->GetFormat().channels, channels);
+			channels = maMax(stream.sample->GetFormat().channels, channels);
 		}
 
 		// For multi-sample sound we need to specify the best format to work with if they are different

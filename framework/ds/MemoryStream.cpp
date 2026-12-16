@@ -83,7 +83,7 @@ VSSize CMemoryStream::Read(void *dest, VSSize count, VSSize size)
 	const VSSize curPos = Tell();
 	ASSERT_MSG(curPos + numBytesToRead <= m_allocatedSize, "Reading more than CMemoryStream has (expected capacity %d, has %d)", curPos + numBytesToRead, m_allocatedSize);
 
-	const VSSize readBytes = min(static_cast<VSSize>(curPos + numBytesToRead), static_cast<VSSize>(m_allocatedSize)) - curPos;
+	const VSSize readBytes = maMin(static_cast<VSSize>(curPos + numBytesToRead), static_cast<VSSize>(m_allocatedSize)) - curPos;
 	if(readBytes <= 0)
 		return 0;
 
@@ -107,7 +107,7 @@ VSSize CMemoryStream::Write(const void *src, VSSize count, VSSize size)
 	if(currentPos + numBytesToWrite > m_allocatedSize)
 	{
 		// grows by a half at least: a long stream written in small parts is not copied whole every few kilobytes
-		VSSize newSize = max(currentPos + numBytesToWrite, m_allocatedSize + m_allocatedSize / 2) + VSTREAM_GRANULARITY - 1;
+		VSSize newSize = maMax(currentPos + numBytesToWrite, m_allocatedSize + m_allocatedSize / 2) + VSTREAM_GRANULARITY - 1;
 		newSize -= newSize % VSTREAM_GRANULARITY;
 
 		ReAllocate( newSize );
@@ -120,7 +120,7 @@ VSSize CMemoryStream::Write(const void *src, VSSize count, VSSize size)
 	const VSSize newSize = m_currentPtr - m_start;
 	ASSERT(newSize >= 0);
 
-	m_writeTop = max(m_writeTop, newSize);
+	m_writeTop = maMax(m_writeTop, newSize);
 	return count;
 }
 
@@ -142,7 +142,7 @@ VSSize CMemoryStream::Seek(int64 nOffset, EFileStreamSeek seekType)
 			break;
 	}
 
-	m_writeTop = max(m_writeTop, m_currentPtr - m_start);
+	m_writeTop = maMax(m_writeTop, m_currentPtr - m_start);
 
 	return Tell();
 }
@@ -270,7 +270,7 @@ void CMemoryStream::ShrinkBuffer(VSSize size)
 void CMemoryStream::WriteToStream(IFileStream* stream, VSSize maxSize) const
 {
 	ASSERT(stream);
-	stream->Write(m_start, 1, min(maxSize > 0 ? maxSize : std::numeric_limits<VSSize>::max(), m_writeTop));
+	stream->Write(m_start, 1, maMin(maxSize > 0 ? maxSize : std::numeric_limits<VSSize>::max(), m_writeTop));
 }
 
 // reads other stream into this one
@@ -280,9 +280,9 @@ bool CMemoryStream::AppendStream(IFileStream* stream, VSSize maxSize)
 	ASSERT_MSG(m_openFlags & FS_OPEN_WRITE, "Stream must be open for WRITE");
 
 	const VSSize resetPos = stream->Tell();
-	const VSSize readSize = min(maxSize > 0 ? maxSize : std::numeric_limits<VSSize>::max(), stream->GetSize() - resetPos);
+	const VSSize readSize = maMin(maxSize > 0 ? maxSize : std::numeric_limits<VSSize>::max(), stream->GetSize() - resetPos);
 	
-	m_writeTop = max(Tell() + readSize, m_writeTop);
+	m_writeTop = maMax(Tell() + readSize, m_writeTop);
 	ReAllocate(m_writeTop + 16);
 
 	// read to me

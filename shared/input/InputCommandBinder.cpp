@@ -304,7 +304,7 @@ void CInputCommandBinder::InputExecInputCommand(void* userData, const Vector3D& 
 	Array<EqString> args(PP_SL);
 	StringSplit(cmd.argumentString, " ", args);
 
-	const ConCommand* conCmd = abs(value.x) > 0.5f ? cmd.activateCmd : cmd.deactivateCmd;
+	const ConCommand* conCmd = maAbs(value.x) > 0.5f ? cmd.activateCmd : cmd.deactivateCmd;
 	if (!conCmd)
 		return;
 

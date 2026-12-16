@@ -12,7 +12,7 @@
 
 class CEqRigidBody;
 
-const float MAX_HINGE_ANGLE_LIMIT = DEG2RAD(150.0f);
+const float MAX_HINGE_ANGLE_LIMIT = maDeg2Rad(150.0f);
 
 class CEqHingeJoint : public IEqPhysController
 {

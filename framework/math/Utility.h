@@ -160,7 +160,7 @@ inline float FT_SquareWave( float x )
 	{
 		const float v1 = (1+2.0f*i);
 		const float v2 = (i+i+1)*2.0f;
-		val += (1.0f / v1) * sinf(v2*x);
+		val += (1.0f / v1) * maSin(v2*x);
 	}
 
 	return val;
@@ -172,10 +172,10 @@ inline void SpringFunction(T& value, T& velocity, float constant, float damping,
 {
 	value += velocity * fDt;
 
-	const float dampingFactor = max(0.0f, 1.0f - (damping * fDt));
+	const float dampingFactor = maMax(0.0f, 1.0f - (damping * fDt));
 	velocity *= dampingFactor;
 
 	// torsional spring
 	const float springForceMagnitude = constant * fDt;
-	velocity -= value * clamp(springForceMagnitude, 0.0f, 2.0f);
+	velocity -= value * maClamp(springForceMagnitude, 0.0f, 2.0f);
 }

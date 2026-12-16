@@ -83,7 +83,7 @@ static void ImGui_ImplMatSystem_DrawChunks(ImDrawData* draw_data, IGPURenderPass
 	if (chunks.isEmpty())
 		return;
 
-	IDynamicMeshPtr dynMesh = g_matSystem->GetDynamicMesh(max(numVertices, numIndices));
+	IDynamicMeshPtr dynMesh = g_matSystem->GetDynamicMesh(maMax(numVertices, numIndices));
 	CMeshBuilder mb(dynMesh);
 	mb.Begin(PRIM_TRIANGLES);
 
@@ -286,11 +286,11 @@ void ImGui_ImplMatSystem_RenderDrawData(ImDrawData* draw_data, IGPURenderPassRec
 			const ImDrawIdx* indices = cmd_list->IdxBuffer.Data;
 			for (int i = pcmd->IdxOffset; i + 2 < (int)(pcmd->IdxOffset + pcmd->ElemCount); i += 3)
 			{
-				const int triMin = min(min(indices[i], indices[i + 1]), indices[i + 2]) + pcmd->VtxOffset;
-				const int triMax = max(max(indices[i], indices[i + 1]), indices[i + 2]) + pcmd->VtxOffset;
+				const int triMin = maMin(maMin(indices[i], indices[i + 1]), indices[i + 2]) + pcmd->VtxOffset;
+				const int triMax = maMax(maMax(indices[i], indices[i + 1]), indices[i + 2]) + pcmd->VtxOffset;
 
-				const int minVertex = min(chunk.minVertex, triMin);
-				const int maxVertex = max(chunk.maxVertex, triMax);
+				const int minVertex = maMin(chunk.minVertex, triMin);
+				const int maxVertex = maMax(chunk.maxVertex, triMax);
 				if (chunk.numIndices && (maxVertex - minVertex + 1 > s_maxBatchVertices || chunk.numIndices + 3 > s_maxBatchIndices))
 				{
 					addChunk(chunk);

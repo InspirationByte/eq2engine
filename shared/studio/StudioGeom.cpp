@@ -50,11 +50,11 @@ static bool TransformEGFVertex(EGFHwVertex::PositionUV& vertPos, EGFHwVertex::TB
 			continue;
 
 		const float weight = vertWeight.boneWeights[i];
-		pos += transformPoint(Vector3D(vertPos.pos.xyz()), pMatrices[boneIdx]) * weight;
+		pos += maTransformPoint(Vector3D(vertPos.pos.xyz()), pMatrices[boneIdx]) * weight;
 
-		normal += rotateVector(Vector3D(tbn.normal), pMatrices[boneIdx]) * weight;
-		tangent += rotateVector(Vector3D(tbn.tangent), pMatrices[boneIdx]) * weight;
-		binormal += rotateVector(Vector3D(tbn.binormal), pMatrices[boneIdx]) * weight;
+		normal += maRotateVector(Vector3D(tbn.normal), pMatrices[boneIdx]) * weight;
+		tangent += maRotateVector(Vector3D(tbn.tangent), pMatrices[boneIdx]) * weight;
+		binormal += maRotateVector(Vector3D(tbn.binormal), pMatrices[boneIdx]) * weight;
 
 		bAffected = true;
 	}
@@ -93,7 +93,7 @@ int CEqStudioGeom::ConvertBoneMatricesToQuaternions(const Matrix4x4* boneMatrice
 	const studioHdr_t& studio = GetStudioHdr();
 	const int numBones = studio.numBones;
 
-	ASSERT(!fisNan(boneMatrices[0].rows[0].x));
+	ASSERT(!maIsNan(boneMatrices[0].rows[0].x));
 
 	for (int i = 0; i < numBones; i++)
 	{
@@ -430,7 +430,7 @@ void CEqStudioGeom::LoadImpostorDesc()
 	if (const KVSection* slicesSec = kvs.FindSection("slices"))
 		slicesSec->GetValues(slices);
 
-	m_impostor.slices = clamp(slices, 1, s_maxImpostorSlices);
+	m_impostor.slices = maClamp(slices, 1, s_maxImpostorSlices);
 	m_impostor.material = g_matSystem->GetMaterial(materialName.ToCString(), s_studioInstanceFormatId);
 }
 
@@ -731,7 +731,7 @@ void CEqStudioGeom::LoadMaterials()
 	{
 		const studioMeshGroupDesc_t* pMeshGroupDesc = studio.pMeshGroupDesc(i);
 		for (int j = 0; j < pMeshGroupDesc->numMeshes; j++)
-			maxMaterialIdx = max(pMeshGroupDesc->pMesh(j)->materialIndex, maxMaterialIdx);
+			maxMaterialIdx = maMax(pMeshGroupDesc->pMesh(j)->materialIndex, maxMaterialIdx);
 	}
 	m_materialCount = maxMaterialIdx + 1;
 
@@ -755,7 +755,7 @@ const IMaterialPtr& CEqStudioGeom::GetMaterial(int materialIdx, int skinIdx) con
 	ASSERT_MSG(skinIdx >= 0, "Invalid skin idx %d for %s", skinIdx, GetName());
 	ASSERT_MSG(skinIdx < GetSkinCount(), "Invalid skin idx %d for %s", skinIdx, GetName());
 
-	skinIdx = clamp(skinIdx, 0, max(0, GetSkinCount() - 1));
+	skinIdx = maClamp(skinIdx, 0, maMax(0, GetSkinCount() - 1));
 	return m_materials[m_materialCount * skinIdx + materialIdx];
 }
 
@@ -764,7 +764,7 @@ ArrayCRef<IMaterialPtr>	CEqStudioGeom::GetMaterials(int skinIdx) const
 	ASSERT_MSG(skinIdx >= 0, "Invalid skin idx %d for %s", skinIdx, GetName());
 	ASSERT_MSG(skinIdx < GetSkinCount(), "Invalid skin idx %d for %s", skinIdx, GetName());
 
-	skinIdx = clamp(skinIdx, 0, max(0, GetSkinCount() - 1));
+	skinIdx = maClamp(skinIdx, 0, maMax(0, GetSkinCount() - 1));
 	return ArrayCRef(&m_materials[m_materialCount * skinIdx], m_materialCount);
 }
 
@@ -941,7 +941,7 @@ int CEqStudioGeom::FindManualLod(float value) const
 		if (!(lodParam->flags & STUDIO_LOD_FLAG_MANUAL))
 			continue;
 
-		if (fsimilar(lodParam->distance, value))
+		if (maSimilar(lodParam->distance, value))
 		{
 			return i;
 			break;

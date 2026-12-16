@@ -35,7 +35,7 @@ TEST(MATH_PLANE_TESTS, DistanceClassify)
 
 	// counter-clockwise points seen from the front
 	const Plane tri(Vector3D(0.0f, 0.0f, 0.0f), Vector3D(1.0f, 0.0f, 0.0f), Vector3D(0.0f, 0.0f, 1.0f), true);
-	EXPECT_NEAR(fabs(tri.normal.y), 1.0f, 1e-6f);
+	EXPECT_NEAR(maAbs(tri.normal.y), 1.0f, 1e-6f);
 	EXPECT_EQ(tri.Distance(vec3_zero), 0.0f);
 }
 
@@ -100,9 +100,9 @@ TEST(MATH_VOLUME_TESTS, FrustumMatchesClipSpace)
 	{
 		const Vector3D p = in.Vec3(20.0f);
 		const Vector4D clip = proj * Vector4D(p, 1.0f);
-		const float margin = 1e-3f * fabs(clip.w) + 1e-4f;
-		const bool clearlyInside = fabs(clip.x) < clip.w - margin && fabs(clip.y) < clip.w - margin && fabs(clip.z) < clip.w - margin;
-		const bool clearlyOutside = fabs(clip.x) > fabs(clip.w) + margin || fabs(clip.y) > fabs(clip.w) + margin || fabs(clip.z) > fabs(clip.w) + margin;
+		const float margin = 1e-3f * maAbs(clip.w) + 1e-4f;
+		const bool clearlyInside = maAbs(clip.x) < clip.w - margin && maAbs(clip.y) < clip.w - margin && maAbs(clip.z) < clip.w - margin;
+		const bool clearlyOutside = maAbs(clip.x) > maAbs(clip.w) + margin || maAbs(clip.y) > maAbs(clip.w) + margin || maAbs(clip.z) > maAbs(clip.w) + margin;
 		if (clearlyInside)
 		{
 			EXPECT_TRUE(frustum.IsPointInside(p)) << i;
@@ -141,12 +141,12 @@ TEST(MATH_BBOX_TESTS, AddVertices)
 	BoundingBox ref;
 	for (const Vector3D& p : points)
 	{
-		ref.minPoint.x = min(ref.minPoint.x, p.x);
-		ref.minPoint.y = min(ref.minPoint.y, p.y);
-		ref.minPoint.z = min(ref.minPoint.z, p.z);
-		ref.maxPoint.x = max(ref.maxPoint.x, p.x);
-		ref.maxPoint.y = max(ref.maxPoint.y, p.y);
-		ref.maxPoint.z = max(ref.maxPoint.z, p.z);
+		ref.minPoint.x = maMin(ref.minPoint.x, p.x);
+		ref.minPoint.y = maMin(ref.minPoint.y, p.y);
+		ref.minPoint.z = maMin(ref.minPoint.z, p.z);
+		ref.maxPoint.x = maMax(ref.maxPoint.x, p.x);
+		ref.maxPoint.y = maMax(ref.maxPoint.y, p.y);
+		ref.maxPoint.z = maMax(ref.maxPoint.z, p.z);
 	}
 
 	BoundingBox box;

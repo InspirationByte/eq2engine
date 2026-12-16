@@ -20,7 +20,7 @@ int SpatialListUtil::Hash(const IVector2D& cell, int maxSize)
 
 int SpatialListUtil::SizeInCells(float units)
 {
-	return floor(units * s_spatialOneByObjectGridCell + 0.5f);
+	return maFloor(static_cast<double>(units * s_spatialOneByObjectGridCell + 0.5f));
 }
 
 IVector2D SpatialListUtil::GetCell(const Vector3D& pos)
@@ -49,7 +49,7 @@ SpatialList::SpatialList(PPSourceLine sl, const int poolSize)
 {
 	ASSERT(poolSize > 0);
 
-	const int bucketsSize = nextPowerOf2(poolSize);
+	const int bucketsSize = maNextPowerOf2(poolSize);
 	m_buckets.setNum(bucketsSize);
 	m_pool.setNum(poolSize);
 

@@ -1186,7 +1186,7 @@ void CEGFGenerator::LoadAttachments(const ModelScriptDesc& script)
 		strcpy(attach.name, attachDesc.name);
 
 		attach.transform = identity4;
-		attach.transform.setRotation(DEG2RAD(attachDesc.rotation));
+		attach.transform.setRotation(maDeg2Rad(attachDesc.rotation));
 		// on a bone the transform is in the bone space, the offset moves only the model space ones (like the root bones)
 		attach.transform.setTranslation(m_modelScale * attachDesc.position + (pBone ? vec3_zero : m_modelOffset));
 		attach.attachBoneIdx = pBone ? pBone->refBone->boneIdx : EGF_INVALID_IDX;

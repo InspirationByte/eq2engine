@@ -449,8 +449,8 @@ static constexpr float UI_MAX_SKEW_DEGREES = 80.0f;
 
 void IUIControl::SetSkew(const Vector2D& skewDegrees)
 {
-	m_transform.skew.x = clamp(skewDegrees.x, -UI_MAX_SKEW_DEGREES, UI_MAX_SKEW_DEGREES);
-	m_transform.skew.y = clamp(skewDegrees.y, -UI_MAX_SKEW_DEGREES, UI_MAX_SKEW_DEGREES);
+	m_transform.skew.x = maClamp(skewDegrees.x, -UI_MAX_SKEW_DEGREES, UI_MAX_SKEW_DEGREES);
+	m_transform.skew.y = maClamp(skewDegrees.y, -UI_MAX_SKEW_DEGREES, UI_MAX_SKEW_DEGREES);
 }
 
 Vector2D IUIControl::GetSkew() const
@@ -521,12 +521,12 @@ Vector2D IUIControl::CalcScaling() const
 	{
 		case UI_SCALING_INHERIT_MIN:
 		{
-			parentScaling = Vector2D(min(parentScaling.x, parentScaling.y));
+			parentScaling = Vector2D(maMin(parentScaling.x, parentScaling.y));
 			break;
 		}
 		case UI_SCALING_INHERIT_MAX:
 		{
-			parentScaling = Vector2D(max(parentScaling.x, parentScaling.y));
+			parentScaling = Vector2D(maMax(parentScaling.x, parentScaling.y));
 			break;
 		}
 		case UI_SCALING_ASPECT_W:
@@ -644,7 +644,7 @@ IAARectangle IUIControl::TransformScissorRectangle(const IAARectangle& rect, con
 	for (int i = 0; i < 4; ++i)
 	{
 		const Vector2D vertex = rect.GetVertex(i);
-		ret.AddVertex(transformPointTransposed(Vector3D(vertex, 0.0f), transform).xy());
+		ret.AddVertex(maTransformPointTransposed(Vector3D(vertex, 0.0f), transform).xy());
 	}
 	return ret;
 }
@@ -771,15 +771,15 @@ void IUIControl::Render(int depth, RenderContextAbstract& context)
 	const IAARectangle clientRectRender = GetClientRectangle();
 	{
 		const Vector2D clientRectCenter = clientRectRender.GetCenter();
-		const Matrix4x4 clientPosMat = translate(clientRectCenter.x, clientRectCenter.y, 0.0f);
-		Matrix4x4 rotationScale = clientPosMat * scale4(m_transform.scale.x, m_transform.scale.y, 1.0f) * rotateZ4(DEG2RAD(m_transform.rotation));
+		const Matrix4x4 clientPosMat = maTranslate(clientRectCenter.x, clientRectCenter.y, 0.0f);
+		Matrix4x4 rotationScale = clientPosMat * maScale4(m_transform.scale.x, m_transform.scale.y, 1.0f) * maRotateZ4(maDeg2Rad(m_transform.rotation));
 
 		// skew around the centre, applied first so rotation and scale act on the sheared shape.
 		// screen Y points down, so a positive x skew moves rows above the centre to the right.
 		if (m_transform.skew.x != 0.0f || m_transform.skew.y != 0.0f)
 		{
-			const float shearX = tanf(DEG2RAD(m_transform.skew.x));
-			const float shearY = tanf(DEG2RAD(m_transform.skew.y));
+			const float shearX = maTan(maDeg2Rad(m_transform.skew.x));
+			const float shearY = maTan(maDeg2Rad(m_transform.skew.y));
 			const Matrix4x4 skewMat(
 				1.0f,		-shearX,	0.0f,	0.0f,
 				-shearY,	1.0f,		0.0f,	0.0f,
@@ -790,7 +790,7 @@ void IUIControl::Render(int depth, RenderContextAbstract& context)
 
 		rotationScale = rotationScale * !clientPosMat;
 
-		const Matrix4x4 localTransform = translate(m_transform.translation.x * elementScale.x, m_transform.translation.y * elementScale.y, 0.0f) * rotationScale;
+		const Matrix4x4 localTransform = maTranslate(m_transform.translation.x * elementScale.x, m_transform.translation.y * elementScale.y, 0.0f) * rotationScale;
 		const Matrix4x4 newTransform = (prevTransform * localTransform);
 		context.transformStack.append(newTransform);
 	}

@@ -34,7 +34,7 @@ template<>
 void mixSample(const float in, const float sampleFrac, int16& out)
 {
 	const int result = (((SHRT_MAX - out) * in) / SHRT_MAX) + out;
-	out = clamp(result, SHRT_MIN, SHRT_MAX);
+	out = maClamp(result, SHRT_MIN, SHRT_MAX);
 }
 
 template<>
@@ -51,12 +51,12 @@ int MixSamplesMono(const IN* in, int numInSamples, OUT* out, int numOutSamples, 
 	int i = 0;
 	for (; i < numOutSamples && samplePos < numInSamples; ++i)
 	{
-		const int srcSamplePos = floorf(samplePos);
-		const float sampleFrac = samplePos - floorf(samplePos);
+		const int srcSamplePos = maFloor(samplePos);
+		const float sampleFrac = samplePos - maFloor(samplePos);
 
 		const float srcValA = sampleValueMono(in[srcSamplePos]);
-		const float srcValB = sampleValueMono(in[min(numInSamples - 1, srcSamplePos + 1)]);
-		const float sourceVal = lerp(srcValA, srcValB, sampleFrac) * volume;
+		const float srcValB = sampleValueMono(in[maMin(numInSamples - 1, srcSamplePos + 1)]);
+		const float sourceVal = maLerp(srcValA, srcValB, sampleFrac) * volume;
 
 		mixSample(sourceVal, sampleFrac, out[i]);
 
@@ -73,12 +73,12 @@ int MixSamplesStereo(const IN* in, int numInSamples, OUT* out, int numOutSamples
 	int i = 0;
 	for (; i < numOutSamples && samplePos < numInSamples; ++i)
 	{
-		const int srcSamplePos = floorf(samplePos);
-		const float sampleFrac = samplePos - floorf(samplePos);
+		const int srcSamplePos = maFloor(samplePos);
+		const float sampleFrac = samplePos - maFloor(samplePos);
 
 		const f32stereo srcValA = sampleValueStereo(in[srcSamplePos]);
-		const f32stereo srcValB = sampleValueStereo(in[min(numInSamples - 1, srcSamplePos + 1)]);
-		const f32stereo sourceVal = lerp(srcValA, srcValB, sampleFrac) * volume;
+		const f32stereo srcValB = sampleValueStereo(in[maMin(numInSamples - 1, srcSamplePos + 1)]);
+		const f32stereo sourceVal = maLerp(srcValA, srcValB, sampleFrac) * volume;
 
 		mixSample(sourceVal, sampleFrac, out[i]);
 

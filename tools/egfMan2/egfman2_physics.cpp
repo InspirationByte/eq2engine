@@ -142,7 +142,7 @@ void PhysicsSceneShutdown()
 void PhysicsSimulate(float frameTime)
 {
 	const float iterTimeStep = PHYSICS_FRAME_INTERVAL / PHYSICS_ITERATIONS;
-	s_dtAccumulator = min(s_dtAccumulator + frameTime, PHYSICS_FRAME_INTERVAL * PHYSICS_MAX_STEPS_PER_FRAME);
+	s_dtAccumulator = maMin(s_dtAccumulator + frameTime, PHYSICS_FRAME_INTERVAL * PHYSICS_MAX_STEPS_PER_FRAME);
 
 	int iteration = 0;
 	while (s_dtAccumulator >= PHYSICS_FRAME_INTERVAL)

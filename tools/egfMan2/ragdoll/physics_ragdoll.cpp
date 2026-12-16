@@ -26,9 +26,9 @@ static Matrix4x4 ragdollGetBodyMatrix(const CEqRigidBody* body)
 	const Quaternion& orientation = body->GetOrientation();
 
 	Matrix4x4 bodyMatrix = identity4;
-	bodyMatrix.rows[0] = Vector4D(rotateVector(vec3_right, orientation), 0.0f);
-	bodyMatrix.rows[1] = Vector4D(rotateVector(vec3_up, orientation), 0.0f);
-	bodyMatrix.rows[2] = Vector4D(rotateVector(vec3_forward, orientation), 0.0f);
+	bodyMatrix.rows[0] = Vector4D(maRotateVector(vec3_right, orientation), 0.0f);
+	bodyMatrix.rows[1] = Vector4D(maRotateVector(vec3_up, orientation), 0.0f);
+	bodyMatrix.rows[2] = Vector4D(maRotateVector(vec3_forward, orientation), 0.0f);
 	bodyMatrix.rows[3] = Vector4D(Vector3D(body->GetPosition()), 1.0f);
 	return bodyMatrix;
 }

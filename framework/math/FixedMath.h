@@ -14,17 +14,17 @@ namespace FPmath
 {
 const static FReal PI = 3.141592654f;
 
-inline FReal abs(const FReal& f)	{return ::fabs(f);}
+inline FReal abs(const FReal& f)	{return maAbs(f);}
 inline FReal sign(const FReal& f)	{return (f > 0.0f) ? 1.0f : (f < 0.0f) ? -1.0f : 0.0f;}
 
-inline FReal floor(const FReal& f) {return ::floor(f);}
-inline FReal ceil(const FReal& f)	{return ::ceil(f);}
+inline FReal floor(const FReal& f) {return maFloor(f);}
+inline FReal ceil(const FReal& f)	{return maCeil(f);}
 
-inline FReal sqrt(const FReal& f)	{return ::sqrtf(f);}
+inline FReal sqrt(const FReal& f)	{return maSqrt(f);}
 
-inline FReal cos(const FReal& rad) {return ::cos(rad);}
-inline FReal sin(const FReal& rad) {return ::sin(rad);}
-inline FReal tan(const FReal& rad) {return ::tan(rad);}
+inline FReal cos(const FReal& rad) {return maCos(static_cast<double>(rad));}
+inline FReal sin(const FReal& rad) {return maSin(static_cast<double>(rad));}
+inline FReal tan(const FReal& rad) {return maTan(static_cast<double>(rad));}
 };
 
 #else
@@ -214,8 +214,8 @@ extern inline bool operator >(short x, const FReal& y)		{ return FReal(x)>y; }
 extern inline bool operator >(float x, const FReal& y)		{ return FReal(x)>y; }
 
 #ifndef _MSC_VER
-inline FReal min(FReal x, FReal y) {return (x < y)? x : y;}
-inline FReal max(FReal x, FReal y) {return (x > y)? x : y;}
+inline FReal maMin(FReal x, FReal y) {return (x < y)? x : y;}
+inline FReal maMax(FReal x, FReal y) {return (x > y)? x : y;}
 #endif // _MSC_VER
 
 // integer functions: the same results on every platform

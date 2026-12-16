@@ -42,9 +42,9 @@ static bool CompareVertex(const StudioVertexData& v0, const StudioVertexData&v1)
 	static constexpr const float VERT_MERGE_EPS = 0.001f;
 	static constexpr const float WEIGHT_MERGE_EPS = 0.001f;
 
-	if (vecSimilar(v0.posUvs.point, v1.posUvs.point, VERT_MERGE_EPS) &&
-		vecSimilar(v0.posUvs.texCoord, v1.posUvs.texCoord, VERT_MERGE_EPS) &&
-		vecSimilar(v0.tbn.normal, v1.tbn.normal, VERT_MERGE_EPS)) // FIXME: dot product?
+	if (maSimilar(v0.posUvs.point, v1.posUvs.point, VERT_MERGE_EPS) &&
+		maSimilar(v0.posUvs.texCoord, v1.posUvs.texCoord, VERT_MERGE_EPS) &&
+		maSimilar(v0.tbn.normal, v1.tbn.normal, VERT_MERGE_EPS)) // FIXME: dot product?
 	{
 		// check each bone weight
 		int numEqual = 0;
@@ -53,7 +53,7 @@ static bool CompareVertex(const StudioVertexData& v0, const StudioVertexData&v1)
 			bool match = false;
 			for (int j = 0; j < MAX_MODEL_VERTEX_WEIGHTS; ++j)
 			{
-				if (v0.boneWeights.bones[i] == v1.boneWeights.bones[j] && fsimilar(v0.boneWeights.weight[i], v1.boneWeights.weight[j], WEIGHT_MERGE_EPS))
+				if (v0.boneWeights.bones[i] == v1.boneWeights.bones[j] && maSimilar(v0.boneWeights.weight[i], v1.boneWeights.weight[j], WEIGHT_MERGE_EPS))
 				{
 					match = true;
 					break;
@@ -115,7 +115,7 @@ static void ApplyShapeKeyOnVertex(const DSShapeKey& modShapeKey, const DSVertex&
 		if(shapeVert.vertexId == vert.vertexId )
 		{
 			destVert.posUvs.point = destVert.posUvs.point + shapeVert.position * weight;
-			destVert.tbn.normal = normalize(destVert.tbn.normal + shapeVert.normal * weight);
+			destVert.tbn.normal = maNormalize(destVert.tbn.normal + shapeVert.normal * weight);
 			return;
 		}
 	}
@@ -229,8 +229,8 @@ void CEGFGenerator::WriteGroup(studioHdr_t* header, IFileStream* stream, const D
 	for(int32 i = 0; i < usedVertList.numElem(); i++)
 	{
 		//usedVertList[i].tbn.normal = normalize(usedVertList[i].tbn.normal);
-		usedVertList[i].tbn.tangent = normalize(usedVertList[i].tbn.tangent);
-		usedVertList[i].tbn.binormal = normalize(usedVertList[i].tbn.binormal);
+		usedVertList[i].tbn.tangent = maNormalize(usedVertList[i].tbn.tangent);
+		usedVertList[i].tbn.binormal = maNormalize(usedVertList[i].tbn.binormal);
 	}
 
 	{

@@ -274,7 +274,7 @@ physics->TestConvexSweepCollision(shape, rotation, start, end, coll, mask, &filt
 ```cpp
 CEqHingeJoint* hinge = PPNew CEqHingeJoint();
 hinge->Init(carBody, doorBody, hingeAxis, hingePosRelToCar, halfWidth,
-	DEG2RAD(70.0f), DEG2RAD(0.0f), sidewaysSlack);
+	maDeg2Rad(70.0f), maDeg2Rad(0.0f), sidewaysSlack);
 physics->AddController(hinge);		// adds its constraints to the world
 hinge->SetEnabled(true);
 ```

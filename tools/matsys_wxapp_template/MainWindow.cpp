@@ -392,7 +392,7 @@ void CMainWindow::ProcessMouseEvents(wxMouseEvent& event)
 
 	fov += mouse_wheel;
 
-	fov = clamp(fov,10,1024);
+	fov = maClamp(fov,10,1024);
 
 	g_fCamSpeed = fov;
 
@@ -417,7 +417,7 @@ void CMainWindow::GetMouseScreenVectors(int x, int y, Vector3D& origin, Vector3D
 
 	ScreenToDirection(g_pCameraParams.GetOrigin(), Vector2D(w-x,y), Vector2D(w,h), origin, dir, g_mProjMat*g_mViewMat, false);
 
-	dir = normalize(dir);
+	dir = maNormalize(dir);
 }
 
 void CMainWindow::OnSashSize( wxSplitterEvent& event )
@@ -442,9 +442,9 @@ void GR_BuildViewMatrices(int width, int height, int nRenderFlags)
 	// this is negated matrix
 	Matrix4x4 projMatrix;
 
-	g_mProjMat	= perspectiveMatrixY(DEG2RAD(g_pCameraParams.GetFOV()), width, height, 1, 1000);
+	g_mProjMat	= maPerspectiveMatrixY(maDeg2Rad(g_pCameraParams.GetFOV()), width, height, 1, 1000);
 
-	g_mViewMat = rotateZXY4(-vRadianRotation.x,-vRadianRotation.y,-vRadianRotation.z);
+	g_mViewMat = maRotateZXY4(-vRadianRotation.x,-vRadianRotation.y,-vRadianRotation.z);
 	g_mViewMat.translate(-g_pCameraParams.GetOrigin());
 
 	// store the viewprojection matrix for some purposes
@@ -524,8 +524,8 @@ void CMainWindow::ReDraw()
 	if ( fps != 0 )
 	{
 		// Limit fps to withing tolerable range
-		fps = max( MIN_FPS, fps );
-		fps = min( MAX_FPS, fps );
+		fps = maMax( MIN_FPS, fps );
+		fps = maMin( MAX_FPS, fps );
 
 		float minframetime = 1.0 / fps;
 
@@ -562,9 +562,9 @@ void CMainWindow::ReDraw()
 		materials->SetFogInfo(fog);
 
 		// setup perspective
-		g_mProjMat = perspectiveMatrixY(DEG2RAD(g_pCameraParams.GetFOV()), w, h, 1, 5000);
+		g_mProjMat = maPerspectiveMatrixY(maDeg2Rad(g_pCameraParams.GetFOV()), w, h, 1, 5000);
 
-		g_mViewMat = rotateZXY4(DEG2RAD(-g_pCameraParams.GetAngles().x),DEG2RAD(-g_pCameraParams.GetAngles().y),DEG2RAD(-g_pCameraParams.GetAngles().z));
+		g_mViewMat = maRotateZXY4(maDeg2Rad(-g_pCameraParams.GetAngles().x),maDeg2Rad(-g_pCameraParams.GetAngles().y),maDeg2Rad(-g_pCameraParams.GetAngles().z));
 		g_mViewMat.translate(-g_pCameraParams.GetOrigin());
 
 		//GR_BuildViewMatrices(w,h, nRenderFlags);

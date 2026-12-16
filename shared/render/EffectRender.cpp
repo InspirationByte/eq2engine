@@ -18,7 +18,7 @@ CStaticAutoPtr<CEffectRenderer> g_effectRenderer;
 
 void IEffect::SetSortOrigin(const Vector3D &origin)
 {
-	m_distToView = lengthSqr(origin - g_effectRenderer->m_viewPos);
+	m_distToView = maLengthSqr(origin - g_effectRenderer->m_viewPos);
 }
 
 void IEffect::InternalInit(const Vector3D& origin, float lifetime, PFXAtlasRef atlasRef)

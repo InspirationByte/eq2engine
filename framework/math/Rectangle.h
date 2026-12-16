@@ -201,7 +201,7 @@ TVec2D<T> TAARectangle<T>::GetVertex(int index) const
 template <class T>
 TAARectangle<T> TAARectangle<T>::GetTopVertical(float sizePercent) const
 {
-	return TAARectangle<T>(leftTop, lerp(leftTop, rightBottom, TVec2D<T>(1.0f, sizePercent)));
+	return TAARectangle<T>(leftTop, maLerp(leftTop, rightBottom, TVec2D<T>(1.0f, sizePercent)));
 }
 
 template <class T>
@@ -213,7 +213,7 @@ TAARectangle<T> TAARectangle<T>::GetBottomVertical(float sizePercent) const
 template <class T>
 TAARectangle<T> TAARectangle<T>::GetLeftHorizontal(float sizePercent) const
 {
-	return TAARectangle<T>(leftTop, lerp(leftTop, rightBottom, TVec2D<T>(sizePercent, 1.0f)));
+	return TAARectangle<T>(leftTop, maLerp(leftTop, rightBottom, TVec2D<T>(sizePercent, 1.0f)));
 }
 
 template <class T>
@@ -225,7 +225,7 @@ TAARectangle<T> TAARectangle<T>::GetRightHorizontal(float sizePercent) const
 template <class T>
 TVec2D<T> TAARectangle<T>::ClampPointInRectangle(const TVec2D<T>& point) const
 {
-	return clamp(point, leftTop, rightBottom);
+	return maClamp(point, leftTop, rightBottom);
 }
 
 template <class T>
@@ -278,7 +278,7 @@ bool TAARectangle<T>::IntersectsRay(const TVec2D<T>& rayStart, const TVec2D<T>& 
 
 	for (int i = 0; i < 2; i++)
 	{
-		if (abs(rayDir[i]) < EPS)
+		if (maAbs(rayDir[i]) < EPS)
 		{
 			// ray parallel to planes in this direction
 			if ((rayStart[i] < leftTop[i]) || (rayStart[i] > rightBottom[i]))
@@ -322,16 +322,16 @@ bool TAARectangle<T>::IntersectsSphere(const TVec2D<T>& center, T radius) const
 		if (center[i] < leftTop[i])
 		{
 			const T cmin = center[i] - leftTop[i];
-			dmin += M_SQR(cmin);
+			dmin += maSqr(cmin);
 		}
 		else if (center[i] > rightBottom[i])
 		{
 			const T cmax = center[i] - rightBottom[i];
-			dmin += M_SQR(cmax);
+			dmin += maSqr(cmax);
 		}
 	}
 
-	return dmin <= M_SQR(radius);
+	return dmin <= maSqr(radius);
 }
 
 template <class T>

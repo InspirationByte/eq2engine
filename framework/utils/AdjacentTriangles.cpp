@@ -247,7 +247,7 @@ void CAdjacentTriangleGraph::BuildConnectionsUsingVerts(Triangle& forTri, int fo
 				const Vector3D vertexK = vertexAtOfs(input_verts+vert_ofs, vert_stride, checkTri.indices[k]);
 
 				// if we have same index, or same position, make it as neighbour
-				if(forTri.indices[j] == checkTri.indices[k] || (lengthSqr(vertexJ - vertexK) < F_EPS))
+				if(forTri.indices[j] == checkTri.indices[k] || (maLengthSqr(vertexJ - vertexK) < F_EPS))
 				{
 					// add it as unique
 					forTri.vertexCon.addUnique(&checkTri);
@@ -456,7 +456,7 @@ static void EdgeListToStripXZ(Array<Vector3D>& edgeVerts, Array<EdgeSpan>& edgeS
 
 static bool MeshEdgeIsExternalXZ(int indPolyCheck, ArrayCRef<Triangle> triList, const Vector2D& p1, const Vector2D& p2)
 {
-	static float tolerance = sqr(0.1f);
+	static float tolerance = maSqr(0.1f);
 
 	for (int i = 0; i < triList.numElem(); i++) 
 	{
@@ -470,9 +470,9 @@ static bool MeshEdgeIsExternalXZ(int indPolyCheck, ArrayCRef<Triangle> triList, 
 			edge[0] = tri[j].xz();
 			edge[1] = tri[(j + 1) % 3].xz();
 
-			if (distanceSqr(p1, edge[0]) < tolerance && distanceSqr(p2, edge[1]) < tolerance)
+			if (maDistanceSqr(p1, edge[0]) < tolerance && maDistanceSqr(p2, edge[1]) < tolerance)
 				return false;
-			if (distanceSqr(p1, edge[1]) < tolerance && distanceSqr(p2, edge[0]) < tolerance)
+			if (maDistanceSqr(p1, edge[1]) < tolerance && maDistanceSqr(p2, edge[0]) < tolerance)
 				return false;
 		}
 	}

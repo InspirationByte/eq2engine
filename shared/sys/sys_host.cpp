@@ -855,14 +855,14 @@ bool CGameHost::FilterTime( double dTime )
 	double frameTime = m_accumTime + dTime;
 
 	// limit to minimal frame time
-	frameTime = min(frameTime, MAX_FRAMETIME);
-	m_accumTime = max(frameTime, MIN_FRAMETIME);
+	frameTime = maMin(frameTime, MAX_FRAMETIME);
+	m_accumTime = maMax(frameTime, MIN_FRAMETIME);
 
 	const double fps = sys_maxfps.GetFloat();
 	if ( fps != 0 )
 	{
 		// Limit fps to withing tolerable range
-		const double minframetime = 1.0 / clamp(fps, MIN_FPS, MAX_FPS);
+		const double minframetime = 1.0 / maClamp(fps, MIN_FPS, MAX_FPS);
 		if (frameTime < minframetime)
 			return false;
 	}
@@ -1096,7 +1096,7 @@ bool CGameHost::Frame()
 			else if (fps < 60)
 				params.textColor = ColorRGBA(1, 0.8f, 0, 1);
 
-			m_defaultFont->SetupRenderText(EqString::Format("SYS/GAME FPS: %d/%d", min(fps, 1000), gamefps), Vector2D(15), params, rendPassRecorder);
+			m_defaultFont->SetupRenderText(EqString::Format("SYS/GAME FPS: %d/%d", maMin(fps, 1000), gamefps), Vector2D(15), params, rendPassRecorder);
 
 			size_t totalMem = PPMemGetUsage();
 			if (totalMem)

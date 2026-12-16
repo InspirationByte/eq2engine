@@ -32,15 +32,15 @@ static Matrix4x4 goldenViewProjection(MathTestInputs& in)
 		0.0f, 0.0f, 1.0002f, -0.20002f,
 		0.0f, 0.0f, 1.0f, 0.0f);
 
-	const Vector3D forward = normalize(in.Vec3());
-	const Vector3D right = normalize(cross(vec3_up, forward));
-	const Vector3D up = cross(forward, right);
+	const Vector3D forward = maNormalize(in.Vec3());
+	const Vector3D right = maNormalize(maCross(vec3_up, forward));
+	const Vector3D up = maCross(forward, right);
 	const Vector3D pos = in.Vec3(5.0f);
 
 	const Matrix4x4 view(
-		Vector4D(right, -dot(right, pos)),
-		Vector4D(up, -dot(up, pos)),
-		Vector4D(forward, -dot(forward, pos)),
+		Vector4D(right, -maDot(right, pos)),
+		Vector4D(up, -maDot(up, pos)),
+		Vector4D(forward, -maDot(forward, pos)),
 		Vector4D(0.0f, 0.0f, 0.0f, 1.0f));
 
 	return proj * view;
@@ -62,7 +62,7 @@ TEST(MATH_GOLDEN_TESTS, Vector3Arith)
 		hash.Put(a * b);
 		hash.Put(a * s);
 		hash.Put(-a);
-		hash.Put(lerp(a, b, s));
+		hash.Put(maLerp(a, b, s));
 	}
 	goldenCheck("Vector3Arith", hash, 0xAD585B41u);
 }
@@ -92,9 +92,9 @@ TEST(MATH_GOLDEN_TESTS, Vector3Products)
 	{
 		const Vector3D a = in.Vec3();
 		const Vector3D b = in.Vec3();
-		hash.Put(dot(a, b));
-		hash.Put(cross(a, b));
-		hash.Put(reflect(a, b));
+		hash.Put(maDot(a, b));
+		hash.Put(maCross(a, b));
+		hash.Put(maReflect(a, b));
 	}
 	goldenCheck("Vector3Products", hash, 0xF2132FB5u);
 }
@@ -107,16 +107,16 @@ TEST(MATH_GOLDEN_TESTS, Vector3Length)
 	{
 		const Vector3D a = in.Vec3();
 		const Vector3D b = in.Vec3();
-		hash.Put(length(a));
-		hash.Put(lengthSqr(a));
-		hash.Put(distance(a, b));
-		hash.Put(normalize(a));
-		hash.Put(fastNormalize(a));
-		hash.Put(length(Vector2D(a.x, a.y)));
-		hash.Put(normalize(Vector2D(a.x, a.y)));
+		hash.Put(maLength(a));
+		hash.Put(maLengthSqr(a));
+		hash.Put(maDistance(a, b));
+		hash.Put(maNormalize(a));
+		hash.Put(maFastNormalize(a));
+		hash.Put(maLength(Vector2D(a.x, a.y)));
+		hash.Put(maNormalize(Vector2D(a.x, a.y)));
 
 		Vector3D c = b;
-		hash.Put(normalizeSelf(c));
+		hash.Put(maNormalizeSelf(c));
 		hash.Put(c);
 	}
 	goldenCheck("Vector3Length", hash, 0x38425C93u);
@@ -137,10 +137,10 @@ TEST(MATH_GOLDEN_TESTS, Vector4Arith)
 		hash.Put(a * s);
 		hash.Put(s * a);
 		hash.Put(-a);
-		hash.Put(dot(a, b));
-		hash.Put(length(a));
-		hash.Put(normalize(a));
-		hash.Put(lerp(a, b, s));
+		hash.Put(maDot(a, b));
+		hash.Put(maLength(a));
+		hash.Put(maNormalize(a));
+		hash.Put(maLerp(a, b, s));
 
 		Vector4D c = a;
 		c += b;
@@ -190,7 +190,7 @@ TEST(MATH_GOLDEN_TESTS, Matrix4Vector)
 		const Vector4D v = in.Vec4();
 		hash.Put(m * v);
 		hash.Put(m * v.xyz());
-		hash.Put(transformPoint(v.xyz(), m));
+		hash.Put(maTransformPoint(v.xyz(), m));
 		hash.Put(m * in.Float());
 	}
 	goldenCheck("Matrix4Vector", hash, 0x692D2C1Fu);
@@ -210,7 +210,7 @@ TEST(MATH_GOLDEN_TESTS, Matrix4Transpose)
 	MathTestInputs in(204);
 	MathGoldenHash hash;
 	for (int i = 0; i < GOLDEN_SAMPLES; ++i)
-		hash.Put(transpose(in.Mat4()));
+		hash.Put(maTranspose(in.Mat4()));
 	goldenCheck("Matrix4Transpose", hash, 0x8B2E82BFu);
 }
 
@@ -226,7 +226,7 @@ TEST(MATH_GOLDEN_TESTS, Matrix3)
 		hash.Put(m * n);
 		hash.Put(m * v);
 		hash.Put(!m);
-		hash.Put(transpose(m));
+		hash.Put(maTranspose(m));
 	}
 	goldenCheck("Matrix3", hash, 0x92CAA4DBu);
 }
@@ -255,7 +255,7 @@ TEST(MATH_GOLDEN_TESTS, QuaternionOps)
 		const Quaternion p = in.Quat();
 		const Vector3D v = in.Vec3();
 		const float s = in.Float();
-		hash.Put(rotateVector(v, q));
+		hash.Put(maRotateVector(v, q));
 		hash.Put(v * q);
 		hash.Put(!q);
 		hash.Put(-q);
@@ -263,8 +263,8 @@ TEST(MATH_GOLDEN_TESTS, QuaternionOps)
 		hash.Put(q - p);
 		hash.Put(q * s);
 		hash.Put(s * q);
-		hash.Put(length(q));
-		hash.Put(inverse(q));
+		hash.Put(maLength(q));
+		hash.Put(maInverse(q));
 		hash.Put(Matrix3x3(q));
 		hash.Put(Matrix4x4(q));
 

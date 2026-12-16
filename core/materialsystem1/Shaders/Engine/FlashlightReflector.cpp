@@ -84,7 +84,7 @@ BEGIN_SHADER_CLASS(FlashlightReflector)
 			g_pShaderAPI->SetShaderConstantVector3D("LightPos", lightPosView);
 
 			// retranslate
-			view = view*translate(fog.viewPos);
+			view = view*maTranslate(fog.viewPos);
 
 			g_pShaderAPI->SetShaderConstantMatrix4("InvViewProj", !(proj*view)); // inverse view projection
 			g_pShaderAPI->SetShaderConstantMatrix4("InvView", !view);

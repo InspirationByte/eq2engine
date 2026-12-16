@@ -530,7 +530,7 @@ static void* PPInitAllocInternal(void* alloc, size_t size, size_t alignment, con
 		return nullptr;
 	}
 
-	void* userPtr = reinterpret_cast<ubyte*>(alloc) + max(sizeof(PPAllocInfo), alignment);
+	void* userPtr = reinterpret_cast<ubyte*>(alloc) + maMax(sizeof(PPAllocInfo), alignment);
 	PPAllocInfo* allocInfo = reinterpret_cast<PPAllocInfo*>(userPtr) - 1;
 
 	PPMemState& st = PPGetState();
@@ -598,7 +598,7 @@ void* PPDAlignedAlloc(size_t size, size_t alignment, const PPSourceLine& sl)
 		return mem;	
 	}
 
-	const size_t alignedAllocInfoSize = max(sizeof(PPAllocInfo), alignment);
+	const size_t alignedAllocInfoSize = maMax(sizeof(PPAllocInfo), alignment);
 
 	void* alloc = PPInternalAlignedMalloc(alignedAllocInfoSize + size + sizeof(uint) * PPMEM_TAIL_MARKS, alignment);
 	return PPInitAllocInternal(alloc, size, alignment, sl);
@@ -718,7 +718,7 @@ void PPAlignedFree(void* ptr)
 
 	ASSERT_MSG(allocInfo->alignment != 0, "Misuse of Free on unaligned allocation");
 
-	void* alignedAlloc = reinterpret_cast<ubyte*>(ptr) - max(sizeof(PPAllocInfo), size_t(allocInfo->alignment));
+	void* alignedAlloc = reinterpret_cast<ubyte*>(ptr) - maMax(sizeof(PPAllocInfo), size_t(allocInfo->alignment));
 	PPBeforeFreeAllocInternal(allocInfo);
 
 	PPInternalAlignedFree(alignedAlloc);

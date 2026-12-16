@@ -43,7 +43,7 @@ struct TAABBox3D
 
 	TVec3D<T>			GetCenter() const { return (minPoint + maxPoint) / static_cast<T>(2); }
 	TVec3D<T>			GetSize() const { return maxPoint - minPoint; }
-	TVec3D<T>			ClampPoint( const TVec3D<T>& pos ) const { return clamp(pos, minPoint, maxPoint); }
+	TVec3D<T>			ClampPoint( const TVec3D<T>& pos ) const { return maClamp(pos, minPoint, maxPoint); }
 
 	TVec3D<T>			GetVertex(int index) const;
 };
@@ -165,7 +165,7 @@ bool TAABBox3D<T>::IntersectsRay(const TVec3D<T>& rayStart, const TVec3D<T>& ray
 
 	for (int i = 0; i < 3; i++)
 	{
-		if (abs(rayDir[i]) < EPS)
+		if (maAbs(rayDir[i]) < EPS)
 		{
 			// ray parallel to planes in this direction
 			if ((rayStart[i] < minPoint[i]) || (rayStart[i] > maxPoint[i]))
@@ -209,16 +209,16 @@ bool TAABBox3D<T>::IntersectsSphere(const TVec3D<T>& center, T radius) const
 		if (center[i] < minPoint[i])
 		{
 			const T cmin = center[i] - minPoint[i];
-			dmin += M_SQR(cmin);
+			dmin += maSqr(cmin);
 		}
 		else if (center[i] > maxPoint[i])
 		{
 			const T cmax = center[i] - maxPoint[i];
-			dmin += M_SQR(cmax);
+			dmin += maSqr(cmax);
 		}
 	}
 
-	return dmin <= M_SQR(radius);
+	return dmin <= maSqr(radius);
 }
 
 template <class T>

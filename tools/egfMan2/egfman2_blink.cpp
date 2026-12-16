@@ -166,7 +166,7 @@ void CEGFManBlink::DrawControls()
 
 	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
 	ImGui::InputInt("Listen port", &m_portEdit, 0, 0);
-	m_portEdit = clamp(m_portEdit, 1, 65535);
+	m_portEdit = maClamp(m_portEdit, 1, 65535);
 	ImGui::SetItemTooltip("The TCP port egfMan2 listens on, 127.0.0.1 only (egfman_blinkPort).\n"
 		"Set the same number as the Server port of the BLINK menu in Blender");
 

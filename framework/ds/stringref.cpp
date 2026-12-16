@@ -332,7 +332,7 @@ static int strCompareLen(const CH* strA, int lenA, const CH* strB, int lenB)
 	ASSERT(lenA >= 0 && lenB >= 0);
 	ASSERT((strA || lenA == 0) && (strB || lenB == 0));
 
-	const int len = min(lenA, lenB);
+	const int len = maMin(lenA, lenB);
 	if (strA != strB)
 	{
 		for (int i = 0; i < len; ++i)
@@ -396,7 +396,7 @@ int PrintFV(wchar_t* buffer, int bufferCnt, const wchar_t* fmt, va_list argList)
 #else
 		// no way to query the length, print into growing scratch buffer until it fits
 		constexpr int MAX_PRINT_LENGTH = 16 * 1024 * 1024;
-		for (int scratchCnt = max(bufferCnt * 2, 256); result < 0 && scratchCnt <= MAX_PRINT_LENGTH; scratchCnt *= 2)
+		for (int scratchCnt = maMax(bufferCnt * 2, 256); result < 0 && scratchCnt <= MAX_PRINT_LENGTH; scratchCnt *= 2)
 		{
 			wchar_t* scratch = PPAllocStructArray(wchar_t, scratchCnt);
 			va_list scratchArgs;
@@ -588,7 +588,7 @@ EqTStrRef<CH> EqTStrRef<CH>::UpperCase() const
 template<typename CH>
 EqTStrRef<CH> EqTStrRef<CH>::Left(int nCount) const
 {
-	return Mid(0, min(nCount, Length()));
+	return Mid(0, maMin(nCount, Length()));
 }
 
 template<typename CH>

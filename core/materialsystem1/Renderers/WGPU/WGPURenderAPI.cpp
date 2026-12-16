@@ -455,7 +455,7 @@ IGPUBindingLayoutPtr CWGPURenderAPI::CreateBindingLayout(const BindingLayoutDesc
 		for (const BindGroupLayoutDesc::Entry& entry : bindGroupDesc.entries)
 		{
 			bindGroupNameMap.insert(entry.nameId, entry.binding);
-			pipelineLayout->m_maxBindingIndex[bindGroupIdx] = max(pipelineLayout->m_maxBindingIndex[bindGroupIdx], entry.binding);
+			pipelineLayout->m_maxBindingIndex[bindGroupIdx] = maMax(pipelineLayout->m_maxBindingIndex[bindGroupIdx], entry.binding);
 		}
 		++bindGroupIdx;
 	}

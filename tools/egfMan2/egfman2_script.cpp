@@ -17,17 +17,17 @@ using namespace SharedModel;
 Vector3D EGFManRotationAngles(const Matrix3x3& rotation)
 {
 	// setRotation: rows[0] = (cy cz, cy sz, -sy), rows[1].z = sx cy, rows[2].z = cx cy
-	const float sinY = clamp(-rotation.rows[0][2], -1.0f, 1.0f);
-	Vector3D angles(0.0f, asinf(sinY), 0.0f);
-	if (fabsf(sinY) < 0.99999f)
+	const float sinY = maClamp(-rotation.rows[0][2], -1.0f, 1.0f);
+	Vector3D angles(0.0f, maAsin(sinY), 0.0f);
+	if (maAbs(sinY) < 0.99999f)
 	{
-		angles.x = atan2f(rotation.rows[1][2], rotation.rows[2][2]);
-		angles.z = atan2f(rotation.rows[0][1], rotation.rows[0][0]);
+		angles.x = maAtan2(rotation.rows[1][2], rotation.rows[2][2]);
+		angles.z = maAtan2(rotation.rows[0][1], rotation.rows[0][0]);
 	}
 	else
 	{
 		// gimbal lock, z is 0: rows[1].y = cx, rows[2].y = -sx
-		angles.x = atan2f(-rotation.rows[2][1], rotation.rows[1][1]);
+		angles.x = maAtan2(-rotation.rows[2][1], rotation.rows[1][1]);
 	}
 	return angles * M_RAD2DEG;
 }
@@ -46,8 +46,8 @@ void EGFManModelScript::SetAttachmentTransform(int attachmentIdx, const Matrix4x
 	const Vector3D translation = transform.rows[3].xyz() - (onBone ? vec3_zero : globalOffset);
 
 	for (int i = 0; i < 3; ++i)
-		attachment.position[i] = fabsf(globalScale[i]) > F_EPS ? translation[i] / globalScale[i] : translation[i];
-	attachment.rotation = EGFManRotationAngles(Matrix3x3(normalize(transform.rows[0].xyz()), normalize(transform.rows[1].xyz()), normalize(transform.rows[2].xyz())));
+		attachment.position[i] = maAbs(globalScale[i]) > F_EPS ? translation[i] / globalScale[i] : translation[i];
+	attachment.rotation = EGFManRotationAngles(Matrix3x3(maNormalize(transform.rows[0].xyz()), maNormalize(transform.rows[1].xyz()), maNormalize(transform.rows[2].xyz())));
 }
 
 EGFManScript::EGFManScript()

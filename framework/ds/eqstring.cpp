@@ -231,7 +231,7 @@ bool EqTStr<CH>::ExtendAlloc(int nSize, bool keepContents)
 template<typename CH>
 bool EqTStr<CH>::Resize(int nSize, bool keepContents)
 {
-	const int newSize = max(STR_BASE_BUFFER, nSize + 1);
+	const int newSize = maMax(STR_BASE_BUFFER, nSize + 1);
 	if (!keepContents)
 	{
 		PPFree(m_data);
@@ -247,7 +247,7 @@ bool EqTStr<CH>::Resize(int nSize, bool keepContents)
 	m_data = newBuffer;
 	m_size = newSize;
 
-	m_length = min(m_length, newSize - 1);
+	m_length = maMin(m_length, newSize - 1);
 	m_data[m_length] = 0;
 
 	return true;
@@ -304,8 +304,8 @@ void EqTStr<CH>::Assign(StrRef str, int start, int len)
 	ASSERT(start >= 0 && start <= strLen);
 	ASSERT(len < 0 || start + len <= strLen);
 
-	const int maxLength = max(0, strLen - start);
-	const int assignLen = (len < 0) ? maxLength : min(len, maxLength);
+	const int maxLength = maMax(0, strLen - start);
+	const int assignLen = (len < 0) ? maxLength : maMin(len, maxLength);
 	if (!ExtendAlloc(assignLen + 1, false))
 		return;
 

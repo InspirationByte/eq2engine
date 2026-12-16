@@ -48,7 +48,7 @@ bool CEqParallelJobManager::Init()
 
 	constexpr int jobQueueSize = 8192;
 
-	const int numThreadsToSpawn = job_threads.GetInt() == -1 ? max(4, g_cpuCaps->GetCPUCount()) : job_threads.GetInt();
+	const int numThreadsToSpawn = job_threads.GetInt() == -1 ? maMax(4, g_cpuCaps->GetCPUCount()) : job_threads.GetInt();
 	m_jobMng = PPNew CEqJobManager("e2CoreJobMng", numThreadsToSpawn, jobQueueSize);
 
 	MsgInfo("* Job threads: %d\n", m_jobMng->GetJobThreadsCount());

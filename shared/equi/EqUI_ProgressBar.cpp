@@ -54,7 +54,7 @@ void ProgressBar::DrawSelf(const IAARectangle& _rect, IGPURenderPassRecorder* re
 	if (percentage > 0)
 	{
 		AARectangle fillRect(Vector2D(rect.leftTop.x, rect.leftTop.y), 
-							 Vector2D(lerp(rect.leftTop.x, rect.rightBottom.x, percentage), rect.rightBottom.y));
+							 Vector2D(maLerp(rect.leftTop.x, rect.rightBottom.x, percentage), rect.rightBottom.y));
 
 		// draw damage bar foreground
 		meshBuilder.Color4fv(m_color);

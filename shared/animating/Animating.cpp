@@ -40,7 +40,7 @@ static Matrix4x4 CalculateLocalBonematrix(const AnimFrame& frame)
 // computes blending animation index and normalized weight
 static void ComputeAnimationBlend(int numWeights, const float blendrange[2], float blendValue, float& blendWeight, int& blendMainAnimation1, int& blendMainAnimation2)
 {
-	blendValue = clamp(blendValue, blendrange[0], blendrange[1]);
+	blendValue = maClamp(blendValue, blendrange[0], blendrange[1]);
 
 	// convert to value in range 0..1.
 	const float actualBlendValue = (blendValue - blendrange[0]) / (blendrange[1] - blendrange[0]);
@@ -74,7 +74,7 @@ static AnimFrame AddFrameTransform(const AnimFrame& frame1, const AnimFrame& fra
 {
 	AnimFrame out;
 	out.angBoneAngles = frame1.angBoneAngles * frame2.angBoneAngles;
-	// not fastNormalize: rsqrtf shortens a unit quaternion by ~0.2%, the bone matrices got scaled down the hierarchy
+	// not fastNormalize: maRsqrt shortens a unit quaternion by ~0.2%, the bone matrices got scaled down the hierarchy
 	out.angBoneAngles.normalize();
 	out.vecBonePosition = frame1.vecBonePosition + frame2.vecBonePosition;
 
@@ -85,8 +85,8 @@ static AnimFrame AddFrameTransform(const AnimFrame& frame1, const AnimFrame& fra
 static AnimFrame InterpolateFrameTransform(const AnimFrame& frame1, const AnimFrame& frame2, float value)
 {
 	AnimFrame out;
-	out.angBoneAngles = slerp(frame1.angBoneAngles, frame2.angBoneAngles, value);
-	out.vecBonePosition = lerp(frame1.vecBonePosition, frame2.vecBonePosition, value);
+	out.angBoneAngles = maSlerp(frame1.angBoneAngles, frame2.angBoneAngles, value);
+	out.vecBonePosition = maLerp(frame1.vecBonePosition, frame2.vecBonePosition, value);
 	return out;
 }
 
@@ -153,7 +153,7 @@ static void CalculateSequenceBoneFrame(const AnimSequenceTimer& timer, int boneI
 	// the computed frame
 	AnimFrame animationFrame;
 
-	const float frameInterp = min(timer.seqTime - timer.currFrame, 1.0f);
+	const float frameInterp = maMin(timer.seqTime - timer.currFrame, 1.0f);
 
 	// blend between many animations in sequence using pose controller
 	if (numAnims > 1 && seq->posecontroller)
@@ -281,7 +281,7 @@ void CAnimatingEGF::InitAnimating(CEqStudioGeom* model)
 			const StudioJoint& joint = m_joints[link.desc->bone];
 
 			const Vector3D& rotation = joint.bone->rotation;
-			link.quat = rotateXYZ(rotation.x, rotation.y, rotation.z);
+			link.quat = maRotateXYZ(rotation.x, rotation.y, rotation.z);
 			link.position = joint.bone->position;
 
 			// initial transform
@@ -353,7 +353,7 @@ bool CAnimatingEGF::AddMotionData(const StudioMotionData* motionData)
 		}
 
 		// get center in blending range
-		const float defaultValue = lerp(poseCtrl.blendRange[0], poseCtrl.blendRange[1], 0.5f);;
+		const float defaultValue = maLerp(poseCtrl.blendRange[0], poseCtrl.blendRange[1], 0.5f);;
 
 		AnimPoseController& controller = m_poseControllers.append();
 		controller.desc = &poseCtrl;
@@ -688,19 +688,19 @@ void CAnimatingEGF::AdvanceFrame(float frameTime)
 		for(AnimPoseController& ctrl : m_poseControllers)
 		{
 			const float diff = ctrl.value - ctrl.interpolatedValue;
-			if(abs(diff) > F_EPS)
+			if(maAbs(diff) > F_EPS)
 				didUpdate = TRUE;
 
-			ctrl.interpolatedValue = approachValue(ctrl.interpolatedValue, ctrl.value, div_frametime * diff);
+			ctrl.interpolatedValue = maApproachValue(ctrl.interpolatedValue, ctrl.value, div_frametime * diff);
 		}
 	}
 
 	for (SlotTransition& transition : m_transitions)
 	{
 		const float oldTransitionTime = transition.remainingTime;
-		const float newTransitionTime = max(oldTransitionTime - frameTime, 0.0f);
+		const float newTransitionTime = maMax(oldTransitionTime - frameTime, 0.0f);
 
-		if (abs(newTransitionTime - oldTransitionTime) > F_EPS)
+		if (maAbs(newTransitionTime - oldTransitionTime) > F_EPS)
 			didUpdate = TRUE;
 
 		transition.remainingTime = newTransitionTime;
@@ -842,7 +842,7 @@ bool CAnimatingEGF::RecalcBoneTransforms()
 		for (int i = 0; i < m_sequenceTimers.numElem(); ++i)
 			finalBoneFrame = AddFrameTransform(finalBoneFrame, CalculateSlotBoneFrame(i, boneId));
 
-		ASSERT(vecIsValid(finalBoneFrame.vecBonePosition));
+		ASSERT(maIsValid(finalBoneFrame.vecBonePosition));
 		ASSERT(finalBoneFrame.angBoneAngles.isValid());
 
 		// compute transformation
@@ -884,18 +884,18 @@ void CAnimatingEGF::DebugRender(const Matrix4x4& worldTransform)
 		{
 			const Matrix4x4& transform = m_boneTransforms[i];
 			const Vector3D& localPos = transform.rows[3].xyz();
-			const Vector3D pos = transformPointTransposed(localPos, worldTransform);
+			const Vector3D pos = maTransformPointTransposed(localPos, worldTransform);
 
 			debugoverlay->Text3D(pos, 25, color_white, EqString::Format("%s\npos: [%.2f %.2f %.2f]", m_joints[i].bone->name, localPos.x, localPos.y, localPos.z));
 		}
 
 		const Matrix4x4& transform = m_boneTransforms[i];
-		const Vector3D pos = transformPointTransposed(transform.rows[3].xyz(), worldTransform);
+		const Vector3D pos = maTransformPointTransposed(transform.rows[3].xyz(), worldTransform);
 
 		if (m_joints[i].parent != -1)
 		{
 			const Matrix4x4& parentTransform = m_boneTransforms[m_joints[i].parent];
-			const Vector3D parent_pos = transformPointTransposed(parentTransform.rows[3].xyz(), worldTransform);
+			const Vector3D parent_pos = maTransformPointTransposed(parentTransform.rows[3].xyz(), worldTransform);
 			debugoverlay->Line3D(pos, parent_pos, color_white, color_white);
 		}
 
@@ -916,14 +916,14 @@ void CAnimatingEGF::DebugRender(const Matrix4x4& worldTransform)
 			if (!chain.enable)
 				continue;
 
-			Vector3D target_pos = transformPointTransposed(chain.localTarget, worldTransform);
+			Vector3D target_pos = maTransformPointTransposed(chain.localTarget, worldTransform);
 
 			debugoverlay->Box3D(target_pos - Vector3D(1), target_pos + Vector3D(1), ColorRGBA(0, 1, 0, 1));
 
 			for (const AnimIkChain::Link& link : chain.links)
 			{
 				const Vector3D& bone_pos = link.absTrans.rows[3].xyz();
-				Vector3D parent_pos = transformPointTransposed(link.parent->absTrans.rows[3].xyz(), worldTransform);
+				Vector3D parent_pos = maTransformPointTransposed(link.parent->absTrans.rows[3].xyz(), worldTransform);
 
 				Vector3D dX = worldTransform.getRotationComponent() * link.absTrans.rows[0].xyz();
 				Vector3D dY = worldTransform.getRotationComponent() * link.absTrans.rows[1].xyz();
@@ -951,19 +951,19 @@ static void IKLimitDOF(AnimIkChain::Link* link)
 	// gimbal lock always occurent
 	// better to use quaternions...
 
-	Vector3D euler = eulersXYZ(link->quat);
+	Vector3D euler = maEulersXYZ(link->quat);
 
-	euler = RAD2DEG(euler);
+	euler = maRad2Deg(euler);
 
 	// clamp to this limits
-	euler = clamp(euler, link->desc->mins, link->desc->maxs);
+	euler = maClamp(euler, link->desc->mins, link->desc->maxs);
 
 	//euler = NormalizeAngles180(euler);
 
 	// get all back
-	euler = DEG2RAD(euler);
+	euler = maDeg2Rad(euler);
 
-	link->quat = rotateXYZ(euler.x, euler.y, euler.z);
+	link->quat = maRotateXYZ(euler.x, euler.y, euler.z);
 }
 
 // solves Ik chain
@@ -981,24 +981,24 @@ static bool SolveIKLinks(AnimIkChain::Link& effector, const Vector3D& target, fl
 		curEnd = effector.absTrans.rows[3].xyz();
 
 		desiredEnd = target;
-		const float dist = distanceSqr(curEnd, desiredEnd);
+		const float dist = maDistanceSqr(curEnd, desiredEnd);
 
 		// check distance
 		if (dist > IK_DISTANCE_EPSILON)
 		{
 			// get directions
-			curVector = normalize(curEnd - rootPos);
-			targetVector = normalize(desiredEnd - rootPos);
+			curVector = maNormalize(curEnd - rootPos);
+			targetVector = maNormalize(desiredEnd - rootPos);
 
 			// get diff cosine between target vector and current bone vector
-			float cosAngle = dot(targetVector, curVector);
+			float cosAngle = maDot(targetVector, curVector);
 
 			// check if we not in zero degrees
 			if (cosAngle < 1.0)
 			{
 				// determine way of rotation
-				crossResult = normalize(cross(targetVector, curVector));
-				float turnAngle = acosf(cosAngle); // get the angle of dot product
+				crossResult = maNormalize(maCross(targetVector, curVector));
+				float turnAngle = maAcos(cosAngle); // get the angle of dot product
 
 				// damp using time
 				turnAngle *= fDt * link->desc->damping;
@@ -1016,7 +1016,7 @@ static bool SolveIKLinks(AnimIkChain::Link& effector, const Vector3D& target, fl
 			else
 				link = link->parent;
 		}
-	} while (nIter++ < numIterations && distanceSqr(curEnd, desiredEnd) > IK_DISTANCE_EPSILON);
+	} while (nIter++ < numIterations && maDistanceSqr(curEnd, desiredEnd) > IK_DISTANCE_EPSILON);
 
 	if (nIter >= numIterations)
 		return false;
@@ -1038,7 +1038,7 @@ void CAnimatingEGF::UpdateIK(float fDt, const Matrix4x4& worldTransform)
 #ifdef ENABLE_DEBUG_DRAWING
 			if (r_debugIK.GetBool())
 			{
-				const Vector3D targetPos = transformPointTransposed(chain.localTarget, worldTransform);
+				const Vector3D targetPos = maTransformPointTransposed(chain.localTarget, worldTransform);
 				DbgBox().CenterSize(targetPos, 1.0f).Color(color_green);
 			}
 #endif
@@ -1111,11 +1111,11 @@ void CAnimatingEGF::SetIKWorldTarget(int chain_id, const Vector3D& world_positio
 	if (chain_id == -1)
 		return;
 
-	Matrix4x4 world_to_model = transpose(worldTransform);
+	Matrix4x4 world_to_model = maTranspose(worldTransform);
 
 	Vector3D local = world_position;
-	local = translateVectorTransposed(local, world_to_model); // could be invalid since we've changed inverseTranslateVec
-	local = rotateVectorTransposed(local, world_to_model);
+	local = maTranslateVectorTransposed(local, world_to_model); // could be invalid since we've changed inverseTranslateVec
+	local = maRotateVectorTransposed(local, world_to_model);
 
 	SetIKLocalTarget(chain_id, local);
 }

@@ -246,13 +246,13 @@ public:
 	void AppendMaterialParams(FixedArray<Vector4D, 4>& bufferData, const BindGroupSetupParams& setupParams) const override
 	{
 		const IVector2D targetSize = setupParams.passContext.recorder->GetRenderTargetDimensions();
-		const float width = static_cast<float>(max(targetSize.x, 1));
-		const float height = static_cast<float>(max(targetSize.y, 1));
+		const float width = static_cast<float>(maMax(targetSize.x, 1));
+		const float height = static_cast<float>(maMax(targetSize.y, 1));
 		bufferData.append(Vector4D(width, height, 1.0f / width, 1.0f / height));
 
 		Matrix4x4 view;
 		g_matSystem->GetMatrix(MATRIXMODE_VIEW, view);
-		bufferData.append(Vector4D(inverse(view).getTranslationComponentTransposed(), 0.0f));
+		bufferData.append(Vector4D(maInverse(view).getTranslationComponentTransposed(), 0.0f));
 	}
 };
 DEFINE_SHADER(ThisClassNameStr, CDebugDrawShader)

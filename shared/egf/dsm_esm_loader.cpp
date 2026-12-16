@@ -446,7 +446,7 @@ public:
 	// reads a count and checks that count elements of elemSize bytes at least are left
 	bool ReadCount(int& count, int elemSize)
 	{
-		return Read(count) && count >= 0 && count <= Remaining() / max(elemSize, 1);
+		return Read(count) && count >= 0 && count <= Remaining() / maMax(elemSize, 1);
 	}
 
 private:

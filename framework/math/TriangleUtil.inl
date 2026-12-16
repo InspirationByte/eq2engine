@@ -8,7 +8,7 @@
 template <typename T>
 void ComputeTriangleNormal( const TVec3D<T> &v0, const TVec3D<T> &v1, const TVec3D<T> &v2, TVec3D<T>& normal)
 {
-	normal = normalize(cross(v2 - v1, v0 - v1));
+	normal = maNormalize(maCross(v2 - v1, v0 - v1));
 }
 
 template <typename T, typename T2>
@@ -19,25 +19,25 @@ void ComputeTriangleTBN( const TVec3D<T> &v0, const TVec3D<T> &v1, const TVec3D<
 	TVec3D<T> side1 = v2-v1;
 
 	//Calculate normal
-	normal = cross(side1, side0);
-	normal = normalize(normal);
+	normal = maCross(side1, side0);
+	normal = maNormalize(normal);
 
 	//Calculate s tangent
 	float deltaT0 = t0.y - t1.y;
 	float deltaT1 = t2.y - t1.y;
 
 	TVec3D<T> tempSTangent = deltaT1 * side0 - deltaT0 * side1;
-	tempSTangent = normalize(tempSTangent);
+	tempSTangent = maNormalize(tempSTangent);
 
 	//Calculate t tangent
 	float deltaS0 = t0.x - t1.x;
 	float deltaS1 = t2.x - t1.x;
 	TVec3D<T> tempTTangent = deltaS1 * side0 - deltaS0 * side1;
-	tempTTangent = normalize(tempTTangent);
+	tempTTangent = maNormalize(tempTTangent);
 
 	//reverse tangents if necessary
-	TVec3D<T> tangentCross = cross(tempSTangent, tempTTangent);
-	if(dot(tangentCross, normal)<0.0f)
+	TVec3D<T> tangentCross = maCross(tempSTangent, tempTTangent);
+	if(maDot(tangentCross, normal)<0.0f)
 	{
 		tempSTangent = -tempSTangent;
 		tempTTangent = -tempTTangent;
@@ -51,5 +51,5 @@ void ComputeTriangleTBN( const TVec3D<T> &v0, const TVec3D<T> &v1, const TVec3D<
 template <typename T>
 float ComputeTriangleArea( const TVec3D<T> &v0, const TVec3D<T> &v1, const TVec3D<T> &v2 )
 {
-	return 0.25f * length(cross(v1 - v0, v2 - v0));
+	return 0.25f * maLength(maCross(v1 - v0, v2 - v0));
 }

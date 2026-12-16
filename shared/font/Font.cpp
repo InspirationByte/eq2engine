@@ -93,7 +93,7 @@ void CPlainTextLayoutBuilder::OnNewLine(const FontStyleParam& params,
 		else if(params.align & TEXT_ALIGN_RIGHT)
 			curTextPos.x -= newlineStringWidth;
 
-		curTextPos.x = floor(curTextPos.x);
+		curTextPos.x = maFloor(static_cast<double>(curTextPos.x));
 	}
 }
 
@@ -233,7 +233,7 @@ void ProcessTaggedText(const CHAR_T* str, const FontStyleParam& initialStyle, co
 			else if (tagState.charIdx == '#')
 			{
 				tagState.tagType = ETextTag::COLOR;
-				tagState.curStyle.textColor = ColorRGBA(hexToColor3(str + 1), tagState.curStyle.textColor.a);
+				tagState.curStyle.textColor = ColorRGBA(maHexToColor3(str + 1), tagState.curStyle.textColor.a);
 				str += 6;
 			}
 			else if (tagState.charIdx == '^')
@@ -639,7 +639,7 @@ void CFont::SetupDrawTextMeshBuffer(RenderDrawCmd& drawCmd, const FontStyleParam
 		{
 			// shadow offset is in screen pixels, convert it to atlas texture coordinates
 			const Vector2D screenPixelsPerAtlasPixel = m_scale * params.scale;
-			const Vector2D atlasPixelsPerScreenPixel(1.0f / max(screenPixelsPerAtlasPixel.x, F_EPS), 1.0f / max(screenPixelsPerAtlasPixel.y, F_EPS));
+			const Vector2D atlasPixelsPerScreenPixel(1.0f / maMax(screenPixelsPerAtlasPixel.x, F_EPS), 1.0f / maMax(screenPixelsPerAtlasPixel.y, F_EPS));
 			shadowColor.Set(ColorRGBA(params.shadowColor, params.shadowAlpha));
 			shadowOffset.Set(params.shadowOffset * atlasPixelsPerScreenPixel * m_invTexSize);
 
@@ -670,7 +670,7 @@ void CFont::SetupDrawTextMeshBuffer(RenderDrawCmd& drawCmd, const FontStyleParam
 		if (IsDistanceField())
 		{
 			// shadow width
-			const float sdfEndClamped = clamp(r_font_sdfRange.GetFloat() + params.shadowWeight, 0.0f, 1.0f - r_font_sdfStart.GetFloat());
+			const float sdfEndClamped = maClamp(r_font_sdfRange.GetFloat() + params.shadowWeight, 0.0f, 1.0f - r_font_sdfStart.GetFloat());
 			shadowSdfRange.Set(Vector4D(r_font_sdfStart.GetFloat() - params.shadowWeight, sdfEndClamped, 0.0f, 0.0f));
 		}
 		else
@@ -681,7 +681,7 @@ void CFont::SetupDrawTextMeshBuffer(RenderDrawCmd& drawCmd, const FontStyleParam
 
 	if (IsDistanceField())
 	{
-		const float sdfEndClamped = clamp(r_font_sdfRange.GetFloat() + params.textWeight, 0.0f, 1.0f - r_font_sdfStart.GetFloat());
+		const float sdfEndClamped = maClamp(r_font_sdfRange.GetFloat() + params.textWeight, 0.0f, 1.0f - r_font_sdfStart.GetFloat());
 		sdfRange.Set(Vector4D(r_font_sdfStart.GetFloat() - params.textWeight, sdfEndClamped, 1.0f, 0.0f));
 	}
 	else

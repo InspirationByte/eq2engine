@@ -98,8 +98,8 @@ void Mask::RenderChilds(int depth, RenderContextAbstract& context)
 	const Matrix4x4 actualTransform = context.transformStack.back();
 	const Vector2D projSize = m_renderRect.GetSize();
 	
-	Matrix4x4 offsetTransform = actualTransform * translate(-(float)m_renderRect.leftTop.x, -(float)m_renderRect.leftTop.y, 0.0f);
-	g_matSystem->SetMatrix(MATRIXMODE_PROJECTION, projection2DScreen(projSize.x, projSize.y));
+	Matrix4x4 offsetTransform = actualTransform * maTranslate(-(float)m_renderRect.leftTop.x, -(float)m_renderRect.leftTop.y, 0.0f);
+	g_matSystem->SetMatrix(MATRIXMODE_PROJECTION, maProjection2DScreen(projSize.x, projSize.y));
 	g_matSystem->SetMatrix(MATRIXMODE_WORLD2, offsetTransform);
 	
 	// render childs into texture first

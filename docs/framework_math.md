@@ -8,23 +8,37 @@ of third-party math libraries in engine code. `math/math_common.h` is included b
 |---|---|
 | `Vector.h`, `FVector.h`, `Matrix.h`, `Quaternion.h`, `Transform.h`, `Plane.h`, `BoundingBox.h`, `Volume.h`, `Rectangle.h` | `math/Utility.h`, `math/Random.h`, `math/Spline.h`, `math/FixedMath.h`, `math/QuadTree.h` |
 
-Unlike most engine code, math free functions and vector/matrix methods use lowerCamelCase
-(`dot`, `normalize`, `lengthSqr`, `transformPoint`); geometry classes (`TAABBox3D`, `Volume`,
-`TPlane`, `TAARectangle`) and `Utility.h` functions use PascalCase. Keep to the existing API.
+Math free functions have the `ma` prefix followed by PascalCase (`maDot`, `maNormalize`,
+`maLengthSqr`, `maTransformPoint`, `maSqrt`, `maMin`), so they never collide with the C library
+names or the `min` / `max` macros; the Lua bindings keep the old names (`dot`, `normalize`).
+Vector, matrix and quaternion methods keep lowerCamelCase (`q.normalize()`, `m.translate(v)`,
+`getTranslationComponent`); geometry classes (`TAABBox3D`, `Volume`, `TPlane`, `TAARectangle`)
+and `Utility.h` functions use PascalCase. Keep to the existing API.
 
 ## Scalars and constants — `math_common.h`
 
 - Constants: `F_EPS` (0.00001), `F_INFINITY`, `F_UNDEF` (marker for undefined values), `M_PI_F`,
   `M_PI_D`, `M_PI_HALF_F`, `M_PI_2_F`, `M_RAD2DEG`, `M_DEG2RAD`.
-- Conversion: `DEG2RAD(x)`, `RAD2DEG(x)`.
-- `SinCos(angle, &s, &c)`, `rsqrtf` (fast inverse square root), `sqr`, `clamp`, `saturate`,
-  `fsimilar(a, b, eps)`, `fisNan`, `fisFinite` (false for infinity and NaN).
-- `fsqrt(x)` — square root with the bits of `sqrtf` / `sqrt`, without their `errno` check of
+- Conversion: `maDeg2Rad(x)`, `maRad2Deg(x)` (`x * M_DEG2RAD` / `x * M_RAD2DEG`, the result has the
+  type of the product).
+- `maMin`, `maMax` (`ds/common_types.h`; the result has the type of the first argument),
+  `maSinCos(angle, &s, &c)`, `maRsqrt` (fast inverse square root), `maSqr`, `maClamp`,
+  `maSaturate` (macro, `maClamp` to [0, 1]), `maSimilar(a, b, eps)`, `maIsNan`, `maIsFinite` (false
+  for infinity and NaN), `maSinc`, `maIntAdjust`.
+- `maSqrt(x)` — square root with the bits of `sqrtf` / `sqrt`, without their `errno` check of
   negative values; `float` stays `float`, `double` stays `double`, other types (integers,
-  fixed point `FReal`) take the `float` root. Vector `length`, `normalize` and `distance` use it.
-- `RemapVal` / `RemapValClamp` — map a value from range [A,B] to [C,D].
-- Powers of two: `isPowerOf2`, `nextPowerOf2`, `getUpperPowerOfTwo`, `getLowerPowerOfTwo`,
-  `getClosestPowerOfTwo`.
+  fixed point `FReal`) take the `float` root. Vector `maLength`, `maNormalize` and `maDistance`
+  use it.
+- C library functions: `maSin`, `maCos`, `maTan`, `maAsin`, `maAcos`, `maAtan`, `maAtan2(y, x)`,
+  `maFloor`, `maCeil`, `maRound`, `maAbs`, `maMod` (`fmod`), `maPow`, `maExp`, `maLog`. The `float`
+  overload calls the `f` suffixed function (`sinf`), the `double` one the plain function (`sin`),
+  so the results keep their bits; `maAbs` also takes `int`. Code uses them instead of the C
+  functions. A C call on a `float` resolved to the `double` function where `<cmath>` was not
+  included (`cos(x)` then is `cos(double(x))`); such calls became `maCos(static_cast<double>(x))`
+  and keep the old results.
+- `maRemapVal` / `maRemapValClamp` — map a value from range [A,B] to [C,D].
+- Powers of two: `maIsPowerOf2`, `maNextPowerOf2`, `maUpperPowerOfTwo`, `maLowerPowerOfTwo`,
+  `maClosestPowerOfTwo`.
 - `ECubeSide` — cube map faces.
 
 ## Vectors — `Vector.h`
@@ -42,18 +56,20 @@ Unlike most engine code, math free functions and vector/matrix methods use lower
   conversion between element types: `IVector2D iv = Vector2D(...)`.
 - Component-wise operators `+ - * /` with vectors and scalars, compound assignment, comparison.
 - Free functions (overloaded for 2D/3D/4D):
-  - `dot`, `cross` (3D; for 2D the scalar `u.x * v.y - u.y * v.x`, positive when `v` turns
-    counter-clockwise from `u`), `length`, `lengthSqr`, `distance`, `distanceSqr`;
-  - `normalize`, `normalizeSelf` (returns the old length), `fastNormalize`;
-  - `lerp`, `cerp` (cubic), `bezierQuadratic`, `bezierCubic`, `sCurve`, `approachValue`;
-  - `clamp`, `sign`, `vecSimilar(u, v, eps)`, `vecIsValid`, `vecIsFinite`;
-  - `reflect`, `lineProjection`, `planeDistance`;
-  - `rotateVectorAroundAxis`, `rotateVectorXY/XZ/YZ`.
+  - `maDot`, `maCross` (3D; for 2D the scalar `u.x * v.y - u.y * v.x`, positive when `v` turns
+    counter-clockwise from `u`), `maLength`, `maLengthSqr`, `maDistance`, `maDistanceSqr`;
+  - `maNormalize`, `maNormalizeSelf` (returns the old length), `maFastNormalize`;
+  - `maLerp`, `maCerp` (cubic), `maBezierQuadratic`, `maBezierCubic`, `maSCurve`,
+    `maApproachValue`;
+  - `maClamp` (the scalar one per component), `maSign`, `maSimilar(u, v, eps)`, `maIsValid`,
+    `maIsFinite`;
+  - `maReflect`, `maLineProjection`, `maPlaneDistance`;
+  - `maRotateVectorAroundAxis`, `maRotateVectorXY/XZ/YZ`.
 - Fixed point vectors (`FVector3D`) hold 16.16 numbers: the range is ±32768 in 1/65536 steps, a
   float converted to `FReal` is truncated towards zero. `+`, `-` and the conversions are exact
-  integer operations; `dot`, `lengthSqr`, `length`, `distance`, `distanceSqr` (returning `float`)
-  and `normalize` (returning `Vector3D`) are computed in float, because the 16.16 squares overflow
-  from about 181. `FPmath` has integer `abs`, `sign`, `floor`, `ceil`, `sqrt` (rounded to the
+  integer operations; `maDot`, `maLengthSqr`, `maLength`, `maDistance`, `maDistanceSqr`
+  (returning `float`) and `maNormalize` (returning `Vector3D`) are computed in float, because the
+  16.16 squares overflow from about 181. `FPmath` has integer `abs`, `sign`, `floor`, `ceil`, `sqrt` (rounded to the
   nearest), `sin`, `cos` (within one 16.16 step for any angle) and `tan` with the same results on
   every platform. `FReal` division by zero raises the integer division exception.
 - Constants: `vec2_zero`, `vec3_zero`, `vec4_zero`, `vec*_unit`, `vec3_undef`, `vec3_infinity`,
@@ -62,16 +78,16 @@ Unlike most engine code, math free functions and vector/matrix methods use lower
   `VectorVectors(forward, right, up)`. These take and return **degrees** (legacy convention; most
   other angle APIs — matrix and quaternion rotations, `Transform3D` — use radians); `x` — pitch,
   `y` — yaw, `z` — roll.
-- Colors: `color_white`, `color_black`, `color_red`, ...; `toRGBA`, `toBGRA`, `hexToColor3/4`,
-  `rgbToRGBE8`, `rgbToRGB9E5`, `lerpRGBAPacked`. `MColor(uint)` takes ABGR byte order,
+- Colors: `color_white`, `color_black`, `color_red`, ...; `maToRGBA`, `maToBGRA`,
+  `maHexToColor3/4`, `maRgbToRGBE8`, `maRgbToRGB9E5`, `maLerpRGBAPacked`. `MColor(uint)` takes ABGR byte order,
   `MColor(uint, true)` takes ARGB (`0xAARRGGBB`).
 
 ```cpp
-Vector3D dir = normalize(target - origin);
-const float dist = length(target - origin);
-const Vector3D side = cross(dir, vec3_up);
+Vector3D dir = maNormalize(target - origin);
+const float dist = maLength(target - origin);
+const Vector3D side = maCross(dir, vec3_up);
 
-if (vecSimilar(a, b, 0.001f))
+if (maSimilar(a, b, 0.001f))
 	...
 ```
 
@@ -86,37 +102,39 @@ if (vecSimilar(a, b, 0.001f))
 - Row-major storage: `rows[4]` / `r1`…`r4` / `m11`…`m44`; `operator()(row, col)`.
 - Column-vector convention: `matrix * vector`; translation lives in the last column
   (`m14`, `m24`, `m34`). Functions with the `Transposed` suffix work with the transposed layout.
-- Operators: `*` (matrix × matrix / vector / scalar), `+`, `-`, `!m` — inverse; `inverse(m)`,
-  `transpose(m)`, `det(m)`.
-- Builders: `identity2/3/4`, `translate(v)`, `scale2/3/4`, `rotateX3/4`, `rotateY3/4`,
-  `rotateZ3/4`, `rotateXYZ3/4`, `rotateZXY3/4`, `rotateYZX3/4`, `rotateAxis3`, constructors from
-  `Quaternion` or axis + angle. Rotation builders take **radians**.
+- Operators: `*` (matrix × matrix / vector / scalar), `+`, `-`, `!m` — inverse; `maInverse(m)`,
+  `maTranspose(m)`, `maDet(m)`.
+- Builders: `identity2/3/4`, `maTranslate(v)`, `maScale2/3/4`, `maRotateX3/4`, `maRotateY3/4`,
+  `maRotateZ3/4`, `maRotateXYZ3/4`, `maRotateZXY3/4`, `maRotateYZX3/4`, `maRotateAxis3`,
+  constructors from `Quaternion` or axis + angle. Rotation builders take **radians**.
 - Methods: `setTranslation`, `getTranslationComponent`, `getRotationComponent`, `setRotation`.
-- Transforming: `transformPoint(p, m)`, `rotateVector(v, m)`, `translateVector(v, m)` and their
-  `Transposed` variants.
-- Projections: `perspectiveMatrix`, `perspectiveMatrixX`/`Y` (FOV along X/Y), `orthoMatrix`,
-  `orthoMatrixR`, `projection2DScreen`, `toD3DProjection`, `toGLProjection`, cube map
-  `cubeViewMatrix` / `cubeProjectionMatrixGL` / `D3D`.
+- Transforming: `maTransformPoint(p, m)`, `maRotateVector(v, m)`, `maTranslateVector(v, m)` and
+  their `Transposed` variants.
+- Projections: `maPerspectiveMatrix`, `maPerspectiveMatrixX`/`Y` (FOV along X/Y), `maOrthoMatrix`,
+  `maOrthoMatrixR`, `maProjection2DScreen`, `maToD3DProjection`, `maToGLProjection`, cube map
+  `maCubeViewMatrix` / `maCubeProjectionMatrixGL` / `D3D`.
 - Euler extraction: `EulerMatrixXYZ`, `EulerMatrixZXY`.
 
 ```cpp
-const Matrix4x4 world = translate(position) * Matrix4x4(rotation) * scale4(s.x, s.y, s.z);
-const Vector3D worldPos = transformPoint(localPos, world);
+const Matrix4x4 world = maTranslate(position) * Matrix4x4(rotation) * maScale4(s.x, s.y, s.z);
+const Vector3D worldPos = maTransformPoint(localPos, world);
 const Matrix4x4 worldToLocal = !world;
 ```
 
 ## Quaternions and transforms — `Quaternion.h`, `Transform.h`
 
 - `Quaternion(w, x, y, z)`, `Quaternion(angle, axis)`, `Quaternion(Matrix3x3)`; identity `qidentity`.
-- Operators: `*` (composition), `+`, `-`, scalar `*` and `/`; `!q` and `inverse(q)` — inverse.
-- `rotateX/Y/Z`, `rotateXY`, `rotateXYZ`, `rotateZXY` — from angles; `lookAt(forward, up)`.
-- `slerp`, `scerp` (spherical cubic), `normalize()`, `renormalize`, `length`,
-  `quaternionSimilar`, `axisAngle(q, axis, angle)`, `eulersXYZ`,
-  `quaternionToEulers(q, EQuatRotationSequence)`.
-- `rotateVector(v, q)` rotates a vector.
+- Operators: `*` (composition), `+`, `-`, scalar `*` and `/`; `!q` and `maInverse(q)` — inverse.
+- `maRotateX/Y/Z`, `maRotateXY`, `maRotateXYZ`, `maRotateZXY` — from angles;
+  `maLookAt(forward, up)`.
+- `maSlerp`, `maScerp` (spherical cubic), `normalize()`, `maRenormalize`, `maLength`,
+  `maSimilar`, `maAxisAngle(q, axis, angle)`, `maEulersXYZ`,
+  `maQuaternionToEulers(q, EQuatRotationSequence)`.
+- `maRotateVector(v, q)` rotates a vector.
 - `Transform3D` — translation + orientation + scale; the `eulerAnglesXYZ` constructor argument is in
   **radians** (unlike `AngleVectors` / `VectorAngles`, which use degrees): `forward()`, `right()`, `up()`,
-  `toMatrix()`, `!t` / `inverse(t)`, `transformPoint`, `transformPointInverse`, `rotateVector`.
+  `toMatrix()`, `!t` / `maInverse(t)`, `maTransformPoint`, `maTransformPointInverse`,
+  `maRotateVector`.
 
 ## Geometry
 
@@ -151,12 +169,12 @@ Game physics and replays depend on the exact bits these functions return: a chan
 the result of an operation, even by one ulp, changes the simulation and breaks old replays.
 
 - With SSE2 (`MATH_SIMD_SSE2`: x64 or `__SSE2__`) `Matrix4x4 * Matrix4x4`, `Matrix4x4 * Vector4D`,
-  `transpose(Matrix4x4)` and `Vector4D` `+ - *` have SSE2 versions. Each component is computed
+  `maTranspose(Matrix4x4)` and `Vector4D` `+ - *` have SSE2 versions. Each component is computed
   with the same operations in the same order as in the scalar code, and SSE2 has no fused
   multiply-add, so the results are the same bits; other platforms use the scalar code.
 - Division of a float vector or a quaternion by a scalar multiplies by the reciprocal: one
   division instead of one per component. Integer vectors divide each component.
-- The small quaternion operations (`+ - * /`, `!q`, `length`, `rotateVector`) are inline in
+- The small quaternion operations (`+ - * /`, `!q`, `maLength`, `maRotateVector`) are inline in
   `Quaternion.inl`.
 - `math_tests` (`tests/math/`, see [building.md](building.md)) compares the operations with
   reference formulas and checks golden hashes of their results on fixed random inputs: a hash

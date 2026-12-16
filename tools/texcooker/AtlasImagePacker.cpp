@@ -59,7 +59,7 @@ constexpr EqStringRef s_blendModeStr[] =
 
 static Vector4D fnBlendLerp(const Vector4D& dest, const Vector4D& src, float transparency)
 {
-	return lerp(dest, src, transparency);
+	return maLerp(dest, src, transparency);
 }
 
 static Vector4D fnBlendAdd(const Vector4D& dest, const Vector4D& src, float transparency)
@@ -86,7 +86,7 @@ static Vector4D fnBlendDiv(const Vector4D& dest, const Vector4D& src, float tran
 
 static Vector4D fnBlendLerpAlpha(const Vector4D& dest, const Vector4D& src, float transparency)
 {
-	return Vector4D(lerp(dest.xyz(), src.xyz(), transparency*src.w), dest.w);
+	return Vector4D(maLerp(dest.xyz(), src.xyz(), transparency*src.w), dest.w);
 }
 
 using BlendPixFunc = Vector4D(*)(const Vector4D& dest, const Vector4D& src, float transparency);
@@ -303,8 +303,8 @@ static void BlendAtlasTo(ubyte* pDst, const ImageDesc* srcImage, int dst_x, int 
 					{
 						case PAD_CLAMP:
 						{
-							int nx = clamp(x, 0, src_w-1);
-							int ny = clamp(y, 0, src_h-1);
+							int nx = maClamp(x, 0, src_w-1);
+							int ny = maClamp(y, 0, src_h-1);
 							nSrcStride = (nx + ny*src_w) * GetChannelCount(format);
 							break;
 						}
@@ -317,8 +317,8 @@ static void BlendAtlasTo(ubyte* pDst, const ImageDesc* srcImage, int dst_x, int 
 						}
 						case PAD_MIRROR:
 						{
-							int nx = abs(x);
-							int ny = abs(y);
+							int nx = maAbs(x);
+							int ny = maAbs(y);
 
 							if(nx >= src_w)
 								nx = nx-src_w;

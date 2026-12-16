@@ -64,7 +64,7 @@ CParticleBatch::~CParticleBatch()
 
 void CParticleBatch::Init( const char* pszMaterialName, bool bCreateOwnVBO, int maxQuads )
 {
-	maxQuads = min(r_particleBufferSize.GetInt(), maxQuads);
+	maxQuads = maMin(r_particleBufferSize.GetInt(), maxQuads);
 
 	// init sprite stuff
 	CSpriteBuilder::Init(maxQuads);
@@ -384,7 +384,7 @@ void Effects_DrawBillboard(const PFXBillboard& effect, const CViewParams& view, 
 {
 	if(frustum)
 	{
-		const float size = max(effect.size.x, effect.size.y);
+		const float size = maMax(effect.size.x, effect.size.y);
 		if(!frustum->IsSphereInside(effect.origin, size))
 			return;
 	}
@@ -400,7 +400,7 @@ void Effects_DrawBillboard(const PFXBillboard& effect, const CViewParams& view, 
 
 	Vector3D angles;
 	if(effect.flags & EFFECT_FLAG_RADIAL_ALIGNING)
-		angles = VectorAngles(fastNormalize(effect.origin - view.GetOrigin()));
+		angles = VectorAngles(maFastNormalize(effect.origin - view.GetOrigin()));
 	else
 		angles = view.GetAngles() + Vector3D(0,0,effect.zAngle);
 
@@ -441,7 +441,7 @@ void Effects_DrawBillboard(const PFXBillboard& effect, const Matrix4x4& viewMatr
 
 	if (frustum)
 	{
-		const float size = max(effect.size.x, effect.size.y);
+		const float size = maMax(effect.size.x, effect.size.y);
 		if (!frustum->IsSphereInside(effect.origin, size))
 			return;
 	}

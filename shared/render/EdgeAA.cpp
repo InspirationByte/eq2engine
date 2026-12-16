@@ -247,8 +247,8 @@ IVector2D CRenderFullScreenEdgeAA::CopyBackbuffer(IGPUCommandRecorder* cmdRecord
 	g_renderAPI->ResizeRenderTarget(m_lumaFramebuffer, { framebufferSize.x, framebufferSize.y, 1 });
 
 	IVector2D workgroupCount;
-	workgroupCount.x = ceil(framebufferSize.x * oneByBlocksPerWorkgroup);
-	workgroupCount.y = ceil(framebufferSize.y * oneByBlocksPerWorkgroup);
+	workgroupCount.x = maCeil(static_cast<double>(framebufferSize.x * oneByBlocksPerWorkgroup));
+	workgroupCount.y = maCeil(static_cast<double>(framebufferSize.y * oneByBlocksPerWorkgroup));
 
 	cmdRecorder->DbgPushGroup("FXAALuma");
 

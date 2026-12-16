@@ -27,12 +27,12 @@ TEST(MATH_QUATERNION_TESTS, MultiplyMatchesMatrices)
 		const Vector3D v = in.Vec3();
 
 		// composition: (q * p) rotates as Matrix(q) * Matrix(p)
-		const Vector3D byQuat = rotateVector(v, q * p);
+		const Vector3D byQuat = maRotateVector(v, q * p);
 		const Vector3D byMatrix = Matrix3x3(q) * (Matrix3x3(p) * v);
-		EXPECT_TRUE(vecSimilar(byQuat, byMatrix, 1e-4f)) << i;
+		EXPECT_TRUE(maSimilar(byQuat, byMatrix, 1e-4f)) << i;
 
-		EXPECT_TRUE(vecSimilar(rotateVector(v, q), Matrix3x3(q) * v, 1e-4f)) << i;
-		EXPECT_NEAR(length(q * p), 1.0f, QUAT_TEST_EPS);
+		EXPECT_TRUE(maSimilar(maRotateVector(v, q), Matrix3x3(q) * v, 1e-4f)) << i;
+		EXPECT_NEAR(maLength(q * p), 1.0f, QUAT_TEST_EPS);
 	}
 }
 
@@ -47,10 +47,10 @@ TEST(MATH_QUATERNION_TESTS, ConjugateInverse)
 		EXPECT_NEAR(id.x, 0.0f, QUAT_TEST_EPS);
 		EXPECT_NEAR(id.y, 0.0f, QUAT_TEST_EPS);
 		EXPECT_NEAR(id.z, 0.0f, QUAT_TEST_EPS);
-		EXPECT_TRUE(quaternionSimilar(inverse(q), !q, QUAT_TEST_EPS));
+		EXPECT_TRUE(maSimilar(maInverse(q), !q, QUAT_TEST_EPS));
 
 		const Vector3D v = in.Vec3();
-		EXPECT_TRUE(vecSimilar(rotateVector(rotateVector(v, q), !q), v, 1e-4f));
+		EXPECT_TRUE(maSimilar(maRotateVector(maRotateVector(v, q), !q), v, 1e-4f));
 	}
 }
 
@@ -63,14 +63,14 @@ TEST(MATH_QUATERNION_TESTS, Normalize)
 	// a zero quaternion becomes the identity
 	Quaternion zero(0.0f, 0.0f, 0.0f, 0.0f);
 	zero.normalize();
-	EXPECT_TRUE(quaternionSimilar(zero, qidentity, 1e-6f));
+	EXPECT_TRUE(maSimilar(zero, qidentity, 1e-6f));
 
 	MathTestInputs in(33);
 	for (int i = 0; i < 500; ++i)
 	{
 		Quaternion r(in.Vec4());
 		r.normalize();
-		EXPECT_NEAR(length(r), 1.0f, QUAT_TEST_EPS);
+		EXPECT_NEAR(maLength(r), 1.0f, QUAT_TEST_EPS);
 	}
 }
 
@@ -97,13 +97,13 @@ TEST(MATH_QUATERNION_TESTS, SlerpEndpoints)
 		const Quaternion q1 = in.Quat();
 
 		// the same rotation at the ends (q1 may come back negated)
-		EXPECT_NEAR(fabs(quatTestDot(slerp(q0, q1, 0.0f), q0)), 1.0, 1e-5);
-		EXPECT_NEAR(fabs(quatTestDot(slerp(q0, q1, 1.0f), q1)), 1.0, 1e-5);
+		EXPECT_NEAR(maAbs(quatTestDot(maSlerp(q0, q1, 0.0f), q0)), 1.0, 1e-5);
+		EXPECT_NEAR(maAbs(quatTestDot(maSlerp(q0, q1, 1.0f), q1)), 1.0, 1e-5);
 
 		// unit length and constant angular speed: the half angle at t = 0.5
-		const Quaternion mid = slerp(q0, q1, 0.5f);
-		EXPECT_NEAR(length(mid), 1.0f, 1e-5f);
-		EXPECT_NEAR(fabs(quatTestDot(mid, q0)), fabs(quatTestDot(mid, q1)), 1e-5);
+		const Quaternion mid = maSlerp(q0, q1, 0.5f);
+		EXPECT_NEAR(maLength(mid), 1.0f, 1e-5f);
+		EXPECT_NEAR(maAbs(quatTestDot(mid, q0)), maAbs(quatTestDot(mid, q1)), 1e-5);
 	}
 }
 
@@ -126,11 +126,11 @@ TEST(MATH_QUATERNION_TESTS, SlerpReference)
 		if (cosTheta > 1.0 - 1e-4)
 			continue;
 
-		const double theta = acos(cosTheta);
-		const double s0 = sin((1.0 - t) * theta) / sin(theta);
-		const double s1 = sign * sin(t * theta) / sin(theta);
+		const double theta = maAcos(cosTheta);
+		const double s0 = maSin((1.0 - t) * theta) / maSin(theta);
+		const double s1 = sign * maSin(t * theta) / maSin(theta);
 
-		const Quaternion r = slerp(q0, q1, t);
+		const Quaternion r = maSlerp(q0, q1, t);
 		EXPECT_NEAR(r.w, s0 * q0.w + s1 * q1.w, 1e-5);
 		EXPECT_NEAR(r.x, s0 * q0.x + s1 * q1.x, 1e-5);
 		EXPECT_NEAR(r.y, s0 * q0.y + s1 * q1.y, 1e-5);
@@ -144,13 +144,13 @@ TEST(MATH_QUATERNION_TESTS, SlerpCloseAndOpposite)
 
 	// the same quaternion slightly longer than 1, as after a half conversion
 	const Quaternion longer = q * 1.0001f;
-	const Quaternion a = slerp(q, longer, 0.5f);
+	const Quaternion a = maSlerp(q, longer, 0.5f);
 	EXPECT_TRUE(q.isValid() && a.isValid());
-	EXPECT_NEAR(length(a), 1.0f, 1e-5f);
+	EXPECT_NEAR(maLength(a), 1.0f, 1e-5f);
 
 	// the negated quaternion is the same rotation: no pass through zero
-	const Quaternion b = slerp(q, -q, 0.5f);
+	const Quaternion b = maSlerp(q, -q, 0.5f);
 	EXPECT_TRUE(b.isValid());
-	EXPECT_NEAR(length(b), 1.0f, 1e-5f);
-	EXPECT_NEAR(fabs(quatTestDot(b, q)), 1.0, 1e-5);
+	EXPECT_NEAR(maLength(b), 1.0f, 1e-5f);
+	EXPECT_NEAR(maAbs(quatTestDot(b, q)), 1.0, 1e-5);
 }

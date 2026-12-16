@@ -76,7 +76,7 @@ void CHostViewport::DrawImGui(const Vector2D& size)
 #ifdef HOST_VIEWPORT_ENABLED
 	const ImVec2 availSize = ImGui::GetContentRegionAvail();
 	const ImVec2 drawSize(size.x > 0.0f ? size.x : availSize.x, size.y > 0.0f ? size.y : availSize.y);
-	const IVector2D targetSize(max(static_cast<int>(drawSize.x), 1), max(static_cast<int>(drawSize.y), 1));
+	const IVector2D targetSize(maMax(static_cast<int>(drawSize.x), 1), maMax(static_cast<int>(drawSize.y), 1));
 
 	UpdateTargets(targetSize);
 

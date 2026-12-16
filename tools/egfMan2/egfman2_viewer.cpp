@@ -767,7 +767,7 @@ void CState_EGFViewer::SetOptimalCameraDistance()
 		return;
 
 	const BoundingBox& bbox = g_viewerModel.m_model->GetBoundingBox();
-	m_cameraDistance = length(bbox.GetSize()) * 2.0f;
+	m_cameraDistance = maLength(bbox.GetSize()) * 2.0f;
 }
 
 void CState_EGFViewer::RefreshGUI()
@@ -877,7 +877,7 @@ void CState_EGFViewer::RenderFloor(IGPURenderPassRecorder* rendPassRecorder)
 // as the editors rotate the points around a pivot with the gizmo rotation
 static Vector3D viewerRotateVector(const Vector3D& vec, const Matrix3x3& rotation)
 {
-	return transpose(Matrix4x4(rotation) * translate(vec)).getTranslationComponent();
+	return maTranspose(Matrix4x4(rotation) * maTranslate(vec)).getTranslationComponent();
 }
 
 EqString CState_EGFViewer::GetSelectedTransformName() const
@@ -1001,7 +1001,7 @@ bool CState_EGFViewer::UpdateTransformGizmo()
 	if (!m_transformGizmo.IsDragging())
 	{
 		const Matrix4x4 transform = g_viewerModel.GetLocalStudioTransformMatrix(transformIdx);
-		m_transformGizmo.SetProps(Matrix3x3(normalize(transform.rows[0].xyz()), normalize(transform.rows[1].xyz()), normalize(transform.rows[2].xyz())), transform.rows[3].xyz());
+		m_transformGizmo.SetProps(Matrix3x3(maNormalize(transform.rows[0].xyz()), maNormalize(transform.rows[1].xyz()), maNormalize(transform.rows[2].xyz())), transform.rows[3].xyz());
 	}
 	return true;
 }
@@ -1041,9 +1041,9 @@ bool CState_EGFViewer::Update(float fDt)
 	fog.viewPos = s_cameraParams.GetOrigin();
 	g_matSystem->SetFogInfo(fog);
 
-	m_projMat = perspectiveMatrixY(DEG2RAD(s_cameraParams.GetFOV()), screenSize.x, screenSize.y, 0.25f, 2500.0f);
+	m_projMat = maPerspectiveMatrixY(maDeg2Rad(s_cameraParams.GetFOV()), screenSize.x, screenSize.y, 0.25f, 2500.0f);
 
-	m_viewMat = rotateZXY4(DEG2RAD(-s_cameraParams.GetAngles().x), DEG2RAD(-s_cameraParams.GetAngles().y), DEG2RAD(-s_cameraParams.GetAngles().z));
+	m_viewMat = maRotateZXY4(maDeg2Rad(-s_cameraParams.GetAngles().x), maDeg2Rad(-s_cameraParams.GetAngles().y), maDeg2Rad(-s_cameraParams.GetAngles().z));
 	m_viewMat.translate(-s_cameraParams.GetOrigin());
 
 	g_matSystem->SetMatrix(MATRIXMODE_PROJECTION, m_projMat);
@@ -1053,7 +1053,7 @@ bool CState_EGFViewer::Update(float fDt)
 
 	if (g_viewerModel.IsPhysicsEnabled() && m_dragObj)
 	{
-		const Vector3D worldDragPoint = transformPoint(m_dragObjLocalPoint, m_dragObj->GetTransform());
+		const Vector3D worldDragPoint = maTransformPoint(m_dragObjLocalPoint, m_dragObj->GetTransform());
 
 		// spring with damping towards the target point
 		const Vector3D targetVelocity = (m_dragTargetPoint - worldDragPoint) * s_dragSpring;
@@ -1124,7 +1124,7 @@ bool CState_EGFViewer::Update(float fDt)
 
 	// over everything, the gizmo has no depth test
 	if (UpdateTransformGizmo())
-		m_transformGizmo.Draw(distance(m_transformGizmo.m_transform.t, s_cameraParams.GetOrigin()), modelDrawRenderPass);
+		m_transformGizmo.Draw(maDistance(m_transformGizmo.m_transform.t, s_cameraParams.GetOrigin()), modelDrawRenderPass);
 
 	g_matSystem->QueueCommandBuffer(modelDrawRenderPass->End());
 
@@ -1286,7 +1286,7 @@ void CState_EGFViewer::ProcessMouse(int x, int y, const Vector2D& moveDelta, EGi
 	{
 		Vector3D rayStart, rayDir;
 		ScreenToDirection(Vector2D(w - x, y), Vector2D(w, h), s_cameraParams.GetOrigin(), m_projMat, m_viewMat, false, rayStart, rayDir);
-		m_transformGizmo.HandleMouse(gizmoEvent, rayStart, rayDir, distance(m_transformGizmo.m_transform.t, s_cameraParams.GetOrigin()));
+		m_transformGizmo.HandleMouse(gizmoEvent, rayStart, rayDir, maDistance(m_transformGizmo.m_transform.t, s_cameraParams.GetOrigin()));
 	}
 	else if (m_mouseButtons & MOUSE_BIT_LEFT)
 	{
@@ -1301,19 +1301,19 @@ void CState_EGFViewer::ProcessMouse(int x, int y, const Vector2D& moveDelta, EGi
 			{
 				m_dragObj = static_cast<CEqRigidBody*>(coll.hitobject);
 				m_dragTargetPoint = m_dragStartPoint = coll.position;
-				m_dragObjLocalPoint = transformPointInverse(Vector3D(coll.position), m_dragObj->GetTransform());
+				m_dragObjLocalPoint = maTransformPointInverse(Vector3D(coll.position), m_dragObj->GetTransform());
 			}
 		}
 
 		if (m_dragObj)
 		{
-			const Vector3D dragForward = normalize(m_dragStartPoint - s_cameraParams.GetOrigin());
+			const Vector3D dragForward = maNormalize(m_dragStartPoint - s_cameraParams.GetOrigin());
 
 			// drag plane faces the camera
-			const Plane pl(dragForward.x, dragForward.y, dragForward.z, -dot(dragForward, m_dragStartPoint));
+			const Plane pl(dragForward.x, dragForward.y, dragForward.z, -maDot(dragForward, m_dragStartPoint));
 
 			Vector3D intersection;
-			if (pl.GetIntersectionWithRay(rayStart, normalize(rayDir), intersection))
+			if (pl.GetIntersectionWithRay(rayStart, maNormalize(rayDir), intersection))
 				m_dragTargetPoint = intersection;
 		}
 	}
@@ -1323,7 +1323,7 @@ void CState_EGFViewer::ProcessMouse(int x, int y, const Vector2D& moveDelta, EGi
 	}
 
 	m_cameraRotation = camAngles;
-	m_cameraTarget = clamp(camPos, Vector3D(-F_INFINITY), Vector3D(F_INFINITY));
+	m_cameraTarget = maClamp(camPos, Vector3D(-F_INFINITY), Vector3D(F_INFINITY));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1339,8 +1339,8 @@ void CState_EGFViewer::DrawUI(bool& visible)
 
 	// panel widths leave room for the scene viewport
 	const float workWidth = viewport->WorkSize.x;
-	const float inspectorWidth = clamp(egfman_inspectorWidth.GetFloat(), s_panelMinWidth, max(workWidth - s_sceneMinWidth - (showBrowser ? s_panelMinWidth : 0.0f), s_panelMinWidth));
-	const float browserWidth = showBrowser ? clamp(egfman_browserWidth.GetFloat(), s_panelMinWidth, max(workWidth - s_sceneMinWidth - inspectorWidth, s_panelMinWidth)) : 0.0f;
+	const float inspectorWidth = maClamp(egfman_inspectorWidth.GetFloat(), s_panelMinWidth, maMax(workWidth - s_sceneMinWidth - (showBrowser ? s_panelMinWidth : 0.0f), s_panelMinWidth));
+	const float browserWidth = showBrowser ? maClamp(egfman_browserWidth.GetFloat(), s_panelMinWidth, maMax(workWidth - s_sceneMinWidth - inspectorWidth, s_panelMinWidth)) : 0.0f;
 
 	if (showBrowser)
 		DrawModelBrowser(viewport->WorkPos.y, panelsHeight, browserWidth);
@@ -1378,7 +1378,7 @@ void CState_EGFViewer::DrawSceneViewport(const ImVec2& pos, const ImVec2& size, 
 			viewportWidth -= s_splitterThickness;
 		}
 
-		m_viewport.DrawImGui(Vector2D(max(viewportWidth, 1.0f), size.y));
+		m_viewport.DrawImGui(Vector2D(maMax(viewportWidth, 1.0f), size.y));
 		ImGui::SameLine();
 		viewerPanelSplitter("##inspectorSplitter", size.y, egfman_inspectorWidth, inspectorWidth, -1.0f);
 	}
@@ -1501,7 +1501,7 @@ void CState_EGFViewer::DrawBrowserFiltered(const EqString& dirPath)
 
 	// label is the path relative to the browser root
 	const int rootLength = CString::Length(s_browserRootDir);
-	const char* relativeDir = dirPath.ToCString() + min(rootLength + 1, dirPath.Length());
+	const char* relativeDir = dirPath.ToCString() + maMin(rootLength + 1, dirPath.Length());
 
 	for (const BrowserFile& file : dir.files)
 	{

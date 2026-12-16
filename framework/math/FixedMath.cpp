@@ -27,7 +27,7 @@ FReal FPmath::floor(const FReal& f)
 
 FReal FPmath::ceil(const FReal& f)
 {
-	return (f.raw & (FPMATH_ONE - 1)) ? floor(f) + 1 : f;
+	return (f.raw & (FPMATH_ONE - 1)) ? FPmath::floor(f) + 1 : f;
 }
 
 FReal FPmath::sqrt(const FReal& f)
@@ -116,11 +116,11 @@ FReal FPmath::cos(const FReal& rad)
 
 FReal FPmath::tan(const FReal& rad)
 {
-	const FReal c = cos(rad);
+	const FReal c = FPmath::cos(rad);
 	if (c.raw == 0)
 		return c; // TODO: the infinity has no 16.16 number
 
-	return sin(rad) / c;
+	return FPmath::sin(rad) / c;
 }
 
 #endif // FLOAT_AS_FREAL

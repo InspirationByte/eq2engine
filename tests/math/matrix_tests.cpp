@@ -66,7 +66,7 @@ TEST(MATH_MATRIX_TESTS, Transpose)
 {
 	MathTestInputs in(23);
 	const Matrix4x4 m = in.Mat4();
-	const Matrix4x4 t = transpose(m);
+	const Matrix4x4 t = maTranspose(m);
 	for (int r = 0; r < 4; ++r)
 	{
 		for (int c = 0; c < 4; ++c)
@@ -74,7 +74,7 @@ TEST(MATH_MATRIX_TESTS, Transpose)
 	}
 
 	Matrix4x4 a = m;
-	a = transpose(a);
+	a = maTranspose(a);
 	EXPECT_EQ(memcmp(&a, &t, sizeof(a)), 0);
 }
 
@@ -116,13 +116,13 @@ TEST(MATH_MATRIX_TESTS, InverseSingular)
 	const Matrix4x4 inv = !m;
 	bool finite = true;
 	for (int r = 0; r < 4; ++r)
-		finite = finite && vecIsFinite(inv.rows[r]);
+		finite = finite && maIsFinite(inv.rows[r]);
 	EXPECT_FALSE(finite);
 }
 
 TEST(MATH_MATRIX_TESTS, Translation)
 {
-	const Matrix4x4 t = translate(Vector3D(1.0f, 2.0f, 3.0f));
+	const Matrix4x4 t = maTranslate(Vector3D(1.0f, 2.0f, 3.0f));
 	EXPECT_EQ(t * Vector4D(1.0f, 1.0f, 1.0f, 0.0f), Vector4D(1.0f, 1.0f, 1.0f, 0.0f));
 	EXPECT_EQ(t * Vector4D(1.0f), Vector4D(2.0f, 3.0f, 4.0f, 1.0f));
 }

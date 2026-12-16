@@ -11,7 +11,7 @@
 template<typename T>
 KVValueIterator<T>::KVValueIterator(const KVSection& key, int index)
 	: key(key)
-	, index(min(index, key.ValueCount())) // limit to end()
+	, index(maMin(index, key.ValueCount())) // limit to end()
 {
 }
 
@@ -425,7 +425,7 @@ struct DescFieldArray : public KVDescFieldInfo
 		{
 			T& arrayRef = *reinterpret_cast<T*>(outPtr);
 
-			for (int i = 0; i < min(static_cast<int>(CArrayLenGetter<T>::len), itemCount); ++i)
+			for (int i = 0; i < maMin(static_cast<int>(CArrayLenGetter<T>::len), itemCount); ++i)
 				KV_GetValuesAt(*sec, i * itemValueCount, arrayRef[i]);
 		}
 		else
@@ -483,7 +483,7 @@ struct DescFieldEmbeddedArray : public KVDescFieldInfo
 		if constexpr (std::is_array_v<T>)
 		{
 			T& arrayRef = *reinterpret_cast<T*>(outPtr);
-			for (int i = 0; i < min(static_cast<int>(CArrayLenGetter<T>::len), sec->KeyCount()); ++i)
+			for (int i = 0; i < maMin(static_cast<int>(CArrayLenGetter<T>::len), sec->KeyCount()); ++i)
 				KeyValues::ParseDesc(arrayRef[i], sec->KeyAt(i));
 		}
 		else

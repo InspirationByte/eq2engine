@@ -415,7 +415,7 @@ bool LoadOBJ(DSModel& model, IFileStreamPtr pFile)
 				Vector3D cnormal;
 				ComputeTriangleNormal(verts[0].position, verts[v + 1].position, verts[v + 2].position, cnormal);
 
-				if(dot(cnormal, verts[0].normal) < 0.0f)
+				if(maDot(cnormal, verts[0].normal) < 0.0f)
 				{
 					reverseNormals = true;
 					break;

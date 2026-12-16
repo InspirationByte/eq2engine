@@ -64,7 +64,7 @@ uint CPseudoRandomGenerator::GenerateRandomNumber()
 float CPseudoRandomGenerator::RandomFloat(float fLow, float fHigh)
 {
 	// float in [0,1)
-	const float fl = min(AM * GenerateRandomNumber(), RNMX);
+	const float fl = maMin(AM * GenerateRandomNumber(), RNMX);
 	return fl * (fHigh - fLow) + fLow; // float in [low,high)
 }
 
@@ -137,7 +137,7 @@ int CUniformRandomStream::GenerateRandomNumber()
 float CUniformRandomStream::RandomFloat(float fLow, float fHigh)
 {
 	// float in [0,1)
-	const float fl = min(AM * GenerateRandomNumber(), RNMX);
+	const float fl = maMin(AM * GenerateRandomNumber(), RNMX);
 	return fl * (fHigh - fLow) + fLow; // float in [low,high)
 }
 

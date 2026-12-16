@@ -116,7 +116,7 @@ BEGIN_SHADER_CLASS(DeferredAmbient)
 			materials->GetFogInfo(fog);
 
 			// retranslate
-			view = view*translate(fog.viewPos);
+			view = view*maTranslate(fog.viewPos);
 
 			g_pShaderAPI->SetShaderConstantMatrix4("InvViewProj", !(proj*view)); // inverse view projection
 			g_pShaderAPI->SetShaderConstantMatrix4("DS_VP", proj*view); // inverse view projection

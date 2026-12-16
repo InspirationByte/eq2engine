@@ -270,7 +270,7 @@ ISourceControlPtr ISourceControl::Create(const KVSection& coreConfig, const KVSe
 		}
 
 		sourceControl = ISourceControlPtr(CRefPtr_new(CSourceControlP4, workDir, executable, ExpandDesc(changelistDesc), addNewFiles,
-			max(connectTimeout, 1), max(commandTimeout, 1)));
+			maMax(connectTimeout, 1), maMax(commandTimeout, 1)));
 	}
 	else
 	{

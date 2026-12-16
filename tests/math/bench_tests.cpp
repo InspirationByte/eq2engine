@@ -75,12 +75,12 @@ TEST(DISABLED_MATH_BENCH, All)
 
 	benchRun("transformPoint", [&]() {
 		for (int i = 0; i < BENCH_ITEMS; ++i)
-			outVec3s[i] = transformPoint(vec3s[i], mats[i]);
+			outVec3s[i] = maTransformPoint(vec3s[i], mats[i]);
 	});
 
 	benchRun("transpose(Matrix4x4)", [&]() {
 		for (int i = 0; i < BENCH_ITEMS; ++i)
-			outMats[i] = transpose(mats[i]);
+			outMats[i] = maTranspose(mats[i]);
 	});
 
 	benchRun("!Matrix4x4", [&]() {
@@ -95,12 +95,12 @@ TEST(DISABLED_MATH_BENCH, All)
 
 	benchRun("rotateVector(v, q)", [&]() {
 		for (int i = 0; i < BENCH_ITEMS; ++i)
-			outVec3s[i] = rotateVector(vec3s[i], quats[i]);
+			outVec3s[i] = maRotateVector(vec3s[i], quats[i]);
 	});
 
 	benchRun("slerp", [&]() {
 		for (int i = 0; i < BENCH_ITEMS; ++i)
-			outQuats[i] = slerp(quats[i], quats[(i + 1) & (BENCH_ITEMS - 1)], 0.3f);
+			outQuats[i] = maSlerp(quats[i], quats[(i + 1) & (BENCH_ITEMS - 1)], 0.3f);
 	});
 
 	benchRun("Vector4D a + b * s", [&]() {
@@ -110,12 +110,12 @@ TEST(DISABLED_MATH_BENCH, All)
 
 	benchRun("Vector4D lerp", [&]() {
 		for (int i = 0; i < BENCH_ITEMS; ++i)
-			outVec4s[i] = lerp(vec4s[i], vec4s[(i + 1) & (BENCH_ITEMS - 1)], 0.3f);
+			outVec4s[i] = maLerp(vec4s[i], vec4s[(i + 1) & (BENCH_ITEMS - 1)], 0.3f);
 	});
 
 	benchRun("Vector3D normalize", [&]() {
 		for (int i = 0; i < BENCH_ITEMS; ++i)
-			outVec3s[i] = normalize(vec3s[i]);
+			outVec3s[i] = maNormalize(vec3s[i]);
 	});
 
 	benchRun("Vector3D / s", [&]() {
@@ -124,7 +124,7 @@ TEST(DISABLED_MATH_BENCH, All)
 	});
 
 	Volume frustum;
-	frustum.LoadAsFrustum(perspectiveMatrixY(DEG2RAD(70.0f), 1600.0f, 900.0f, 0.1f, 1000.0f) * translate(Vector3D(0.0f, 0.0f, 20.0f)));
+	frustum.LoadAsFrustum(maPerspectiveMatrixY(maDeg2Rad(70.0f), 1600.0f, 900.0f, 0.1f, 1000.0f) * maTranslate(Vector3D(0.0f, 0.0f, 20.0f)));
 
 	benchRun("Volume::IsBoxInside", [&]() {
 		int numInside = 0;
@@ -191,7 +191,7 @@ TEST(DISABLED_MATH_BENCH, All)
 
 	benchRun("distance(FVector3D)", [&]() {
 		for (int i = 0; i < BENCH_ITEMS; ++i)
-			outVec3s[i].x = float(distance(fixedPos[i], fixedPos[(i + 1) & (BENCH_ITEMS - 1)]));
+			outVec3s[i].x = float(maDistance(fixedPos[i], fixedPos[(i + 1) & (BENCH_ITEMS - 1)]));
 	});
 
 	s_benchSink = s_benchSink + float(outFixedPos[9].x);

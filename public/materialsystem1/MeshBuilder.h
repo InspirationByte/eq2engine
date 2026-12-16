@@ -723,7 +723,7 @@ inline void CMeshBuilder::CopyVertData(VertData& vert, bool isNormal)
 
 	ubyte* dest = (ubyte*)m_curVertex + vert.offset;
 
-	int size = min((int)vert.count, 4) * s_attributeSize[vert.format];
+	int size = maMin((int)vert.count, 4) * s_attributeSize[vert.format];
 
 	switch(vert.format)
 	{
@@ -741,7 +741,7 @@ inline void CMeshBuilder::CopyVertData(VertData& vert, bool isNormal)
 		case ATTRIBUTEFORMAT_UINT8:
 		{
 			Vector4D vnorm = (isNormal ? (vert.value * 0.5f + 0.5f) : vert.value);
-			TVec4D<ubyte> val(clamp(vnorm, Vector4D(0.0f), Vector4D(1.0f)) * 255);
+			TVec4D<ubyte> val(maClamp(vnorm, Vector4D(0.0f), Vector4D(1.0f)) * 255);
 			memcpy(dest, &val, size);
 
 			break;

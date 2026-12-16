@@ -113,7 +113,7 @@ void RPCEndpoint::Init()
 void RPCEndpoint::SetupLanes(NetConnectionId conn)
 {
 	NetLaneConfig lanes[2];
-	const int laneCount = max(m_lanes.calls, m_lanes.payload) + 1;
+	const int laneCount = maMax(m_lanes.calls, m_lanes.payload) + 1;
 	if (laneCount != 2 || m_lanes.calls == m_lanes.payload)
 	{
 		ASSERT_FAIL("RPCEndpoint with an owned transport uses lanes 0 and 1");
@@ -514,7 +514,7 @@ bool RPCEndpoint::SendRoot(Connection& conn, const KVSection& root)
 
 void RPCEndpoint::SendPayloadChunks(Connection& conn, FailedCallList& failed)
 {
-	const int chunkSize = min(RPC_PAYLOAD_CHUNK_SIZE, m_transport.GetMaxMessageSize() - static_cast<int>(sizeof(RPCPayloadChunkHeader)));
+	const int chunkSize = maMin(RPC_PAYLOAD_CHUNK_SIZE, m_transport.GetMaxMessageSize() - static_cast<int>(sizeof(RPCPayloadChunkHeader)));
 	ubyte* chunkData = nullptr;
 	defer{
 		if (chunkData)
@@ -528,7 +528,7 @@ void RPCEndpoint::SendPayloadChunks(Connection& conn, FailedCallList& failed)
 		// several streams may read one source (a notify to all connections), each keeps its offset
 		stream.source->Seek(stream.offset, FS_SEEK_SET);
 
-		const int size = static_cast<int>(min(static_cast<int64>(chunkSize), stream.remaining));
+		const int size = static_cast<int>(maMin(static_cast<int64>(chunkSize), stream.remaining));
 		if (!chunkData)
 			chunkData = static_cast<ubyte*>(PPAlloc(chunkSize));
 

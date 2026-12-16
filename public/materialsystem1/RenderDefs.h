@@ -59,9 +59,9 @@ struct Vertex2D
 static Vertex2D InterpolateVertex2D(const Vertex2D& a, const Vertex2D& b, float fac)
 {
 	return Vertex2D(
-		lerp(a.position, b.position, fac), 
-		lerp(a.texCoord, b.texCoord, fac),
-		lerp(MColor(a.color).v, MColor(b.color).v, fac));
+		maLerp(a.position, b.position, fac), 
+		maLerp(a.texCoord, b.texCoord, fac),
+		maLerp(MColor(a.color).v, MColor(b.color).v, fac));
 }
 
 struct Vertex3D

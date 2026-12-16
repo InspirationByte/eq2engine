@@ -252,8 +252,8 @@ int CSoundEmitterSystem::EmitSoundInternal(EmitParams* ep, int objUniqueId, CSou
 	bool isAudibleToStart = !startSilent;
 	if (!is2Dsound)
 	{
-		const float distToSoundSqr = lengthSqr(ep->origin - listenerPos);
-		isAudibleToStart = !startSilent && (distToSoundSqr < M_SQR(script->maxDistance));
+		const float distToSoundSqr = maLengthSqr(ep->origin - listenerPos);
+		isAudibleToStart = !startSilent && (distToSoundSqr < maSqr(script->maxDistance));
 	}
 	
 	if (!isAudibleToStart && releaseOnStop)
@@ -506,10 +506,10 @@ int CSoundEmitterSystem::EmitterUpdateCallback(IEqAudioSource* soundSource, IEqA
 		float loopRemainTimeFactor = emitter->loopCommandTimeFactor;
 		const float remainTimeFactorTarget = (loopCommand == LOOPCMD_FADE_IN) ? 1.0f : 0.0f;
 		const float diff = remainTimeFactorTarget - loopRemainTimeFactor;
-		if (fabs(diff) > F_EPS)
+		if (maAbs(static_cast<double>(diff)) > F_EPS)
 		{
-			loopRemainTimeFactor += g_sounds->m_deltaTime * emitter->loopCommandRatePerSecond * sign(diff);
-			loopRemainTimeFactor = clamp(loopRemainTimeFactor, 0.0f, 1.0f);
+			loopRemainTimeFactor += g_sounds->m_deltaTime * emitter->loopCommandRatePerSecond * maSign(diff);
+			loopRemainTimeFactor = maClamp(loopRemainTimeFactor, 0.0f, 1.0f);
 
 			emitter->SetInputValue(s_loopRemainTimeFactorNameHash, 0, loopRemainTimeFactor);
 			emitter->loopCommandTimeFactor = loopRemainTimeFactor;
@@ -585,8 +585,8 @@ int CSoundEmitterSystem::EmitterUpdateCallback(IEqAudioSource* soundSource, IEqA
 	{
 		const Vector3D listenerPos = g_audioSystem->GetListenerPosition();
 
-		const float distToSoundSqr = lengthSqr(params.position - listenerPos);
-		const float maxDistSqr = M_SQR(script->maxDistance);
+		const float distToSoundSqr = maLengthSqr(params.position - listenerPos);
+		const float maxDistSqr = maSqr(script->maxDistance);
 		const bool isAudible = distToSoundSqr < maxDistSqr;
 
 		// switch emitter between virtual and real here
@@ -603,8 +603,8 @@ int CSoundEmitterSystem::LoopSourceUpdateCallback(IEqAudioSource* source, IEqAud
 
 	const Vector3D listenerPos = g_audioSystem->GetListenerPosition();
 
-	const float distToSoundSqr = lengthSqr(params.position - listenerPos);
-	const float maxDistSqr = M_SQR(script->maxDistance);
+	const float distToSoundSqr = maLengthSqr(params.position - listenerPos);
+	const float maxDistSqr = maSqr(script->maxDistance);
 	if (distToSoundSqr > maxDistSqr)
 	{
 		params.set_state(IEqAudioSource::STOPPED);

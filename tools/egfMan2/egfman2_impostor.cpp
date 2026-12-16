@@ -48,21 +48,21 @@ static Vector3D impostorGridToDir(const Vector2D& grid, bool hemi)
 	if (hemi)
 	{
 		const Vector2D xz = Vector2D(g.x + g.y, g.x - g.y) * 0.5f;
-		return normalize(Vector3D(xz.x, 1.0f - fabsf(xz.x) - fabsf(xz.y), xz.y));
+		return maNormalize(Vector3D(xz.x, 1.0f - maAbs(xz.x) - maAbs(xz.y), xz.y));
 	}
 
-	const float y = 1.0f - fabsf(g.x) - fabsf(g.y);
+	const float y = 1.0f - maAbs(g.x) - maAbs(g.y);
 	Vector2D xz = g;
 	if (y < 0.0f)
-		xz = Vector2D((1.0f - fabsf(g.y)) * (g.x >= 0.0f ? 1.0f : -1.0f), (1.0f - fabsf(g.x)) * (g.y >= 0.0f ? 1.0f : -1.0f));
-	return normalize(Vector3D(xz.x, y, xz.y));
+		xz = Vector2D((1.0f - maAbs(g.y)) * (g.x >= 0.0f ? 1.0f : -1.0f), (1.0f - maAbs(g.x)) * (g.y >= 0.0f ? 1.0f : -1.0f));
+	return maNormalize(Vector3D(xz.x, y, xz.y));
 }
 
 static void impostorFrameBasis(const Vector3D& dir, Vector3D& right, Vector3D& up)
 {
-	const Vector3D refUp = fabsf(dir.y) > 0.999f ? Vector3D(0.0f, 0.0f, 1.0f) : Vector3D(0.0f, 1.0f, 0.0f);
-	right = normalize(cross(dir, refUp));
-	up = cross(right, dir);
+	const Vector3D refUp = maAbs(dir.y) > 0.999f ? Vector3D(0.0f, 0.0f, 1.0f) : Vector3D(0.0f, 1.0f, 0.0f);
+	right = maNormalize(maCross(dir, refUp));
+	up = maCross(right, dir);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -88,7 +88,7 @@ static bool impostorReadbackTarget(ITexture* texture, CImage& image)
 // first texel of the frame cell: cells have fractional size, a texel belongs to the cell of its center
 static int impostorCellStart(int cellIdx, float cellSize)
 {
-	return static_cast<int>(ceilf(cellIdx * cellSize - 0.5f));
+	return static_cast<int>(maCeil(cellIdx * cellSize - 0.5f));
 }
 
 // spreads the colors of the covered texels to the empty ones within the frame cells, so filtering and
@@ -188,8 +188,8 @@ static void impostorMakeSlices(const CImage& albedo, int frames, int slices, CIm
 
 			for (int s = 0; s < slices; ++s)
 			{
-				const int y0 = static_cast<int>(ceilf(cellY + s * cellSize / slices - 0.5f));
-				const int y1 = static_cast<int>(ceilf(cellY + (s + 1) * cellSize / slices - 0.5f));
+				const int y0 = static_cast<int>(maCeil(cellY + s * cellSize / slices - 0.5f));
+				const int y1 = static_cast<int>(maCeil(cellY + (s + 1) * cellSize / slices - 0.5f));
 
 				int minX = cellX1;
 				int maxX = cellX0 - 1;
@@ -199,20 +199,20 @@ static void impostorMakeSlices(const CImage& albedo, int frames, int slices, CIm
 					{
 						if (albedoPixels[(y * size + x) * 4 + 3] < s_impostorAlphaThreshold)
 							continue;
-						minX = min(minX, x);
-						maxX = max(maxX, x);
+						minX = maMin(minX, x);
+						maxX = maMax(maxX, x);
 					}
 				}
 
 				ubyte* texel = slicePixels + ((fy * frames + fx) * slices + s) * 4;
 				if (minX <= maxX)
 				{
-					const float minU = clamp((minX - fx * cellSize) / cellSize, 0.0f, 1.0f);
-					const float maxU = clamp((maxX + 1 - fx * cellSize) / cellSize, 0.0f, 1.0f);
+					const float minU = maClamp((minX - fx * cellSize) / cellSize, 0.0f, 1.0f);
+					const float maxU = maClamp((maxX + 1 - fx * cellSize) / cellSize, 0.0f, 1.0f);
 
 					// rounded outwards
-					texel[0] = static_cast<ubyte>(floorf(minU * 255.0f));
-					texel[1] = static_cast<ubyte>(ceilf(maxU * 255.0f));
+					texel[0] = static_cast<ubyte>(maFloor(minU * 255.0f));
+					texel[1] = static_cast<ubyte>(maCeil(maxU * 255.0f));
 				}
 				else
 				{
@@ -456,10 +456,10 @@ static void impostorWriteSettings(KVSection& section, const ImpostorBakeSettings
 
 static void impostorClampSettings(ImpostorBakeSettings& settings)
 {
-	settings.distance = max(settings.distance, 1.0f);
-	settings.texelsPerMeter = max(settings.texelsPerMeter, 0.5f);
-	settings.frames = clamp(settings.frames, 2, 32);
-	settings.slices = clamp(settings.slices, 1, 32);
+	settings.distance = maMax(settings.distance, 1.0f);
+	settings.texelsPerMeter = maMax(settings.texelsPerMeter, 0.5f);
+	settings.frames = maClamp(settings.frames, 2, 32);
+	settings.slices = maClamp(settings.slices, 1, 32);
 }
 
 // returns true when a value is changed
@@ -624,7 +624,7 @@ void CImpostorBaker::LoadGroups()
 	}
 
 	// -1 is the Defaults entry of the list
-	m_currentGroup = clamp(m_currentGroup, -1, m_groups.numElem() - 1);
+	m_currentGroup = maClamp(m_currentGroup, -1, m_groups.numElem() - 1);
 }
 
 void CImpostorBaker::SaveGroups()
@@ -704,17 +704,17 @@ bool CImpostorBaker::RenderModel(const EqString& modelPath)
 	for (const IMaterialPtr& material : geom->GetMaterials(0))
 	{
 		GetBakeMaterial(material)->WaitForLoading();
-		fluffyExtent = max(fluffyExtent, impostorFluffyScale(material) * sqrtf(2.0f));
+		fluffyExtent = maMax(fluffyExtent, impostorFluffyScale(material) * maSqrt(2.0f));
 	}
 
 	const BoundingBox& bbox = geom->GetBoundingBox();
-	const float radius = max(length(bbox.GetSize()) * 0.5f + fluffyExtent, 0.01f);
+	const float radius = maMax(maLength(bbox.GetSize()) * 0.5f + fluffyExtent, 0.01f);
 	m_bakeSphere = Vector4D(bbox.GetCenter(), radius);
 
 	// frame cell covers the diameter; readback of the WebGPU renderer copies rows aligned to 256 bytes
 	const int maxAtlasSize = egfman_impMaxAtlasSize.GetInt() & ~63;
-	const int wantedAtlasSize = static_cast<int>(ceilf(radius * 2.0f * m_bakeSettings.texelsPerMeter * m_bakeSettings.frames));
-	m_bakeAtlasSize = clamp((wantedAtlasSize + 63) & ~63, 64, max(maxAtlasSize, 64));
+	const int wantedAtlasSize = static_cast<int>(maCeil(radius * 2.0f * m_bakeSettings.texelsPerMeter * m_bakeSettings.frames));
+	m_bakeAtlasSize = maClamp((wantedAtlasSize + 63) & ~63, 64, maMax(maxAtlasSize, 64));
 
 	// targets are created once and resized: a new target with the same name can't be created
 	// while the old one is alive
@@ -778,7 +778,7 @@ bool CImpostorBaker::RenderModel(const EqString& modelPath)
 	const Vector3D center = m_bakeSphere.xyz();
 
 	// depth range 0..1 covers the bounding sphere, the frame plane is at 0.5
-	const Matrix4x4 projMat = orthoMatrixR(-radius, radius, -radius, radius, radius, radius * 3.0f);
+	const Matrix4x4 projMat = maOrthoMatrixR(-radius, radius, -radius, radius, radius, radius * 3.0f);
 	g_matSystem->SetMatrix(MATRIXMODE_PROJECTION, projMat);
 	g_matSystem->SetMatrix(MATRIXMODE_WORLD, identity4);
 
@@ -793,9 +793,9 @@ bool CImpostorBaker::RenderModel(const EqString& modelPath)
 			const Vector3D look = -dir;
 			const Vector3D eye = center + dir * radius * 2.0f;
 			const Matrix4x4 viewMat(
-				Vector4D(right, -dot(right, eye)),
-				Vector4D(up, -dot(up, eye)),
-				Vector4D(look, -dot(look, eye)),
+				Vector4D(right, -maDot(right, eye)),
+				Vector4D(up, -maDot(up, eye)),
+				Vector4D(look, -maDot(look, eye)),
 				Vector4D(0.0f, 0.0f, 0.0f, 1.0f));
 			g_matSystem->SetMatrix(MATRIXMODE_VIEW, viewMat);
 
@@ -1280,7 +1280,7 @@ void CImpostorBaker::DrawGroupPopups()
 			if (ImGui::Button("Remove"))
 			{
 				m_groups.removeIndex(m_currentGroup);
-				m_currentGroup = m_groups.numElem() ? min(m_currentGroup, m_groups.numElem() - 1) : -1;
+				m_currentGroup = m_groups.numElem() ? maMin(m_currentGroup, m_groups.numElem() - 1) : -1;
 				SaveGroups();
 				ImGui::CloseCurrentPopup();
 			}

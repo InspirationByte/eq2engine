@@ -50,7 +50,7 @@ void MatVarHelper::SetString(MatVarData& data, const char* szValue)
 				}
 
 				int len = vchar-start;
-				strncpy(temp, start, min(len, (int)sizeof(temp)-1));
+				strncpy(temp, start, maMin(len, (int)sizeof(temp)-1));
 
 				data.vector[vec_count] = (float)atof(start);
 				vec_count++;

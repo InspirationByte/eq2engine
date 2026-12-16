@@ -153,8 +153,8 @@ EQSCRIPT_TYPE_BEGIN( IVector2D )
 	EQSCRIPT_BIND_VAR(x)
 	EQSCRIPT_BIND_VAR(y)
 
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("sign", sign, IVector2D, (const IVector2D&))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("clamp", clamp, IVector2D, (const IVector2D&, const IVector2D&, const IVector2D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("sign", maSign, IVector2D, (const IVector2D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("clamp", maClamp, IVector2D, (const IVector2D&, const IVector2D&, const IVector2D&))
 EQSCRIPT_TYPE_END
 
 //
@@ -175,18 +175,18 @@ EQSCRIPT_TYPE_BEGIN( Vector2D )
 	EQSCRIPT_BIND_VAR(x)
 	EQSCRIPT_BIND_VAR(y)
 
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("lerp", lerp, Vector2D, (const Vector2D&, const Vector2D&, float))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("cerp", cerp, Vector2D, (const Vector2D&, const Vector2D&, const Vector2D&, const Vector2D&, float))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("sign", sign, Vector2D, (const Vector2D&))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("clamp",clamp, Vector2D, (const Vector2D&, const Vector2D&, const Vector2D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("lerp", maLerp, Vector2D, (const Vector2D&, const Vector2D&, float))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("cerp", maCerp, Vector2D, (const Vector2D&, const Vector2D&, const Vector2D&, const Vector2D&, float))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("sign", maSign, Vector2D, (const Vector2D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("clamp",maClamp, Vector2D, (const Vector2D&, const Vector2D&, const Vector2D&))
 
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("distance", distance, float, (const Vector2D&, const Vector2D&))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("distanceSqr", distanceSqr, float, (const Vector2D&, const Vector2D&))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("length", length, float, (const Vector2D&))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("lengthSqr", lengthSqr, float, (const Vector2D&))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("dot", dot, float, (const Vector2D&, const Vector2D&))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("normalize", normalize, Vector2D, (const Vector2D&))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("lineProjection", lineProjection, float, (const Vector2D&, const Vector2D&, const Vector2D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("distance", maDistance, float, (const Vector2D&, const Vector2D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("distanceSqr", maDistanceSqr, float, (const Vector2D&, const Vector2D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("length", maLength, float, (const Vector2D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("lengthSqr", maLengthSqr, float, (const Vector2D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("dot", maDot, float, (const Vector2D&, const Vector2D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("normalize", maNormalize, Vector2D, (const Vector2D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("lineProjection", maLineProjection, float, (const Vector2D&, const Vector2D&, const Vector2D&))
 EQSCRIPT_TYPE_END
 
 //
@@ -212,20 +212,20 @@ EQSCRIPT_TYPE_BEGIN( Vector3D )
 	EQSCRIPT_BIND_VAR(y)
 	EQSCRIPT_BIND_VAR(z)
 
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("lerp", lerp, Vector3D, (const Vector3D&, const Vector3D&, float))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("cerp", cerp, Vector3D, (const Vector3D&, const Vector3D&, const Vector3D&, const Vector3D&, float))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("sign", sign, Vector3D, (const Vector3D&))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("clamp", clamp, Vector3D, (const Vector3D&, const Vector3D&, const Vector3D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("lerp", maLerp, Vector3D, (const Vector3D&, const Vector3D&, float))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("cerp", maCerp, Vector3D, (const Vector3D&, const Vector3D&, const Vector3D&, const Vector3D&, float))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("sign", maSign, Vector3D, (const Vector3D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("clamp", maClamp, Vector3D, (const Vector3D&, const Vector3D&, const Vector3D&))
 
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("distance", distance, float, (const Vector3D&, const Vector3D&))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("distanceSqr", distanceSqr, float, (const Vector3D&, const Vector3D&))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("length", length, float, (const Vector3D&))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("lengthSqr", lengthSqr, float, (const Vector3D&))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("dot", dot, float, (const Vector3D&, const Vector3D&))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("normalize", normalize, Vector3D, (const Vector3D&))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("lineProjection", lineProjection, float, (const Vector3D&, const Vector3D&, const Vector3D&))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("cross", cross, Vector3D, (const Vector3D&, const Vector3D&))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("reflect", reflect, Vector3D, (const Vector3D&, const Vector3D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("distance", maDistance, float, (const Vector3D&, const Vector3D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("distanceSqr", maDistanceSqr, float, (const Vector3D&, const Vector3D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("length", maLength, float, (const Vector3D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("lengthSqr", maLengthSqr, float, (const Vector3D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("dot", maDot, float, (const Vector3D&, const Vector3D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("normalize", maNormalize, Vector3D, (const Vector3D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("lineProjection", maLineProjection, float, (const Vector3D&, const Vector3D&, const Vector3D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("cross", maCross, Vector3D, (const Vector3D&, const Vector3D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("reflect", maReflect, Vector3D, (const Vector3D&, const Vector3D&))
 EQSCRIPT_TYPE_END
 
 //
@@ -261,17 +261,17 @@ EQSCRIPT_TYPE_BEGIN( Vector4D )
 	EQSCRIPT_BIND_VAR(z)
 	EQSCRIPT_BIND_VAR(w)
 
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("lerp", lerp, Vector4D, (const Vector4D&, const Vector4D&, float))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("cerp", cerp, Vector4D, (const Vector4D&, const Vector4D&, const Vector4D&, const Vector4D&, float))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("sign", sign, Vector4D, (const Vector4D&))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("clamp", clamp, Vector4D, (const Vector4D&, const Vector4D&, const Vector4D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("lerp", maLerp, Vector4D, (const Vector4D&, const Vector4D&, float))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("cerp", maCerp, Vector4D, (const Vector4D&, const Vector4D&, const Vector4D&, const Vector4D&, float))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("sign", maSign, Vector4D, (const Vector4D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("clamp", maClamp, Vector4D, (const Vector4D&, const Vector4D&, const Vector4D&))
 
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("distance", distance, float, (const Vector4D&, const Vector4D&))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("distanceSqr", distanceSqr, float, (const Vector4D&, const Vector4D&))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("length", length, float, (const Vector4D&))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("lengthSqr", lengthSqr, float, (const Vector4D&))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("dot", dot, float, (const Vector4D&, const Vector4D&))
-	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("normalize", normalize, Vector4D, (const Vector4D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("distance", maDistance, float, (const Vector4D&, const Vector4D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("distanceSqr", maDistanceSqr, float, (const Vector4D&, const Vector4D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("length", maLength, float, (const Vector4D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("lengthSqr", maLengthSqr, float, (const Vector4D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("dot", maDot, float, (const Vector4D&, const Vector4D&))
+	EQSCRIPT_BIND_STATIC_FUNC_OVERLOAD("normalize", maNormalize, Vector4D, (const Vector4D&))
 EQSCRIPT_TYPE_END
 
 //
@@ -363,19 +363,19 @@ EQSCRIPT_TYPE_BEGIN(Matrix3x3)
 	EQSCRIPT_BIND_VAR(m33)
 
 	// operations
-	EQSCRIPT_BIND_STATIC_FUNC("transformVec", +[](const Matrix3x3& self, const Vector3D& vec) { return rotateVector(vec, self); })
-	EQSCRIPT_BIND_STATIC_FUNC("transformVecInv", +[](const Matrix3x3& self, const Vector3D& vec) { return rotateVector(vec, self); })
-	EQSCRIPT_BIND_STATIC_FUNC("transposed", +[](const Matrix3x3& self) { return transpose(self); })
+	EQSCRIPT_BIND_STATIC_FUNC("transformVec", +[](const Matrix3x3& self, const Vector3D& vec) { return maRotateVector(vec, self); })
+	EQSCRIPT_BIND_STATIC_FUNC("transformVecInv", +[](const Matrix3x3& self, const Vector3D& vec) { return maRotateVector(vec, self); })
+	EQSCRIPT_BIND_STATIC_FUNC("transposed", +[](const Matrix3x3& self) { return maTranspose(self); })
 	EQSCRIPT_BIND_STATIC_FUNC("eulersXYZ", EulerMatrixXYZ)
 	EQSCRIPT_BIND_STATIC_FUNC("eulersZXY", EulerMatrixZXY)
 
 	// common matrix generators
 	EQSCRIPT_BIND_STATIC_FUNC("identity", +[]() {return identity3; })
-	EQSCRIPT_BIND_STATIC_FUNC("rotationX", rotateX3<float>)
-	EQSCRIPT_BIND_STATIC_FUNC("rotationY", rotateY3<float>)
-	EQSCRIPT_BIND_STATIC_FUNC("rotationZ", rotateZ3<float>)
-	EQSCRIPT_BIND_STATIC_FUNC("rotationXYZ", +[](const Vector3D& val) {return rotateXYZ3(val.x, val.y, val.z); })
-	EQSCRIPT_BIND_STATIC_FUNC("rotationZXY", +[](const Vector3D& val) {return rotateZXY3(val.x, val.y, val.z); })
+	EQSCRIPT_BIND_STATIC_FUNC("rotationX", maRotateX3<float>)
+	EQSCRIPT_BIND_STATIC_FUNC("rotationY", maRotateY3<float>)
+	EQSCRIPT_BIND_STATIC_FUNC("rotationZ", maRotateZ3<float>)
+	EQSCRIPT_BIND_STATIC_FUNC("rotationXYZ", +[](const Vector3D& val) {return maRotateXYZ3(val.x, val.y, val.z); })
+	EQSCRIPT_BIND_STATIC_FUNC("rotationZXY", +[](const Vector3D& val) {return maRotateZXY3(val.x, val.y, val.z); })
 EQSCRIPT_TYPE_END
 
 EQSCRIPT_TYPE_BEGIN(Matrix4x4)
@@ -435,20 +435,20 @@ EQSCRIPT_TYPE_BEGIN(Matrix4x4)
 	EQSCRIPT_BIND_FUNC(setTranslationTransposed)
 
 	// operations
-	EQSCRIPT_BIND_STATIC_FUNC("transformVec", +[](const Matrix4x4& self, const Vector3D& vec) { return transformPoint(vec, self); })
-	EQSCRIPT_BIND_STATIC_FUNC("transformVecInv", +[](const Matrix4x4& self, const Vector3D& vec) { return transformPoint(vec, self); })
-	EQSCRIPT_BIND_STATIC_FUNC("transposed", +[](const Matrix4x4& self) { return transpose(self); })
+	EQSCRIPT_BIND_STATIC_FUNC("transformVec", +[](const Matrix4x4& self, const Vector3D& vec) { return maTransformPoint(vec, self); })
+	EQSCRIPT_BIND_STATIC_FUNC("transformVecInv", +[](const Matrix4x4& self, const Vector3D& vec) { return maTransformPoint(vec, self); })
+	EQSCRIPT_BIND_STATIC_FUNC("transposed", +[](const Matrix4x4& self) { return maTranspose(self); })
 	EQSCRIPT_BIND_STATIC_FUNC("eulersXYZ", +[](const Matrix4x4& self) { return EulerMatrixXYZ(self.getRotationComponent()); })
 	EQSCRIPT_BIND_STATIC_FUNC("eulersZXY", +[](const Matrix4x4& self) { return EulerMatrixZXY(self.getRotationComponent()); })
 
 	// common matrix generators
 	EQSCRIPT_BIND_STATIC_FUNC("identity", +[]() {return identity4; })
-	EQSCRIPT_BIND_STATIC_FUNC("rotationX", rotateX4<float>)
-	EQSCRIPT_BIND_STATIC_FUNC("rotationY", rotateY4<float>)
-	EQSCRIPT_BIND_STATIC_FUNC("rotationZ", rotateZ4<float>)
-	EQSCRIPT_BIND_STATIC_FUNC("translate", +[](const Vector3D& val) { return translate(val); })
-	EQSCRIPT_BIND_STATIC_FUNC("rotationXYZ", +[](const Vector3D& val) { return rotateXYZ4(val.x, val.y, val.z); })
-	EQSCRIPT_BIND_STATIC_FUNC("rotationZXY", +[](const Vector3D& val) { return rotateZXY4(val.x, val.y, val.z); })
+	EQSCRIPT_BIND_STATIC_FUNC("rotationX", maRotateX4<float>)
+	EQSCRIPT_BIND_STATIC_FUNC("rotationY", maRotateY4<float>)
+	EQSCRIPT_BIND_STATIC_FUNC("rotationZ", maRotateZ4<float>)
+	EQSCRIPT_BIND_STATIC_FUNC("translate", +[](const Vector3D& val) { return maTranslate(val); })
+	EQSCRIPT_BIND_STATIC_FUNC("rotationXYZ", +[](const Vector3D& val) { return maRotateXYZ4(val.x, val.y, val.z); })
+	EQSCRIPT_BIND_STATIC_FUNC("rotationZXY", +[](const Vector3D& val) { return maRotateZXY4(val.x, val.y, val.z); })
 EQSCRIPT_TYPE_END
 
 EQSCRIPT_TYPE_BEGIN(Transform3D)
@@ -468,10 +468,10 @@ EQSCRIPT_TYPE_BEGIN(Transform3D)
 
 	EQSCRIPT_BIND_FUNC(toMatrix)
 
-	EQSCRIPT_BIND_STATIC_FUNC("inverse", +[](const Transform3D& self) { return inverse(self); })
-	EQSCRIPT_BIND_STATIC_FUNC("rotateVector", +[](const Transform3D& self, const Vector3D& vec) { return rotateVector(vec, self); })
-	EQSCRIPT_BIND_STATIC_FUNC("transformPoint", +[](const Transform3D& self, const Vector3D& vec) { return transformPoint(vec, self); })
-	EQSCRIPT_BIND_STATIC_FUNC("transformPointInverse", +[](const Transform3D& self, const Vector3D& vec) { return transformPointInverse(vec, self); })
+	EQSCRIPT_BIND_STATIC_FUNC("inverse", +[](const Transform3D& self) { return maInverse(self); })
+	EQSCRIPT_BIND_STATIC_FUNC("rotateVector", +[](const Transform3D& self, const Vector3D& vec) { return maRotateVector(vec, self); })
+	EQSCRIPT_BIND_STATIC_FUNC("transformPoint", +[](const Transform3D& self, const Vector3D& vec) { return maTransformPoint(vec, self); })
+	EQSCRIPT_BIND_STATIC_FUNC("transformPointInverse", +[](const Transform3D& self, const Vector3D& vec) { return maTransformPointInverse(vec, self); })
 EQSCRIPT_TYPE_END
 
 //
@@ -685,7 +685,7 @@ static Vector4D qaxisAngle(const Quaternion& q)
 {
 	Vector3D axis;
 	float angle;
-	axisAngle(q, axis, angle);
+	maAxisAngle(q, axis, angle);
 	return Vector4D(axis, angle);
 }
 
@@ -731,31 +731,31 @@ bool eslSysMathInit(const esl::ScriptState& state)
 	state.RegisterClass<CUniformRandomStream>();
 
 	// FLOAT
-	state.SetGlobal("f_fract", EQSCRIPT_CFUNC(fract));
-	state.SetGlobal("f_lerp", EQSCRIPT_CFUNC_OVERLOAD(lerp, float, (float, float, float)));
-	state.SetGlobal("f_cerp", EQSCRIPT_CFUNC_OVERLOAD(cerp, float, (float, float, float, float, float)));
-	state.SetGlobal("f_sign", EQSCRIPT_CFUNC_OVERLOAD(sign, float, (float)));
+	state.SetGlobal("f_fract", EQSCRIPT_CFUNC(maFract));
+	state.SetGlobal("f_lerp", EQSCRIPT_CFUNC_OVERLOAD(maLerp, float, (float, float, float)));
+	state.SetGlobal("f_cerp", EQSCRIPT_CFUNC_OVERLOAD(maCerp, float, (float, float, float, float, float)));
+	state.SetGlobal("f_sign", EQSCRIPT_CFUNC_OVERLOAD(maSign, float, (float)));
 
 	// Quaternion
-	state.SetGlobal("qinverse", EQSCRIPT_CFUNC_OVERLOAD(inverse, Quaternion, (const Quaternion&)));
+	state.SetGlobal("qinverse", EQSCRIPT_CFUNC_OVERLOAD(maInverse, Quaternion, (const Quaternion&)));
 	state.SetGlobal("qconjugate", EQSCRIPT_CFUNC(qconjugate));
-	state.SetGlobal("qslerp", EQSCRIPT_CFUNC_OVERLOAD(slerp, Quaternion, (const Quaternion&, const Quaternion&, float)));
-	state.SetGlobal("qscerp", EQSCRIPT_CFUNC(scerp));
-	state.SetGlobal("qlength", EQSCRIPT_CFUNC_OVERLOAD(length, float, (const Quaternion&)));
-	state.SetGlobal("qeulersSel", EQSCRIPT_CFUNC(quaternionToEulers));
-	state.SetGlobal("qeulers", EQSCRIPT_CFUNC(eulersXYZ));
-	state.SetGlobal("qrenormalize", EQSCRIPT_CFUNC(renormalize));
+	state.SetGlobal("qslerp", EQSCRIPT_CFUNC_OVERLOAD(maSlerp, Quaternion, (const Quaternion&, const Quaternion&, float)));
+	state.SetGlobal("qscerp", EQSCRIPT_CFUNC(maScerp));
+	state.SetGlobal("qlength", EQSCRIPT_CFUNC_OVERLOAD(maLength, float, (const Quaternion&)));
+	state.SetGlobal("qeulersSel", EQSCRIPT_CFUNC(maQuaternionToEulers));
+	state.SetGlobal("qeulers", EQSCRIPT_CFUNC(maEulersXYZ));
+	state.SetGlobal("qrenormalize", EQSCRIPT_CFUNC(maRenormalize));
 	state.SetGlobal("qaxisAngle", EQSCRIPT_CFUNC(qaxisAngle));
-	state.SetGlobal("qcompare", EQSCRIPT_CFUNC_OVERLOAD(quaternionSimilar, bool, (const Quaternion&, const Quaternion&, const float)));
-	state.SetGlobal("qrotateVector", EQSCRIPT_CFUNC_OVERLOAD(rotateVector, Vector3D, (const Vector3D&, const Quaternion&)));
+	state.SetGlobal("qcompare", EQSCRIPT_CFUNC_OVERLOAD(maSimilar, bool, (const Quaternion&, const Quaternion&, const float)));
+	state.SetGlobal("qrotateVector", EQSCRIPT_CFUNC_OVERLOAD(maRotateVector, Vector3D, (const Vector3D&, const Quaternion&)));
 	state.SetGlobal("qidentity", EQSCRIPT_CFUNC(quatIdentity));
-	state.SetGlobal("qrotateX", EQSCRIPT_CFUNC_OVERLOAD(rotateX, Quaternion, (float)));
-	state.SetGlobal("qrotateY", EQSCRIPT_CFUNC_OVERLOAD(rotateY, Quaternion, (float)));
-	state.SetGlobal("qrotateZ", EQSCRIPT_CFUNC_OVERLOAD(rotateZ, Quaternion, (float)));
-	state.SetGlobal("qrotateXY", EQSCRIPT_CFUNC_OVERLOAD(rotateXY, Quaternion, (float, float)));
-	state.SetGlobal("qrotateXYZ", EQSCRIPT_CFUNC_OVERLOAD(rotateXYZ, Quaternion, (float, float, float)));
-	state.SetGlobal("qrotateZXY", EQSCRIPT_CFUNC_OVERLOAD(rotateZXY, Quaternion, (float, float, float)));
-	state.SetGlobal("qlookAt", EQSCRIPT_CFUNC(lookAt));
+	state.SetGlobal("qrotateX", EQSCRIPT_CFUNC_OVERLOAD(maRotateX, Quaternion, (float)));
+	state.SetGlobal("qrotateY", EQSCRIPT_CFUNC_OVERLOAD(maRotateY, Quaternion, (float)));
+	state.SetGlobal("qrotateZ", EQSCRIPT_CFUNC_OVERLOAD(maRotateZ, Quaternion, (float)));
+	state.SetGlobal("qrotateXY", EQSCRIPT_CFUNC_OVERLOAD(maRotateXY, Quaternion, (float, float)));
+	state.SetGlobal("qrotateXYZ", EQSCRIPT_CFUNC_OVERLOAD(maRotateXYZ, Quaternion, (float, float, float)));
+	state.SetGlobal("qrotateZXY", EQSCRIPT_CFUNC_OVERLOAD(maRotateZXY, Quaternion, (float, float, float)));
+	state.SetGlobal("qlookAt", EQSCRIPT_CFUNC(maLookAt));
 
 	state.SetGlobal("AngleVectors", EQSCRIPT_CFUNC(L_AngleVectors));
 	state.SetGlobal("VectorAngles", EQSCRIPT_CFUNC(VectorAngles));

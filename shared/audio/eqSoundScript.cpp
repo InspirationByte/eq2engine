@@ -40,7 +40,7 @@ float SoundSplineDesc::splineInterpLinear(float t, int maxPoints, const float* p
 float SoundSplineDesc::splineInterp(float t, int maxPoints, const float* points)
 {
 	float output = 0.0f;
-	spline<1>(points, maxPoints, t, &output);
+	maSpline<1>(points, maxPoints, t, &output);
 	return output;
 }
 
