@@ -20,7 +20,7 @@ enum ESearchPath : int;
 struct MotionVelocityDesc
 {
 	DEFINE_KEYVALUES_DESC();
-	Vector3D	velocity{ vec3_zero };
+	maVec3	velocity{ vec3_zero };
 	float		rate{ 1.0f };
 };
 
@@ -33,7 +33,7 @@ struct MotionAnimationDesc
 	EqString			externalFile;		// replaces path
 	EqString			subtract;			// animation subtracted by its first frame
 	MotionVelocityDesc	moveVelocity;
-	Vector3D			offset{ vec3_zero };
+	maVec3			offset{ vec3_zero };
 	int					crop[2]{ -1, -1 };	// first and last frame
 	int					customLength{ -1 };
 	bool				reverse{ false };
@@ -79,7 +79,7 @@ struct MotionPoseParamDesc
 {
 	DEFINE_KEYVALUES_DESC();
 	EqString	name;
-	Vector2D	range{ vec2_zero };
+	maVec2	range{ vec2_zero };
 };
 
 // FBXSource <file> { meshFilter <mesh name>; }
@@ -147,7 +147,7 @@ private:
 
 	// Shifts animation start
 	//void ShiftAnimationFrames(studioBoneFrame_t* bone, int new_start_frame);
-	void TranslateAnimationFrames(SharedModel::DSBoneFrames& bone, const Vector3D& offset);
+	void TranslateAnimationFrames(SharedModel::DSBoneFrames& bone, const maVec3& offset);
 
 	// Subtracts the animation frames
 	// IT ONLY SUBTRACTS BY FIRST FRAME OF otherbone
@@ -155,7 +155,7 @@ private:
 
 	// Advances every frame position on reversed velocity
 	// Helps with motion capture issues.
-	void VelocityBackTransform(SharedModel::DSBoneFrames& bone, const Vector3D& velocity);
+	void VelocityBackTransform(SharedModel::DSBoneFrames& bone, const maVec3& velocity);
 
 	// Fills empty frames of animation
 	// and interpolates non-empty to them.

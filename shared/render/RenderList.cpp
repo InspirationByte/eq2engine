@@ -45,7 +45,7 @@ void CRenderList::Clear()
 	m_viewDistance.clear(false);
 }
 
-void CRenderList::SortByDistanceFrom(const Vector3D& origin, bool reverse)
+void CRenderList::SortByDistanceFrom(const maVec3& origin, bool reverse)
 {
 	m_viewDistance.setNum(m_objectList.numElem(), false);
 
@@ -53,7 +53,7 @@ void CRenderList::SortByDistanceFrom(const Vector3D& origin, bool reverse)
 	for(int i = 0; i < m_objectList.numElem(); ++i)
 	{
 		const Renderable* renderable = m_objectList[i];
-		const BoundingBox& bbox = renderable->GetBoundingBox();
+		const maBox& bbox = renderable->GetBoundingBox();
 
 		// clamp point in bbox
 		if(!bbox.Contains(origin))

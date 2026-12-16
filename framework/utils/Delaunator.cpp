@@ -95,7 +95,7 @@ static TVec2D<double> circumCenter(
 
 struct compare 
 {
-	ArrayCRef<Vector2D> coords;
+	ArrayCRef<maVec2> coords;
 	TVec2D<double> center;
 
 	int operator()(int i, int j) const
@@ -154,7 +154,7 @@ static double pseudoAngle(const double dx, const double dy)
 	return (dy > 0.0 ? 3.0 - p : 1.0 + p) / 4.0; // [0..1)
 }
 
-Delaunator::Delaunator(ArrayCRef<Vector2D> in_coords)
+Delaunator::Delaunator(ArrayCRef<maVec2> in_coords)
 	: m_coords(in_coords)
 {
 	const int n = m_coords.numElem();

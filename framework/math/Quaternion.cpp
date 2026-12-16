@@ -11,7 +11,7 @@
 #pragma warning(push)
 #pragma warning(disable:4244)
 
-Quaternion::Quaternion(const Matrix3x3 &matrix)
+maQuat::maQuat(const maMat3 &matrix)
 {
 
 // METHOD 3
@@ -160,7 +160,7 @@ Quaternion::Quaternion(const Matrix3x3 &matrix)
 }
 
 
-Quaternion::Quaternion(const Vector4D &v)
+maQuat::maQuat(const maVec4 &v)
 {
 	w = v.w;
 	x = v.x;
@@ -168,7 +168,7 @@ Quaternion::Quaternion(const Vector4D &v)
 	z = v.z;
 }
 
-Quaternion::Quaternion(const float a, const Vector3D& axis)
+maQuat::maQuat(const float a, const maVec3& axis)
 {
 	double sa = maSin( static_cast<double>(a * 0.5f));
 
@@ -179,7 +179,7 @@ Quaternion::Quaternion(const float a, const Vector3D& axis)
 	w = maCos( a * 0.5f);
 }
 
-void Quaternion::normalize()
+void maQuat::normalize()
 {
 	const float slen = w * w + x * x + y * y + z * z;
 
@@ -200,7 +200,7 @@ void Quaternion::normalize()
 	w *= invLen;
 }
 
-void Quaternion::fastNormalize()
+void maQuat::fastNormalize()
 {
 	float invLen = maRsqrt(w * w + x * x + y * y + z * z);
 
@@ -210,16 +210,16 @@ void Quaternion::fastNormalize()
 	w *= invLen;
 }
 
-bool Quaternion::isValid() const
+bool maQuat::isValid() const
 {
-	return maIsValid(*(Vector4D*)this);
+	return maIsValid(*(maVec4*)this);
 }
 
 //-------------------------------------------------
 
-Quaternion maRotateX(float angle)
+maQuat maRotateX(float angle)
 {
-	Quaternion qr;
+	maQuat qr;
 
 	float s, c;
 	maSinCos(angle * 0.5f, &s, &c);
@@ -231,9 +231,9 @@ Quaternion maRotateX(float angle)
 	return qr;
 }
 
-Quaternion maRotateY(float angle)
+maQuat maRotateY(float angle)
 {
-	Quaternion qr;
+	maQuat qr;
 
 	float s, c;
 	maSinCos(angle * 0.5f, &s, &c);
@@ -245,9 +245,9 @@ Quaternion maRotateY(float angle)
 	return qr;
 }
 
-Quaternion maRotateZ(float angle)
+maQuat maRotateZ(float angle)
 {
-	Quaternion qr;
+	maQuat qr;
 
 	float s, c;
 	maSinCos(angle * 0.5f, &s, &c);
@@ -259,9 +259,9 @@ Quaternion maRotateZ(float angle)
 	return qr;
 }
 
-Quaternion maRotateXY(float x, float y)
+maQuat maRotateXY(float x, float y)
 {
-	Quaternion qr;
+	maQuat qr;
 	double cx, sx, cy, sy;
 
 	maSinCos(x * 0.5f, &sx, &cx);
@@ -275,9 +275,9 @@ Quaternion maRotateXY(float x, float y)
 	return qr;
 }
 
-Quaternion maRotateXYZ(float x, float y, float z)
+maQuat maRotateXYZ(float x, float y, float z)
 {
-	Quaternion qr;
+	maQuat qr;
 	double cx, sx, cy, sy, cz, sz;
 
 	maSinCos(x * 0.5f, &sx, &cx);
@@ -299,9 +299,9 @@ Quaternion maRotateXYZ(float x, float y, float z)
 	return qr;
 }
 
-Quaternion maRotateZXY(float x, float y, float z)
+maQuat maRotateZXY(float x, float y, float z)
 {
-	Quaternion qx, qy, qz;
+	maQuat qx, qy, qz;
 	qx = maRotateX(x);
 	qy = maRotateY(y);
 	qz = maRotateZ(z);
@@ -309,16 +309,16 @@ Quaternion maRotateZXY(float x, float y, float z)
 	return (qz * qy) * qx;
 }
 
-Quaternion maLookAt(const Vector3D& forward, const Vector3D& up)
+maQuat maLookAt(const maVec3& forward, const maVec3& up)
 {
-	const Vector3D& forwardVec = forward;
-	const Vector3D sideVec = maNormalize(maCross(up, forwardVec));
-	const Vector3D upVec = maCross(forwardVec, sideVec);
+	const maVec3& forwardVec = forward;
+	const maVec3 sideVec = maNormalize(maCross(up, forwardVec));
+	const maVec3 upVec = maCross(forwardVec, sideVec);
 
 	const double z = 1 + sideVec.x + upVec.y + forwardVec.z;
 	double fd = 2 * maSqrt(z);
 
-	Quaternion result;
+	maQuat result;
 	if (z > F_EPS)
 	{
 		const double oneByFd = 1.0 / fd;
@@ -361,11 +361,11 @@ Quaternion maLookAt(const Vector3D& forward, const Vector3D& up)
 	return result;
 }
 
-Quaternion maSlerp(const Quaternion &x, const Quaternion &y, const float a)
+maQuat maSlerp(const maQuat &x, const maQuat &y, const float a)
 {
 	double cosTheta = maDot(x.asVector4D(), y.asVector4D());
 
-	Quaternion z = y;
+	maQuat z = y;
 
 	// If cosTheta < 0, the interpolation will take the long way around the sphere. 
 	// To fix this, one quat must be negated.
@@ -379,7 +379,7 @@ Quaternion maSlerp(const Quaternion &x, const Quaternion &y, const float a)
 	if (1.0 - cosTheta < F_EPS)
 	{
 		// perform linear interpolation, towards the negated one too (y close to -x is the same rotation)
-		Quaternion result = x * (1.0 - a) + z * a;
+		maQuat result = x * (1.0 - a) + z * a;
 		result.normalize();
 		return result;
 	}
@@ -395,18 +395,18 @@ Quaternion maSlerp(const Quaternion &x, const Quaternion &y, const float a)
 }
 
 
-Quaternion maScerp(const Quaternion &q0, const Quaternion &q1, const Quaternion &q2, const Quaternion &q3, const float t)
+maQuat maScerp(const maQuat &q0, const maQuat &q1, const maQuat &q2, const maQuat &q3, const float t)
 {
 	return maSlerp(maSlerp(q1, q2, t), maSlerp(q0, q3, t), 2.0 * t * (1.0 - t));
 }
 
 // inverses quaternion
-Quaternion maInverse(const Quaternion& q)
+maQuat maInverse(const maQuat& q)
 {
 	const float len = 1.0f / maLength(q);
-	const Quaternion cq = !q; // find conjugate
+	const maQuat cq = !q; // find conjugate
 
-	return Quaternion(cq.w * len, cq.x * len, cq.y * len, cq.z * len);
+	return maQuat(cq.w * len, cq.x * len, cq.y * len, cq.z * len);
 }			
 // ------------------------------------------------------------------------------
 
@@ -417,10 +417,10 @@ static void maThreeAxisRot(float r11, float r12, float r21, float r31, float r32
 	res[2] = maAtan2(r11, r12);
 }
 
-Vector3D maQuaternionToEulers(const Quaternion& q, EQuatRotationSequence seq)
+maVec3 maQuaternionToEulers(const maQuat& q, EQuatRotationSequence seq)
 {
 	
-	Vector3D res;
+	maVec3 res;
 	switch(seq)
 	{
 		case QuatRot_zyx:
@@ -497,7 +497,7 @@ Vector3D maQuaternionToEulers(const Quaternion& q, EQuatRotationSequence seq)
 	return res;
 }
 
-Vector3D maEulersXYZ(const Quaternion &q)
+maVec3 maEulersXYZ(const maQuat &q)
 {
 	constexpr const double Q_D_EPS = 0.000001;
 
@@ -507,7 +507,7 @@ Vector3D maEulersXYZ(const Quaternion &q)
 	const double sqz = q.z*q.z;
 	const double test = 2.0 * (q.y*q.w - q.x*q.z);
 
-	Vector3D euler;
+	maVec3 euler;
 
 	if (maSimilar(test, 1.0, Q_D_EPS))
 	{
@@ -541,7 +541,7 @@ Vector3D maEulersXYZ(const Quaternion &q)
 }
 
 // compares two quaternions with epsilon
-bool maSimilar(const Quaternion &u, const Quaternion &v, const float eps)
+bool maSimilar(const maQuat &u, const maQuat &v, const float eps)
 {
 	// FIXME: use quaternion difference
 	return	maSimilar(u.x,v.x, eps) &&
@@ -550,7 +550,7 @@ bool maSimilar(const Quaternion &u, const Quaternion &v, const float eps)
 			maSimilar(u.w,v.w, eps);
 }
 
-void maRenormalize(Quaternion& q)
+void maRenormalize(maQuat& q)
 {
 	const float len = 1.0f - q.x*q.x - q.y*q.y - q.z*q.z;
 
@@ -560,7 +560,7 @@ void maRenormalize(Quaternion& q)
 		q.w = -maSqrt( len );
 }
 
-void maAxisAngle(const Quaternion& q, Vector3D &axis, float &angle)
+void maAxisAngle(const maQuat& q, maVec3 &axis, float &angle)
 {
 	const float scale = maSqrt(q.x*q.x + q.y*q.y + q.z*q.z);
 

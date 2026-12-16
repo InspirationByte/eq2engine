@@ -188,8 +188,8 @@ struct TPlane
 		return true;
 	}
 
-	TVec4D<T>&			AsVector4D() { return *(Vector4D*)this; }
-	const TVec4D<T>&	AsVector4D() const { return *(Vector4D*)this; }
+	TVec4D<T>&			AsVector4D() { return *(maVec4*)this; }
+	const TVec4D<T>&	AsVector4D() const { return *(maVec4*)this; }
 
 	TVec3D<T>	normal;
 	T			offset;
@@ -207,4 +207,4 @@ inline TPlane<T> operator * (const TMat4<T> &m, const TPlane<T> &v)
 	return TPlane<T>(n, maDot(o.xyz(), n));
 }
 
-typedef TPlane<float> Plane;
+typedef TPlane<float> maPlane;

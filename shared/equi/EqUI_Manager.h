@@ -53,10 +53,10 @@ public:
 	void				BringToTop( Panel* panel );
 	Panel*				GetTopPanel() const;
 
-	void				SetViewFrame(const IAARectangle& rect);
-	const IAARectangle&	GetViewFrame() const;
+	void				SetViewFrame(const maIntRect& rect);
+	const maIntRect&	GetViewFrame() const;
 
-	IVector2D			GetScreenSize() const;
+	maIntVec2			GetScreenSize() const;
 
 	void				SetFocus( IUIControl* focusTo );
 	IUIControl*			GetFocus() const;
@@ -101,8 +101,8 @@ private:
 
 	LayoutFileLoaderFn	m_layoutFileLoader;
 
-	IAARectangle		m_viewFrameRect{ 0, 0, 640, 480 };
-	IVector2D			m_mousePos{ 0 };
+	maIntRect		m_viewFrameRect{ 0, 0, 640, 480 };
+	maIntVec2			m_mousePos{ 0 };
 };
 
 template<typename T>

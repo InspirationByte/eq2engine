@@ -75,6 +75,7 @@ The reference shows the general layout; where it disagrees with this document, t
 | Engine container/value type | PascalCase, no prefix | `Array`, `Map`, `EqString` |
 | Methods, free functions | PascalCase | `AddTokensFile`, `ReplaceStrFmt` |
 | Math free functions (`framework/math`, `maMin`/`maMax`) | `ma` + PascalCase | `maSqrt`, `maDot`, `maTransformPoint`, `maMin` |
+| Math types (`framework/math`) | `ma` + short PascalCase | `maVec3`, `maIntVec2`, `maMat4`, `maQuat`, `maBox` |
 | File-local (`static`) functions | lower case area prefix + PascalCase | `replayIsFrameInterpolationNeeded`, `aiInitChaseSpawnAI` |
 | Data-structure methods (`framework/ds`) | camelCase | `numElem()`, `append()`, `atEnd()` |
 | Member variables | `m_` + camelCase | `m_languageFilePrefixes` |
@@ -88,7 +89,7 @@ The reference shows the general layout; where it disagrees with this document, t
 | Callbacks | camelCase + `Cb` suffix | `languageChangeCb` |
 
 - The only valid prefixes are the scope prefixes `m_`, `s_` and `g_`, and `ma` of the math free
-  functions (it keeps them apart from the C library names and the `min` / `max` macros).
+  functions and types (it keeps them apart from the C library names and the `min` / `max` macros).
   Type-based Hungarian prefixes (`sz`, `psz`, `p`, `i`, `n`, `f`, `b`, `m_p`, `m_n`, ...) are
   obsolete and must not be used in new code: `const char* fileName`, not
   `const char* pszFileName`; `m_items`, not `m_pItems`.

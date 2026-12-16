@@ -111,7 +111,7 @@ private:
 	bool						m_outputsPrepared{ false };		// output files of the queue are checked out
 	ImpostorBakeSettings		m_bakeSettings;		// of the model being baked
 	int							m_bakeAtlasSize{ 0 };
-	Vector4D					m_bakeSphere{ 0.0f };	// center, radius
+	maVec4					m_bakeSphere{ 0.0f };	// center, radius
 
 	ITexturePtr					m_albedoTarget;
 	ITexturePtr					m_normalTarget;

@@ -8,15 +8,15 @@
 #include "core/core_common.h"
 #include "Utility.h"
 
-int maHashVector2D(const Vector2D& v, float tolerance)
+int maHashVector2D(const maVec2& v, float tolerance)
 {
-	const IVector2D fixed = v / tolerance;
+	const maIntVec2 fixed = v / tolerance;
 	return (fixed.x * 12391) + (fixed.y * 14561);
 }
 
-int maHashVector3D(const Vector3D& v, float tolerance)
+int maHashVector3D(const maVec3& v, float tolerance)
 {
-	const IVector3D fixed = v / tolerance;
+	const maIntVec3 fixed = v / tolerance;
 	return (fixed.x * 12391) + (fixed.y * 14561) + (fixed.z * 18397);
 }
 
@@ -25,17 +25,17 @@ float maSnapFloat(float gridSpacing, float val)
 	return maRound(static_cast<double>(val / gridSpacing)) * gridSpacing;
 }
 
-Vector3D maSnapVector(float gridSpacing, const Vector3D& vector)
+maVec3 maSnapVector(float gridSpacing, const maVec3& vector)
 {
-	return Vector3D(
+	return maVec3(
 		maSnapFloat(gridSpacing, vector.x),
 		maSnapFloat(gridSpacing, vector.y),
 		maSnapFloat(gridSpacing, vector.z));
 }
 
-bool maPointToScreen(const Vector3D& point, Vector3D& screen, const Matrix4x4& worldToScreen, const Vector2D& screenDims)
+bool maPointToScreen(const maVec3& point, maVec3& screen, const maMat4& worldToScreen, const maVec2& screenDims)
 {
-	const Vector4D outMat = worldToScreen * Vector4D(point, 1.0f);
+	const maVec4 outMat = worldToScreen * maVec4(point, 1.0f);
 
 	const bool behind = (outMat.w < 0);
 	const float zDiv = outMat.w == 0.0f ? 1.0f : (1.0f / outMat.w);
@@ -47,24 +47,24 @@ bool maPointToScreen(const Vector3D& point, Vector3D& screen, const Matrix4x4& w
 	return behind;
 }
 
-bool maPointToScreen(const Vector3D& point, Vector2D& screen, const Matrix4x4& worldToScreen, const Vector2D& screenDims)
+bool maPointToScreen(const maVec3& point, maVec2& screen, const maMat4& worldToScreen, const maVec2& screenDims)
 {
-	Vector3D tmpScreen;
+	maVec3 tmpScreen;
 	const bool behind = maPointToScreen(point, tmpScreen, worldToScreen, screenDims);
 	screen = tmpScreen.xy();
 	return behind;
 }
 
-void maScreenToDirection( const Vector2D& pointOnScreen, const Vector2D& screenSize,
-						const Vector3D& cameraPosition, const Matrix4x4& proj, const Matrix4x4& view, bool isOrthogonal,
-						Vector3D& start, Vector3D& dir)
+void maScreenToDirection( const maVec2& pointOnScreen, const maVec2& screenSize,
+						const maVec3& cameraPosition, const maMat4& proj, const maMat4& view, bool isOrthogonal,
+						maVec3& start, maVec3& dir)
 {
-	Volume frustum;
+	maVolume frustum;
 	frustum.LoadAsFrustum(proj * (view * maTranslate(cameraPosition)));
 
-	const Vector3D farLeftUp = frustum.GetFarLeftUp();
-	const Vector3D leftToRightVec = frustum.GetFarRightUp() - farLeftUp;
-	const Vector3D upToDownVec = frustum.GetFarLeftDown() - farLeftUp;
+	const maVec3 farLeftUp = frustum.GetFarLeftUp();
+	const maVec3 leftToRightVec = frustum.GetFarRightUp() - farLeftUp;
+	const maVec3 upToDownVec = frustum.GetFarLeftDown() - farLeftUp;
 
 	const float dx = pointOnScreen.x / screenSize.x;
 	const float dy = pointOnScreen.y / screenSize.y;
@@ -77,17 +77,17 @@ void maScreenToDirection( const Vector2D& pointOnScreen, const Vector2D& screenS
 	dir = farLeftUp + leftToRightVec * dx + upToDownVec * dy;
 }
 
-void maScreenFrustum(const AARectangle& rect, const Vector2D& screenSize,
-	const Matrix4x4& proj, const Matrix4x4& view, 
-	Volume& newFrustum)
+void maScreenFrustum(const maRect& rect, const maVec2& screenSize,
+	const maMat4& proj, const maMat4& view, 
+	maVolume& newFrustum)
 {
-	Volume frustum;
+	maVolume frustum;
 	frustum.LoadAsFrustum(proj * (view));
 
-	const Vector3D farLeftUp = frustum.GetFarLeftUp();
+	const maVec3 farLeftUp = frustum.GetFarLeftUp();
 
-	const Vector3D leftToRightVec = frustum.GetFarRightUp() - farLeftUp;
-	const Vector3D upToDownVec = frustum.GetFarLeftDown() - farLeftUp;
+	const maVec3 leftToRightVec = frustum.GetFarRightUp() - farLeftUp;
+	const maVec3 upToDownVec = frustum.GetFarLeftDown() - farLeftUp;
 
 	// WTF
 	const float dl = 1.0f - rect.rightBottom.x / screenSize.x;
@@ -95,26 +95,26 @@ void maScreenFrustum(const AARectangle& rect, const Vector2D& screenSize,
 	const float dt = rect.leftTop.y / screenSize.y;
 	const float db = rect.rightBottom.y / screenSize.y;
 
-	const Vector3D nl = maNormalize(maLerp(frustum.GetPlane(VOLUME_PLANE_LEFT).normal, -frustum.GetPlane(VOLUME_PLANE_RIGHT).normal, dl));
-	const Vector3D nr = maNormalize(maLerp(-frustum.GetPlane(VOLUME_PLANE_LEFT).normal, frustum.GetPlane(VOLUME_PLANE_RIGHT).normal, dr));
-	const Vector3D nt = maNormalize(maLerp(frustum.GetPlane(VOLUME_PLANE_TOP).normal, -frustum.GetPlane(VOLUME_PLANE_BOTTOM).normal, dt));
-	const Vector3D nb = maNormalize(maLerp(-frustum.GetPlane(VOLUME_PLANE_TOP).normal, frustum.GetPlane(VOLUME_PLANE_BOTTOM).normal, db));
+	const maVec3 nl = maNormalize(maLerp(frustum.GetPlane(VOLUME_PLANE_LEFT).normal, -frustum.GetPlane(VOLUME_PLANE_RIGHT).normal, dl));
+	const maVec3 nr = maNormalize(maLerp(-frustum.GetPlane(VOLUME_PLANE_LEFT).normal, frustum.GetPlane(VOLUME_PLANE_RIGHT).normal, dr));
+	const maVec3 nt = maNormalize(maLerp(frustum.GetPlane(VOLUME_PLANE_TOP).normal, -frustum.GetPlane(VOLUME_PLANE_BOTTOM).normal, dt));
+	const maVec3 nb = maNormalize(maLerp(-frustum.GetPlane(VOLUME_PLANE_TOP).normal, frustum.GetPlane(VOLUME_PLANE_BOTTOM).normal, db));
 
 	newFrustum = frustum;
-	newFrustum.SetupPlane(Plane(nl, -maDot(nl, farLeftUp + leftToRightVec * dl)), VOLUME_PLANE_LEFT);
-	newFrustum.SetupPlane(Plane(nr, -maDot(nr, farLeftUp + leftToRightVec * dr)), VOLUME_PLANE_RIGHT);
-	newFrustum.SetupPlane(Plane(nt, -maDot(nt, farLeftUp + upToDownVec * dt)), VOLUME_PLANE_TOP);
-	newFrustum.SetupPlane(Plane(nb, -maDot(nb, farLeftUp + upToDownVec * db)), VOLUME_PLANE_BOTTOM);
+	newFrustum.SetupPlane(maPlane(nl, -maDot(nl, farLeftUp + leftToRightVec * dl)), VOLUME_PLANE_LEFT);
+	newFrustum.SetupPlane(maPlane(nr, -maDot(nr, farLeftUp + leftToRightVec * dr)), VOLUME_PLANE_RIGHT);
+	newFrustum.SetupPlane(maPlane(nt, -maDot(nt, farLeftUp + upToDownVec * dt)), VOLUME_PLANE_TOP);
+	newFrustum.SetupPlane(maPlane(nb, -maDot(nb, farLeftUp + upToDownVec * db)), VOLUME_PLANE_BOTTOM);
 }
 
-Vector2D maUVFromPointOnTriangle(const Vector3D& p1, const Vector3D& p2, const Vector3D& p3,
-	const Vector2D& uv1, const Vector2D& uv2, const Vector2D& uv3,
-	const Vector3D& point)
+maVec2 maUVFromPointOnTriangle(const maVec3& p1, const maVec3& p2, const maVec3& p3,
+	const maVec2& uv1, const maVec2& uv2, const maVec2& uv3,
+	const maVec3& point)
 {
 	// edges
-	const Vector3D v0 = p3 - p1;
-	const Vector3D v1 = p2 - p1;
-	const Vector3D v2 = point - p1;
+	const maVec3 v0 = p3 - p1;
+	const maVec3 v1 = p2 - p1;
+	const maVec3 v2 = point - p1;
 
 	// edge lengths
 	const float dot00 = maDot(v0, v0);
@@ -129,26 +129,26 @@ Vector2D maUVFromPointOnTriangle(const Vector3D& p1, const Vector3D& p2, const V
 	const float u = (dot11 * dot02 - dot01 * dot12) * invDenom;
 	const float v = (dot00 * dot12 - dot01 * dot02) * invDenom;
 
-	const Vector2D t2 = uv2 - uv1;
-	const Vector2D t1 = uv3 - uv1;
+	const maVec2 t2 = uv2 - uv1;
+	const maVec2 t1 = uv3 - uv1;
 
 	return uv1 + t1 * u + t2 * v;
 }
 
-Vector3D maPointFromUVOnTriangle(const Vector3D& v1, const Vector3D& v2, const Vector3D& v3,
-	const Vector3D& t1, const Vector3D& t2, const Vector3D& t3,
-	const Vector2D& p)
+maVec3 maPointFromUVOnTriangle(const maVec3& v1, const maVec3& v2, const maVec3& v3,
+	const maVec3& t1, const maVec3& t2, const maVec3& t3,
+	const maVec2& p)
 {
 	const float i = 1.0f / ((t2.x - t1.x) * (t3.y - t1.y) - (t2.y - t1.y) * (t3.x - t1.x));
 	const float s = i * ((t3.y - t1.y) * (p.x - t1.x) - (t3.x - t1.x) * (p.y - t1.y));
 	const float t = i * (-(t2.y - t1.y) * (p.x - t1.x) + (t2.x - t1.x) * (p.y - t1.y));
 
-	return Vector3D(v1 + s * (v2 - v1) + t * (v3 - v1));
+	return maVec3(v1 + s * (v2 - v1) + t * (v3 - v1));
 }
 
-bool maIsPointInCone(const Vector3D& pt, const Vector3D& origin, const Vector3D& axis, float cosAngle, float coneLength)
+bool maIsPointInCone(const maVec3& pt, const maVec3& origin, const maVec3& axis, float cosAngle, float coneLength)
 {
-	const Vector3D delta = pt - origin;
+	const maVec3 delta = pt - origin;
 
 	const float dist = maLength(delta);
 	const float fdot = maDot(maNormalize(delta), axis);
@@ -163,16 +163,16 @@ bool maIsPointInCone(const Vector3D& pt, const Vector3D& origin, const Vector3D&
 }
 
 // checks rat for triangle intersection
-bool maIsRayIntersectsTriangle(const Vector3D& pt1, const Vector3D& pt2, const Vector3D& pt3, const Vector3D& linept, const Vector3D& vect, float& fraction, bool doTwoSided)
+bool maIsRayIntersectsTriangle(const maVec3& pt1, const maVec3& pt2, const maVec3& pt3, const maVec3& linept, const maVec3& vect, float& fraction, bool doTwoSided)
 {
 	// get triangle edges
-	const Vector3D edge1 = pt2 - pt1;
-	const Vector3D edge2 = pt3 - pt1;
+	const maVec3 edge1 = pt2 - pt1;
+	const maVec3 edge2 = pt3 - pt1;
 
 	// find normal
-	const Vector3D pvec = maCross(vect, edge2);
-	const Vector3D tvec = linept - pt1;
-	const Vector3D qvec = maCross(tvec, edge1);
+	const maVec3 pvec = maCross(vect, edge2);
+	const maVec3 tvec = linept - pt1;
+	const maVec3 qvec = maCross(tvec, edge1);
 
 	const float det = maDot(edge1, pvec);
 	if (!doTwoSided)
@@ -181,7 +181,7 @@ bool maIsRayIntersectsTriangle(const Vector3D& pt1, const Vector3D& pt2, const V
 		if (det < F_EPS)
 			return false;
 
-		Vector2D uvCoord;
+		maVec2 uvCoord;
 		uvCoord.x = maDot(tvec, pvec);
 
 		if (uvCoord.x < 0.0f || uvCoord.x > det)
@@ -204,13 +204,13 @@ bool maIsRayIntersectsTriangle(const Vector3D& pt1, const Vector3D& pt2, const V
 
 		const float invDet = 1.0f / det;
 
-		Vector2D uvCoord;
+		maVec2 uvCoord;
 		uvCoord.x = maDot(tvec, pvec) * invDet;
 
 		if (uvCoord.x < 0.0f || uvCoord.x > 1.0f)
 			return false;
 
-		Vector3D qvec = maCross(tvec, edge1);
+		maVec3 qvec = maCross(tvec, edge1);
 		uvCoord.y = maDot(vect, qvec) * invDet;
 
 		if (uvCoord.y < 0.0f || uvCoord.y + uvCoord.x > 1.0f)
@@ -222,7 +222,7 @@ bool maIsRayIntersectsTriangle(const Vector3D& pt1, const Vector3D& pt2, const V
 	return true;
 }
 
-bool maPlaneTriangleIntersection(const Plane& plane, const Vector3D verts[3], FixedArray<Vector3D, 2>& isectPoints)
+bool maPlaneTriangleIntersection(const maPlane& plane, const maVec3 verts[3], FixedArray<maVec3, 2>& isectPoints)
 {
 	float dist[3];
 	for (int i = 0; i < 3; ++i)
@@ -243,9 +243,9 @@ bool maPlaneTriangleIntersection(const Plane& plane, const Vector3D verts[3], Fi
 			continue;
 
 		const float t = d0 / denom;
-		const Vector3D p0 = verts[i];
-		const Vector3D p1 = verts[j];
-		const Vector3D isectPoint = p0 + t * (p1 - p0);
+		const maVec3 p0 = verts[i];
+		const maVec3 p1 = verts[j];
+		const maVec3 isectPoint = p0 + t * (p1 - p0);
 		isectPoints.append(isectPoint);
 
 		if (isectPoints.isFull())
@@ -255,7 +255,7 @@ bool maPlaneTriangleIntersection(const Plane& plane, const Vector3D verts[3], Fi
 	return false;
 }
 
-bool maLineIntersectsLine2D(const Vector2D& v1, const Vector2D& v2, const Vector2D& lB, const Vector2D& lE, Vector2D& isectPoint)
+bool maLineIntersectsLine2D(const maVec2& v1, const maVec2& v2, const maVec2& lB, const maVec2& lE, maVec2& isectPoint)
 {
 	const float a = v2.x - v1.x;
 	const float b = v2.y - v1.y;
@@ -272,7 +272,7 @@ bool maLineIntersectsLine2D(const Vector2D& v1, const Vector2D& v2, const Vector
 	return true;
 }
 
-bool maLineSegIntersectsLineSeg2D(const Vector2D& lAB, const Vector2D& lAE, const Vector2D& lBB, const Vector2D& lBE, Vector2D& isectPoint)
+bool maLineSegIntersectsLineSeg2D(const maVec2& lAB, const maVec2& lAE, const maVec2& lBB, const maVec2& lBE, maVec2& isectPoint)
 {
 	constexpr float accuracy = 100.0f * F_EPS;
 
@@ -307,10 +307,10 @@ bool maLineSegIntersectsLineSeg2D(const Vector2D& lAB, const Vector2D& lAE, cons
 	return true;
 }
 
-bool maLineSegIntersectsCircle2D(const Vector2D& lB, const Vector2D& lE, const Vector2D& center, float radius, FixedArray<Vector2D, 2>& isectPoints)
+bool maLineSegIntersectsCircle2D(const maVec2& lB, const maVec2& lE, const maVec2& center, float radius, FixedArray<maVec2, 2>& isectPoints)
 {
-	const Vector2D lineVec = lE - lB;
-	const Vector2D f = lB - center;
+	const maVec2 lineVec = lE - lB;
+	const maVec2 f = lB - center;
 
 	const float a = maDot(lineVec, lineVec);
 	const float b = 2.0f * maDot(f, lineVec);
@@ -340,9 +340,9 @@ bool maLineSegIntersectsCircle2D(const Vector2D& lB, const Vector2D& lE, const V
 	return result;
 }
 
-float maDistancePointPoly2D(const Vector2D& point, ArrayCRef<Vector2D> edgeVerts, Vector2D& normal)
+float maDistancePointPoly2D(const maVec2& point, ArrayCRef<maVec2> edgeVerts, maVec2& normal)
 {
-	const Vector2D dv = point - edgeVerts[0];
+	const maVec2 dv = point - edgeVerts[0];
 	float d = maLengthSqr(dv);
 
 	normal.x = dv.x;
@@ -351,9 +351,9 @@ float maDistancePointPoly2D(const Vector2D& point, ArrayCRef<Vector2D> edgeVerts
 	float s = 1.0;
 	for (int i = 0, j = edgeVerts.numElem() - 1; i < edgeVerts.numElem(); j = i, i++)
 	{
-		const Vector2D e = edgeVerts[j] - edgeVerts[i];
-		const Vector2D w = point - edgeVerts[i];
-		const Vector2D b = w - e * maClamp(maDot(w, e) / maDot(e, e), 0.0f, 1.0f);
+		const maVec2 e = edgeVerts[j] - edgeVerts[i];
+		const maVec2 w = point - edgeVerts[i];
+		const maVec2 b = w - e * maClamp(maDot(w, e) / maDot(e, e), 0.0f, 1.0f);
 
 		const float db = maLengthSqr(b);
 		if (db < d)
@@ -364,7 +364,7 @@ float maDistancePointPoly2D(const Vector2D& point, ArrayCRef<Vector2D> edgeVerts
 			normal.y = b.y;
 		}
 
-		const IVector3D c(point.y >= edgeVerts[i].y, point.y < edgeVerts[j].y, e.x * w.y > e.y * w.x);
+		const maIntVec3 c(point.y >= edgeVerts[i].y, point.y < edgeVerts[j].y, e.x * w.y > e.y * w.x);
 		if (c.x && c.y && c.z || (!c.x && !c.y && !c.z))
 			s *= -1;
 	}
@@ -375,10 +375,10 @@ float maDistancePointPoly2D(const Vector2D& point, ArrayCRef<Vector2D> edgeVerts
 	return d * s;
 }
 
-float maDistanceLineLine(const Vector3D& lB1, const Vector3D& lE1, const Vector3D& lB2, const Vector3D& lE2)
+float maDistanceLineLine(const maVec3& lB1, const maVec3& lE1, const maVec3& lB2, const maVec3& lE2)
 {
-	const Vector3D dir1 = lE1 - lB1;
-	const Vector3D dir2 = lE2 - lB2;
+	const maVec3 dir1 = lE1 - lB1;
+	const maVec3 dir2 = lE2 - lB2;
 
 	const float detLm = dir1.x * dir2.y - dir1.y * dir2.x;
 	const float detMn = dir1.y * dir2.z - dir1.z * dir2.y;
@@ -388,7 +388,7 @@ float maDistanceLineLine(const Vector3D& lB1, const Vector3D& lE1, const Vector3
 	if (maAbs(f) <= 0.0001f)
 	{
 		// lines are parallel
-		const Vector3D c = maCross(lB2 - lB1, maNormalize(dir1));
+		const maVec3 c = maCross(lB2 - lB1, maNormalize(dir1));
 		return maLength(c);
 	}
 
@@ -400,13 +400,13 @@ float maDistanceLineLine(const Vector3D& lB1, const Vector3D& lE1, const Vector3
 	return maSqrt(maSqr(det) / f);
 }
 
-float maDistanceLineSegLineSeg(const Vector3D& L0, const Vector3D& L1, const Vector3D& S0, const Vector3D& S1, float* Lt, Vector3D* Ln, float* St, Vector3D* Sn)
+float maDistanceLineSegLineSeg(const maVec3& L0, const maVec3& L1, const maVec3& S0, const maVec3& S1, float* Lt, maVec3* Ln, float* St, maVec3* Sn)
 {
 	// dist3D_Segment_to_Segment based on code by Dan Sunday
 	// Copyright 2001, softSurfer
-	const Vector3D u = L1 - L0;
-	const Vector3D v = S1 - S0;
-	const Vector3D w = L0 - S0;
+	const maVec3 u = L1 - L0;
+	const maVec3 v = S1 - S0;
+	const maVec3 w = L0 - S0;
 
 	const float a = maDot(u, u);
 	const float b = maDot(u, v);
@@ -487,8 +487,8 @@ float maDistanceLineSegLineSeg(const Vector3D& L0, const Vector3D& L1, const Vec
 	const float sc = sN / sD;
 	const float tc = tN / tD;
 
-	const Vector3D ln = L0 + u * sc;
-	const Vector3D sn = S0 + v * tc;
+	const maVec3 ln = L0 + u * sc;
+	const maVec3 sn = S0 + v * tc;
 
 	if (Ln) *Ln = ln;
 	if (Sn) *Sn = sn;
@@ -498,13 +498,13 @@ float maDistanceLineSegLineSeg(const Vector3D& L0, const Vector3D& L1, const Vec
 	return maDistance(ln, sn);
 }
 
-float maDistanceSegSeg2D(const Vector2D& sA0, const Vector2D& sA1, const Vector2D& sB0, const Vector2D& sB1, float* outFA, float* outFB)
+float maDistanceSegSeg2D(const maVec2& sA0, const maVec2& sA1, const maVec2& sB0, const maVec2& sB1, float* outFA, float* outFB)
 {
 	// dist3D_Segment_to_Segment by Dan Sunday reduced to the plane, the 2D variant of
 	// DistanceLineSegLineSeg
-	const Vector2D u = sA1 - sA0;
-	const Vector2D v = sB1 - sB0;
-	const Vector2D w = sA0 - sB0;
+	const maVec2 u = sA1 - sA0;
+	const maVec2 v = sB1 - sB0;
+	const maVec2 w = sA0 - sB0;
 
 	const float a = maDot(u, u);
 	const float b = maDot(u, v);
@@ -605,12 +605,12 @@ float maDistanceSegSeg2D(const Vector2D& sA0, const Vector2D& sA1, const Vector2
 	return maLength(maLerp(sA0, sA1, sc) - maLerp(sB0, sB1, tc));
 }
 
-static float ConvexOrient2D(const Vector2D& o, const Vector2D& a, const Vector2D& b)
+static float ConvexOrient2D(const maVec2& o, const maVec2& a, const maVec2& b)
 {
 	return maCross(a - o, b - o);
 }
 
-void maConvexHull2D(Array<Vector2D>& points, Array<Vector2D>& hull)
+void maConvexHull2D(Array<maVec2>& points, Array<maVec2>& hull)
 {
 	const int n = points.numElem();
 	if (n < 3)
@@ -620,7 +620,7 @@ void maConvexHull2D(Array<Vector2D>& points, Array<Vector2D>& hull)
 	hull.assureSize(2 * n);
 
 	// sort points lexicographically
-	arraySort(points, [](const Vector2D& a, const Vector2D& b) {
+	arraySort(points, [](const maVec2& a, const maVec2& b) {
 		int cmp = sortCompare(a.x, b.x);
 		return cmp == 0 ? sortCompare(a.y, b.y) : cmp;
 	});
@@ -642,7 +642,7 @@ void maConvexHull2D(Array<Vector2D>& points, Array<Vector2D>& hull)
 	hull.setNum(k - 1);
 }
 
-float maPolygonSignedArea2D(ArrayCRef<Vector2D> points)
+float maPolygonSignedArea2D(ArrayCRef<maVec2> points)
 {
 	const int numPoints = points.numElem();
 	if (numPoints < 3)
@@ -656,7 +656,7 @@ float maPolygonSignedArea2D(ArrayCRef<Vector2D> points)
 	return doubleArea * 0.5f;
 }
 
-bool maIsPointInPolygon2D(ArrayCRef<Vector2D> points, const Vector2D& point)
+bool maIsPointInPolygon2D(ArrayCRef<maVec2> points, const maVec2& point)
 {
 	const int numPoints = points.numElem();
 	if (numPoints < 3)
@@ -666,8 +666,8 @@ bool maIsPointInPolygon2D(ArrayCRef<Vector2D> points, const Vector2D& point)
 	bool inside = false;
 	for (int i = 0, j = numPoints - 1; i < numPoints; j = i++)
 	{
-		const Vector2D& a = points[i];
-		const Vector2D& b = points[j];
+		const maVec2& a = points[i];
+		const maVec2& b = points[j];
 		if ((a.y > point.y) != (b.y > point.y) && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x)
 			inside = !inside;
 	}
@@ -675,15 +675,15 @@ bool maIsPointInPolygon2D(ArrayCRef<Vector2D> points, const Vector2D& point)
 }
 
 // the turn tolerance relative to the polygon size
-static float polygonTurnEps2D(ArrayCRef<Vector2D> points)
+static float polygonTurnEps2D(ArrayCRef<maVec2> points)
 {
-	AARectangle bounds;
-	for (const Vector2D& point : points)
+	maRect bounds;
+	for (const maVec2& point : points)
 		bounds.AddVertex(point);
 	return maMax(maLengthSqr(bounds.GetSize()), 1.0f) * 1e-6f;
 }
 
-bool maPolygonTriangulate2D(ArrayCRef<Vector2D> points, Array<int>& outIndices)
+bool maPolygonTriangulate2D(ArrayCRef<maVec2> points, Array<int>& outIndices)
 {
 	outIndices.clear();
 
@@ -701,7 +701,7 @@ bool maPolygonTriangulate2D(ArrayCRef<Vector2D> points, Array<int>& outIndices)
 		remaining.append(signedArea > 0.0f ? i : numPoints - 1 - i);
 
 	auto isInsideTriangle = [&](int a, int b, int c, int pointIdx) {
-		const Vector2D& p = points[pointIdx];
+		const maVec2& p = points[pointIdx];
 		if (maDistanceSqr(p, points[a]) < eps || maDistanceSqr(p, points[b]) < eps || maDistanceSqr(p, points[c]) < eps)
 			return false;
 
@@ -771,7 +771,7 @@ bool maPolygonTriangulate2D(ArrayCRef<Vector2D> points, Array<int>& outIndices)
 	return outIndices.numElem() > 0;
 }
 
-bool maPolygonConvexPartition2D(ArrayCRef<Vector2D> points, int maxPartPoints, Array<int>& outPartIndices, Array<int>& outPartSizes)
+bool maPolygonConvexPartition2D(ArrayCRef<maVec2> points, int maxPartPoints, Array<int>& outPartIndices, Array<int>& outPartSizes)
 {
 	outPartIndices.clear();
 	outPartSizes.clear();
@@ -859,7 +859,7 @@ bool maPolygonConvexPartition2D(ArrayCRef<Vector2D> points, int maxPartPoints, A
 	return true;
 }
 
-bool maPolygonTriangulateMinAngle(ArrayCRef<Vector2D> points2D, ArrayCRef<Vector3D> points3D, Array<int>& outIndices)
+bool maPolygonTriangulateMinAngle(ArrayCRef<maVec2> points2D, ArrayCRef<maVec3> points3D, Array<int>& outIndices)
 {
 	static constexpr float AREA_EPS = 0.000001f;
 
@@ -883,7 +883,7 @@ bool maPolygonTriangulateMinAngle(ArrayCRef<Vector2D> points2D, ArrayCRef<Vector
 	auto between = [&](int a, int b, int c) {
 		if (!collinear(a, b, c))
 			return false;
-		const Vector2D ab = points2D[b] - points2D[a];
+		const maVec2 ab = points2D[b] - points2D[a];
 		const float t = maDot(points2D[c] - points2D[a], ab);
 		return t >= 0.0f && t <= maLengthSqr(ab);
 	};
@@ -916,9 +916,9 @@ bool maPolygonTriangulateMinAngle(ArrayCRef<Vector2D> points2D, ArrayCRef<Vector
 		if (!left(a, b, c))
 			return -2.0f;
 
-		const Vector3D& pa = points3D[a];
-		const Vector3D& pb = points3D[b];
-		const Vector3D& pc = points3D[c];
+		const maVec3& pa = points3D[a];
+		const maVec3& pb = points3D[b];
+		const maVec3& pc = points3D[c];
 		const float lab = maLength(pb - pa);
 		const float lbc = maLength(pc - pb);
 		const float lca = maLength(pa - pc);
@@ -1001,13 +1001,13 @@ bool maPolygonTriangulateMinAngle(ArrayCRef<Vector2D> points2D, ArrayCRef<Vector
 	return true;
 }
 
-void maPolylineMiterOffsets2D(ArrayCRef<Vector2D> points, Array<Vector2D>& outOffsets)
+void maPolylineMiterOffsets2D(ArrayCRef<maVec2> points, Array<maVec2>& outOffsets)
 {
 	const int numPoints = points.numElem();
 	outOffsets.setNum(numPoints);
 	if (numPoints < 2)
 	{
-		for (Vector2D& offset : outOffsets)
+		for (maVec2& offset : outOffsets)
 			offset = vec2_zero;
 		return;
 	}
@@ -1018,7 +1018,7 @@ void maPolylineMiterOffsets2D(ArrayCRef<Vector2D> points, Array<Vector2D>& outOf
 
 	for (int i = 0; i < numPoints; ++i)
 	{
-		Vector2D dir;
+		maVec2 dir;
 		float miterScale = 1.0f;
 		if (i == 0)
 			dir = getSegmentDir(0);
@@ -1026,18 +1026,18 @@ void maPolylineMiterOffsets2D(ArrayCRef<Vector2D> points, Array<Vector2D>& outOf
 			dir = getSegmentDir(numPoints - 2);
 		else
 		{
-			const Vector2D segmentDir = getSegmentDir(i);
+			const maVec2 segmentDir = getSegmentDir(i);
 			dir = maNormalize(getSegmentDir(i - 1) + segmentDir);
 			miterScale = 1.0f / maMax(maDot(dir, segmentDir), 0.5f);
 		}
 
-		outOffsets[i] = Vector2D(dir.y, -dir.x) * miterScale;
+		outOffsets[i] = maVec2(dir.y, -dir.x) * miterScale;
 	}
 }
 
 float maRectangleAlongAxisSeparation(
-	const Vector2D& pos, const Vector2D& axis, float extent,
-	const Vector2D& otherDir, const Vector2D& otherPerpDir, const Vector2D& otherExtents)
+	const maVec2& pos, const maVec2& axis, float extent,
+	const maVec2& otherDir, const maVec2& otherPerpDir, const maVec2& otherExtents)
 {
 	float result = maAbs(static_cast<double>(maDot(pos, axis))) - extent;
 	result -= maAbs(static_cast<double>(maDot(otherDir, axis) * otherExtents[0]));
@@ -1046,10 +1046,10 @@ float maRectangleAlongAxisSeparation(
 }
 
 float maRectangleRectangleSeparation(
-	const Vector2D& position0, const Vector2D& dir0, const Vector2D& perp0, const Vector2D& extents0,
-	const Vector2D& position1, const Vector2D& dir1, const Vector2D& perp1, const Vector2D& extents1)
+	const maVec2& position0, const maVec2& dir0, const maVec2& perp0, const maVec2& extents0,
+	const maVec2& position1, const maVec2& dir1, const maVec2& perp1, const maVec2& extents1)
 {
-	const Vector2D localPosition = position0 - position1;
+	const maVec2 localPosition = position0 - position1;
 	float result = maRectangleAlongAxisSeparation(localPosition, dir0, extents0[0], dir1, perp1, extents1);
 	result = maMax(result, maRectangleAlongAxisSeparation(localPosition, perp0, extents0[1], dir1, perp1, extents1));
 	result = maMax(result, maRectangleAlongAxisSeparation(localPosition, dir1, extents1[0], dir0, perp0, extents0));
@@ -1073,9 +1073,9 @@ float maConstrainAngle180(float x)
 }
 
 // normalizes angles vector in [-180, 180]
-Vector3D maNormalizeAngles180(const Vector3D& angles)
+maVec3 maNormalizeAngles180(const maVec3& angles)
 {
-	Vector3D ang;
+	maVec3 ang;
 
 	ang.x = maConstrainAngle180(angles.x);
 	ang.y = maConstrainAngle180(angles.y);
@@ -1097,7 +1097,7 @@ float maAngleDiffRad(float a, float b)
 	return maConstrainAnglePI(b - a);
 }
 
-float VecAngleDiffCos(const Vector2D& v1, const Vector2D& v2)
+float VecAngleDiffCos(const maVec2& v1, const maVec2& v2)
 {
 	const float len2 = (v1.x * v1.x + v1.y * v1.y) * (v2.x * v2.x + v2.y * v2.y);
 	if (len2 < F_EPS)
@@ -1106,15 +1106,15 @@ float VecAngleDiffCos(const Vector2D& v1, const Vector2D& v2)
 	return maClamp((v1.x * v2.x + v1.y * v2.y) / maSqrt(len2), -1.0f, 1.0f);
 }
 
-float maVecAngleDiff(const Vector2D& v1, const Vector2D& v2)
+float maVecAngleDiff(const maVec2& v1, const maVec2& v2)
 {
 	return maAngleDiffRad(maAtan2(v1.x, v1.y), maAtan2(v2.x, v2.y));
 }
 
 // computes angles difference (degrees)
-Vector3D maAnglesDiff(const Vector3D& a, const Vector3D& b)
+maVec3 maAnglesDiff(const maVec3& a, const maVec3& b)
 {
-	Vector3D angDiff;
+	maVec3 angDiff;
 
 	angDiff.x = maAngleDiff(a.x, b.x);
 	angDiff.y = maAngleDiff(a.y, b.y);
@@ -1134,17 +1134,17 @@ NOTE: an IEEE 754 float can only express 7 digits exactly for all digits.
 const float c_precision = 128.0;
 const float c_precisionp1 = c_precision + 1.0;
 
-float maPackNormal(const Vector3D& normal)
+float maPackNormal(const maVec3& normal)
 {
-	const Vector3D n = maClamp(normal, 0.0f, 1.0f);
+	const maVec3 n = maClamp(normal, 0.0f, 1.0f);
 	return maFloor(n.x * c_precision + 0.5)
 		+ maFloor(n.y * c_precision + 0.5) * c_precisionp1
 		+ maFloor(n.z * c_precision + 0.5) * c_precisionp1 * c_precisionp1;
 }
 
-Vector3D maUnpackNormal(float value)
+maVec3 maUnpackNormal(float value)
 {
-	Vector3D normal;
+	maVec3 normal;
 	normal.x = maMod(value, c_precisionp1) / c_precision;
 	normal.y = maMod(maFloor(value / c_precisionp1), c_precisionp1) / c_precision;
 	normal.z = maFloor(static_cast<double>(value / (c_precisionp1 * c_precisionp1))) / c_precision;

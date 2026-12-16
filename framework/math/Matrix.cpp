@@ -10,21 +10,21 @@
 
 /* --------------------------------------------------------------------------------- */
 
-Matrix4x4 maPerspectiveMatrix(const float fov, const float zNear, const float zFar)
+maMat4 maPerspectiveMatrix(const float fov, const float zNear, const float zFar)
 {
 	float sinF, cosF;
 	maSinCos(0.5f * fov,&sinF,&cosF);
 
 	const float s = cosF / sinF;
 
-	return Matrix4x4(
+	return maMat4(
 		s, 0, 0, 0,
 		0, s, 0, 0,
 		0, 0, zNear / (zNear - zFar), (zFar * zNear) / (zFar - zNear),
 		0, 0, 1, 0);
 }
 
-Matrix4x4 maPerspectiveMatrixX(const float fov, const int width, const int height, const float zNear, const float zFar)
+maMat4 maPerspectiveMatrixX(const float fov, const int width, const int height, const float zNear, const float zFar)
 {
 	float sinF, cosF;
 	maSinCos(0.5f * fov,&sinF,&cosF);
@@ -32,14 +32,14 @@ Matrix4x4 maPerspectiveMatrixX(const float fov, const int width, const int heigh
 	const float w = cosF / sinF;
 	const float h = (w * width) / height;
 
-	return Matrix4x4(
+	return maMat4(
 		w, 0, 0, 0,
 		0, h, 0, 0,
 		0, 0, zNear / (zNear - zFar), (zFar * zNear) / (zFar - zNear),
 		0, 0, 1, 0);
 }
 
-Matrix4x4 maPerspectiveMatrixY(const float fov, const int width, const int height, const float zNear, const float zFar)
+maMat4 maPerspectiveMatrixY(const float fov, const int width, const int height, const float zNear, const float zFar)
 {
 	float sinF, cosF;
 	maSinCos(0.5f * fov, &sinF, &cosF);
@@ -47,16 +47,16 @@ Matrix4x4 maPerspectiveMatrixY(const float fov, const int width, const int heigh
 	const float h = cosF / sinF;
 	const float w = (h * height) / width;
 
-	return Matrix4x4(
+	return maMat4(
 		w, 0, 0, 0,
 		0, h, 0, 0,
 		0, 0, zNear / (zNear - zFar), (zFar * zNear) / (zFar - zNear),
 		0, 0, 1, 0);
 }
 
-Matrix4x4 maOrthoMatrixR(const float left, const float right, const float top, const float bottom, const float zNear, const float zFar)
+maMat4 maOrthoMatrixR(const float left, const float right, const float top, const float bottom, const float zNear, const float zFar)
 {
-	Matrix4x4 mat = _identity4<float>();
+	maMat4 mat = _identity4<float>();
 
 	const float yy = 1.0f / (bottom - top);
 
@@ -71,9 +71,9 @@ Matrix4x4 maOrthoMatrixR(const float left, const float right, const float top, c
 	return mat;
 }
 
-Matrix4x4 maOrthoMatrix(const float left, const float right, const float top, const float bottom, const float zNear, const float zFar)
+maMat4 maOrthoMatrix(const float left, const float right, const float top, const float bottom, const float zNear, const float zFar)
 {
-	Matrix4x4 mat = _identity4<float>();
+	maMat4 mat = _identity4<float>();
 
 	const float yy = 1.0f / (bottom - top);
 	const float zz = 1.0f / (zNear - zFar);
@@ -89,10 +89,10 @@ Matrix4x4 maOrthoMatrix(const float left, const float right, const float top, co
 	return mat;
 }
 
-Matrix4x4 maProjection2DScreen(float wide, float tall)
+maMat4 maProjection2DScreen(float wide, float tall)
 {
 	// create valid screen matrix
-	Matrix4x4 mat = _identity4<float>();
+	maMat4 mat = _identity4<float>();
 
 	mat.rows[0].x = (2.0f / wide);
 	mat.rows[0].w = -1.0f;
@@ -103,9 +103,9 @@ Matrix4x4 maProjection2DScreen(float wide, float tall)
 	return mat;
 }
 
-Matrix4x4 maToD3DProjection(const Matrix4x4 &m)
+maMat4 maToD3DProjection(const maMat4 &m)
 {
-	Matrix4x4 mat;
+	maMat4 mat;
 
 	mat.rows[0] = m.rows[0];
 	mat.rows[1] = m.rows[1];
@@ -115,9 +115,9 @@ Matrix4x4 maToD3DProjection(const Matrix4x4 &m)
 	return mat;
 }
 
-Matrix4x4 maToGLProjection(const Matrix4x4 &m)
+maMat4 maToGLProjection(const maMat4 &m)
 {
-	Matrix4x4 mat;
+	maMat4 mat;
 
 	mat.rows[0] = m.rows[0];
 	mat.rows[1] = m.rows[1];
@@ -127,43 +127,43 @@ Matrix4x4 maToGLProjection(const Matrix4x4 &m)
 	return mat;
 }
 
-Matrix4x4 maCubeViewMatrix(ECubeSide side)
+maMat4 maCubeViewMatrix(ECubeSide side)
 {
 	switch(side)
 	{
 	case ECubeSide::POSITIVE_X:
-		return Matrix4x4(
+		return maMat4(
 			0, 0, -1, 0,
 			0, 1,  0, 0,
 			1, 0,  0, 0,
 			0, 0,  0, 1);
 	case ECubeSide::NEGATIVE_X:
-		return Matrix4x4(
+		return maMat4(
 			 0, 0, 1, 0,
 			 0, 1, 0, 0,
 			-1, 0, 0, 0,
 			 0, 0, 0, 1);
 	case ECubeSide::POSITIVE_Y:
-		return Matrix4x4(
+		return maMat4(
 			1, 0,  0, 0,
 			0, 0, -1, 0,
 			0, 1,  0, 0,
 			0, 0,  0, 1);
 	case ECubeSide::NEGATIVE_Y:
-		return Matrix4x4(
+		return maMat4(
 			1,  0, 0, 0,
 			0,  0, 1, 0,
 			0, -1, 0, 0,
 			0,  0, 0, 1);
 	case ECubeSide::POSITIVE_Z:
-		return Matrix4x4(
+		return maMat4(
 			1, 0, 0, 0,
 			0, 1, 0, 0,
 			0, 0, 1, 0,
 			0, 0, 0, 1);
 	//case ECubeSide::NEGATIVE_Z:
 	default:
-		return Matrix4x4(
+		return maMat4(
 			-1, 0,  0, 0,
 			 0, 1,  0, 0,
 			 0, 0, -1, 0,
@@ -171,19 +171,19 @@ Matrix4x4 maCubeViewMatrix(ECubeSide side)
 	}
 }
 
-Matrix4x4 maCubeProjectionMatrixGL(const float zNear, const float zFar)
+maMat4 maCubeProjectionMatrixGL(const float zNear, const float zFar)
 {
 	const float zz = 1.0f / (zFar - zNear);
-	return Matrix4x4(
+	return maMat4(
 		1,  0, 0, 0,
 		0, -1, 0, 0,
 		0,  0, (zFar + zNear) * zz, -(2 * zFar * zNear) * zz,
 		0,  0, 1, 0);
 }
 
-Matrix4x4 maCubeProjectionMatrixD3D(const float zNear, const float zFar)
+maMat4 maCubeProjectionMatrixD3D(const float zNear, const float zFar)
 {
-	return Matrix4x4(
+	return maMat4(
 		1, 0, 0, 0,
 		0, 1, 0, 0,
 		0, 0, zFar / (zFar - zNear), (zFar * zNear) / (zNear - zFar),
@@ -191,7 +191,7 @@ Matrix4x4 maCubeProjectionMatrixD3D(const float zNear, const float zFar)
 }
 
 // converts matrix to euler angles of X-Y-Z order
-Vector3D maEulerMatrixXYZ(const Matrix3x3 &matrix)
+maVec3 maEulerMatrixXYZ(const maMat3 &matrix)
 {
 	double angle_x,angle_y,angle_z;
 	double ftrx,ftry;
@@ -223,11 +223,11 @@ Vector3D maEulerMatrixXYZ(const Matrix3x3 &matrix)
 		angle_z  = maAtan2( ftry, ftrx );
 	}
 
-	return Vector3D(-angle_x,angle_y,-angle_z);
+	return maVec3(-angle_x,angle_y,-angle_z);
 }
 
 // converts matrix to euler angles of Z-X-Y order
-Vector3D maEulerMatrixZXY(const Matrix3x3 &matrix)
+maVec3 maEulerMatrixZXY(const maMat3 &matrix)
 {
 	const float a = maAsin(matrix.rows[1][2]);
 	const float ca = maCos(a);
@@ -236,7 +236,7 @@ Vector3D maEulerMatrixZXY(const Matrix3x3 &matrix)
 	{
 		const double onyByCa = 1.0f / ca;
 
-		return Vector3D(
+		return maVec3(
 			a,
 			maAtan2(static_cast<float>(-matrix.rows[0][2] * onyByCa), static_cast<float>(matrix.rows[2][2] * onyByCa)),
 			maAtan2(static_cast<float>(-matrix.rows[1][0] * onyByCa), static_cast<float>(matrix.rows[1][1] * onyByCa))
@@ -244,7 +244,7 @@ Vector3D maEulerMatrixZXY(const Matrix3x3 &matrix)
 	}
 	else // gimbal lock has occurred
 	{
-		return Vector3D(
+		return maVec3(
 			a,
 			maAtan2(matrix.rows[2][0], matrix.rows[0][0]),
 			0

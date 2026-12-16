@@ -8,7 +8,7 @@ broadphase are eqPhysics code.
 Design points:
 
 - Made for a fixed timestep (the game calls `SimulateStep` with a constant delta).
-- Positions use `FVector3D` (`framework/math/FVector.h`). `FReal` was a fixed-point type; it is
+- Positions use `maFixVec3` (`framework/math/FVector.h`). `FReal` was a fixed-point type; it is
   `float` by default (`FLOAT_AS_FREAL`, see [framework_math.md](framework_math.md)). World size is
   limited to ±32767 units (`EQPHYS_MAX_WORLDSIZE`).
 - Y is up. Gravity pulls along -Y and is set per body (9.81 by default).
@@ -90,7 +90,7 @@ obj->Initialize(boxMins, boxMaxs);		// box
 // Initialize(physModel, objIdx) - EGF physics object,
 // Initialize(indexedMesh, internalEdges) - triangle mesh (static geometry)
 
-obj->SetTransform(Transform3D(rotation, position));
+obj->SetTransform(maTransform(rotation, position));
 obj->SetContents(OBJECTCONTENTS_SOLID_GROUND);	// game-defined bits
 obj->SetCollideMask(COLLIDEMASK_ALL);
 obj->SetUserData(this);							// usually the game object
@@ -141,7 +141,7 @@ game can detect them through `IEqPhysCallback::OnCollide` or the collision list.
 CEqRigidBody* body = PPNew CEqRigidBody();
 body->Initialize(physModel, 0);
 body->SetMass(1500.0f);					// also computes inertia from the shape
-body->SetCenterOfMass(FVector3D(0, -0.2f, 0));
+body->SetCenterOfMass(maFixVec3(0, -0.2f, 0));
 body->SetFriction(0.5f);
 body->SetRestitution(0.2f);
 body->SetContents(OBJECTCONTENTS_VEHICLE);

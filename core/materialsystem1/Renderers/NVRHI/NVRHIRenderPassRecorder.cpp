@@ -188,24 +188,24 @@ void CNVRHIRenderPassRecorder::SetIndexBuffer(IGPUBuffer* indexBuf, EIndexFormat
 	m_indexFormat = indexFormat;
 }
 
-void CNVRHIRenderPassRecorder::SetViewport(const AARectangle& rectangle, float minDepth, float maxDepth)
+void CNVRHIRenderPassRecorder::SetViewport(const maRect& rectangle, float minDepth, float maxDepth)
 {
-	const Vector2D rectLT = rectangle.GetLeftTop();
-	const Vector2D rectRB = rectangle.GetRightBottom();
+	const maVec2 rectLT = rectangle.GetLeftTop();
+	const maVec2 rectRB = rectangle.GetRightBottom();
 	m_rhiViewport = nvrhi::Viewport(rectLT.x, rectRB.x, rectLT.y, rectRB.y, minDepth, maxDepth);
 	m_graphicsStateDirty = true;
 }
 
-void CNVRHIRenderPassRecorder::SetScissorRectangle(const IAARectangle& rectangle)
+void CNVRHIRenderPassRecorder::SetScissorRectangle(const maIntRect& rectangle)
 {
 	// clamp scissor to screen size
-	const IAARectangle screenRect(IVector2D(0, 0), GetRenderTargetDimensions());
-	IAARectangle rect;
+	const maIntRect screenRect(maIntVec2(0, 0), GetRenderTargetDimensions());
+	maIntRect rect;
 	rect.leftTop = maClamp(rectangle.leftTop, screenRect.leftTop, screenRect.rightBottom);
 	rect.rightBottom = maClamp(rectangle.rightBottom, screenRect.leftTop, screenRect.rightBottom);
 
-	const Vector2D rectLT = rect.GetLeftTop();
-	const Vector2D rectRB = rect.GetRightBottom();
+	const maVec2 rectLT = rect.GetLeftTop();
+	const maVec2 rectRB = rect.GetRightBottom();
 	m_rhiScissor = nvrhi::Rect(rectLT.x, rectRB.x, rectLT.y, rectRB.y);
 	m_graphicsStateDirty = true;
 }
@@ -442,13 +442,13 @@ void CNVRHIRenderPassRecorder::InternalBeginRenderPass(const RenderPassDesc& ren
 	const uint64 framebufferHash = nvrhiCalcFramebufferHash(renderPassDesc);
 	m_rhiFramebuffer = CNVRHIRenderAPI::Instance.AcquireFramebuffer(framebufferHash, rhiFramebufferDesc);
 
-	IVector2D renderTargetDims = 0;
+	maIntVec2 renderTargetDims = 0;
 	for (int i = 0; i < renderPassDesc.colorTargets.numElem(); ++i)
 	{
 		const RenderPassDesc::ColorTargetDesc& colorTarget = renderPassDesc.colorTargets[i];
 		if (colorTarget.target.texture)
 		{
-			renderTargetDims = IVector2D(colorTarget.target.texture->GetWidth(), colorTarget.target.texture->GetHeight());
+			renderTargetDims = maIntVec2(colorTarget.target.texture->GetWidth(), colorTarget.target.texture->GetHeight());
 			m_renderTargetsFormat[i] = colorTarget.target ? colorTarget.target.texture->GetFormat() : FORMAT_NONE;
 
 			if (colorTarget.target)
@@ -458,7 +458,7 @@ void CNVRHIRenderPassRecorder::InternalBeginRenderPass(const RenderPassDesc& ren
 
 	if (renderPassDesc.depthStencil)
 	{
-		renderTargetDims = IVector2D(renderPassDesc.depthStencil.texture->GetWidth(), renderPassDesc.depthStencil.texture->GetHeight());
+		renderTargetDims = maIntVec2(renderPassDesc.depthStencil.texture->GetWidth(), renderPassDesc.depthStencil.texture->GetHeight());
 		m_depthTargetFormat = renderPassDesc.depthStencil.texture->GetFormat();
 	}
 	else
@@ -471,7 +471,7 @@ void CNVRHIRenderPassRecorder::InternalBeginRenderPass(const RenderPassDesc& ren
 	m_dbgName = renderPassDesc.name;
 #endif
 
-	const AARectangle defaultViewportRectangle(vec2_zero, Vector2D(renderTargetDims));
+	const maRect defaultViewportRectangle(vec2_zero, maVec2(renderTargetDims));
 	SetViewport(defaultViewportRectangle, 0.0f, 1.0f);
 	SetScissorRectangle(defaultViewportRectangle);
 }

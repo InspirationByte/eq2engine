@@ -1426,7 +1426,7 @@ bool CImage::Convert(const ETextureFormat newFormat)
 		ubyte* src = m_pPixels;
 		do
 		{
-			*((Vector3D*)dest) = maRgbeToRGB(src).rgb();
+			*((maVec3*)dest) = maRgbeToRGB(src).rgb();
 			if (writeAlpha)
 			{
 				dest[3] = 1.0f;
@@ -1528,11 +1528,11 @@ bool CImage::Convert(const ETextureFormat newFormat)
 					{
 						if (newFormat == FORMAT_RGBE8)
 						{
-							*(uint32*)dest = maRgbToRGBE8(MColor(rgba[0], rgba[1], rgba[2]));
+							*(uint32*)dest = maRgbToRGBE8(maColor(rgba[0], rgba[1], rgba[2]));
 						}
 						else
 						{
-							*(uint32*)dest = maRgbToRGB9E5(MColor(rgba[0], rgba[1], rgba[2]));
+							*(uint32*)dest = maRgbToRGB9E5(maColor(rgba[0], rgba[1], rgba[2]));
 						}
 					}
 				}

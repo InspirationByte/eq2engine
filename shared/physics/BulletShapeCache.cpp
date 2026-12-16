@@ -19,7 +19,7 @@ static Threading::CEqMutex s_shapeCacheMutex;
 DECLARE_CVAR(ph_studioShapeMargin, "0.05", "Studio model shape marginal", CV_CHEAT);
 
 // makes and caches shape. IsConvex defines that it was convex or not (also for internal use)
-static btCollisionShape* ShapeCache_GenerateBulletShape(ArrayCRef<Vector3D> vertices, ArrayCRef<int> indices, EPhysShapeType type)
+static btCollisionShape* ShapeCache_GenerateBulletShape(ArrayCRef<maVec3> vertices, ArrayCRef<int> indices, EPhysShapeType type)
 {
 	using namespace EqBulletUtils;
 
@@ -36,7 +36,7 @@ static btCollisionShape* ShapeCache_GenerateBulletShape(ArrayCRef<Vector3D> vert
 				sizeof(int)*3,
 				vertices.numElem(),
 				(float*)vertices.ptr(),
-				sizeof(Vector3D)
+				sizeof(maVec3)
 				);
 
 			btCollisionShape* shape = nullptr;

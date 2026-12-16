@@ -48,11 +48,11 @@ struct EGFManModelScript : ModelScriptDesc
 	int					FindAttachment(const char* name) const;
 
 	// the attachment values the compiler makes this transform from (on a bone: in the bone space)
-	void				SetAttachmentTransform(int attachmentIdx, const Matrix4x4& transform);
+	void				SetAttachmentTransform(int attachmentIdx, const maMat4& transform);
 };
 
 // the rotation angles in degrees that Matrix4x4::setRotation makes the rotation from, as the scripts write them
-Vector3D EGFManRotationAngles(const Matrix3x3& rotation);
+maVec3 EGFManRotationAngles(const maMat3& rotation);
 
 // what the reference lists of the motion script editors are made of
 struct EGFManMotionScriptRefs

@@ -208,7 +208,7 @@ struct GRIMComponentUpdatesGrid<T, std::void_t<decltype(T::UPDATES_GRID)>> : std
 // defines texture instance component that is synced with GPU
 #define DEFINE_GPU_TEXTURE_INSTANCE_COMPONENT(ID, Name, Format, SizeX, SizeY) \
 	static constexpr ETextureFormat POOL_TEXTURE_FORMAT = Format; \
-	static constexpr IVector2D POOL_TEXTURE_SIZE = IVector2D(SizeX, SizeY); \
+	static constexpr maIntVec2 POOL_TEXTURE_SIZE = maIntVec2(SizeX, SizeY); \
 	DEFINE_INSTANCE_COMPONENT_GUTS(GRIMTextureComponentPool, ID, Name) \
 	static void InitPipeline(GRIMBaseSyncrhronizedPool& pool)
 

@@ -35,7 +35,7 @@ BEGIN_SHADER_CLASS(
 
 	void UpdateProxy(IGPUCommandRecorder* cmdRecorder) const override
 	{
-		Vector4D bufferData[1];
+		maVec4 bufferData[1];
 		bufferData[0].x = m_lineWidth.Get();
 		bufferData[0].y = m_lineSpacing.Get();
 

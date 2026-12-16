@@ -29,16 +29,16 @@ DKMODULE*			g_matsysmodule = NULL;
 IShaderAPI*			g_pShaderAPI = NULL;
 IMaterialSystem*	materials = NULL;
 
-CViewParams			g_pCameraParams(Vector3D(0,0,-100), vec3_zero, 70.0f);
-Matrix4x4			g_mProjMat, g_mViewMat;
-Volume				g_viewFrustum;
+CViewParams			g_pCameraParams(maVec3(0,0,-100), vec3_zero, 70.0f);
+maMat4			g_mProjMat, g_mViewMat;
+maVolume				g_viewFrustum;
 
 float				g_fRealtime = 0.0f;
 float				g_fOldrealtime = 0.0f;
 float				g_fFrametime = 0.0f;
 
-Vector3D			g_camera_rotation(25,225,0);
-Vector3D			g_camera_target(0);
+maVec3			g_camera_rotation(25,225,0);
+maVec3			g_camera_target(0);
 float				g_fCamSpeed = 10.0;
 
 class CWXTemplateApplication: public wxApp
@@ -272,20 +272,20 @@ void CMainWindow::ProcessAllMenuCommands(wxCommandEvent& event)
 	}
 	else if(event.GetId() == Event_View_ResetView)
 	{
-		g_camera_rotation = Vector3D(25,225,0);
+		g_camera_rotation = maVec3(25,225,0);
 		g_camera_target = vec3_zero;
 		g_fCamSpeed = 10.0f;
 	}
 }
 
-Vector2D g_vLastMousePosition(0);
+maVec2 g_vLastMousePosition(0);
 
 void CMainWindow::ProcessMouseEvents(wxMouseEvent& event)
 {
 	m_renderPanel->SetFocus();
 
-	Vector3D cam_angles = g_camera_rotation;
-	Vector3D cam_pos = g_camera_target;
+	maVec3 cam_angles = g_camera_rotation;
+	maVec3 cam_pos = g_camera_target;
 
 	float fov = g_fCamSpeed;
 
@@ -310,12 +310,12 @@ void CMainWindow::ProcessMouseEvents(wxMouseEvent& event)
 	// make x and y size
 	float camera_move_factor = (fov/h)*2; // why height? Because x has aspect...
 
-	Vector2D prev_mouse_pos = g_vLastMousePosition;
-	g_vLastMousePosition = Vector2D(event.GetX(),event.GetY());
+	maVec2 prev_mouse_pos = g_vLastMousePosition;
+	g_vLastMousePosition = maVec2(event.GetX(),event.GetY());
 
 	bool bAnyMoveButton = false;
 
-	Vector3D forward, right, up;
+	maVec3 forward, right, up;
 	maAngleVectors(cam_angles, forward, right, up);
 
 	if(event.ShiftDown())
@@ -410,12 +410,12 @@ void CMainWindow::ProcessKeyboardUpEvents(wxKeyEvent& event)
 	// DO WHATEVER YOU WANT
 }
 
-void CMainWindow::GetMouseScreenVectors(int x, int y, Vector3D& origin, Vector3D& dir)
+void CMainWindow::GetMouseScreenVectors(int x, int y, maVec3& origin, maVec3& dir)
 {
 	int w, h;
 	m_renderPanel->GetSize(&w, &h);
 
-	maScreenToDirection(g_pCameraParams.GetOrigin(), Vector2D(w-x,y), Vector2D(w,h), origin, dir, g_mProjMat*g_mViewMat, false);
+	maScreenToDirection(g_pCameraParams.GetOrigin(), maVec2(w-x,y), maVec2(w,h), origin, dir, g_mProjMat*g_mViewMat, false);
 
 	dir = maNormalize(dir);
 }
@@ -437,10 +437,10 @@ void CMainWindow::OnSize(wxSizeEvent& event)
 
 void GR_BuildViewMatrices(int width, int height, int nRenderFlags)
 {
-	Vector3D vRadianRotation = VDEG2RAD(g_pCameraParams.GetAngles());
+	maVec3 vRadianRotation = VDEG2RAD(g_pCameraParams.GetAngles());
 
 	// this is negated matrix
-	Matrix4x4 projMatrix;
+	maMat4 projMatrix;
 
 	g_mProjMat	= maPerspectiveMatrixY(maDeg2Rad(g_pCameraParams.GetFOV()), width, height, 1, 1000);
 
@@ -448,7 +448,7 @@ void GR_BuildViewMatrices(int width, int height, int nRenderFlags)
 	g_mViewMat.translate(-g_pCameraParams.GetOrigin());
 
 	// store the viewprojection matrix for some purposes
-	Matrix4x4 viewProj = g_mProjMat * g_mViewMat;
+	maMat4 viewProj = g_mProjMat * g_mViewMat;
 
 	materials->SetMatrix(MATRIXMODE_PROJECTION, g_mProjMat);
 	materials->SetMatrix(MATRIXMODE_VIEW, g_mViewMat);
@@ -545,7 +545,7 @@ void CMainWindow::ReDraw()
 	{
 		g_pShaderAPI->Clear(true,true,false, ColorRGBA(0.0,0.0,0.0, 1));
 
-		Vector3D forward, right;
+		maVec3 forward, right;
 		maAngleVectors(g_camera_rotation, forward, right);
 
 		g_pCameraParams.SetAngles(g_camera_rotation);
@@ -577,9 +577,9 @@ void CMainWindow::ReDraw()
 		int nRenderFlags = 0;
 
 		// draw axe
-		debugoverlay->Line3D(vec3_zero, Vector3D(1,0,0), ColorRGBA(0,0,0,1), ColorRGBA(1,0,0,1));
-		debugoverlay->Line3D(vec3_zero, Vector3D(0,1,0), ColorRGBA(0,0,0,1), ColorRGBA(0,1,0,1));
-		debugoverlay->Line3D(vec3_zero, Vector3D(0,0,1), ColorRGBA(0,0,0,1), ColorRGBA(0,0,1,1));
+		debugoverlay->Line3D(vec3_zero, maVec3(1,0,0), ColorRGBA(0,0,0,1), ColorRGBA(1,0,0,1));
+		debugoverlay->Line3D(vec3_zero, maVec3(0,1,0), ColorRGBA(0,0,0,1), ColorRGBA(0,1,0,1));
+		debugoverlay->Line3D(vec3_zero, maVec3(0,0,1), ColorRGBA(0,0,0,1), ColorRGBA(0,0,1,1));
 
 		debugoverlay->Draw(g_mProjMat, g_mViewMat, w,h);
 

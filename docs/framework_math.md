@@ -10,10 +10,11 @@ of third-party math libraries in engine code. `math/math_common.h` is included b
 
 Math free functions have the `ma` prefix followed by PascalCase (`maDot`, `maNormalize`,
 `maLengthSqr`, `maTransformPoint`, `maSqrt`, `maMin`), so they never collide with the C library
-names or the `min` / `max` macros; the Lua bindings keep the old names (`dot`, `normalize`).
-Vector, matrix and quaternion methods keep lowerCamelCase (`q.normalize()`, `m.translate(v)`,
-`getTranslationComponent`); geometry classes (`TAABBox3D`, `Volume`, `TPlane`, `TAARectangle`)
-and `Utility.h` functions use PascalCase. Keep to the existing API.
+names or the `min` / `max` macros. The math types have the `ma` prefix and a short name (`maVec3`,
+`maIntVec2`, `maFixVec3`, `maMat4`, `maQuat`, `maPlane`, `maBox`, `maRect`, `maColor`); the
+templates keep theirs (`TVec3D`, `TMat4`, `TAABBox3D`). The Lua bindings keep the old names
+(`Vector3D`, `dot`, `normalize`). Vector, matrix and quaternion methods keep lowerCamelCase
+(`q.normalize()`, `m.translate(v)`, `getTranslationComponent`). Keep to the existing API.
 
 ## Scalars and constants — `math_common.h`
 
@@ -45,15 +46,15 @@ and `Utility.h` functions use PascalCase. Keep to the existing API.
 
 | Type | Alias of |
 |---|---|
-| `Vector2D`, `Vector3D`, `Vector4D` | `TVec2D<float>`, `TVec3D<float>`, `TVec4D<float>` |
-| `IVector2D`, `IVector3D`, `IVector4D` | `TVec2D<int>`, ... |
-| `FVector2D`, `FVector3D`, `FVector4D` | `TVec*<FReal>` (`FVector.h`; `FReal` is 16.16 fixed point, `float` only with `FLOAT_AS_FREAL`); physics keeps positions in them |
-| `MColor` | RGBA float color (`r`, `g`, `b`, `a`, or `v` as `Vector4D`) |
+| `maVec2`, `maVec3`, `maVec4` | `TVec2D<float>`, `TVec3D<float>`, `TVec4D<float>` |
+| `maIntVec2`, `maIntVec3`, `maIntVec4` | `TVec2D<int>`, ... |
+| `maFixVec2`, `maFixVec3`, `maFixVec4` | `TVec*<FReal>` (`FVector.h`; `FReal` is 16.16 fixed point, `float` only with `FLOAT_AS_FREAL`); physics keeps positions in them |
+| `maColor` | RGBA float color (`r`, `g`, `b`, `a`, or `v` as `maVec4`) |
 | `half` | 16-bit float |
 
 - Components `x`, `y`, `z`, `w`; swizzles `xy()`, `yz()`, `xz()` and more on `TVec4D`.
 - Constructors from a single scalar (all components), components, or smaller vector + scalar;
-  conversion between element types: `IVector2D iv = Vector2D(...)`.
+  conversion between element types: `maIntVec2 iv = maVec2(...)`.
 - Component-wise operators `+ - * /` with vectors and scalars, compound assignment, comparison.
 - Free functions (overloaded for 2D/3D/4D):
   - `maDot`, `maCross` (3D; for 2D the scalar `u.x * v.y - u.y * v.x`, positive when `v` turns
@@ -65,10 +66,10 @@ and `Utility.h` functions use PascalCase. Keep to the existing API.
     `maIsFinite`;
   - `maReflect`, `maLineProjection`, `maPlaneDistance`;
   - `maRotateVectorAroundAxis`, `maRotateVectorXY/XZ/YZ`.
-- Fixed point vectors (`FVector3D`) hold 16.16 numbers: the range is ±32768 in 1/65536 steps, a
+- Fixed point vectors (`maFixVec3`) hold 16.16 numbers: the range is ±32768 in 1/65536 steps, a
   float converted to `FReal` is truncated towards zero. `+`, `-` and the conversions are exact
   integer operations; `maDot`, `maLengthSqr`, `maLength`, `maDistance`, `maDistanceSqr`
-  (returning `float`) and `maNormalize` (returning `Vector3D`) are computed in float, because the
+  (returning `float`) and `maNormalize` (returning `maVec3`) are computed in float, because the
   16.16 squares overflow from about 181. `FPmath` has integer `abs`, `sign`, `floor`, `ceil`, `sqrt` (rounded to the
   nearest), `sin`, `cos` (within one 16.16 step for any angle) and `tan` with the same results on
   every platform. `FReal` division by zero raises the integer division exception.
@@ -76,16 +77,16 @@ and `Utility.h` functions use PascalCase. Keep to the existing API.
   axis vectors `vec3_right` (+X), `vec3_up` (+Y), `vec3_forward` (+Z).
 - Euler angles: `maAngleVectors(angles, forward, right, up)`, `maVectorAngles(forward)`,
   `maVectorVectors(forward, right, up)`. These take and return **degrees** (legacy convention; most
-  other angle APIs — matrix and quaternion rotations, `Transform3D` — use radians); `x` — pitch,
+  other angle APIs — matrix and quaternion rotations, `maTransform` — use radians); `x` — pitch,
   `y` — yaw, `z` — roll.
 - Colors: `color_white`, `color_black`, `color_red`, ...; `maToRGBA`, `maToBGRA`,
-  `maHexToColor3/4`, `maRgbToRGBE8`, `maRgbToRGB9E5`, `maLerpRGBAPacked`. `MColor(uint)` takes ABGR byte order,
-  `MColor(uint, true)` takes ARGB (`0xAARRGGBB`).
+  `maHexToColor3/4`, `maRgbToRGBE8`, `maRgbToRGB9E5`, `maLerpRGBAPacked`. `maColor(uint)` takes ABGR byte order,
+  `maColor(uint, true)` takes ARGB (`0xAARRGGBB`).
 
 ```cpp
-Vector3D dir = maNormalize(target - origin);
+maVec3 dir = maNormalize(target - origin);
 const float dist = maLength(target - origin);
-const Vector3D side = maCross(dir, vec3_up);
+const maVec3 side = maCross(dir, vec3_up);
 
 if (maSimilar(a, b, 0.001f))
 	...
@@ -95,8 +96,7 @@ if (maSimilar(a, b, 0.001f))
 
 | Type | Alias of |
 |---|---|
-| `Matrix2x2`, `Matrix3x3`, `Matrix4x4` | `TMat2<float>`, `TMat3<float>`, `TMat4<float>` |
-| `float2x2`, `float3x3`, `float4x4` | same, shader-style names |
+| `maMat2`, `maMat3`, `maMat4` | `TMat2<float>`, `TMat3<float>`, `TMat4<float>` |
 | `FMatrix*x*` | `TMat*<FReal>` |
 
 - Row-major storage: `rows[4]` / `r1`…`r4` / `m11`…`m44`; `operator()(row, col)`.
@@ -106,7 +106,7 @@ if (maSimilar(a, b, 0.001f))
   `maTranspose(m)`, `maDet(m)`.
 - Builders: `identity2/3/4`, `maTranslate(v)`, `maScale2/3/4`, `maRotateX3/4`, `maRotateY3/4`,
   `maRotateZ3/4`, `maRotateXYZ3/4`, `maRotateZXY3/4`, `maRotateYZX3/4`, `maRotateAxis3`,
-  constructors from `Quaternion` or axis + angle. Rotation builders take **radians**.
+  constructors from `maQuat` or axis + angle. Rotation builders take **radians**.
 - Methods: `setTranslation`, `getTranslationComponent`, `getRotationComponent`, `setRotation`.
 - Transforming: `maTransformPoint(p, m)`, `maRotateVector(v, m)`, `maTranslateVector(v, m)` and
   their `Transposed` variants.
@@ -116,14 +116,14 @@ if (maSimilar(a, b, 0.001f))
 - Euler extraction: `maEulerMatrixXYZ`, `maEulerMatrixZXY`.
 
 ```cpp
-const Matrix4x4 world = maTranslate(position) * Matrix4x4(rotation) * maScale4(s.x, s.y, s.z);
-const Vector3D worldPos = maTransformPoint(localPos, world);
-const Matrix4x4 worldToLocal = !world;
+const maMat4 world = maTranslate(position) * maMat4(rotation) * maScale4(s.x, s.y, s.z);
+const maVec3 worldPos = maTransformPoint(localPos, world);
+const maMat4 worldToLocal = !world;
 ```
 
 ## Quaternions and transforms — `Quaternion.h`, `Transform.h`
 
-- `Quaternion(w, x, y, z)`, `Quaternion(angle, axis)`, `Quaternion(Matrix3x3)`; identity `qidentity`.
+- `maQuat(w, x, y, z)`, `maQuat(angle, axis)`, `maQuat(maMat3)`; identity `qidentity`.
 - Operators: `*` (composition), `+`, `-`, scalar `*` and `/`; `!q` and `maInverse(q)` — inverse.
 - `maRotateX/Y/Z`, `maRotateXY`, `maRotateXYZ`, `maRotateZXY` — from angles;
   `maLookAt(forward, up)`.
@@ -131,7 +131,7 @@ const Matrix4x4 worldToLocal = !world;
   `maSimilar`, `maAxisAngle(q, axis, angle)`, `maEulersXYZ`,
   `maQuaternionToEulers(q, EQuatRotationSequence)`.
 - `maRotateVector(v, q)` rotates a vector.
-- `Transform3D` — translation + orientation + scale; the `eulerAnglesXYZ` constructor argument is in
+- `maTransform` — translation + orientation + scale; the `eulerAnglesXYZ` constructor argument is in
   **radians** (unlike `maAngleVectors` / `maVectorAngles`, which use degrees): `forward()`, `right()`, `up()`,
   `toMatrix()`, `!t` / `maInverse(t)`, `maTransformPoint`, `maTransformPointInverse`,
   `maRotateVector`.
@@ -140,24 +140,24 @@ const Matrix4x4 worldToLocal = !world;
 
 | Type | Header | Purpose |
 |---|---|---|
-| `Plane` (`TPlane<float>`), `FPlane` | `Plane.h` | `normal` + `offset`; `Distance`, `ClassifyPoint` (`CP_FRONT`/`CP_BACK`/`CP_ONPLANE`), intersections with ray, line, plane(s); `matrix * plane` transforms |
-| `BoundingBox` (`TAABBox3D<float>`), `IBoundingBox` | `BoundingBox.h` | AABB: `Reset`, `AddVertex`, `Merge`, `Expand`, `Contains`, `Intersects`, `IntersectsRay`, `IntersectsSphere`, `GetCenter`, `GetSize`, `GetVertex` |
-| `AARectangle` (`TAARectangle<float>`), `IAARectangle` | `Rectangle.h` | 2D axis-aligned rectangle (`leftTop`, `rightBottom`): `Contains`, `Intersects`, `GetSize`, splitting helpers, `FlipX/Y` |
-| `Volume` | `Volume.h` | Set of 6 planes: `LoadAsFrustum(viewProj)`, `LoadBoundingBox`, `IsPointInside`, `IsSphereInside`, `IsBoxInside`, `IsTriangleInside`, `IsIntersectsRay`; static versions take `ArrayCRef<Plane>` |
+| `maPlane` (`TPlane<float>`), `maFixPlane` | `Plane.h` | `normal` + `offset`; `Distance`, `ClassifyPoint` (`CP_FRONT`/`CP_BACK`/`CP_ONPLANE`), intersections with ray, line, plane(s); `matrix * plane` transforms |
+| `maBox` (`TAABBox3D<float>`), `maIntBox` | `BoundingBox.h` | AABB: `Reset`, `AddVertex`, `Merge`, `Expand`, `Contains`, `Intersects`, `IntersectsRay`, `IntersectsSphere`, `GetCenter`, `GetSize`, `GetVertex` |
+| `maRect` (`TAARectangle<float>`), `maIntRect` | `Rectangle.h` | 2D axis-aligned rectangle (`leftTop`, `rightBottom`): `Contains`, `Intersects`, `GetSize`, splitting helpers, `FlipX/Y` |
+| `maVolume` | `Volume.h` | Set of 6 planes: `LoadAsFrustum(viewProj)`, `LoadBoundingBox`, `IsPointInside`, `IsSphereInside`, `IsBoxInside`, `IsTriangleInside`, `IsIntersectsRay`; static versions take `ArrayCRef<maPlane>` |
 
-A default-constructed `BoundingBox` / `AARectangle` is reset to an invalid (inverted) state; check
+A default-constructed `maBox` / `maRect` is reset to an invalid (inverted) state; check
 `IsValid()` after adding vertices: it is true when the minimum is not above the maximum on every axis.
 
-`Volume::IsBoxInside` takes the farthest box corner along each plane normal (the larger product of
+`maVolume::IsBoxInside` takes the farthest box corner along each plane normal (the larger product of
 each axis); the box is outside when that corner is `eps` or more behind a plane. Every overload
 passes `eps` on.
 
 ```cpp
-BoundingBox bbox;
-for (const Vector3D& v : vertices)
+maBox bbox;
+for (const maVec3& v : vertices)
 	bbox.AddVertex(v);
 
-Volume frustum;
+maVolume frustum;
 frustum.LoadAsFrustum(proj * view);
 if (!frustum.IsBoxInside(bbox))
 	return;
@@ -168,8 +168,8 @@ if (!frustum.IsBoxInside(bbox))
 Game physics and replays depend on the exact bits these functions return: a change that alters
 the result of an operation, even by one ulp, changes the simulation and breaks old replays.
 
-- With SSE2 (`MATH_SIMD_SSE2`: x64 or `__SSE2__`) `Matrix4x4 * Matrix4x4`, `Matrix4x4 * Vector4D`,
-  `maTranspose(Matrix4x4)` and `Vector4D` `+ - *` have SSE2 versions. Each component is computed
+- With SSE2 (`MATH_SIMD_SSE2`: x64 or `__SSE2__`) `maMat4 * maMat4`, `maMat4 * maVec4`,
+  `maTranspose(maMat4)` and `maVec4` `+ - *` have SSE2 versions. Each component is computed
   with the same operations in the same order as in the scalar code, and SSE2 has no fused
   multiply-add, so the results are the same bits; other platforms use the scalar code.
 - Division of a float vector or a quaternion by a scalar multiplies by the reciprocal: one

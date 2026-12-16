@@ -76,7 +76,7 @@ CStaticAutoPtr<CState_EGFViewer> g_stateViewer;
 
 CAnimatedModel			g_viewerModel;
 static CPreviewPackageReaderPtr	s_previewPackage;
-static CViewParams		s_cameraParams(Vector3D(0, 0, -100), vec3_zero, 70);
+static CViewParams		s_cameraParams(maVec3(0, 0, -100), vec3_zero, 70);
 
 //-------------------------------------------------------------------------------------------------
 
@@ -756,7 +756,7 @@ void CState_EGFViewer::SaveScript()
 
 void CState_EGFViewer::ResetView()
 {
-	m_cameraRotation = Vector3D(25, 225, 0);
+	m_cameraRotation = maVec3(25, 225, 0);
 	m_cameraTarget = vec3_zero;
 	SetOptimalCameraDistance();
 }
@@ -766,7 +766,7 @@ void CState_EGFViewer::SetOptimalCameraDistance()
 	if (!g_viewerModel.m_model)
 		return;
 
-	const BoundingBox& bbox = g_viewerModel.m_model->GetBoundingBox();
+	const maBox& bbox = g_viewerModel.m_model->GetBoundingBox();
 	m_cameraDistance = maLength(bbox.GetSize()) * 2.0f;
 }
 
@@ -860,14 +860,14 @@ void CState_EGFViewer::RenderFloor(IGPURenderPassRecorder* rendPassRecorder)
 	MatSysDefaultRenderPass defaultRenderPass;
 	defaultRenderPass.blendMode = SHADER_BLEND_TRANSLUCENT;
 	defaultRenderPass.cullMode = CULL_FRONT;
-	defaultRenderPass.drawColor = MColor(1.0f, 1.0f, 0.0f, 0.15f);
+	defaultRenderPass.drawColor = maColor(1.0f, 1.0f, 0.0f, 0.15f);
 
 	meshBuilder.Begin(PRIM_TRIANGLE_STRIP);
 	meshBuilder.TexturedQuad3(
-		Vector3D(-64, 0, -64),
-		Vector3D(64, 0, -64),
-		Vector3D(-64, 0, 64),
-		Vector3D(64, 0, 64),
+		maVec3(-64, 0, -64),
+		maVec3(64, 0, -64),
+		maVec3(-64, 0, 64),
+		maVec3(64, 0, 64),
 		vec2_zero, vec2_zero, vec2_zero, vec2_zero);
 
 	if (meshBuilder.End(drawCmd))
@@ -875,9 +875,9 @@ void CState_EGFViewer::RenderFloor(IGPURenderPassRecorder* rendPassRecorder)
 }
 
 // as the editors rotate the points around a pivot with the gizmo rotation
-static Vector3D viewerRotateVector(const Vector3D& vec, const Matrix3x3& rotation)
+static maVec3 viewerRotateVector(const maVec3& vec, const maMat3& rotation)
 {
-	return maTranspose(Matrix4x4(rotation) * maTranslate(vec)).getTranslationComponent();
+	return maTranspose(maMat4(rotation) * maTranslate(vec)).getTranslationComponent();
 }
 
 EqString CState_EGFViewer::GetSelectedTransformName() const
@@ -923,21 +923,21 @@ void CState_EGFViewer::InitTransformGizmo()
 		else
 			m_gizmoDragStart = g_viewerModel.GetLocalStudioTransformMatrix(g_viewerModel.m_selectedAttachment);
 		return true;
-	}, [this](const Vector3D& movement) {
+	}, [this](const maVec3& movement) {
 		if (m_gizmoGlobalOffset)
 		{
 			m_script.model.globalOffset += movement;
 			return;
 		}
-		Matrix4x4 transform = g_viewerModel.GetLocalStudioTransformMatrix(g_viewerModel.m_selectedAttachment);
-		transform.rows[3] += Vector4D(movement, 0.0f);
+		maMat4 transform = g_viewerModel.GetLocalStudioTransformMatrix(g_viewerModel.m_selectedAttachment);
+		transform.rows[3] += maVec4(movement, 0.0f);
 		g_viewerModel.SetModelSpaceTransform(g_viewerModel.m_selectedAttachment, transform);
-	}, [this](const Matrix3x3& rotation) {
+	}, [this](const maMat3& rotation) {
 		if (m_gizmoGlobalOffset)
 			return;
-		Matrix4x4 transform = m_gizmoDragStart;
+		maMat4 transform = m_gizmoDragStart;
 		for (int i = 0; i < 3; ++i)
-			transform.rows[i] = Vector4D(viewerRotateVector(m_gizmoDragStart.rows[i].xyz(), rotation), 0.0f);
+			transform.rows[i] = maVec4(viewerRotateVector(m_gizmoDragStart.rows[i].xyz(), rotation), 0.0f);
 		g_viewerModel.SetModelSpaceTransform(g_viewerModel.m_selectedAttachment, transform);
 	}, [this](bool cancel) {
 		// global_offset is moved in the script, the model moves after the preview
@@ -1000,8 +1000,8 @@ bool CState_EGFViewer::UpdateTransformGizmo()
 	// the dragged gizmo follows the mouse itself
 	if (!m_transformGizmo.IsDragging())
 	{
-		const Matrix4x4 transform = g_viewerModel.GetLocalStudioTransformMatrix(transformIdx);
-		m_transformGizmo.SetProps(Matrix3x3(maNormalize(transform.rows[0].xyz()), maNormalize(transform.rows[1].xyz()), maNormalize(transform.rows[2].xyz())), transform.rows[3].xyz());
+		const maMat4 transform = g_viewerModel.GetLocalStudioTransformMatrix(transformIdx);
+		m_transformGizmo.SetProps(maMat3(maNormalize(transform.rows[0].xyz()), maNormalize(transform.rows[1].xyz()), maNormalize(transform.rows[2].xyz())), transform.rows[3].xyz());
 	}
 	return true;
 }
@@ -1026,9 +1026,9 @@ bool CState_EGFViewer::Update(float fDt)
 			PreviewScript(false);
 	}
 
-	const IVector2D screenSize = m_viewport.GetSize();
+	const maIntVec2 screenSize = m_viewport.GetSize();
 
-	Vector3D forward, right;
+	maVec3 forward, right;
 	maAngleVectors(m_cameraRotation, forward, right);
 
 	s_cameraParams.SetAngles(m_cameraRotation);
@@ -1053,11 +1053,11 @@ bool CState_EGFViewer::Update(float fDt)
 
 	if (g_viewerModel.IsPhysicsEnabled() && m_dragObj)
 	{
-		const Vector3D worldDragPoint = maTransformPoint(m_dragObjLocalPoint, m_dragObj->GetTransform());
+		const maVec3 worldDragPoint = maTransformPoint(m_dragObjLocalPoint, m_dragObj->GetTransform());
 
 		// spring with damping towards the target point
-		const Vector3D targetVelocity = (m_dragTargetPoint - worldDragPoint) * s_dragSpring;
-		const Vector3D dragImpulse = (targetVelocity - m_dragObj->GetVelocityAtWorldPoint(worldDragPoint)) * m_dragObj->GetMass() * s_dragDamping;
+		const maVec3 targetVelocity = (m_dragTargetPoint - worldDragPoint) * s_dragSpring;
+		const maVec3 dragImpulse = (targetVelocity - m_dragObj->GetVelocityAtWorldPoint(worldDragPoint)) * m_dragObj->GetMass() * s_dragDamping;
 
 		DbgSphere().Position(worldDragPoint).Fill(true).Radius(0.05f);
 		DbgLine().Start(worldDragPoint).End(m_dragTargetPoint);
@@ -1117,9 +1117,9 @@ bool CState_EGFViewer::Update(float fDt)
 	if (egfman_drawGrid.GetBool())
 	{
 		DrawGrid(1.0f, 8, vec3_zero, ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f), true, modelDrawRenderPass);
-		DbgLine().Start(vec3_zero).End(vec3_right).Color(MColor(1.0f, 0.0f, 0.0f));
-		DbgLine().Start(vec3_zero).End(vec3_up).Color(MColor(0.0f, 1.0f, 0.0f));
-		DbgLine().Start(vec3_zero).End(vec3_forward).Color(MColor(0.0f, 0.0f, 1.0f));
+		DbgLine().Start(vec3_zero).End(vec3_right).Color(maColor(1.0f, 0.0f, 0.0f));
+		DbgLine().Start(vec3_zero).End(vec3_up).Color(maColor(0.0f, 1.0f, 0.0f));
+		DbgLine().Start(vec3_zero).End(vec3_forward).Color(maColor(0.0f, 0.0f, 1.0f));
 	}
 
 	// over everything, the gizmo has no depth test
@@ -1195,7 +1195,7 @@ void CState_EGFViewer::HandleMouseMove(int x, int y, float deltaX, float deltaY)
 	}
 
 	// host gives deltas as -0.05 * (dx, -dy) * m_sensitivity, convert them back to pixels
-	ProcessMouse(x, y, Vector2D(deltaX, -deltaY) * -20.0f, GIZMO_MOUSE_MOVE);
+	ProcessMouse(x, y, maVec2(deltaX, -deltaY) * -20.0f, GIZMO_MOUSE_MOVE);
 }
 
 void CState_EGFViewer::WrapCursor(int x, int y)
@@ -1204,8 +1204,8 @@ void CState_EGFViewer::WrapCursor(int x, int y)
 	if (m_cursorWrapPending)
 		return;
 
-	const IVector2D screenSize = m_viewport.GetSize();
-	IVector2D wrapPos(x, y);
+	const maIntVec2 screenSize = m_viewport.GetSize();
+	maIntVec2 wrapPos(x, y);
 
 	if (x <= 0)
 		wrapPos.x = screenSize.x - 2;
@@ -1225,7 +1225,7 @@ void CState_EGFViewer::WrapCursor(int x, int y)
 	g_pHost->SetCursorPosition(wrapPos.x, wrapPos.y);
 }
 
-void CState_EGFViewer::ProcessMouse(int x, int y, const Vector2D& moveDelta, EGizmoMouseEvent gizmoEvent)
+void CState_EGFViewer::ProcessMouse(int x, int y, const maVec2& moveDelta, EGizmoMouseEvent gizmoEvent)
 {
 	// button release can be consumed by ImGui, so drop the buttons that are no longer held
 	const uint32 sdlButtons = SDL_GetMouseState(nullptr, nullptr);
@@ -1239,19 +1239,19 @@ void CState_EGFViewer::ProcessMouse(int x, int y, const Vector2D& moveDelta, EGi
 	if (!m_mouseButtons)
 		m_cursorWrapPending = false;
 
-	const IVector2D screenSize = m_viewport.GetSize();
+	const maIntVec2 screenSize = m_viewport.GetSize();
 	const int w = screenSize.x;
 	const int h = screenSize.y;
 
-	Vector3D camAngles = m_cameraRotation;
-	Vector3D camPos = m_cameraTarget;
+	maVec3 camAngles = m_cameraRotation;
+	maVec3 camPos = m_cameraTarget;
 
 	const float fov = s_cameraParams.GetFOV();
 
 	// height is used because width has aspect
 	const float cameraMoveFactor = -(fov / h) * 2;
 
-	Vector3D forward, right, up;
+	maVec3 forward, right, up;
 	maAngleVectors(camAngles, forward, right, up);
 
 	// the release may be consumed by ImGui or come with Shift held
@@ -1284,35 +1284,35 @@ void CState_EGFViewer::ProcessMouse(int x, int y, const Vector2D& moveDelta, EGi
 	}
 	else if (UpdateTransformGizmo())
 	{
-		Vector3D rayStart, rayDir;
-		maScreenToDirection(Vector2D(w - x, y), Vector2D(w, h), s_cameraParams.GetOrigin(), m_projMat, m_viewMat, false, rayStart, rayDir);
+		maVec3 rayStart, rayDir;
+		maScreenToDirection(maVec2(w - x, y), maVec2(w, h), s_cameraParams.GetOrigin(), m_projMat, m_viewMat, false, rayStart, rayDir);
 		m_transformGizmo.HandleMouse(gizmoEvent, rayStart, rayDir, maDistance(m_transformGizmo.m_transform.t, s_cameraParams.GetOrigin()));
 	}
 	else if (m_mouseButtons & MOUSE_BIT_LEFT)
 	{
-		Vector3D rayStart, rayDir;
-		maScreenToDirection(Vector2D(w - x, y), Vector2D(w, h), s_cameraParams.GetOrigin(), m_projMat, m_viewMat, false, rayStart, rayDir);
+		maVec3 rayStart, rayDir;
+		maScreenToDirection(maVec2(w - x, y), maVec2(w, h), s_cameraParams.GetOrigin(), m_projMat, m_viewMat, false, rayStart, rayDir);
 
 		if (g_viewerModel.IsPhysicsEnabled() && m_dragObj == nullptr)
 		{
 			eqCollisionInfo coll;
-			const FVector3D rayEnd = rayStart + rayDir * 1000.0f;
+			const maFixVec3 rayEnd = rayStart + rayDir * 1000.0f;
 			if (PhysicsGetWorld().TestLineCollision(rayStart, rayEnd, coll, COLLISION_GROUP_OBJECTS | COLLISION_GROUP_DEBRIS) && coll.hitobject->IsDynamic())
 			{
 				m_dragObj = static_cast<CEqRigidBody*>(coll.hitobject);
 				m_dragTargetPoint = m_dragStartPoint = coll.position;
-				m_dragObjLocalPoint = maTransformPointInverse(Vector3D(coll.position), m_dragObj->GetTransform());
+				m_dragObjLocalPoint = maTransformPointInverse(maVec3(coll.position), m_dragObj->GetTransform());
 			}
 		}
 
 		if (m_dragObj)
 		{
-			const Vector3D dragForward = maNormalize(m_dragStartPoint - s_cameraParams.GetOrigin());
+			const maVec3 dragForward = maNormalize(m_dragStartPoint - s_cameraParams.GetOrigin());
 
 			// drag plane faces the camera
-			const Plane pl(dragForward.x, dragForward.y, dragForward.z, -maDot(dragForward, m_dragStartPoint));
+			const maPlane pl(dragForward.x, dragForward.y, dragForward.z, -maDot(dragForward, m_dragStartPoint));
 
-			Vector3D intersection;
+			maVec3 intersection;
 			if (pl.GetIntersectionWithRay(rayStart, maNormalize(rayDir), intersection))
 				m_dragTargetPoint = intersection;
 		}
@@ -1323,7 +1323,7 @@ void CState_EGFViewer::ProcessMouse(int x, int y, const Vector2D& moveDelta, EGi
 	}
 
 	m_cameraRotation = camAngles;
-	m_cameraTarget = maClamp(camPos, Vector3D(-F_INFINITY), Vector3D(F_INFINITY));
+	m_cameraTarget = maClamp(camPos, maVec3(-F_INFINITY), maVec3(F_INFINITY));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1378,7 +1378,7 @@ void CState_EGFViewer::DrawSceneViewport(const ImVec2& pos, const ImVec2& size, 
 			viewportWidth -= s_splitterThickness;
 		}
 
-		m_viewport.DrawImGui(Vector2D(maMax(viewportWidth, 1.0f), size.y));
+		m_viewport.DrawImGui(maVec2(maMax(viewportWidth, 1.0f), size.y));
 		ImGui::SameLine();
 		viewerPanelSplitter("##inspectorSplitter", size.y, egfman_inspectorWidth, inspectorWidth, -1.0f);
 	}

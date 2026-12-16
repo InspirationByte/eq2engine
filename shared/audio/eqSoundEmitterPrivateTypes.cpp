@@ -355,7 +355,7 @@ void SoundEmitterData::UpdateNodes()
 	{
 		const float volume = stack.Get<float>(nodeValueSp[paramMap[SOUND_PARAM_VOLUME]]);
 		if (memcmp(&nodeParams.volume.x, &volume, sizeof(float)))
-			nodeParams.set_volume(Vector3D(volume, nodeParams.volume.yz()));
+			nodeParams.set_volume(maVec3(volume, nodeParams.volume.yz()));
 	}
 
 	{
@@ -367,13 +367,13 @@ void SoundEmitterData::UpdateNodes()
 	{
 		const float hpf = stack.Get<float>(nodeValueSp[paramMap[SOUND_PARAM_HPF]]);
 		if (memcmp(&nodeParams.bandPass.y, &hpf, sizeof(float)))
-			nodeParams.set_bandPass(Vector2D(nodeParams.bandPass.x, hpf));
+			nodeParams.set_bandPass(maVec2(nodeParams.bandPass.x, hpf));
 	}
 
 	{
 		const float lpf = stack.Get<float>(nodeValueSp[paramMap[SOUND_PARAM_LPF]]);
 		if (memcmp(&nodeParams.bandPass.x, &lpf, sizeof(float)))
-			nodeParams.set_bandPass(Vector2D(lpf, nodeParams.bandPass.y));
+			nodeParams.set_bandPass(maVec2(lpf, nodeParams.bandPass.y));
 	}
 
 	{
@@ -438,10 +438,10 @@ void SoundEmitterData::CalcFinalParameters(float volumeScale, IEqAudioSource::Pa
 	// update pitch and volume individually
 	if (nodeParams.updateFlags & IEqAudioSource::UPDATE_VOLUME)
 	{
-		const Vector3D finalVolume(maMax(nodeParams.volume.x * epVolume, 0.0f), nodeParams.volume.yz());
+		const maVec3 finalVolume(maMax(nodeParams.volume.x * epVolume, 0.0f), nodeParams.volume.yz());
 		virtualParams.set_volume(finalVolume);
 
-		outParams.set_volume(Vector3D(finalVolume.x * volumeScale, finalVolume.yz()));
+		outParams.set_volume(maVec3(finalVolume.x * volumeScale, finalVolume.yz()));
 	}
 
 	if (nodeParams.updateFlags & IEqAudioSource::UPDATE_PITCH)

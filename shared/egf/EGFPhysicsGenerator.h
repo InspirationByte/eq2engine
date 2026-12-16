@@ -14,7 +14,7 @@ struct KVSection;
 // x_axis / y_axis / z_axis limit <first> <second> limitOffset <offset>, degrees
 struct PhysJointAxisDesc
 {
-	Vector2D	limit{ vec2_zero };		// joint min and max limits
+	maVec2	limit{ vec2_zero };		// joint min and max limits
 	float		limitOffset{ 0.0f };	// added to both limits
 };
 
@@ -42,7 +42,7 @@ struct PhysObjectDesc
 	EqString					comments;
 	EqString					surfaceProps;		// "default" when empty, except for the ragdoll bones
 	PhysBonesDesc				bones;
-	KVOptional<Vector3D>		massCenter;			// bounding box center by default
+	KVOptional<maVec3>		massCenter;			// bounding box center by default
 	KVOptional<bool>			groupDivision;		// object per mesh island, on for models with bones
 	KVOptional<bool>			compound;			// one object of the mesh islands, replaces groupDivision
 	float						mass{ PHYS_DEFAULT_MASS };
@@ -57,7 +57,7 @@ struct PhyNamedObject;
 struct RagdollJoint;
 
 // same as AdjacentTriangles::ITriangle & AdjacentTriangles::Island
-using IdxTriangle = IVector3D;
+using IdxTriangle = maIntVec3;
 using IdxIsland = Array<IdxTriangle>;
 
 namespace SharedModel
@@ -101,13 +101,13 @@ protected:
 	SharedModel::DSModel*	m_srcModel;
 	const PhysObjectDesc*	m_physicsParams;
 
-	Array<Vector3D>				m_vertices{ PP_SL };		// generated verts
+	Array<maVec3>				m_vertices{ PP_SL };		// generated verts
 	Array<int>					m_indices{ PP_SL };			// generated indices
 	Array<physgeominfo_t>		m_shapes{ PP_SL };			// shapes
 	Array<PhyNamedObject>		m_objects{ PP_SL };			// objects that use shapes
 	Array<physjoint_t>			m_joints{ PP_SL };			// joints which uses objects
 
-	BoundingBox					m_bbox;
+	maBox					m_bbox;
 
 	physmodelprops_t			m_props;					// model usage
 	bool						m_forceGroupSubdivision;

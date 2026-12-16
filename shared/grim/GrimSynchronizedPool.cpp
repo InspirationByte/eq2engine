@@ -76,7 +76,7 @@ void GRIMBaseSyncrhronizedPool::RunUpdatePipeline(IGPUCommandRecorder* cmdRecord
 	computePass->SetPipeline(updatePipeline);
 	computePass->SetBindGroup(0, bindGroup);
 
-	IVector2D workGroups = CalcWorkSize(idxsCount);
+	maIntVec2 workGroups = CalcWorkSize(idxsCount);
 	computePass->DispatchWorkgroups(workGroups.x, workGroups.y);
 	computePass->Complete();
 }
@@ -160,13 +160,13 @@ int GRIMBaseSyncrhronizedPool::GetGranulatedCapacity(int capacity, int granulari
 	return (capacity + granularity - 1) / granularity * granularity;
 }
 
-IVector2D GRIMBaseSyncrhronizedPool::CalcWorkSize(int length)
+maIntVec2 GRIMBaseSyncrhronizedPool::CalcWorkSize(int length)
 {
 	constexpr int GPUSYNC_GROUP_SIZE = 256;
 	constexpr int GPUSYNC_MAX_DIM_GROUPS = 1024;
 	constexpr int GPUSYNC_MAX_DIM_THREADS = (GPUSYNC_GROUP_SIZE * GPUSYNC_MAX_DIM_GROUPS);
 
-	IVector2D result;
+	maIntVec2 result;
 	if (length <= GPUSYNC_MAX_DIM_THREADS)
 	{
 		result.x = (length - 1) / GPUSYNC_GROUP_SIZE + 1;
@@ -196,7 +196,7 @@ void GRIMBaseSyncrhronizedPool::InitBuffer(int extraBufferFlags, int initialSize
 	m_gpuItemsGranularity = gpuItemsGranularity;
 }
 
-void GRIMBaseSyncrhronizedPool::InitTexture(ETextureFormat format, IVector2D textureSize, int extraTextureFlags, int initialArraySize, int gpuItemsGranularity)
+void GRIMBaseSyncrhronizedPool::InitTexture(ETextureFormat format, maIntVec2 textureSize, int extraTextureFlags, int initialArraySize, int gpuItemsGranularity)
 {
 	ASSERT_MSG(GetType() == GRIMResource::TEXTURE, "Trying to inititialize TEXTURE resource while it's not");
 

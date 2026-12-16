@@ -82,16 +82,16 @@ public:
 	virtual void	OnNewLine(	const FontStyleParam& params,
 								void* strCurPos, bool isWideChar,
 								int lineNumber,
-								const Vector2D& textStart,
-								Vector2D& curTextPos ) = 0;
+								const maVec2& textStart,
+								maVec2& curTextPos ) = 0;
 
 	// for special layouts like rectangles
 	// if false then stops output, and don't render this char
 	virtual bool	LayoutChar( const FontStyleParam& params,
 								void* strCurPos, bool isWideChar,
 								const FontChar& chr,
-								Vector2D& curTextPos,
-								Vector2D& cPos, Vector2D& cSize ) = 0;
+								maVec2& curTextPos,
+								maVec2& cPos, maVec2& cSize ) = 0;
 
 	virtual void	DebugDraw(CMeshBuilder& meshBuilder) {}
 
@@ -107,16 +107,16 @@ struct FontStyleParam
 	int					align{ 0 };			// ETextAlignment
 	int					styleFlag{ 0 };		// ETextStyleFlag
 
-	MColor				textColor{ color_white };
+	maColor				textColor{ color_white };
 
-	Vector2D			shadowOffset{ 1.0f };
+	maVec2			shadowOffset{ 1.0f };
 	float				shadowWeight{ 0.01f };
 
-	MColor				shadowColor{ 0 };
+	maColor				shadowColor{ 0 };
 	float				shadowAlpha{ 0.7f };
 
 	// SDF font size scaling
-	Vector2D			scale{ 1.0f };
+	maVec2			scale{ 1.0f };
 	float				textWeight{ 0.0f };
 };
 
@@ -152,11 +152,11 @@ public:
 
 	// renders text
 	virtual void				SetupRenderText(const wchar_t* pszText,
-											const Vector2D& start,
+											const maVec2& start,
 											const FontStyleParam& params, IGPURenderPassRecorder* rendPassRecorder) = 0;
 
 	// renders text
 	virtual void				SetupRenderText(const char* pszText,
-											const Vector2D& start,
+											const maVec2& start,
 											const FontStyleParam& params, IGPURenderPassRecorder* rendPassRecorder) = 0;
 };

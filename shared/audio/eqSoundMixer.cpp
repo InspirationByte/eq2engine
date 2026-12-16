@@ -13,7 +13,7 @@ struct uint8stereo
 	uint8 r;
 };
 
-using f32stereo = Vector2D;
+using f32stereo = maVec2;
 
 template<typename T2>
 float sampleValueMono(const T2 src) { return src; }

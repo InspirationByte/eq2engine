@@ -252,7 +252,7 @@ static bool scriptUIInput(const char* id, float& value)
 	return ImGui::DragFloat(id, &value, 0.01f);
 }
 
-static bool scriptUIInput(const char* id, Vector3D& value)
+static bool scriptUIInput(const char* id, maVec3& value)
 {
 	return ImGui::DragFloat3(id, &value.x, 0.01f);
 }
@@ -685,7 +685,7 @@ static bool scriptUITreeList(const char* id, Array<T>& list, OPEN openNode, DRAW
 
 // a vector field with a button that puts the viewer gizmo on it (G moves, R rotates), the button is
 // highlighted while the gizmo is there; gizmoPressed is set when it is pressed
-static bool scriptUIGizmoField(const char* label, Vector3D& value, const char* button, bool active, const char* tooltip, bool& gizmoPressed)
+static bool scriptUIGizmoField(const char* label, maVec3& value, const char* button, bool active, const char* tooltip, bool& gizmoPressed)
 {
 	scriptUILabel(label);
 	ImGui::PushID(label);
@@ -1575,7 +1575,7 @@ static bool scriptUIMotionSequences(Array<MotionSequenceDesc>& sequences, const 
 					ImGui::AlignTextToFramePadding();
 					if (poseParamIdx != -1)
 					{
-						const Vector2D& range = poseParams[poseParamIdx].range;
+						const maVec2& range = poseParams[poseParamIdx].range;
 						ImGui::TextDisabled("%g", maLerp(range.x, range.y, numWeights > 1 ? float(index) / float(numWeights - 1) : 0.0f));
 					}
 					else

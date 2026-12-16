@@ -161,7 +161,7 @@ protected:
 	struct GPUInstanceBound;
 	struct GPUInstanceInfo;
 
-	IVector2D		VisCalcWorkSize(int length) const;
+	maIntVec2		VisCalcWorkSize(int length) const;
 
 	bool			IsSync() const;
 	void			DbgValidate() const;
@@ -169,15 +169,15 @@ protected:
 	void			DbgInvalidateAllData();
 
 	// world bounds of the instance in the spatial grid; false puts it in the grid cell that is never culled
-	virtual bool	GetInstanceGridBounds(int instanceId, BoundingBox& outBounds) const { return false; }
+	virtual bool	GetInstanceGridBounds(int instanceId, maBox& outBounds) const { return false; }
 
 	// spatial grid cell test against the view; the cell bounds contain the bounds of its instances
-	virtual bool	IsGridCellVisible(const GRIMRenderState& renderState, const BoundingBox& cellBounds) const { return true; }
+	virtual bool	IsGridCellVisible(const GRIMRenderState& renderState, const maBox& cellBounds) const { return true; }
 
 	// view position and the real distance to the farthest drawn point; the grid is walked
 	// in rings around the view cell and cells farther than maxDistance are skipped.
 	// false: all cells are tested by IsGridCellVisible only
-	virtual bool	GetGridView(const GRIMRenderState& renderState, Vector3D& outViewPos, float& outMaxDistance) const { return false; }
+	virtual bool	GetGridView(const GRIMRenderState& renderState, maVec3& outViewPos, float& outMaxDistance) const { return false; }
 	void			CollectGridBlocks(IntermediateState& intermediate);
 
 	// GPU grid cell pass: appends the instance blocks of the visible cells to visibleGridBlocksBuffer
@@ -338,7 +338,7 @@ struct GRIMBaseRenderer::IntermediateState
 
 	// CollectGridBlocks: instance blocks of the visible grid cells (block index, instance count)
 	// and the counts of GRIMGridBlocksCount
-	Array<IVector2D>		visibleGridBlocks{ PP_SL };
+	Array<maIntVec2>		visibleGridBlocks{ PP_SL };
 	int						testedGridCells{ 0 };
 	int						visibleGridCells{ 0 };
 	int						visibleGridInstances{ 0 };

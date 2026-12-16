@@ -81,7 +81,7 @@ struct Spline
 	}
 
 	EqString		name;
-	Vector3D		position;
+	maVec3		position;
 	ETestTyped		angle;
 	ETestUntyped	length;
 	int				vehicleZoneNameHash{ 0 };
@@ -110,7 +110,7 @@ struct TerrainSpline : public Spline
 		vehicleZoneNameHash = value;
 	}
 
-	Vector2D GetPoint(const esl::ScriptState& scriptState, int index, const Vector2D& from, const EqString& str)
+	maVec2 GetPoint(const esl::ScriptState& scriptState, int index, const maVec2& from, const EqString& str)
 	{ 
 		ASSERT(str.Length() > 0);
 		//MsgWarning("TerrainSpline::GetPoint called, arg %d, vehicleZoneNameHash = %d, from = %.2f, %.2f, %s\n", index, vehicleZoneNameHash, from.x, from.y, str.ToCString());
@@ -138,7 +138,7 @@ struct TerrainSpline : public Spline
 		saveOverloadCalled = true;
 	}
 
-	Array<Vector3D> points{ PP_SL };
+	Array<maVec3> points{ PP_SL };
 
 	bool loadOverrideCalled = false;
 	bool saveOverrideCalled = false;
@@ -239,11 +239,11 @@ int VectorOperatorsFunc(lua_State* L)
 	EQSCRIPT_BIND_OP_CUSTOM(VectorOperatorsFunc, mul) \
 	EQSCRIPT_BIND_OP_CUSTOM(VectorOperatorsFunc, div)
 
-EQSCRIPT_BIND_TYPE_NO_PARENT(Vector2D, "Vector2D", esl::BY_VALUE)
-EQSCRIPT_TYPE_BEGIN(Vector2D)
+EQSCRIPT_BIND_TYPE_NO_PARENT(maVec2, "Vector2D", esl::BY_VALUE)
+EQSCRIPT_TYPE_BEGIN(maVec2)
 	EQSCRIPT_BIND_CONSTRUCTOR(float)
 	EQSCRIPT_BIND_CONSTRUCTOR(float, float)
-	EQSCRIPT_BIND_CONSTRUCTOR(const Vector2D&)
+	EQSCRIPT_BIND_CONSTRUCTOR(const maVec2&)
 
 	EQSCRIPT_BIND_VAR(x)
 	EQSCRIPT_BIND_VAR(y)
@@ -251,14 +251,14 @@ EQSCRIPT_TYPE_BEGIN(Vector2D)
 	BIND_VECTOR_OPERATORS()
 EQSCRIPT_TYPE_END
 
-EQSCRIPT_BIND_TYPE_NO_PARENT(Vector3D, "Vector3D", esl::BY_VALUE)
-EQSCRIPT_TYPE_BEGIN(Vector3D)
+EQSCRIPT_BIND_TYPE_NO_PARENT(maVec3, "Vector3D", esl::BY_VALUE)
+EQSCRIPT_TYPE_BEGIN(maVec3)
 	EQSCRIPT_CLONE_FUNC()
 	EQSCRIPT_BIND_CONSTRUCTOR(float)
 	EQSCRIPT_BIND_CONSTRUCTOR(float, float, float)
-	EQSCRIPT_BIND_CONSTRUCTOR(const Vector2D&, float)
-	EQSCRIPT_BIND_CONSTRUCTOR(float, const Vector2D&)
-	EQSCRIPT_BIND_CONSTRUCTOR(const Vector3D&)
+	EQSCRIPT_BIND_CONSTRUCTOR(const maVec2&, float)
+	EQSCRIPT_BIND_CONSTRUCTOR(float, const maVec2&)
+	EQSCRIPT_BIND_CONSTRUCTOR(const maVec3&)
 
 	EQSCRIPT_BIND_FUNC(xy)
 	EQSCRIPT_BIND_FUNC(yz)
@@ -271,12 +271,12 @@ EQSCRIPT_TYPE_BEGIN(Vector3D)
 	BIND_VECTOR_OPERATORS()
 EQSCRIPT_TYPE_END
 
-EQSCRIPT_BIND_TYPE_NO_PARENT(Quaternion, "Quaternion", esl::BY_VALUE)
-EQSCRIPT_TYPE_BEGIN(Quaternion)
+EQSCRIPT_BIND_TYPE_NO_PARENT(maQuat, "Quaternion", esl::BY_VALUE)
+EQSCRIPT_TYPE_BEGIN(maQuat)
 	EQSCRIPT_CLONE_FUNC()
 	EQSCRIPT_BIND_CONSTRUCTOR()
 	EQSCRIPT_BIND_CONSTRUCTOR(float, float, float, float)
-	EQSCRIPT_BIND_CONSTRUCTOR(float, const Vector3D&)
+	EQSCRIPT_BIND_CONSTRUCTOR(float, const maVec3&)
 	
 	EQSCRIPT_BIND_OP(unm)
 	EQSCRIPT_BIND_OP(add)
@@ -294,12 +294,12 @@ EQSCRIPT_TYPE_BEGIN(Quaternion)
 	EQSCRIPT_BIND_FUNC(isValid)
 EQSCRIPT_TYPE_END
 
-EQSCRIPT_BIND_TYPE_NO_PARENT(Transform3D, "Transform3D", esl::BY_VALUE)
-EQSCRIPT_TYPE_BEGIN(Transform3D)
+EQSCRIPT_BIND_TYPE_NO_PARENT(maTransform, "Transform3D", esl::BY_VALUE)
+EQSCRIPT_TYPE_BEGIN(maTransform)
 	EQSCRIPT_CLONE_FUNC()
 	EQSCRIPT_BIND_CONSTRUCTOR()
-	EQSCRIPT_BIND_CONSTRUCTOR(const Vector3D&, const Quaternion&, const Vector3D&)
-	EQSCRIPT_BIND_CONSTRUCTOR(const Vector3D&, const Vector3D&, const Vector3D&)
+	EQSCRIPT_BIND_CONSTRUCTOR(const maVec3&, const maQuat&, const maVec3&)
+	EQSCRIPT_BIND_CONSTRUCTOR(const maVec3&, const maVec3&, const maVec3&)
 
 	EQSCRIPT_BIND_VAR(t)
 	EQSCRIPT_BIND_VAR(r)
@@ -351,10 +351,10 @@ LuaStateTest::LuaStateTest()
 	esl::ScriptState state(m_instance);
 	esl::LuaEvent::Bind(state);
 
-	state.RegisterClass<Vector2D>();
-	state.RegisterClass<Vector3D>();
-	state.RegisterClass<Quaternion>();
-	state.RegisterClass<Transform3D>();
+	state.RegisterClass<maVec2>();
+	state.RegisterClass<maVec3>();
+	state.RegisterClass<maQuat>();
+	state.RegisterClass<maTransform>();
 	state.RegisterClass<KVSection>();
 
 	// setup stuff for tests
@@ -491,7 +491,7 @@ TEST(EQSCRIPT_TESTS, TestBinder)
 
 	// TEST: validate binder byVal of type info
 	{
-		esl::TypeInfo typeInfo = esl::ScriptClass<Vector2D>::GetTypeInfo();
+		esl::TypeInfo typeInfo = esl::ScriptClass<maVec2>::GetTypeInfo();
 
 		EXPECT_EQ(typeInfo.pushType, esl::BY_VALUE);
 	}
@@ -575,7 +575,7 @@ struct NestedVariable
 	}
 
 	// they both must behave equally inside Lua
-	Vector2D nestedByValue;
+	maVec2 nestedByValue;
 	Spline nestedByRef;
 };
 
@@ -1286,8 +1286,8 @@ TEST(EQSCRIPT_TESTS, TestNativeEvent)
 struct OperatorTests
 {
 	int value;
-	Vector3D vecValue{ 0.0f, -4.0f, 8.0f };
-	Vector3D& GetVecValue() { return vecValue; }
+	maVec3 vecValue{ 0.0f, -4.0f, 8.0f };
+	maVec3& GetVecValue() { return vecValue; }
 };
 
 static void ToStringTest(const OperatorTests& v, char* dest, const int destSize)
@@ -1295,20 +1295,20 @@ static void ToStringTest(const OperatorTests& v, char* dest, const int destSize)
 	snprintf(dest, destSize, "current value: %d", v.value);
 }
 
-static Transform3D GetTransformValueTest()
+static maTransform GetTransformValueTest()
 {
-	return Transform3D(Vector3D(1.0f, 4.0f, 10.0f), qidentity);
+	return maTransform(maVec3(1.0f, 4.0f, 10.0f), qidentity);
 }
 
-static const Transform3D& GetTransformRefTest()
+static const maTransform& GetTransformRefTest()
 {
-	static Transform3D trs(Vector3D(2.0f, 6.0f, 8.0f), qidentity);
+	static maTransform trs(maVec3(2.0f, 6.0f, 8.0f), qidentity);
 	return trs;
 }
 
-static const Transform3D& GetTransformRefTest2()
+static const maTransform& GetTransformRefTest2()
 {
-	static Transform3D trs2(Vector3D(2.0f, 6.0f, 8.0f), qidentity);
+	static maTransform trs2(maVec3(2.0f, 6.0f, 8.0f), qidentity);
 	return trs2;
 }
 

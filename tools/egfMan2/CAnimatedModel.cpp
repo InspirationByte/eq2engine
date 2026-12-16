@@ -124,15 +124,15 @@ void CAnimatedModel::ResetPhysics()
 		m_ragdoll->ResetVelocities();
 		m_ragdoll->SetBoneTransform(m_boneTransforms, identity4);
 
-		const BoundingBox bbox = m_ragdoll->GetBoundingBox();
-		m_ragdoll->Translate(Vector3D(0, -bbox.minPoint.y, 0));
+		const maBox bbox = m_ragdoll->GetBoundingBox();
+		m_ragdoll->Translate(maVec3(0, -bbox.minPoint.y, 0));
 		m_ragdoll->Wake();
 	}
 	else if(m_physObj)
 	{
-		const BoundingBox bbox = m_model->GetBoundingBox();
+		const maBox bbox = m_model->GetBoundingBox();
 
-		m_physObj->SetTransform(Transform3D(Vector3D(0, -bbox.minPoint.y, 0), qidentity));
+		m_physObj->SetTransform(maTransform(maVec3(0, -bbox.minPoint.y, 0), qidentity));
 		m_physObj->SetLinearVelocity(vec3_zero);
 		m_physObj->SetAngularVelocity(vec3_zero);
 
@@ -228,17 +228,17 @@ void CAnimatedModel::RenderPhysModel(IGPURenderPassRecorder* rendPassRecorder)
 
 	MatSysDefaultRenderPass defaultRenderPass;
 	defaultRenderPass.blendMode = SHADER_BLEND_TRANSLUCENT;
-	defaultRenderPass.drawColor = MColor(1.0f, 0.0f, 1.0f, 0.5f);
+	defaultRenderPass.drawColor = maColor(1.0f, 0.0f, 1.0f, 0.5f);
 	defaultRenderPass.depthTest = true;
 
-	Matrix4x4 worldPosMatrix;
+	maMat4 worldPosMatrix;
 	g_matSystem->GetMatrix(MATRIXMODE_WORLD, worldPosMatrix);
 
 	for (int i = 0; i < physData.objects.numElem(); ++i)
 	{
 		if (m_boneTransforms != nullptr && m_ragdoll)
 		{
-			Transform3D trs = m_ragdoll->GetPartBody(i)->GetTransform();
+			maTransform trs = m_ragdoll->GetPartBody(i)->GetTransform();
 			g_matSystem->SetMatrix(MATRIXMODE_WORLD, trs.toMatrix());
 		}
 		defaultRenderPass.drawColor.setHSV(float(i) / float(physData.objects.numElem()), 1.0f, 1.0f);
@@ -349,20 +349,20 @@ void CAnimatedModel::Render(int nViewRenderFlags, float fDist, int startLod, boo
 	VisualizeAttachments((nViewRenderFlags & RFLAG_ATTACHMENTS) != 0);
 }
 
-Matrix4x4 CAnimatedModel::GetTransformParentMatrix(int transformIdx) const
+maMat4 CAnimatedModel::GetTransformParentMatrix(int transformIdx) const
 {
 	const int boneIdx = m_transforms[transformIdx].attachBoneIdx;
 	return boneIdx != EGF_INVALID_IDX ? m_boneTransforms[boneIdx] : identity4;
 }
 
-void CAnimatedModel::SetModelSpaceTransform(int transformIdx, const Matrix4x4& transform)
+void CAnimatedModel::SetModelSpaceTransform(int transformIdx, const maMat4& transform)
 {
 	m_editedTransforms[transformIdx].transform = transform * !GetTransformParentMatrix(transformIdx);
 }
 
 bool CAnimatedModel::IsTransformEdited(int transformIdx) const
 {
-	return memcmp(&m_editedTransforms[transformIdx].transform, &m_model->GetStudioHdr().pTransform(transformIdx)->transform, sizeof(Matrix4x4)) != 0;
+	return memcmp(&m_editedTransforms[transformIdx].transform, &m_model->GetStudioHdr().pTransform(transformIdx)->transform, sizeof(maMat4)) != 0;
 }
 
 void CAnimatedModel::ResetTransform(int transformIdx)
@@ -370,9 +370,9 @@ void CAnimatedModel::ResetTransform(int transformIdx)
 	m_editedTransforms[transformIdx].transform = m_model->GetStudioHdr().pTransform(transformIdx)->transform;
 }
 
-Matrix4x4 CAnimatedModel::GetWorldMatrix() const
+maMat4 CAnimatedModel::GetWorldMatrix() const
 {
-	Matrix4x4 posMatrix = identity4;
+	maMat4 posMatrix = identity4;
 	if (m_physicsEnable)
 	{
 		if (m_ragdoll)
@@ -384,19 +384,19 @@ Matrix4x4 CAnimatedModel::GetWorldMatrix() const
 }
 
 // a wire octahedral bone from head to tail, widest at a tenth of its length; the parts behind the model hatched
-static void animatedModelDrawBone(const Vector3D& head, const Vector3D& tail, const MColor& color)
+static void animatedModelDrawBone(const maVec3& head, const maVec3& tail, const maColor& color)
 {
-	const Vector3D dir = tail - head;
+	const maVec3 dir = tail - head;
 	const float boneLength = maLength(dir);
 	if (boneLength < F_EPS)
 		return;
 
-	Vector3D right, up;
+	maVec3 right, up;
 	maVectorVectors(dir / boneLength, right, up);
-	const Vector3D center = head + dir * 0.1f;
+	const maVec3 center = head + dir * 0.1f;
 	const float width = boneLength * 0.1f;
 
-	const Vector3D ring[4] = { center + right * width, center + up * width, center - right * width, center - up * width };
+	const maVec3 ring[4] = { center + right * width, center + up * width, center - right * width, center - up * width };
 	for (int i = 0; i < 4; ++i)
 	{
 		DbgLine().Start(head).End(ring[i]).Color(color).Occluded();
@@ -406,17 +406,17 @@ static void animatedModelDrawBone(const Vector3D& head, const Vector3D& tail, co
 }
 
 // the axes of a transform in world space
-static void animatedModelDrawAxes(const Vector3D& position, const Matrix3x3& rotation, float size)
+static void animatedModelDrawAxes(const maVec3& position, const maMat3& rotation, float size)
 {
-	DbgLine().Start(position).End(position + rotation.rows[0] * size).Color(MColor(1.0f, 0.0f, 0.0f)).Occluded();
-	DbgLine().Start(position).End(position + rotation.rows[1] * size).Color(MColor(0.0f, 1.0f, 0.0f)).Occluded();
-	DbgLine().Start(position).End(position + rotation.rows[2] * size).Color(MColor(0.0f, 0.0f, 1.0f)).Occluded();
+	DbgLine().Start(position).End(position + rotation.rows[0] * size).Color(maColor(1.0f, 0.0f, 0.0f)).Occluded();
+	DbgLine().Start(position).End(position + rotation.rows[1] * size).Color(maColor(0.0f, 1.0f, 0.0f)).Occluded();
+	DbgLine().Start(position).End(position + rotation.rows[2] * size).Color(maColor(0.0f, 0.0f, 1.0f)).Occluded();
 }
 
 void CAnimatedModel::VisualizeBones(bool all)
 {
-	const Matrix4x4 posMatrix = GetWorldMatrix();
-	const Matrix3x3 posRotation = posMatrix.getRotationComponent();
+	const maMat4 posMatrix = GetWorldMatrix();
+	const maMat3 posRotation = posMatrix.getRotationComponent();
 	const auto bonePosition = [&](int boneIdx) {
 		return maTransformPointTransposed(m_boneTransforms[boneIdx].rows[3].xyz(), posMatrix);
 	};
@@ -427,8 +427,8 @@ void CAnimatedModel::VisualizeBones(bool all)
 		if (!all && !selected)
 			continue;
 
-		const MColor color = selected ? MColor(1.0f, 0.85f, 0.1f) : color_white;
-		const Vector3D head = bonePosition(i);
+		const maColor color = selected ? maColor(1.0f, 0.85f, 0.1f) : color_white;
+		const maVec3 head = bonePosition(i);
 		const StudioJoint& joint = m_joints[i];
 
 		// the tail is a child; a bone without children continues its parent by a third
@@ -444,11 +444,11 @@ void CAnimatedModel::VisualizeBones(bool all)
 		}
 		else
 		{
-			const Vector3D dir = joint.parent != -1 ? maNormalize(head - bonePosition(joint.parent)) : posRotation * m_boneTransforms[i].rows[0].xyz();
+			const maVec3 dir = joint.parent != -1 ? maNormalize(head - bonePosition(joint.parent)) : posRotation * m_boneTransforms[i].rows[0].xyz();
 			animatedModelDrawBone(head, head + dir * boneLength * 0.3f, color);
 		}
 
-		const Matrix3x3 boneRotation(posRotation * m_boneTransforms[i].rows[0].xyz(), posRotation * m_boneTransforms[i].rows[1].xyz(), posRotation * m_boneTransforms[i].rows[2].xyz());
+		const maMat3 boneRotation(posRotation * m_boneTransforms[i].rows[0].xyz(), posRotation * m_boneTransforms[i].rows[1].xyz(), posRotation * m_boneTransforms[i].rows[2].xyz());
 		animatedModelDrawAxes(head, boneRotation, selected ? maMax(boneLength * 0.5f, 0.05f) : boneLength * 0.2f);
 		DbgText3D().Position(head).Distance(100.0f).Color(color).Text("%s", joint.bone->name);
 	}
@@ -456,8 +456,8 @@ void CAnimatedModel::VisualizeBones(bool all)
 
 void CAnimatedModel::VisualizeAttachments(bool all)
 {
-	const Matrix4x4 posMatrix = GetWorldMatrix();
-	const Matrix3x3 posRotation = posMatrix.getRotationComponent();
+	const maMat4 posMatrix = GetWorldMatrix();
+	const maMat3 posRotation = posMatrix.getRotationComponent();
 
 	for (int i = 0; i < m_transforms.numElem(); ++i)
 	{
@@ -465,12 +465,12 @@ void CAnimatedModel::VisualizeAttachments(bool all)
 		if (!all && !selected)
 			continue;
 
-		const Matrix4x4 attachTransform = GetLocalStudioTransformMatrix(i);
-		const Vector3D pos = maTransformPointTransposed(attachTransform.rows[3].xyz(), posMatrix);
-		const Matrix3x3 rotation(posRotation * attachTransform.rows[0].xyz(), posRotation * attachTransform.rows[1].xyz(), posRotation * attachTransform.rows[2].xyz());
+		const maMat4 attachTransform = GetLocalStudioTransformMatrix(i);
+		const maVec3 pos = maTransformPointTransposed(attachTransform.rows[3].xyz(), posMatrix);
+		const maMat3 rotation(posRotation * attachTransform.rows[0].xyz(), posRotation * attachTransform.rows[1].xyz(), posRotation * attachTransform.rows[2].xyz());
 
 		animatedModelDrawAxes(pos, rotation, selected ? 0.3f : 0.1f);
-		DbgText3D().Position(pos).Distance(100.0f).Color(selected ? MColor(1.0f, 0.85f, 0.1f) : color_white).Text("%s", m_transforms[i].name);
+		DbgText3D().Position(pos).Distance(100.0f).Color(selected ? maColor(1.0f, 0.85f, 0.1f) : color_white).Text("%s", m_transforms[i].name);
 	}
 }
 

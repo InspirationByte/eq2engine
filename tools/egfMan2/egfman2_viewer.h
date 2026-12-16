@@ -114,7 +114,7 @@ private:
 	void		SetOptimalCameraDistance();
 	void		RefreshGUI();
 
-	void		ProcessMouse(int x, int y, const Vector2D& moveDelta, EGizmoMouseEvent gizmoEvent);
+	void		ProcessMouse(int x, int y, const maVec2& moveDelta, EGizmoMouseEvent gizmoEvent);
 
 	// the gizmo of the selected transform, active while physics does not run
 	void		InitTransformGizmo();
@@ -178,28 +178,28 @@ private:
 	CHostViewport	m_viewport{ "egfman2_scene" };
 
 	// camera
-	Vector3D	m_cameraRotation{ 25.0f, 225.0f, 0.0f };
-	Vector3D	m_cameraTarget{ 0.0f };
+	maVec3	m_cameraRotation{ 25.0f, 225.0f, 0.0f };
+	maVec3	m_cameraTarget{ 0.0f };
 	float		m_cameraDistance{ 10.0f };
-	Matrix4x4	m_projMat{ identity4 };
-	Matrix4x4	m_viewMat{ identity4 };
+	maMat4	m_projMat{ identity4 };
+	maMat4	m_viewMat{ identity4 };
 
 	// mouse
 	int			m_mouseButtons{ 0 };
-	IVector2D	m_cursorWrapPos{ 0 };
+	maIntVec2	m_cursorWrapPos{ 0 };
 	bool		m_cursorWrapPending{ false };
 
 	// physics object dragging
 	CEqRigidBody*	m_dragObj{ nullptr };
-	Vector3D	m_dragObjLocalPoint{ 0.0f };
-	Vector3D	m_dragStartPoint{ 0.0f };
-	Vector3D	m_dragTargetPoint{ 0.0f };
+	maVec3	m_dragObjLocalPoint{ 0.0f };
+	maVec3	m_dragStartPoint{ 0.0f };
+	maVec3	m_dragTargetPoint{ 0.0f };
 
 	// moves or rotates the selected transform, model space
 	CEditGizmo	m_transformGizmo;
-	Matrix4x4	m_gizmoDragStart{ identity4 };
+	maMat4	m_gizmoDragStart{ identity4 };
 	bool		m_gizmoGlobalOffset{ false };	// the gizmo moves global_offset of the open script
-	Vector3D	m_gizmoOffsetStart{ vec3_zero };
+	maVec3	m_gizmoOffsetStart{ vec3_zero };
 
 	// View menu toggles are archived egfman_* ConVars (cfg/egfman2.cfg)
 	IMaterialPtr	m_impostorWireMaterial;	// the impostor material with Wireframe

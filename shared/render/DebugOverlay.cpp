@@ -50,14 +50,14 @@ void CDebugOverlay::OnShowTextureChanged(ConVar* pVar,char const* pszOldValue)
 
 DECLARE_CVAR_CHANGE(r_debugShowTexture, "", &CDebugOverlay::OnShowTextureChanged, "input texture name to show texture. To hide view input anything else.", CV_CHEAT);
 
-static void GUIDrawWindow(const AARectangle &rect, const MColor& color1, IGPURenderPassRecorder* rendPassRecorder)
+static void GUIDrawWindow(const maRect &rect, const maColor& color1, IGPURenderPassRecorder* rendPassRecorder)
 {
-	MColor color2(0.2f,0.2f,0.2f,0.8f);
+	maColor color2(0.2f,0.2f,0.2f,0.8f);
 
-	const Vector2D r0[] = { MAKE_QUAD(rect.leftTop.x, rect.leftTop.y,rect.leftTop.x, rect.rightBottom.y, -0.5f) };
-	const Vector2D r1[] = { MAKE_QUAD(rect.rightBottom.x, rect.leftTop.y,rect.rightBottom.x, rect.rightBottom.y, -0.5f) };
-	const Vector2D r2[] = { MAKE_QUAD(rect.leftTop.x, rect.rightBottom.y,rect.rightBottom.x, rect.rightBottom.y, -0.5f) };
-	const Vector2D r3[] = { MAKE_QUAD(rect.leftTop.x, rect.leftTop.y,rect.rightBottom.x, rect.leftTop.y, -0.5f) };
+	const maVec2 r0[] = { MAKE_QUAD(rect.leftTop.x, rect.leftTop.y,rect.leftTop.x, rect.rightBottom.y, -0.5f) };
+	const maVec2 r1[] = { MAKE_QUAD(rect.rightBottom.x, rect.leftTop.y,rect.rightBottom.x, rect.rightBottom.y, -0.5f) };
+	const maVec2 r2[] = { MAKE_QUAD(rect.leftTop.x, rect.rightBottom.y,rect.rightBottom.x, rect.rightBottom.y, -0.5f) };
+	const maVec2 r3[] = { MAKE_QUAD(rect.leftTop.x, rect.leftTop.y,rect.rightBottom.x, rect.leftTop.y, -0.5f) };
 
 	// draw all rectangles with just single draw call
 	CMeshBuilder meshBuilder(g_matSystem->GetDynamicMesh(DRAW_MAX_VERTS));
@@ -108,7 +108,7 @@ void CDebugOverlay::Shutdown()
 #endif // ENABLE_DEBUG_DRAWING_PROFILE
 }
 
-void CDebugOverlay::Text(const MColor& color, char const *fmt,...)
+void CDebugOverlay::Text(const maColor& color, char const *fmt,...)
 {
 #ifdef ENABLE_DEBUG_DRAWING_PROFILE
 	if(!r_debugDrawFrameStats.GetBool())
@@ -126,7 +126,7 @@ void CDebugOverlay::Text(const MColor& color, char const *fmt,...)
 #endif // ENABLE_DEBUG_DRAWING_PROFILE
 }
 
-void CDebugOverlay::TextFadeOut(int position, const MColor& color, float fFadeTime, char const* fmt, ...)
+void CDebugOverlay::TextFadeOut(int position, const maColor& color, float fFadeTime, char const* fmt, ...)
 {
 #ifdef ENABLE_DEBUG_DRAWING_PROFILE
 	if (position == 1)
@@ -292,7 +292,7 @@ struct DbgDrawPass
 {
 	IGPURenderPassRecorder*	recorder{ nullptr };
 	IMaterial*				material{ nullptr };
-	const Volume&			frustum;
+	const maVolume&			frustum;
 	float					frameTime{ 0.0f };	// zero in the occluded pass, the lifetime is spent once a frame
 	bool					occluded{ false };
 };
@@ -320,7 +320,7 @@ static bool DbgSetupEffect(CMeshBuilder& meshBuilder, const DbgDrawPass& pass, c
 	const EDbgPattern pattern = pass.occluded ? effect.occludedPattern : effect.pattern;
 	const float patternSize = maClamp(maRound(effect.patternSize), 1.0f, 255.0f);
 	meshBuilder.TexCoord2f(pattern * 256.0f + patternSize, effect.gapAlpha);
-	meshBuilder.Normal4fv(Vector4D(0.0f, 0.0f, 0.0f, lit ? 1.0f : 0.0f));
+	meshBuilder.Normal4fv(maVec4(0.0f, 0.0f, 0.0f, lit ? 1.0f : 0.0f));
 	return true;
 }
 
@@ -328,12 +328,12 @@ static bool DbgSetupEffect(CMeshBuilder& meshBuilder, const DbgDrawPass& pass, c
 // side is the quad side of a thick line, the dash sign tells the start from the end
 static void DbgLineVertex(CMeshBuilder& meshBuilder, const DDLine& line, bool atStart, float side)
 {
-	const Vector3D& position = atStart ? line.start : line.end;
-	const Vector3D& other = atStart ? line.end : line.start;
+	const maVec3& position = atStart ? line.start : line.end;
+	const maVec3& other = atStart ? line.end : line.start;
 
-	meshBuilder.Color4(MColor(atStart ? line.color1 : line.color2));
-	meshBuilder.Normal4fv(Vector4D(other - position, atStart ? line.dash : -line.dash));
-	meshBuilder.Position4fv(Vector4D(position, line.width * side));
+	meshBuilder.Color4(maColor(atStart ? line.color1 : line.color2));
+	meshBuilder.Normal4fv(maVec4(other - position, atStart ? line.dash : -line.dash));
+	meshBuilder.Position4fv(maVec4(position, line.width * side));
 }
 
 // a regular line
@@ -432,17 +432,17 @@ static void DrawLineArray(ArrayRef<DDLine> lines, const DbgDrawPass& pass)
 		g_matSystem->SetupDrawCommand(drawCmd, RenderPassContext(pass.recorder, &defaultRenderPass));
 }
 
-static void DrawBoxWire(CMeshBuilder& meshBuilder, const Vector3D& position, const Vector3D& mins, const Vector3D& maxs, const MColor& color, const Quaternion& orientation)
+static void DrawBoxWire(CMeshBuilder& meshBuilder, const maVec3& position, const maVec3& mins, const maVec3& maxs, const maColor& color, const maQuat& orientation)
 {
-	const Vector3D verts[] = {
-		Vector3D(mins.x, maxs.y, mins.z),
-		Vector3D(mins.x, maxs.y, maxs.z),
-		Vector3D(maxs.x, maxs.y, maxs.z),
-		Vector3D(maxs.x, maxs.y, mins.z),
-		Vector3D(maxs.x, mins.y, mins.z),
-		Vector3D(maxs.x, mins.y, maxs.z),
-		Vector3D(mins.x, mins.y, maxs.z),
-		Vector3D(mins.x, mins.y, mins.z),
+	const maVec3 verts[] = {
+		maVec3(mins.x, maxs.y, mins.z),
+		maVec3(mins.x, maxs.y, maxs.z),
+		maVec3(maxs.x, maxs.y, maxs.z),
+		maVec3(maxs.x, maxs.y, mins.z),
+		maVec3(maxs.x, mins.y, mins.z),
+		maVec3(maxs.x, mins.y, maxs.z),
+		maVec3(mins.x, mins.y, maxs.z),
+		maVec3(mins.x, mins.y, mins.z),
 	};
 
 	static const int boxWireIdxs[] = {
@@ -463,7 +463,7 @@ static void DrawBoxWire(CMeshBuilder& meshBuilder, const Vector3D& position, con
 	meshBuilder.Color4(color);
 
 	int firstVert = -1;
-	for (const Vector3D& v : verts)
+	for (const maVec3& v : verts)
 	{
 		meshBuilder.Position3fv(position + maRotateVector(v, orientation));
 		const int vIdx = meshBuilder.AdvanceVertex();
@@ -476,17 +476,17 @@ static void DrawBoxWire(CMeshBuilder& meshBuilder, const Vector3D& position, con
 }
 
 // use PRIM_TRIANGLES
-static void DrawBoxFilled(CMeshBuilder& meshBuilder, const Vector3D& position, const Vector3D& mins, const Vector3D& maxs, const MColor& color, const Quaternion& orientation)
+static void DrawBoxFilled(CMeshBuilder& meshBuilder, const maVec3& position, const maVec3& mins, const maVec3& maxs, const maColor& color, const maQuat& orientation)
 {
-	const Vector3D verts[] = {
-		Vector3D(mins.x, maxs.y, mins.z),
-		Vector3D(mins.x, maxs.y, maxs.z),
-		Vector3D(maxs.x, maxs.y, maxs.z),
-		Vector3D(maxs.x, maxs.y, mins.z),
-		Vector3D(maxs.x, mins.y, mins.z),
-		Vector3D(maxs.x, mins.y, maxs.z),
-		Vector3D(mins.x, mins.y, maxs.z),
-		Vector3D(mins.x, mins.y, mins.z),
+	const maVec3 verts[] = {
+		maVec3(mins.x, maxs.y, mins.z),
+		maVec3(mins.x, maxs.y, maxs.z),
+		maVec3(maxs.x, maxs.y, maxs.z),
+		maVec3(maxs.x, maxs.y, mins.z),
+		maVec3(maxs.x, mins.y, mins.z),
+		maVec3(maxs.x, mins.y, maxs.z),
+		maVec3(mins.x, mins.y, maxs.z),
+		maVec3(mins.x, mins.y, mins.z),
 	};
 
 	static const int boxTriIndices[] = {
@@ -513,7 +513,7 @@ static void DrawBoxFilled(CMeshBuilder& meshBuilder, const Vector3D& position, c
 	meshBuilder.Color4(color);
 
 	int firstVert = -1;
-	for (const Vector3D& v : verts)
+	for (const maVec3& v : verts)
 	{
 		meshBuilder.Position3fv(position + maRotateVector(v, orientation));
 		const int vIdx = meshBuilder.AdvanceVertex();
@@ -683,9 +683,9 @@ static void DrawCylinder(CMeshBuilder& meshBuilder, DDCylinder& cylinder)
 		}
 	}
 
-	Vector3D min, max;
-	min = cylinder.origin + Vector3D(-cylinder.radius, -cylinder.height * 0.5f, -cylinder.radius);
-	max = cylinder.origin + Vector3D(cylinder.radius, cylinder.height * 0.5f, cylinder.radius);
+	maVec3 min, max;
+	min = cylinder.origin + maVec3(-cylinder.radius, -cylinder.height * 0.5f, -cylinder.radius);
+	max = cylinder.origin + maVec3(cylinder.radius, cylinder.height * 0.5f, cylinder.radius);
 
 	const float cx = (max.x + min.x) / 2;
 	const float cz = (max.z + min.z) / 2;
@@ -697,19 +697,19 @@ static void DrawCylinder(CMeshBuilder& meshBuilder, DDCylinder& cylinder)
 	for (int i = 0, j = NUM_SEG - 1; i < NUM_SEG; j = i++)
 	{
 		meshBuilder.Line3fv(
-			Vector3D(cx + dir[j * 2 + 0] * rx, min.y, cz + dir[j * 2 + 1] * rz), 
-			Vector3D(cx + dir[i * 2 + 0] * rx, min.y, cz + dir[i * 2 + 1] * rz));
+			maVec3(cx + dir[j * 2 + 0] * rx, min.y, cz + dir[j * 2 + 1] * rz), 
+			maVec3(cx + dir[i * 2 + 0] * rx, min.y, cz + dir[i * 2 + 1] * rz));
 
 		meshBuilder.Line3fv(
-			Vector3D(cx + dir[j * 2 + 0] * rx, max.y, cz + dir[j * 2 + 1] * rz),
-			Vector3D(cx + dir[i * 2 + 0] * rx, max.y, cz + dir[i * 2 + 1] * rz));
+			maVec3(cx + dir[j * 2 + 0] * rx, max.y, cz + dir[j * 2 + 1] * rz),
+			maVec3(cx + dir[i * 2 + 0] * rx, max.y, cz + dir[i * 2 + 1] * rz));
 	}
 
 	for (int i = 0; i < NUM_SEG; i += NUM_SEG / 4)
 	{
 		meshBuilder.Line3fv(
-			Vector3D(cx + dir[i * 2 + 0] * rx, min.y, cz + dir[i * 2 + 1] * rz),
-			Vector3D(cx + dir[i * 2 + 0] * rx, max.y, cz + dir[i * 2 + 1] * rz));
+			maVec3(cx + dir[i * 2 + 0] * rx, min.y, cz + dir[i * 2 + 1] * rz),
+			maVec3(cx + dir[i * 2 + 0] * rx, max.y, cz + dir[i * 2 + 1] * rz));
 	}
 }
 
@@ -765,28 +765,28 @@ static void DrawGraph(DDGraphBucket* graph, int position, IEqFont* pFont, float 
 
 	const Vertex2D lines[] =
 	{
-		Vertex2D(Vector2D(x_pos, y_pos), vec2_zero),
-		Vertex2D(Vector2D(x_pos, y_pos - GRAPH_HEIGHT), vec2_zero),
+		Vertex2D(maVec2(x_pos, y_pos), vec2_zero),
+		Vertex2D(maVec2(x_pos, y_pos - GRAPH_HEIGHT), vec2_zero),
 
-		Vertex2D(Vector2D(x_pos, y_pos), vec2_zero),
-		Vertex2D(Vector2D(x_pos+400, y_pos), vec2_zero),
+		Vertex2D(maVec2(x_pos, y_pos), vec2_zero),
+		Vertex2D(maVec2(x_pos+400, y_pos), vec2_zero),
 
-		Vertex2D(Vector2D(x_pos, y_pos - GRAPH_HEIGHT *0.75f), vec2_zero),
-		Vertex2D(Vector2D(x_pos+32, y_pos - GRAPH_HEIGHT *0.75f), vec2_zero),
+		Vertex2D(maVec2(x_pos, y_pos - GRAPH_HEIGHT *0.75f), vec2_zero),
+		Vertex2D(maVec2(x_pos+32, y_pos - GRAPH_HEIGHT *0.75f), vec2_zero),
 
-		Vertex2D(Vector2D(x_pos, y_pos - GRAPH_HEIGHT *0.50f), vec2_zero),
-		Vertex2D(Vector2D(x_pos+32, y_pos - GRAPH_HEIGHT *0.50f), vec2_zero),
+		Vertex2D(maVec2(x_pos, y_pos - GRAPH_HEIGHT *0.50f), vec2_zero),
+		Vertex2D(maVec2(x_pos+32, y_pos - GRAPH_HEIGHT *0.50f), vec2_zero),
 
-		Vertex2D(Vector2D(x_pos, y_pos - GRAPH_HEIGHT *0.25f), vec2_zero),
-		Vertex2D(Vector2D(x_pos+32, y_pos - GRAPH_HEIGHT *0.25f), vec2_zero),
+		Vertex2D(maVec2(x_pos, y_pos - GRAPH_HEIGHT *0.25f), vec2_zero),
+		Vertex2D(maVec2(x_pos+32, y_pos - GRAPH_HEIGHT *0.25f), vec2_zero),
 	};
 
 	FontStyleParam textStl;
 	textStl.styleFlag = TEXT_STYLE_SHADOW | TEXT_STYLE_FROM_CAP;
 
-	pFont->SetupRenderText(graph->name, Vector2D(x_pos + 5, y_pos - GRAPH_HEIGHT - 16), textStl, rendPassRecorder);
-	pFont->SetupRenderText("0", Vector2D(x_pos + 5, y_pos), textStl, rendPassRecorder);
-	pFont->SetupRenderText(EqString::Format("%.2f", graph->maxValue).ToCString(), Vector2D(x_pos + 5, y_pos - GRAPH_HEIGHT), textStl, rendPassRecorder);
+	pFont->SetupRenderText(graph->name, maVec2(x_pos + 5, y_pos - GRAPH_HEIGHT - 16), textStl, rendPassRecorder);
+	pFont->SetupRenderText("0", maVec2(x_pos + 5, y_pos), textStl, rendPassRecorder);
+	pFont->SetupRenderText(EqString::Format("%.2f", graph->maxValue).ToCString(), maVec2(x_pos + 5, y_pos - GRAPH_HEIGHT), textStl, rendPassRecorder);
 
 	MatSysDefaultRenderPass defaultRender;
 	defaultRender.blendMode = SHADER_BLEND_TRANSLUCENT;
@@ -794,16 +794,16 @@ static void DrawGraph(DDGraphBucket* graph, int position, IEqFont* pFont, float 
 
 	g_matSystem->SetupDrawDefaultUP(PRIM_LINES, lines, defaultPassContext);
 
-	pFont->SetupRenderText(EqString::Format("%.2f", (graph->maxValue*0.75f)).ToCString(), Vector2D(x_pos + 5, y_pos - GRAPH_HEIGHT *0.75f), textStl, rendPassRecorder);
-	pFont->SetupRenderText(EqString::Format("%.2f", (graph->maxValue*0.50f)).ToCString(), Vector2D(x_pos + 5, y_pos - GRAPH_HEIGHT *0.50f), textStl, rendPassRecorder);
-	pFont->SetupRenderText(EqString::Format("%.2f", (graph->maxValue*0.25f)).ToCString(), Vector2D(x_pos + 5, y_pos - GRAPH_HEIGHT *0.25f), textStl, rendPassRecorder);
+	pFont->SetupRenderText(EqString::Format("%.2f", (graph->maxValue*0.75f)).ToCString(), maVec2(x_pos + 5, y_pos - GRAPH_HEIGHT *0.75f), textStl, rendPassRecorder);
+	pFont->SetupRenderText(EqString::Format("%.2f", (graph->maxValue*0.50f)).ToCString(), maVec2(x_pos + 5, y_pos - GRAPH_HEIGHT *0.50f), textStl, rendPassRecorder);
+	pFont->SetupRenderText(EqString::Format("%.2f", (graph->maxValue*0.25f)).ToCString(), maVec2(x_pos + 5, y_pos - GRAPH_HEIGHT *0.25f), textStl, rendPassRecorder);
 
 	int valId = 0;
 
 	FixedArray<Vertex2D, GRAPH_MAX_VALUES * 2> graphVerts;
 	float graphMaxVal = 1.0f;
 
-	Vector2D lastPoint(-1);
+	maVec2 lastPoint(-1);
 	int length = graph->values.numElem();
 	while(length-- > 0)
 	{
@@ -819,12 +819,12 @@ static void DrawGraph(DDGraphBucket* graph, int position, IEqFont* pFont, float 
 		value /= graph->maxValue;
 		value *= GRAPH_HEIGHT;
 
-		const Vector2D point(x_pos + GRAPH_MAX_VALUES - valId, y_pos - value);
+		const maVec2 point(x_pos + GRAPH_MAX_VALUES - valId, y_pos - value);
 
 		if(valId > 0 && !graphVerts.isFull())
 		{
-			graphVerts.appendEmplace(lastPoint, vec2_zero, MColor(graphVal.color));
-			graphVerts.appendEmplace(point, vec2_zero, MColor(graphVal.color));
+			graphVerts.appendEmplace(lastPoint, vec2_zero, maColor(graphVal.color));
+			graphVerts.appendEmplace(point, vec2_zero, maColor(graphVal.color));
 		}
 		valId++;
 
@@ -918,7 +918,7 @@ static void DrawPolygons(ArrayRef<DDPoly> polygons, const DbgDrawPass& pass)
 		g_matSystem->SetupDrawCommand(drawCmd, defaultPassContext);
 }
 
-static bool SortWindingIndices(ArrayCRef<Vector3D> vertices, ArrayRef<int> indices, const Plane& plane)
+static bool SortWindingIndices(ArrayCRef<maVec3> vertices, ArrayRef<int> indices, const maPlane& plane)
 {
 	if (indices.numElem() < 3)
 		return false;
@@ -926,29 +926,29 @@ static bool SortWindingIndices(ArrayCRef<Vector3D> vertices, ArrayRef<int> indic
 	// get the center of that poly
 	const float countFac = 1.0f / (float)indices.numElem();
 
-	Vector3D center(0);
+	maVec3 center(0);
 	for (int i = 0; i < indices.numElem(); i++)
 		center += vertices[indices[i]] * countFac;
 
 	// sort them now
 	for (int i = 0; i < indices.numElem() - 2; i++)
 	{
-		const Vector3D iVert = vertices[indices[i]];
+		const maVec3 iVert = vertices[indices[i]];
 
 		float smallestAngle = -1;
 		int smallestIdx = -1;
 
-		Vector3D a = maNormalize(iVert - center);
-		Plane p(iVert, center, center + plane.normal, true);
+		maVec3 a = maNormalize(iVert - center);
+		maPlane p(iVert, center, center + plane.normal, true);
 
 		for (int j = i + 1; j < indices.numElem(); j++)
 		{
-			const Vector3D jVert = vertices[indices[j]];
+			const maVec3 jVert = vertices[indices[j]];
 
 			// the vertex is in front or lies on the plane
 			if (p.ClassifyPoint(jVert) != CP_BACK)
 			{
-				const Vector3D b = maNormalize(jVert - center);
+				const maVec3 b = maNormalize(jVert - center);
 				const float cosAngle = maDot(b, a);
 				if (cosAngle > smallestAngle)
 				{
@@ -968,28 +968,28 @@ static bool SortWindingIndices(ArrayCRef<Vector3D> vertices, ArrayRef<int> indic
 	return true;
 }
 
-const void DebugDrawVolume(const ArrayCRef<Plane>& volume, const MColor& color)
+const void DebugDrawVolume(const ArrayCRef<maPlane>& volume, const maColor& color)
 {
-	Array<Vector3D> tempVerts(PP_SL);
+	Array<maVec3> tempVerts(PP_SL);
 	Map<int, Set<int>> intersectedWindings(PP_SL);
 
 	const int numPlanes = volume.numElem();
 
 	for (int i = 0; i < numPlanes; ++i)
 	{
-		const Plane& iPlane = volume[i];
+		const maPlane& iPlane = volume[i];
 		for (int j = i + 1; j < numPlanes; ++j)
 		{
-			const Plane& jPlane = volume[j];
+			const maPlane& jPlane = volume[j];
 			for (int k = j + 1; k < numPlanes; ++k)
 			{
-				const Plane& kPlane = volume[k];
+				const maPlane& kPlane = volume[k];
 
-				Vector3D point;
+				maVec3 point;
 				if (!iPlane.GetIntersectionWithPlanes(jPlane, kPlane, point))
 					continue;
 
-				const int vertexId = tempVerts.addUnique(point, [](const Vector3D& a, const Vector3D& b) {
+				const int vertexId = tempVerts.addUnique(point, [](const maVec3& a, const maVec3& b) {
 					constexpr float VERTEX_PRECISION = 0.001f;
 					return maSimilar(a, b, VERTEX_PRECISION);
 				});
@@ -1007,14 +1007,14 @@ const void DebugDrawVolume(const ArrayCRef<Plane>& volume, const MColor& color)
 		Array<int> indices{ PP_SL };
 	};
 
-	Array<Vector3D> windingVerts(PP_SL);
+	Array<maVec3> windingVerts(PP_SL);
 	Array<Winding> windings(PP_SL);
 	windings.setNum(numPlanes);
 
 	for (int i = 0; i < tempVerts.numElem(); ++i)
 	{
-		const Vector3D point = tempVerts[i];
-		if (!Volume::IsSphereInside(volume, point, 0.01f))
+		const maVec3 point = tempVerts[i];
+		if (!maVolume::IsSphereInside(volume, point, 0.01f))
 			continue;
 
 		const int vertexId = windingVerts.numElem();
@@ -1056,9 +1056,9 @@ static void DrawVolumes(ArrayRef<DDVolume> volumes, float frameTime, IGPURenderP
 	}
 }
 
-static Vector3D v3sphere(float theta, float phi)
+static maVec3 v3sphere(float theta, float phi)
 {
-	return Vector3D(
+	return maVec3(
 		maCos(static_cast<double>(theta)) * maCos(static_cast<double>(phi)),
 		maSin(static_cast<double>(theta)) * maCos(static_cast<double>(phi)),
 		maSin(static_cast<double>(phi)));
@@ -1144,37 +1144,37 @@ static void DrawSphereFilled(CMeshBuilder& meshBuilder, DDSphere& sphere, int si
 			const double p = (j * dp) - (M_PI_D * 0.5f);
 
 			{
-				Vector3D v(sphere.origin + (v3sphere(t, p) * sphere.radius));
+				maVec3 v(sphere.origin + (v3sphere(t, p) * sphere.radius));
 				meshBuilder.Position3fv(v);
 				meshBuilder.AdvanceVertex();
 			}
 
 			{
-				Vector3D v(sphere.origin + (v3sphere(t, p + dp) * sphere.radius));
+				maVec3 v(sphere.origin + (v3sphere(t, p + dp) * sphere.radius));
 				meshBuilder.Position3fv(v);
 				meshBuilder.AdvanceVertex();
 			}
 
 			{
-				Vector3D v(sphere.origin + (v3sphere(t + dt, p + dp) * sphere.radius));
+				maVec3 v(sphere.origin + (v3sphere(t + dt, p + dp) * sphere.radius));
 				meshBuilder.Position3fv(v);
 				meshBuilder.AdvanceVertex();
 			}
 
 			{
-				Vector3D v(sphere.origin + (v3sphere(t, p) * sphere.radius));
+				maVec3 v(sphere.origin + (v3sphere(t, p) * sphere.radius));
 				meshBuilder.Position3fv(v);
 				meshBuilder.AdvanceVertex();
 			}
 
 			{
-				Vector3D v(sphere.origin + (v3sphere(t + dt, p + dp) * sphere.radius));
+				maVec3 v(sphere.origin + (v3sphere(t + dt, p + dp) * sphere.radius));
 				meshBuilder.Position3fv(v);
 				meshBuilder.AdvanceVertex();
 			}
 
 			{
-				Vector3D v(sphere.origin + (v3sphere(t + dt, p) * sphere.radius));
+				maVec3 v(sphere.origin + (v3sphere(t + dt, p) * sphere.radius));
 				meshBuilder.Position3fv(v);
 				meshBuilder.AdvanceVertex();
 			}
@@ -1188,19 +1188,19 @@ static void DrawSphereFilled(CMeshBuilder& meshBuilder, DDSphere& sphere, int si
 			const double t = i * dt;
 
 			{
-				Vector3D v(sphere.origin + (v3sphere(t, p) * sphere.radius));
+				maVec3 v(sphere.origin + (v3sphere(t, p) * sphere.radius));
 				meshBuilder.Position3fv(v);
 				meshBuilder.AdvanceVertex();
 			}
 
 			{
-				Vector3D v(sphere.origin + (v3sphere(t + dt, p + dp) * sphere.radius));
+				maVec3 v(sphere.origin + (v3sphere(t + dt, p + dp) * sphere.radius));
 				meshBuilder.Position3fv(v);
 				meshBuilder.AdvanceVertex();
 			}
 
 			{
-				Vector3D v(sphere.origin + (v3sphere(t + dt, p) * sphere.radius));
+				maVec3 v(sphere.origin + (v3sphere(t + dt, p) * sphere.radius));
 				meshBuilder.Position3fv(v);
 				meshBuilder.AdvanceVertex();
 			}
@@ -1269,7 +1269,7 @@ static void DrawSphereArray(ArrayRef<DDSphere> spheres, const DbgDrawPass& pass)
 
 #endif // ENABLE_DEBUG_DRAWING_PROFILE
 
-void CDebugOverlay::SetMatrices( const Matrix4x4 &proj, const Matrix4x4 &view )
+void CDebugOverlay::SetMatrices( const maMat4 &proj, const maMat4 &view )
 {
 #ifdef ENABLE_DEBUG_DRAWING_PROFILE
 	m_projMat = proj;
@@ -1277,7 +1277,7 @@ void CDebugOverlay::SetMatrices( const Matrix4x4 &proj, const Matrix4x4 &view )
 
 	m_viewPos = maInverse(m_viewMat).getTranslationComponentTransposed();
 
-	Matrix4x4 viewProj = m_projMat*m_viewMat;
+	maMat4 viewProj = m_projMat*m_viewMat;
 	m_frustum.LoadAsFrustum(viewProj);
 #endif // ENABLE_DEBUG_DRAWING_PROFILE
 }
@@ -1359,8 +1359,8 @@ void CDebugOverlay::Draw(int winWide, int winTall, float timescale, ITexture* co
 	// now rendering 2D stuff
 	g_matSystem->Setup2D(winWide, winTall);
 
-	const Vector2D drawFadedTextBoxPosition = Vector2D(15, 80);
-	const Vector2D drawTextBoxPosition = Vector2D(15, 45);
+	const maVec2 drawFadedTextBoxPosition = maVec2(15, 80);
+	const maVec2 drawTextBoxPosition = maVec2(15, 45);
 
 	FontStyleParam textStl;
 	textStl.styleFlag = TEXT_STYLE_SHADOW | TEXT_STYLE_FROM_CAP;
@@ -1382,7 +1382,7 @@ void CDebugOverlay::Draw(int winWide, int winTall, float timescale, ITexture* co
 			}
 			current.lifetime -= m_frameTime;
 
-			MColor curColor(current.color);
+			maColor curColor(current.color);
 			if (current.initialLifetime > 0.05f)
 				curColor.a = maClamp(current.lifetime, 0.0f, 1.0f);
 			else
@@ -1390,7 +1390,7 @@ void CDebugOverlay::Draw(int winWide, int winTall, float timescale, ITexture* co
 
 			textStl.textColor = curColor;
 
-			const Vector2D textPos = drawFadedTextBoxPosition + Vector2D(0, (n * m_debugFont2->GetLineHeight(textStl)));
+			const maVec2 textPos = drawFadedTextBoxPosition + maVec2(0, (n * m_debugFont2->GetLineHeight(textStl)));
 			m_debugFont2->SetupRenderText(current.text, textPos, textStl, rendPassRecorder);
 
 			++n;
@@ -1410,8 +1410,8 @@ void CDebugOverlay::Draw(int winWide, int winTall, float timescale, ITexture* co
 			if (!m_frustum.IsSphereInside(current.origin, 1.0f))
 				continue;
 
-			Vector3D screen(0);
-			const bool behind = maPointToScreen(current.origin, screen, m_projMat * m_viewMat, Vector2D(winWide, winTall));
+			maVec3 screen(0);
+			const bool behind = maPointToScreen(current.origin, screen, m_projMat * m_viewMat, maVec2(winWide, winTall));
 			if (behind)
 				continue;
 
@@ -1429,12 +1429,12 @@ void CDebugOverlay::Draw(int winWide, int winTall, float timescale, ITexture* co
 			Threading::CScopedMutex m(s_debugOverlayMutex);
 			if (m_TextArray.numElem())
 			{
-				GUIDrawWindow(AARectangle(drawTextBoxPosition.x, drawTextBoxPosition.y, drawTextBoxPosition.x + 380, drawTextBoxPosition.y + (m_TextArray.numElem() * m_debugFont->GetLineHeight(textStl))), MColor(0.5f, 0.5f, 0.5f, 0.5f), rendPassRecorder);
+				GUIDrawWindow(maRect(drawTextBoxPosition.x, drawTextBoxPosition.y, drawTextBoxPosition.x + 380, drawTextBoxPosition.y + (m_TextArray.numElem() * m_debugFont->GetLineHeight(textStl))), maColor(0.5f, 0.5f, 0.5f, 0.5f), rendPassRecorder);
 
 				int n = 0;
 				for (DebugTextNode_t& current : m_TextArray)
 				{
-					const Vector2D textPos(drawTextBoxPosition.x, drawTextBoxPosition.y + (n * m_debugFont->GetLineHeight(textStl)));
+					const maVec2 textPos(drawTextBoxPosition.x, drawTextBoxPosition.y + (n * m_debugFont->GetLineHeight(textStl)));
 
 					textStl.textColor = current.color;
 					m_debugFont->SetupRenderText(current.text, textPos, textStl, rendPassRecorder);
@@ -1455,7 +1455,7 @@ void CDebugOverlay::Draw(int winWide, int winTall, float timescale, ITexture* co
 			{
 				current.lifetime -= m_frameTime;
 
-				MColor curColor(current.color);
+				maColor curColor(current.color);
 				if (current.initialLifetime > 0.05f)
 					curColor.a = maClamp(current.lifetime, 0.0f, 1.0f);
 				else
@@ -1464,7 +1464,7 @@ void CDebugOverlay::Draw(int winWide, int winTall, float timescale, ITexture* co
 				rTextFadeStyle.textColor = curColor;
 
 				const float textLen = m_debugFont->GetStringWidth(current.text, textStl);
-				const Vector2D textPos(winWide - (textLen * m_debugFont->GetLineHeight(textStl)), 45 + (n * m_debugFont->GetLineHeight(textStl)));
+				const maVec2 textPos(winWide - (textLen * m_debugFont->GetLineHeight(textStl)), 45 + (n * m_debugFont->GetLineHeight(textStl)));
 
 				m_debugFont->SetupRenderText(current.text, textPos, rTextFadeStyle, rendPassRecorder);
 				++n;
@@ -1535,7 +1535,7 @@ void CDebugOverlay::Draw(int winWide, int winTall, float timescale, ITexture* co
 		textStl.styleFlag = TEXT_STYLE_SHADOW | TEXT_STYLE_FROM_CAP;
 
 		EqString str = EqString::Format("%dx%d (array size %d)\n%s\nrefcnt %d", m_dbgTexture->GetWidth(), m_dbgTexture->GetHeight(), m_dbgTexture->GetArraySize(), m_dbgTexture->GetName(), m_dbgTexture->Ref_Count());
-		m_debugFont2->SetupRenderText(str, Vector2D(10, 10), textStl, rendPassRecorder);
+		m_debugFont2->SetupRenderText(str, maVec2(10, 10), textStl, rendPassRecorder);
 	}
 
 	++m_frameId;
@@ -1692,12 +1692,12 @@ void CDebugOverlay::Graph_AddValue(DDGraphBucket* bucket, float value)
 		int index;
 		if (bucket->values.numElem() < GRAPH_MAX_VALUES)
 		{
-			index = bucket->values.append(DDGraphBucket::DbgGraphValue{ value, MColor(bucket->color).pack() });
+			index = bucket->values.append(DDGraphBucket::DbgGraphValue{ value, maColor(bucket->color).pack() });
 		}
 		else
 		{
 			index = bucket->cursor;
-			bucket->values[index] = DDGraphBucket::DbgGraphValue{ value, MColor(bucket->color).pack() };
+			bucket->values[index] = DDGraphBucket::DbgGraphValue{ value, maColor(bucket->color).pack() };
 		}
 		index++;
 		bucket->cursor = index % GRAPH_MAX_VALUES;

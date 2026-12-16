@@ -48,7 +48,7 @@ const int numBones = geom->ConvertBoneMatricesToQuaternions(ped->GetBoneMatrices
   `IsAnimatingInitialized()`.
 - `InitMotionData(name)` — adds one more motion package (by file name, through `g_studioCache`).
   Packages are identified by file name without path and extension.
-- `GetBoneMatrices()` — model-space bone matrices (`Matrix4x4[numBones]`), valid after
+- `GetBoneMatrices()` — model-space bone matrices (`maMat4[numBones]`), valid after
   `RecalcBoneTransforms`.
 - `FindBone(name)`, `GetLocalBoneOrigin(bone)`, `GetLocalBoneDirection(bone)`.
 - `GetLocalStudioTransformMatrix(idx)` — model-space matrix of an EGF transform (attachment),

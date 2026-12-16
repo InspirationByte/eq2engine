@@ -78,7 +78,7 @@ void ComputeBlurShader::SetDestinationTexture(ITexture* dest)
 {
 	m_dstTexture = dest;
 
-	const IVector2D dstSize = m_dstTexture->GetSize();
+	const maIntVec2 dstSize = m_dstTexture->GetSize();
 
 	m_blurTemp1 = g_renderAPI->CreateRenderTarget(
 		Builder<TextureDesc>()
@@ -119,7 +119,7 @@ void ComputeBlurShader::SetupExecute(IGPUCommandRecorder* commandRecorder, int a
 {
 	commandRecorder->DbgPushGroup("ComputeBlurShader");
 
-	const IVector2D dstSize = m_dstTexture->GetSize();
+	const maIntVec2 dstSize = m_dstTexture->GetSize();
 
 	IGPUBindGroupPtr bindGroupStg0 = g_renderAPI->CreateBindGroup(m_pipeline, Builder<BindGroupDesc>()
 		.GroupIndex(1)
@@ -133,8 +133,8 @@ void ComputeBlurShader::SetupExecute(IGPUCommandRecorder* commandRecorder, int a
 	blurPassRecorder->SetPipeline(m_pipeline);
 	blurPassRecorder->SetBindGroup(0, m_bindGroupConst);
 
-	IVector2D invocations1(maCeil(static_cast<double>(dstSize.x * m_oneByBlockDim)), maCeil(static_cast<double>(dstSize.y * m_oneByBatchSizeY)));
-	IVector2D invocations2(maCeil(static_cast<double>(dstSize.y * m_oneByBlockDim)), maCeil(static_cast<double>(dstSize.x * m_oneByBatchSizeY)));
+	maIntVec2 invocations1(maCeil(static_cast<double>(dstSize.x * m_oneByBlockDim)), maCeil(static_cast<double>(dstSize.y * m_oneByBatchSizeY)));
+	maIntVec2 invocations2(maCeil(static_cast<double>(dstSize.y * m_oneByBlockDim)), maCeil(static_cast<double>(dstSize.x * m_oneByBatchSizeY)));
 
 	if (m_blurFlags == BLUR_VERTICAL)
 		invocations1 = invocations2;

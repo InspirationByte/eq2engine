@@ -7,7 +7,7 @@
 
 #pragma once
 
-struct Quaternion;
+struct maQuat;
 
 template <class T>
 struct TMat2 // Matrix2x2
@@ -114,7 +114,7 @@ struct TMat3 // Matrix3x3
 		: rows{ {m00, m01, m02}, {m10, m11, m12}, {m20, m21, m22} }
 	{}
 
-	TMat3<T>(const Quaternion &q);
+	TMat3<T>(const maQuat &q);
 
 	TMat3<T>(const TVec3D<T>& axis, const float angle)
 	{
@@ -220,7 +220,7 @@ struct TMat4 // Matrix4x4
 	{
 	}
 
-	TMat4<T>(const Quaternion &q);
+	TMat4<T>(const maQuat &q);
 
 	TMat4<T>(const TVec3D<T> &axis, const float angle)
 	{
@@ -298,13 +298,13 @@ TMat4<T> operator ! (const TMat4<T> &m);
 
 // Define common matrix types:
 
-typedef TMat2<float> Matrix2x2;
-typedef TMat3<float> Matrix3x3;
-typedef TMat4<float> Matrix4x4;
+typedef TMat2<float> maMat2;
+typedef TMat3<float> maMat3;
+typedef TMat4<float> maMat4;
 
-typedef TMat2<int> IMatrix2x2;
-typedef TMat3<int> IMatrix3x3;
-typedef TMat4<int> IMatrix4x4;
+typedef TMat2<int> maIntMat2;
+typedef TMat3<int> maIntMat3;
+typedef TMat4<int> maIntMat4;
 
 /* --------------------------------------------------------------------------------- */
 
@@ -477,51 +477,46 @@ template <typename T>
 TMat4<T> maInverse(const TMat4<T> &m);
 
 // generates perspective projection matrix
-Matrix4x4 maPerspectiveMatrix(const float fov, const float zNear, const float zFar);
+maMat4 maPerspectiveMatrix(const float fov, const float zNear, const float zFar);
 
 // generates perspective projection matrix with view width/height x aspect
-Matrix4x4 maPerspectiveMatrixX(const float fov, const int width, const int height, const float zNear, const float zFar);
+maMat4 maPerspectiveMatrixX(const float fov, const int width, const int height, const float zNear, const float zFar);
 
 // generates perspective projection matrix with view width/height y aspect
-Matrix4x4 maPerspectiveMatrixY(const float fov, const int width, const int height, const float zNear, const float zFar);
+maMat4 maPerspectiveMatrixY(const float fov, const int width, const int height, const float zNear, const float zFar);
 
 // generates right-handed orthographic projection matrix correct for rendering
-Matrix4x4 maOrthoMatrixR(const float left, const float right, const float top, const float bottom, const float zNear, const float zFar);
+maMat4 maOrthoMatrixR(const float left, const float right, const float top, const float bottom, const float zNear, const float zFar);
 
 // generates right-handed orthographic projection matrix correct for computations
-Matrix4x4 maOrthoMatrix(const float left, const float right, const float top, const float bottom, const float zNear, const float zFar);
+maMat4 maOrthoMatrix(const float left, const float right, const float top, const float bottom, const float zNear, const float zFar);
 
 // generates right-handed, screen-oriented 2D matrix
-Matrix4x4 maProjection2DScreen(float wide, float tall);
+maMat4 maProjection2DScreen(float wide, float tall);
 
 // converts projection to Direct3D
-Matrix4x4 maToD3DProjection(const Matrix4x4 &m);
+maMat4 maToD3DProjection(const maMat4 &m);
 
 // converts projection to OpenGL (NDC depth)
-Matrix4x4 maToGLProjection(const Matrix4x4 &m);
+maMat4 maToGLProjection(const maMat4 &m);
 
 // generates cubic modelview matrix
-Matrix4x4 maCubeViewMatrix(ECubeSide side);
+maMat4 maCubeViewMatrix(ECubeSide side);
 
 // generates cubeprojection matrix for OpenGL
-Matrix4x4 maCubeProjectionMatrixGL(const float zNear, const float zFar);
+maMat4 maCubeProjectionMatrixGL(const float zNear, const float zFar);
 
 // generates cubeprojection matrix for Direct3D
-Matrix4x4 maCubeProjectionMatrixD3D(const float zNear, const float zFar);
+maMat4 maCubeProjectionMatrixD3D(const float zNear, const float zFar);
 
 // converts matrix3 to euler angles of X-Y-Z order
-Vector3D maEulerMatrixXYZ(const Matrix3x3 &matrix);
+maVec3 maEulerMatrixXYZ(const maMat3 &matrix);
 
 // converts matrix3 to euler angles of Z-X-Y order
-Vector3D maEulerMatrixZXY(const Matrix3x3 &matrix);
-
-// Like D3D
-typedef TMat2<float> float2x2;
-typedef TMat3<float> float3x3;
-typedef TMat4<float> float4x4;
+maVec3 maEulerMatrixZXY(const maMat3 &matrix);
 
 // template specialization
-static const Matrix2x2 identity2 = _identity2<float>();
-static const Matrix3x3 identity3 = _identity3<float>();
-static const Matrix4x4 identity4 = _identity4<float>();
+static const maMat2 identity2 = _identity2<float>();
+static const maMat3 identity3 = _identity3<float>();
+static const maMat4 identity4 = _identity4<float>();
 

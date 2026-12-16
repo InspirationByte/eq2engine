@@ -208,9 +208,9 @@ bool LoadOBJ(DSModel& model, IFileStreamPtr pFile)
 	EqString materialName = "error";
 
 	bool bLoaded = false;
-	Array<Vector3D> vertices(PP_SL);
-	Array<Vector2D> texcoords(PP_SL);
-	Array<Vector3D> normals(PP_SL);
+	Array<maVec3> vertices(PP_SL);
+	Array<maVec2> texcoords(PP_SL);
+	Array<maVec3> normals(PP_SL);
 
 	vertices.resize(nVerts);
 	texcoords.resize(nTexCoords);
@@ -259,7 +259,7 @@ bool LoadOBJ(DSModel& model, IFileStreamPtr pFile)
 			if(str[1] == 't')
 			{
 				// parse vector3
-				Vector2D t;
+				maVec2 t;
 
 				t.x = readFloat(tok);
 				t.y = readFloat(tok);
@@ -272,28 +272,28 @@ bool LoadOBJ(DSModel& model, IFileStreamPtr pFile)
 			else if(str[1] == 'n')
 			{
 				// parse vector3
-				Vector3D n;
+				maVec3 n;
 
 				n.x = -readFloat(tok);
 				n.y = readFloat(tok);
 				n.z = readFloat(tok);
 
 				if(blend_to_eq)
-					n = Vector3D(n.z, n.y, n.x);
+					n = maVec3(n.z, n.y, n.x);
 
 				normals.append(n);
 			}
 			else
 			{
 				// parse vector3
-				Vector3D v;
+				maVec3 v;
 
 				v.x = -readFloat( tok );
 				v.y = readFloat( tok );
 				v.z = readFloat( tok );
 
 				if(blend_to_eq)
-					v = Vector3D(v.z, v.y, v.x);
+					v = maVec3(v.z, v.y, v.x);
 
 				vertices.append(v);
 			}
@@ -412,7 +412,7 @@ bool LoadOBJ(DSModel& model, IFileStreamPtr pFile)
 
 			for(int v = 0; v < i-2; v++)
 			{
-				Vector3D cnormal;
+				maVec3 cnormal;
 				maComputeTriangleNormal(verts[0].position, verts[v + 1].position, verts[v + 2].position, cnormal);
 
 				if(maDot(cnormal, verts[0].normal) < 0.0f)
@@ -508,9 +508,9 @@ bool SaveOBJ(const DSModel& model, IFileStreamPtr pFile)
 	Array<int> objIndexRemapVT(PP_SL);
 	Array<int> objIndexRemapVN(PP_SL);
 	{
-		Array<std::pair<int, Vector3D>> objV(PP_SL);
-		Array<std::pair<int, Vector2D>> objVT(PP_SL);
-		Array<std::pair<int, Vector3D>> objVN(PP_SL);
+		Array<std::pair<int, maVec3>> objV(PP_SL);
+		Array<std::pair<int, maVec2>> objVT(PP_SL);
+		Array<std::pair<int, maVec3>> objVN(PP_SL);
 
 		const int totalVertCount = GetTotalVertsOfDSM(model);
 		objIndexRemapV.reserve(totalVertCount);
@@ -525,9 +525,9 @@ bool SaveOBJ(const DSModel& model, IFileStreamPtr pFile)
 		{
 			for (const DSVertex& vert : group->verts)
 			{
-				Vector3D v = vert.position;
-				Vector2D t = vert.texcoord;
-				Vector3D n = vert.normal;
+				maVec3 v = vert.position;
+				maVec2 t = vert.texcoord;
+				maVec3 n = vert.normal;
 
 				v = { -v.x, v.y, v.z };
 				t = { t.x, 1.0f - t.y };
@@ -538,9 +538,9 @@ bool SaveOBJ(const DSModel& model, IFileStreamPtr pFile)
 				const int ht = maHashVector2D(t, 0.001f);
 				const int hn = maHashVector3D(n, 0.001f);
 
-				const int idxV = objV.addUnique(std::make_pair(hv, v), ObjCompareHash<Vector3D>{});
-				const int idxVT = objVT.addUnique(std::make_pair(ht, t), ObjCompareHash<Vector2D>{});
-				const int idxVN = objVN.addUnique(std::make_pair(hn, n), ObjCompareHash<Vector3D>{});
+				const int idxV = objV.addUnique(std::make_pair(hv, v), ObjCompareHash<maVec3>{});
+				const int idxVT = objVT.addUnique(std::make_pair(ht, t), ObjCompareHash<maVec2>{});
+				const int idxVN = objVN.addUnique(std::make_pair(hn, n), ObjCompareHash<maVec3>{});
 
 				objIndexRemapV.append(idxV);
 				objIndexRemapVT.append(idxVT);

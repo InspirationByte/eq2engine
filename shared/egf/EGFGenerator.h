@@ -100,8 +100,8 @@ struct EGFAttachmentDesc
 	DEFINE_KEYVALUES_DESC();
 	EqString		name;
 	EqString		bone;
-	Vector3D		rotation{ vec3_zero };
-	Vector3D		position{ vec3_zero };
+	maVec3		rotation{ vec3_zero };
+	maVec3		position{ vec3_zero };
 };
 
 // damping <bone> <damping>;
@@ -117,8 +117,8 @@ struct EGFIKLimitsDesc
 {
 	DEFINE_KEYVALUES_DESC();
 	EqString		bone;
-	Vector3D		mins{ vec3_zero };
-	Vector3D		maxs{ vec3_zero };
+	maVec3		mins{ vec3_zero };
+	maVec3		maxs{ vec3_zero };
 };
 
 // ikchain <name> <effector bone> { damping ...; link_limits ...; }
@@ -136,8 +136,8 @@ struct ModelScriptDesc
 	DEFINE_KEYVALUES_DESC();
 	EqString					modelFileName;		// output .egf
 	EqString					sourcePath;			// source files directory relative to the script
-	Vector3D					globalScale{ 1.0f };
-	Vector3D					globalOffset{ vec3_zero };
+	maVec3					globalScale{ 1.0f };
+	maVec3					globalOffset{ vec3_zero };
 	Array<EGFFBXSourceDesc>		fbxSources{ PP_SL };	// loaded before the models
 	Array<EGFModelRefDesc>		models{ PP_SL };
 	Array<EGFLodDesc>			lods{ PP_SL };
@@ -262,8 +262,8 @@ protected:
 	Array<GenSkin*>	m_skins{ PP_SL };		// material groups
 
 	// settings
-	Vector3D					m_modelScale{ 1.0f };
-	Vector3D					m_modelOffset{ 0.0f };
+	maVec3					m_modelScale{ 1.0f };
+	maVec3					m_modelOffset{ 0.0f };
 	bool						m_notextures{ false };
 
 	EqString					m_refsPath;
@@ -282,8 +282,8 @@ struct CEGFGenerator::GenBone
 
 struct CEGFGenerator::GenIKLink
 {
-	Vector3D	mins;
-	Vector3D	maxs;
+	maVec3	mins;
+	maVec3	maxs;
 
 	CEGFGenerator::GenBone* bone;
 
@@ -300,7 +300,7 @@ struct CEGFGenerator::GenModel
 {
 	SharedModel::DSModelPtr		model{ nullptr };
 	SharedModel::DSShapeDataPtr	shapeData{ nullptr };
-	Matrix4x4	transform{ identity4 };
+	maMat4	transform{ identity4 };
 	EqString	name;
 	int			shapeIndex{ -1 };
 	int			meshGroupIdx{ -1 };				// model indices are remapped during write as not every modelref is used

@@ -9,16 +9,16 @@
 
 struct SpatialListUtil
 {
-	static int				Hash(const IVector2D& cell, int maxSize);
+	static int				Hash(const maIntVec2& cell, int maxSize);
 	static int				SizeInCells(float units);
-	static IVector2D		GetCell(const Vector3D& pos);
-	static Vector3D			GetPosition(const IVector2D& cell);
+	static maIntVec2		GetCell(const maVec3& pos);
+	static maVec3			GetPosition(const maIntVec2& cell);
 };
 
 template<typename T>
 struct SpatialObjectAccessor
 {
-	static Vector3D GetPosition(T* obj);
+	static maVec3 GetPosition(T* obj);
 };
 
 class SpatialList
@@ -30,13 +30,13 @@ public:
 	SpatialList(PPSourceLine sl, const int poolSize);
 
 	void Clear();
-	void Add(const IVector2D cell, ushort id);
-	void QueryCell(const IVector2D& cell, const WalkCellFunc& func) const;
+	void Add(const maIntVec2 cell, ushort id);
+	void QueryCell(const maIntVec2& cell, const WalkCellFunc& func) const;
 
 	template<typename T>
 	void Add(T* obj, ushort id)
 	{
-		const IVector2D cell = SpatialListUtil::GetCell(SpatialObjectAccessor<T>::GetPosition(obj));
+		const maIntVec2 cell = SpatialListUtil::GetCell(SpatialObjectAccessor<T>::GetPosition(obj));
 		Add(cell, id);
 	}
 

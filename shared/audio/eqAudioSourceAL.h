@@ -77,7 +77,7 @@ protected:
 
 	State				m_state{ State::STOPPED };
 
-	Vector3D			m_volume{ 1.0f };			// need them raw and unaffected by mixer params
+	maVec3			m_volume{ 1.0f };			// need them raw and unaffected by mixer params
 	float				m_pitch{ 1.0f };
 
 	int					m_channel{ -1 };			// mixer channel index

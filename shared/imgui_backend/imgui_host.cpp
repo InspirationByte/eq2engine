@@ -28,7 +28,7 @@ static ImVec4 imguiParseColorValue(const KVSection& key)
 	const char* valueStr = key.ValueAt(0).GetString();
 	if (key.ValueCount() == 1 && valueStr[0] == '#')
 	{
-		MColor hexColor = maHexToColor4(valueStr + 1);
+		maColor hexColor = maHexToColor4(valueStr + 1);
 		return ImVec4(hexColor.r, hexColor.g, hexColor.b, hexColor.a);
 	}
 

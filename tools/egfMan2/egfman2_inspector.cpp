@@ -302,8 +302,8 @@ void CState_EGFViewer::DrawModelTab()
 			}
 		}
 
-		const BoundingBox& bbox = geom.GetBoundingBox();
-		const Vector3D bboxSize = bbox.GetSize();
+		const maBox& bbox = geom.GetBoundingBox();
+		const maVec3 bboxSize = bbox.GetSize();
 		inspectorRow("File", "%s", geom.GetName());
 		inspectorRow("Name", "%s", studio.modelName);
 		inspectorRow("Version", "%d", studio.version);
@@ -560,7 +560,7 @@ void CState_EGFViewer::DrawSkeletonTab()
 		if (g_viewerModel.m_selectedBone >= 0 && g_viewerModel.m_selectedBone < studio.numBones && ImGui::BeginTable("##bone", 2, s_inspectorTableFlags))
 		{
 			const studioBoneDesc_t* bone = studio.pBone(g_viewerModel.m_selectedBone);
-			const Vector3D rotation = bone->rotation * M_RAD2DEG;
+			const maVec3 rotation = bone->rotation * M_RAD2DEG;
 			inspectorRow("Bone", "%d: %s", g_viewerModel.m_selectedBone, bone->name);
 			inspectorRow("Parent", "%s", inspectorBoneName(studio, bone->parent));
 			inspectorRow("Position", "%.3f %.3f %.3f", bone->position.x, bone->position.y, bone->position.z);
@@ -581,7 +581,7 @@ void CState_EGFViewer::DrawSkeletonTab()
 		for (int i = 0; i < studio.numTransforms; ++i)
 		{
 			const studioTransform_t& transform = g_viewerModel.GetTransform(i);
-			const Vector3D position = transform.transform.rows[3].xyz();
+			const maVec3 position = transform.transform.rows[3].xyz();
 			const bool onBone = transform.attachBoneIdx != EGF_INVALID_IDX;
 
 			ImGui::PushID(i);
@@ -602,8 +602,8 @@ void CState_EGFViewer::DrawSkeletonTab()
 		const int selected = g_viewerModel.m_selectedAttachment;
 		if (selected >= 0 && selected < studio.numTransforms)
 		{
-			const Matrix4x4& local = g_viewerModel.GetTransform(selected).transform;
-			const Vector3D rotation = EGFManRotationAngles(Matrix3x3(maNormalize(local.rows[0].xyz()), maNormalize(local.rows[1].xyz()), maNormalize(local.rows[2].xyz())));
+			const maMat4& local = g_viewerModel.GetTransform(selected).transform;
+			const maVec3 rotation = EGFManRotationAngles(maMat3(maNormalize(local.rows[0].xyz()), maNormalize(local.rows[1].xyz()), maNormalize(local.rows[2].xyz())));
 
 			if (ImGui::BeginTable("##transform", 2, s_inspectorTableFlags))
 			{
@@ -1011,8 +1011,8 @@ void CState_EGFViewer::DrawPhysicsTab()
 
 		for (const physjoint_t& joint : physData.joints)
 		{
-			const Vector3D minLimit = joint.minLimit * M_RAD2DEG;
-			const Vector3D maxLimit = joint.maxLimit * M_RAD2DEG;
+			const maVec3 minLimit = joint.minLimit * M_RAD2DEG;
+			const maVec3 maxLimit = joint.maxLimit * M_RAD2DEG;
 
 			ImGui::TableNextRow();
 			ImGui::TableNextColumn();
@@ -1053,7 +1053,7 @@ public:
 		Flush(false);
 	}
 
-	void Vertex(const Vector3D& position, const ColorRGBA& color)
+	void Vertex(const maVec3& position, const ColorRGBA& color)
 	{
 		m_meshBuilder.Color4fv(color);
 		m_meshBuilder.Position3fv(position);
@@ -1088,16 +1088,16 @@ private:
 // a studio mesh moved by the skinning matrices of the current pose, as the renderer draws it
 struct InspectorSkinnedVertex
 {
-	Vector3D	position;
-	Vector3D	normal;
-	Vector3D	tangent;
-	Vector3D	binormal;
+	maVec3	position;
+	maVec3	normal;
+	maVec3	tangent;
+	maVec3	binormal;
 };
 
-static InspectorSkinnedVertex inspectorSkinVertex(const studioMeshDesc_t& mesh, int vertexIdx, ArrayCRef<Matrix4x4> skinning)
+static InspectorSkinnedVertex inspectorSkinVertex(const studioMeshDesc_t& mesh, int vertexIdx, ArrayCRef<maMat4> skinning)
 {
 	InspectorSkinnedVertex result;
-	const Vector3D position = mesh.pPosUvs(vertexIdx)->point;
+	const maVec3 position = mesh.pPosUvs(vertexIdx)->point;
 	const bool hasTBN = mesh.vertexType & STUDIO_VERTFLAG_TBN;
 	const studioVertexTBN_t* tbn = hasTBN ? mesh.pTBNs(vertexIdx) : nullptr;
 
@@ -1117,7 +1117,7 @@ static InspectorSkinnedVertex inspectorSkinVertex(const studioMeshDesc_t& mesh, 
 		if (!skinning.inRange(weights->bones[i]))
 			continue;
 
-		const Matrix4x4& matrix = skinning[weights->bones[i]];
+		const maMat4& matrix = skinning[weights->bones[i]];
 		const float weight = weights->weight[i];
 		result.position += maTransformPoint(position, matrix) * weight;
 		if (tbn)
@@ -1173,7 +1173,7 @@ static ColorRGBA inspectorVertexColor(const studioMeshDesc_t& mesh, int vertexId
 
 	if (!(mesh.vertexType & STUDIO_VERTFLAG_COLOR))
 		return ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f);
-	return MColor(mesh.pColor(vertexIdx)->color).v;
+	return maColor(mesh.pColor(vertexIdx)->color).v;
 }
 
 void CState_EGFViewer::RenderOverlays(IGPURenderPassRecorder* rendPassRecorder)
@@ -1184,10 +1184,10 @@ void CState_EGFViewer::RenderOverlays(IGPURenderPassRecorder* rendPassRecorder)
 	const CEqStudioGeom& geom = *g_viewerModel.m_model;
 	const studioHdr_t& studio = geom.GetStudioHdr();
 	ArrayCRef<StudioJoint> joints = geom.GetJoints();
-	const Matrix4x4* boneMatrices = g_viewerModel.GetBoneMatrices();
+	const maMat4* boneMatrices = g_viewerModel.GetBoneMatrices();
 
 	// the matrices of ConvertBoneMatricesToQuaternions: the bind pose to the current one
-	Array<Matrix4x4> skinning(PP_SL);
+	Array<maMat4> skinning(PP_SL);
 	if (boneMatrices)
 	{
 		skinning.setNum(joints.numElem());
@@ -1260,9 +1260,9 @@ void CState_EGFViewer::RenderOverlays(IGPURenderPassRecorder* rendPassRecorder)
 
 			const studioMeshDesc_t& mesh = *meshGroup->pMesh(j);
 			inspectorForEachTriangle(mesh, [&](uint32 a, uint32 b, uint32 c) {
-				const Vector3D pa = inspectorSkinVertex(mesh, a, skinning).position;
-				const Vector3D pb = inspectorSkinVertex(mesh, b, skinning).position;
-				const Vector3D pc = inspectorSkinVertex(mesh, c, skinning).position;
+				const maVec3 pa = inspectorSkinVertex(mesh, a, skinning).position;
+				const maVec3 pb = inspectorSkinVertex(mesh, b, skinning).position;
+				const maVec3 pc = inspectorSkinVertex(mesh, c, skinning).position;
 				overlay.Vertex(pa, outlineColor);
 				overlay.Vertex(pb, outlineColor);
 				overlay.Vertex(pb, outlineColor);

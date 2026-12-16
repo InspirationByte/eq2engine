@@ -75,8 +75,8 @@ struct studioIkLink_s
 	int bone;
 
 	// link limits
-	Vector3D	mins;
-	Vector3D	maxs;
+	maVec3	mins;
+	maVec3	maxs;
 
 	float		damping;
 };
@@ -101,7 +101,7 @@ ALIGNED_TYPE(studioIkChain_s, 4) studioIkChain_t;
 struct studioTransform_s
 {
 	char			name[MAX_MODEL_PART_NAME_LENGTH];
-	Matrix4x4		transform;
+	maMat4		transform;
 	uint8			attachBoneIdx;
 };
 ALIGNED_TYPE(studioTransform_s, 4) studioTransform_t;
@@ -144,8 +144,8 @@ ALIGNED_TYPE(studioMaterialDesc_s, 4) studioMaterialDesc_t;
 // base vertex stream
 struct studioVertexPosUv_s
 {
-	Vector3D		point;
-	Vector2D		texCoord;
+	maVec3		point;
+	maVec2		texCoord;
 };
 ALIGNED_TYPE(studioVertexPosUv_s, 4) studioVertexPosUv_t;
 
@@ -163,9 +163,9 @@ ALIGNED_TYPE(studioBoneWeight_s, 4) studioBoneWeight_t;
 // TBN extra vertex stream
 struct studioVertexTBN_s
 {
-	Vector3D		tangent;
-	Vector3D		binormal;
-	Vector3D		normal;
+	maVec3		tangent;
+	maVec3		binormal;
+	maVec3		normal;
 };
 ALIGNED_TYPE(studioVertexTBN_s, 4) studioVertexTBN_t;
 
@@ -179,13 +179,13 @@ ALIGNED_TYPE(studioVertexColor_s, 4) studioVertexColor_t;
 // Vertex descriptor (EGF version <= 13)
 struct studioVertexDesc_s
 {
-	Vector3D		point;
-	Vector2D		texCoord;
+	maVec3		point;
+	maVec2		texCoord;
 
 	// TBN in EGF 12 is computed by compiler
-	Vector3D		tangent;
-	Vector3D		binormal;
-	Vector3D		normal;
+	maVec3		tangent;
+	maVec3		binormal;
+	maVec3		normal;
 
 	studioBoneWeight_t	boneweights;
 };
@@ -300,8 +300,8 @@ struct studioBoneDesc_s
 
     int8					parent;		//Parent bone index
 
-    Vector3D				rotation;	//Starting rotation
-    Vector3D				position;	//Starting position
+    maVec3				rotation;	//Starting rotation
+    maVec3				position;	//Starting position
 };
 ALIGNED_TYPE(studioBoneDesc_s, 4) studioBoneDesc_t;
 

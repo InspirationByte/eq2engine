@@ -21,10 +21,10 @@ public:
 	~Button(){}
 
 	// events
-	bool			ProcessMouseEvents(const IVector2D& mousePos, const IVector2D& mouseDelta, int nMouseButtons, int flags) override;
+	bool			ProcessMouseEvents(const maIntVec2& mousePos, const maIntVec2& mouseDelta, int nMouseButtons, int flags) override;
 	bool			ProcessKeyboardEvents(int nKeyButtons, int flags) override;
 
-	void			DrawSelf(const IAARectangle& rect, IGPURenderPassRecorder* rendPassRecorder) override;
+	void			DrawSelf(const maIntRect& rect, IGPURenderPassRecorder* rendPassRecorder) override;
 
 protected:
 	bool			m_state;

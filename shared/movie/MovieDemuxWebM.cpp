@@ -89,7 +89,7 @@ void CMovieDemuxWebM::Close()
 	FreeContext();
 	m_stream = nullptr;
 
-	m_videoSize = IVector2D(0);
+	m_videoSize = maIntVec2(0);
 	m_durationNs = 0;
 	m_videoTrack = -1;
 	m_audioTrack = -1;
@@ -161,7 +161,7 @@ bool CMovieDemuxWebM::InitContext()
 			if (nestegg_track_video_params(m_ctx, i, &params) != 0)
 				continue;
 
-			m_videoSize = IVector2D(params.width, params.height);
+			m_videoSize = maIntVec2(params.width, params.height);
 			m_videoTrack = i;
 		}
 		else if (trackType == NESTEGG_TRACK_AUDIO && m_audioTrack < 0)

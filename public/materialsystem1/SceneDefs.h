@@ -21,8 +21,8 @@ enum EMatrixMode : int
 // fog parameters
 struct FogInfo
 {
-	Vector3D	viewPos;
-	Vector3D	fogColor;
+	maVec3	viewPos;
+	maVec3	fogColor;
 	float		fogDensity;
 	float		fogNear;
 	float		fogFar;
@@ -42,7 +42,7 @@ struct MatSysViewport
 
 struct MatSysFog
 {
-	Vector3D	color; float _pad0;
+	maVec3	color; float _pad0;
 	float		factor;
 	float		near;
 	float		far;
@@ -53,11 +53,11 @@ static constexpr const int s_matSysCameraBufferId = MAKECHAR4('C','M','R','A');
 
 struct MatSysCamera
 {
-	Matrix4x4		viewProj;
-	Matrix4x4		invViewProj;
-	Matrix4x4		view;
-	Matrix4x4		proj;
-	Vector3D		position; float _pad0 = 0.0f;
+	maMat4		viewProj;
+	maMat4		invViewProj;
+	maMat4		view;
+	maMat4		proj;
+	maVec3		position; float _pad0 = 0.0f;
 	MatSysViewport	viewport;
 	MatSysFog 		fog;
 };

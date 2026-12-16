@@ -57,39 +57,39 @@ constexpr EqStringRef s_blendModeStr[] =
 	"lerp_alpha",
 };
 
-static Vector4D fnBlendLerp(const Vector4D& dest, const Vector4D& src, float transparency)
+static maVec4 fnBlendLerp(const maVec4& dest, const maVec4& src, float transparency)
 {
 	return maLerp(dest, src, transparency);
 }
 
-static Vector4D fnBlendAdd(const Vector4D& dest, const Vector4D& src, float transparency)
+static maVec4 fnBlendAdd(const maVec4& dest, const maVec4& src, float transparency)
 {
 	return dest + src * transparency;
 }
 
-static Vector4D fnBlendSub(const Vector4D& dest, const Vector4D& src, float transparency)
+static maVec4 fnBlendSub(const maVec4& dest, const maVec4& src, float transparency)
 {
 	return dest - src * transparency;
 }
 
-static Vector4D fnBlendMul(const Vector4D& dest, const Vector4D& src, float transparency)
+static maVec4 fnBlendMul(const maVec4& dest, const maVec4& src, float transparency)
 {
 	// do it like photoshop does
 	return fnBlendLerp(dest, dest * src, transparency);
 }
 
-static Vector4D fnBlendDiv(const Vector4D& dest, const Vector4D& src, float transparency)
+static maVec4 fnBlendDiv(const maVec4& dest, const maVec4& src, float transparency)
 {
 	// do it like photoshop does
 	return fnBlendLerp(dest, dest / src, transparency);
 }
 
-static Vector4D fnBlendLerpAlpha(const Vector4D& dest, const Vector4D& src, float transparency)
+static maVec4 fnBlendLerpAlpha(const maVec4& dest, const maVec4& src, float transparency)
 {
-	return Vector4D(maLerp(dest.xyz(), src.xyz(), transparency*src.w), dest.w);
+	return maVec4(maLerp(dest.xyz(), src.xyz(), transparency*src.w), dest.w);
 }
 
-using BlendPixFunc = Vector4D(*)(const Vector4D& dest, const Vector4D& src, float transparency);
+using BlendPixFunc = maVec4(*)(const maVec4& dest, const maVec4& src, float transparency);
 
 static BlendPixFunc s_BlendFuncs[] = 
 {
@@ -201,13 +201,13 @@ static bool ParseImageDesc(const char* atlasPath, ImageDesc& dest, const KVSecti
 				}
 
 				layer.transparency = KV_GetValueFloat(&kb, 1, 1.0f);
-				layer.color = KV_GetVector3D(&kb, 2, Vector3D(1.0f));
+				layer.color = KV_GetVector3D(&kb, 2, maVec3(1.0f));
 			}
 			else
 			{
 				// since imageName is optional, we're parsing transparency from 1 value
 				layer.transparency = KV_GetValueFloat(&kb, 0, 1.0f);
-				layer.color = KV_GetVector3D(&kb, 1, Vector3D(1.0f));
+				layer.color = KV_GetVector3D(&kb, 1, maVec3(1.0f));
 			}			
 		}
 	}
@@ -249,7 +249,7 @@ static void BlendPixel(ubyte* destPixels, int destStride, const ImgLayer& layer,
 	const int channelCnt = GetChannelCount(format);
 
 	// initial source color is layer color
-	Vector4D srcPixel(layer.color, 1.0f);
+	maVec4 srcPixel(layer.color, 1.0f);
 
 	if( layer.image ) // apply source pixel color if we have image
 	{
@@ -260,11 +260,11 @@ static void BlendPixel(ubyte* destPixels, int destStride, const ImgLayer& layer,
 
 	ASSERT(layer.blendMode >= 0 && layer.blendMode < BLEND_MODES);
 
-	Vector4D destSrcPixel;
+	maVec4 destSrcPixel;
 	for (int i = 0; i < channelCnt; ++i)
 		destSrcPixel[i] = (float)destPixels[destStride + i] / 255.0f;
 
-	Vector4D result = s_BlendFuncs[layer.blendMode](destSrcPixel, srcPixel, layer.transparency);
+	maVec4 result = s_BlendFuncs[layer.blendMode](destSrcPixel, srcPixel, layer.transparency);
 	for (int i = 0; i < channelCnt; ++i)
 		destPixels[destStride+i] = result[i] * 255.0f;
 }
@@ -432,13 +432,13 @@ static bool CreateAtlasImage(const Array<ImageDesc>& images_list,
 			key.SetValue(value, 0);
 	}
 
-	Vector2D sizeTexels(1.0f / wide, 1.0f / tall);
+	maVec2 sizeTexels(1.0f / wide, 1.0f / tall);
 
 	// copy pixels
 	for(int i = 0; i < packer.GetRectangleCount(); i++)
 	{
 		void* userData;
-		AARectangle rect;
+		maRect rect;
 
 		packer.GetRectangle(rect, &userData, i);
 		const ImageDesc* imgDesc = (ImageDesc*)userData;

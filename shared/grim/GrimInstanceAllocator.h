@@ -117,7 +117,7 @@ public:
 
 	// spatial grid of the instances, item ids are instance ids. The allocator marks changed instances,
 	// the renderer gives the bounds and synchronizes it with SyncGrid
-	using GetInstanceBoundsFunc = EqFunction<bool(int instanceId, BoundingBox& outBounds)>;
+	using GetInstanceBoundsFunc = EqFunction<bool(int instanceId, maBox& outBounds)>;
 
 	GRIMSpatialGrid&		GetGrid() { return m_grid; }
 	const GRIMSpatialGrid&	GetGrid() const { return m_grid; }

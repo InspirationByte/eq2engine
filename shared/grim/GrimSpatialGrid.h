@@ -22,7 +22,7 @@ public:
 	// being filled, all others are full. An empty cell is freed (except cell 0), a free slot has no instances.
 	struct Cell
 	{
-		BoundingBox		bounds;		// grows with the instances until the cell is freed
+		maBox		bounds;		// grows with the instances until the cell is freed
 		int				firstBlock{ -1 };
 		int				count{ 0 };
 		int				key{ 0 };	// packed cell coordinates
@@ -43,7 +43,7 @@ public:
 		INSTANCE_UNBOUNDED,		// in cell 0
 		INSTANCE_BOUNDED,		// in the cell of its bounds
 	};
-	using GetInstanceStateFunc = EqFunction<EInstanceState(int instanceId, BoundingBox& outBounds)>;
+	using GetInstanceStateFunc = EqFunction<EInstanceState(int instanceId, maBox& outBounds)>;
 
 	void			Init();
 	void			Shutdown();
@@ -64,8 +64,8 @@ public:
 	void			Sync(IGPUCommandRecorder* cmdRecorder, int numInstances, const GetInstanceStateFunc& getInstanceState, IGPUBufferPtr& updDataBuffer, IGPUBufferPtr& updIdxsBuffer);
 
 	// valid between Sync calls
-	IVector2D		GetCellCoord(const Vector3D& position) const;
-	int				FindCell(const IVector2D& cellCoord) const;		// -1 when the cell has no instances
+	maIntVec2		GetCellCoord(const maVec3& position) const;
+	int				FindCell(const maIntVec2& cellCoord) const;		// -1 when the cell has no instances
 	float			GetMaxHalfExtent() const { return m_maxHalfExtent; }	// cell bounds leave the cell square by at most this distance
 
 	const CellPool&				GetCells() const { return m_cells; }
@@ -81,7 +81,7 @@ protected:
 		int				slot{ -1 };		// index in the block
 	};
 
-	int				FindOrAddCell(const BoundingBox& bounds);
+	int				FindOrAddCell(const maBox& bounds);
 	void			Insert(int instanceId, int cellIdx);
 	void			Remove(int instanceId);
 

@@ -501,7 +501,7 @@ void GRIMBaseInstanceAllocator::SyncGrid(IGPUCommandRecorder* cmdRecorder, const
 
 	// instances are not allocated or freed while the grid reads them
 	CScopedReadLocker m(m_rwLock);
-	m_grid.Sync(cmdRecorder, m_instances.numElem(), [&](int instanceIdx, BoundingBox& outBounds) {
+	m_grid.Sync(cmdRecorder, m_instances.numElem(), [&](int instanceIdx, maBox& outBounds) {
 		// instance 0 is the default one and is never drawn, FreeInstance invalidates all components
 		if (instanceIdx == 0 || m_instances[instanceIdx].root.components[0] == COM_UINT_MAX)
 			return GRIMSpatialGrid::INSTANCE_FREE;

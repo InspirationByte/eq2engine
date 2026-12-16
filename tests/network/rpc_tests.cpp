@@ -294,7 +294,7 @@ TEST(RPC_TESTS, PayloadLayout)
 	RPCTestLink link;
 
 	// the layout of the payload is the contract of the method: WriteObj / ReadObj
-	Array<Vector3D> received(PP_SL);
+	Array<maVec3> received(PP_SL);
 	Array<int> receivedIndices(PP_SL);
 
 	RPCProtocol serverProtocol("mesh");
@@ -308,11 +308,11 @@ TEST(RPC_TESTS, PayloadLayout)
 	link.client->AddProtocol(clientProtocol);
 	link.Start();
 
-	Array<Vector3D> positions(PP_SL);
+	Array<maVec3> positions(PP_SL);
 	Array<int> indices(PP_SL);
 	for (int i = 0; i < 1000; ++i)
 	{
-		positions.append(Vector3D(i, i * 2, i * 3));
+		positions.append(maVec3(i, i * 2, i * 3));
 		indices.append(i);
 	}
 
@@ -530,7 +530,7 @@ TEST(RPC_TESTS, DISABLED_ServePython)
 			result.SetKey("float", 0.5f);
 			result.SetKey("bool", true);
 			result.SetKey("string", "Привет, \"world\"");
-			result.SetKey("position", Vector3D(1.0f, -2.0f, 3.5f));
+			result.SetKey("position", maVec3(1.0f, -2.0f, 3.5f));
 			result.AddKey("model", "a");
 			result.AddKey("model", "b");
 			result.CreateSection("empty");
@@ -543,10 +543,10 @@ TEST(RPC_TESTS, DISABLED_ServePython)
 			result.CreateSection("value", nullptr, KVPAIR_SECTION).AddValue(inner);
 
 			// Array<Vector3D> and Array<int>, the WriteObj layout
-			Array<Vector3D> positions(PP_SL);
+			Array<maVec3> positions(PP_SL);
 			Array<int> indices(PP_SL);
-			positions.append(Vector3D(0.0f, 0.0f, 0.0f));
-			positions.append(Vector3D(1.0f, 2.0f, 3.0f));
+			positions.append(maVec3(0.0f, 0.0f, 0.0f));
+			positions.append(maVec3(1.0f, 2.0f, 3.0f));
 			indices.append(0);
 			indices.append(1);
 			indices.append(-1);
@@ -583,7 +583,7 @@ TEST(RPC_TESTS, DISABLED_ServePython)
 			result.SetKey("float", floatValue);
 			result.SetKey("bool", boolValue);
 			result.SetKey("string", stringValue);
-			result.SetKey("mixed", Vector3D(mixed[0], mixed[1], mixed[2]));
+			result.SetKey("mixed", maVec3(mixed[0], mixed[1], mixed[2]));
 			result.SetKey("straight", lanes);
 			result.SetKey("depth", depth);
 			result.SetKey("models", models);

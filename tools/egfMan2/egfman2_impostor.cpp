@@ -42,25 +42,25 @@ CImpostorBaker g_impostorBaker;
 //-------------------------------------------------------------------------------------------------
 // must match Impostor_GridToDir and Impostor_FrameBasis of shadersSRC/common/impostor.h
 
-static Vector3D impostorGridToDir(const Vector2D& grid, bool hemi)
+static maVec3 impostorGridToDir(const maVec2& grid, bool hemi)
 {
-	const Vector2D g = grid * 2.0f - 1.0f;
+	const maVec2 g = grid * 2.0f - 1.0f;
 	if (hemi)
 	{
-		const Vector2D xz = Vector2D(g.x + g.y, g.x - g.y) * 0.5f;
-		return maNormalize(Vector3D(xz.x, 1.0f - maAbs(xz.x) - maAbs(xz.y), xz.y));
+		const maVec2 xz = maVec2(g.x + g.y, g.x - g.y) * 0.5f;
+		return maNormalize(maVec3(xz.x, 1.0f - maAbs(xz.x) - maAbs(xz.y), xz.y));
 	}
 
 	const float y = 1.0f - maAbs(g.x) - maAbs(g.y);
-	Vector2D xz = g;
+	maVec2 xz = g;
 	if (y < 0.0f)
-		xz = Vector2D((1.0f - maAbs(g.y)) * (g.x >= 0.0f ? 1.0f : -1.0f), (1.0f - maAbs(g.x)) * (g.y >= 0.0f ? 1.0f : -1.0f));
-	return maNormalize(Vector3D(xz.x, y, xz.y));
+		xz = maVec2((1.0f - maAbs(g.y)) * (g.x >= 0.0f ? 1.0f : -1.0f), (1.0f - maAbs(g.x)) * (g.y >= 0.0f ? 1.0f : -1.0f));
+	return maNormalize(maVec3(xz.x, y, xz.y));
 }
 
-static void impostorFrameBasis(const Vector3D& dir, Vector3D& right, Vector3D& up)
+static void impostorFrameBasis(const maVec3& dir, maVec3& right, maVec3& up)
 {
-	const Vector3D refUp = maAbs(dir.y) > 0.999f ? Vector3D(0.0f, 0.0f, 1.0f) : Vector3D(0.0f, 1.0f, 0.0f);
+	const maVec3 refUp = maAbs(dir.y) > 0.999f ? maVec3(0.0f, 0.0f, 1.0f) : maVec3(0.0f, 1.0f, 0.0f);
 	right = maNormalize(maCross(dir, refUp));
 	up = maCross(right, dir);
 }
@@ -72,7 +72,7 @@ static bool impostorReadbackTarget(ITexture* texture, CImage& image)
 	const int width = texture->GetWidth();
 	const int height = texture->GetHeight();
 
-	ITexture::LockInOutData lockData(TEXLOCK_READONLY, IAARectangle(0, 0, width, height));
+	ITexture::LockInOutData lockData(TEXLOCK_READONLY, maIntRect(0, 0, width, height));
 	if (!texture->Lock(lockData))
 		return false;
 
@@ -115,7 +115,7 @@ static void impostorDilate(CImage& albedo, CImage& normal, int frames)
 	newFilled.setNum(size * size);
 	memcpy(newFilled.ptr(), filled.ptr(), filled.numElem());
 
-	static const IVector2D s_neighbors[] = { IVector2D(-1, 0), IVector2D(1, 0), IVector2D(0, -1), IVector2D(0, 1) };
+	static const maIntVec2 s_neighbors[] = { maIntVec2(-1, 0), maIntVec2(1, 0), maIntVec2(0, -1), maIntVec2(0, 1) };
 	for (int pass = 0; pass < s_impostorDilatePasses; ++pass)
 	{
 		bool changed = false;
@@ -130,7 +130,7 @@ static void impostorDilate(CImage& albedo, CImage& normal, int frames)
 				int albedoSum[3]{ 0 };
 				int normalSum[4]{ 0 };
 				int count = 0;
-				for (const IVector2D& ofs : s_neighbors)
+				for (const maIntVec2& ofs : s_neighbors)
 				{
 					const int nx = x + ofs.x;
 					const int ny = y + ofs.y;
@@ -707,9 +707,9 @@ bool CImpostorBaker::RenderModel(const EqString& modelPath)
 		fluffyExtent = maMax(fluffyExtent, impostorFluffyScale(material) * maSqrt(2.0f));
 	}
 
-	const BoundingBox& bbox = geom->GetBoundingBox();
+	const maBox& bbox = geom->GetBoundingBox();
 	const float radius = maMax(maLength(bbox.GetSize()) * 0.5f + fluffyExtent, 0.01f);
-	m_bakeSphere = Vector4D(bbox.GetCenter(), radius);
+	m_bakeSphere = maVec4(bbox.GetCenter(), radius);
 
 	// frame cell covers the diameter; readback of the WebGPU renderer copies rows aligned to 256 bytes
 	const int maxAtlasSize = egfman_impMaxAtlasSize.GetInt() & ~63;
@@ -749,8 +749,8 @@ bool CImpostorBaker::RenderModel(const EqString& modelPath)
 
 	IGPURenderPassRecorderPtr rendPass = g_renderAPI->BeginRenderPass(
 		Builder<RenderPassDesc>()
-		.ColorTarget(m_albedoTarget, true, MColor(0.0f, 0.0f, 0.0f, 0.0f))
-		.ColorTarget(m_normalTarget, true, MColor(0.5f, 0.5f, 1.0f, 0.5f))
+		.ColorTarget(m_albedoTarget, true, maColor(0.0f, 0.0f, 0.0f, 0.0f))
+		.ColorTarget(m_normalTarget, true, maColor(0.5f, 0.5f, 1.0f, 0.5f))
 		.DepthStencilTarget(m_depthTarget)
 		.DepthClear()
 		.End()
@@ -775,10 +775,10 @@ bool CImpostorBaker::RenderModel(const EqString& modelPath)
 
 	const int frames = m_bakeSettings.frames;
 	const float cellSize = atlasSize / static_cast<float>(frames);
-	const Vector3D center = m_bakeSphere.xyz();
+	const maVec3 center = m_bakeSphere.xyz();
 
 	// depth range 0..1 covers the bounding sphere, the frame plane is at 0.5
-	const Matrix4x4 projMat = maOrthoMatrixR(-radius, radius, -radius, radius, radius, radius * 3.0f);
+	const maMat4 projMat = maOrthoMatrixR(-radius, radius, -radius, radius, radius, radius * 3.0f);
 	g_matSystem->SetMatrix(MATRIXMODE_PROJECTION, projMat);
 	g_matSystem->SetMatrix(MATRIXMODE_WORLD, identity4);
 
@@ -786,20 +786,20 @@ bool CImpostorBaker::RenderModel(const EqString& modelPath)
 	{
 		for (int fx = 0; fx < frames; ++fx)
 		{
-			const Vector3D dir = impostorGridToDir(Vector2D(fx, fy) / static_cast<float>(frames - 1), m_bakeSettings.hemi);
-			Vector3D right, up;
+			const maVec3 dir = impostorGridToDir(maVec2(fx, fy) / static_cast<float>(frames - 1), m_bakeSettings.hemi);
+			maVec3 right, up;
 			impostorFrameBasis(dir, right, up);
 
-			const Vector3D look = -dir;
-			const Vector3D eye = center + dir * radius * 2.0f;
-			const Matrix4x4 viewMat(
-				Vector4D(right, -maDot(right, eye)),
-				Vector4D(up, -maDot(up, eye)),
-				Vector4D(look, -maDot(look, eye)),
-				Vector4D(0.0f, 0.0f, 0.0f, 1.0f));
+			const maVec3 look = -dir;
+			const maVec3 eye = center + dir * radius * 2.0f;
+			const maMat4 viewMat(
+				maVec4(right, -maDot(right, eye)),
+				maVec4(up, -maDot(up, eye)),
+				maVec4(look, -maDot(look, eye)),
+				maVec4(0.0f, 0.0f, 0.0f, 1.0f));
 			g_matSystem->SetMatrix(MATRIXMODE_VIEW, viewMat);
 
-			rendPass->SetViewport(AARectangle(fx * cellSize, fy * cellSize, (fx + 1) * cellSize, (fy + 1) * cellSize), 0.0f, 1.0f);
+			rendPass->SetViewport(maRect(fx * cellSize, fy * cellSize, (fx + 1) * cellSize, (fy + 1) * cellSize), 0.0f, 1.0f);
 			geom->Draw(drawProps, instData, passContext);
 		}
 	}

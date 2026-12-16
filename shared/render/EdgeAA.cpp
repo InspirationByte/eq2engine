@@ -31,7 +31,7 @@ DECLARE_CVAR_CLAMP(r_smaaCornerRounding, "25", 0, 100, "SMAA corner rounding per
 // must match SMAAParams in shadersSRC/source_SMAA.fx
 struct SMAAParams
 {
-	Vector4D	rtMetrics;
+	maVec4	rtMetrics;
 	float		threshold;
 	float		maxSearchSteps;
 	float		maxSearchStepsDiag;
@@ -107,7 +107,7 @@ bool CRenderFullScreenEdgeAA::Init(EEdgeAAMode mode)
 		return true;
 
 	ITexture* backBufferTex = g_matSystem->GetDefaultDepthBuffer();
-	const IVector2D screenSize = backBufferTex->GetSize().xy();
+	const maIntVec2 screenSize = backBufferTex->GetSize().xy();
 
 	m_lumaFramebuffer = g_renderAPI->CreateRenderTarget(
 		Builder<TextureDesc>()
@@ -140,7 +140,7 @@ bool CRenderFullScreenEdgeAA::Init(EEdgeAAMode mode)
 	return true;
 }
 
-bool CRenderFullScreenEdgeAA::InitSMAA(const IVector2D& screenSize)
+bool CRenderFullScreenEdgeAA::InitSMAA(const maIntVec2& screenSize)
 {
 	m_smaaEdgesTarget = g_renderAPI->CreateRenderTarget(
 		Builder<TextureDesc>()
@@ -234,7 +234,7 @@ void CRenderFullScreenEdgeAA::PreRender(IGPUCommandRecorder* cmdRecorder)
 }
 
 // copies back buffer into _rt_AAFramebuffer (with luma in alpha for FXAA), returns its size
-IVector2D CRenderFullScreenEdgeAA::CopyBackbuffer(IGPUCommandRecorder* cmdRecorder)
+maIntVec2 CRenderFullScreenEdgeAA::CopyBackbuffer(IGPUCommandRecorder* cmdRecorder)
 {
 	// NOTE: see shader source for workgroups size
 	constexpr const int workgroupSize = 32;
@@ -243,10 +243,10 @@ IVector2D CRenderFullScreenEdgeAA::CopyBackbuffer(IGPUCommandRecorder* cmdRecord
 
 	ITexturePtr framebufferSrcTex = g_matSystem->GetCurrentBackbuffer();
 
-	const IVector2D framebufferSize = framebufferSrcTex->GetSize().xy();
+	const maIntVec2 framebufferSize = framebufferSrcTex->GetSize().xy();
 	g_renderAPI->ResizeRenderTarget(m_lumaFramebuffer, { framebufferSize.x, framebufferSize.y, 1 });
 
-	IVector2D workgroupCount;
+	maIntVec2 workgroupCount;
 	workgroupCount.x = maCeil(static_cast<double>(framebufferSize.x * oneByBlocksPerWorkgroup));
 	workgroupCount.y = maCeil(static_cast<double>(framebufferSize.y * oneByBlocksPerWorkgroup));
 
@@ -275,13 +275,13 @@ void CRenderFullScreenEdgeAA::PreRenderFXAA(IGPUCommandRecorder* cmdRecorder)
 
 void CRenderFullScreenEdgeAA::PreRenderSMAA(IGPUCommandRecorder* cmdRecorder)
 {
-	const IVector2D framebufferSize = CopyBackbuffer(cmdRecorder);
+	const maIntVec2 framebufferSize = CopyBackbuffer(cmdRecorder);
 
 	g_renderAPI->ResizeRenderTarget(m_smaaEdgesTarget, { framebufferSize.x, framebufferSize.y, 1 });
 	g_renderAPI->ResizeRenderTarget(m_smaaBlendTarget, { framebufferSize.x, framebufferSize.y, 1 });
 
 	SMAAParams params;
-	params.rtMetrics = Vector4D(1.0f / framebufferSize.x, 1.0f / framebufferSize.y, framebufferSize.x, framebufferSize.y);
+	params.rtMetrics = maVec4(1.0f / framebufferSize.x, 1.0f / framebufferSize.y, framebufferSize.x, framebufferSize.y);
 	params.threshold = r_smaaThreshold.GetFloat();
 	params.maxSearchSteps = r_smaaMaxSearchSteps.GetInt();
 	params.maxSearchStepsDiag = r_smaaMaxSearchStepsDiag.GetInt();
@@ -291,7 +291,7 @@ void CRenderFullScreenEdgeAA::PreRenderSMAA(IGPUCommandRecorder* cmdRecorder)
 	const SamplerStateParams linearClampSampler(TEXFILTER_LINEAR, TEXADDRESS_CLAMP);
 
 	// edges and weights passes discard or skip pixels, so the targets are cleared to zero
-	const MColor clearColor(0.0f, 0.0f, 0.0f, 0.0f);
+	const maColor clearColor(0.0f, 0.0f, 0.0f, 0.0f);
 
 	cmdRecorder->DbgPushGroup("SMAAEdgeDetection");
 	{
@@ -355,7 +355,7 @@ void CRenderFullScreenEdgeAA::Render(IGPURenderPassRecorder* rendPassRecorder)
 
 void CRenderFullScreenEdgeAA::RenderFXAA(IGPURenderPassRecorder* rendPassRecorder)
 {
-	Vector4D settings;
+	maVec4 settings;
 	settings.x = r_fxaaQualitySubpix.GetFloat();
 	settings.y = r_fxaaQualityEdgeThreshold.GetFloat();
 	settings.z = r_fxaaQualityEdgeThresholdMin.GetFloat();

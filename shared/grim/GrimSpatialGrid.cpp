@@ -19,7 +19,7 @@ static constexpr int GRIM_GRID_CELLS_EXTEND		= 256;
 // must match GRIMGridCell of instance_defs.h
 static_assert(sizeof(GRIMSpatialGrid::Cell) == sizeof(float) * 6 + sizeof(int) * 3, "GRIMGridCell layout");
 
-static int GridCellKey(const IVector2D& cellCoord)
+static int GridCellKey(const maIntVec2& cellCoord)
 {
 	return static_cast<int>((static_cast<uint>(cellCoord.x) & 0xffff) | (static_cast<uint>(cellCoord.y) << 16));
 }
@@ -92,23 +92,23 @@ void GRIMSpatialGrid::Reset()
 		m_cells.Add(Cell{});	// cell 0: instances without bounds
 }
 
-IVector2D GRIMSpatialGrid::GetCellCoord(const Vector3D& position) const
+maIntVec2 GRIMSpatialGrid::GetCellCoord(const maVec3& position) const
 {
 	const float invCellSize = 1.0f / m_cellSize;
-	return IVector2D(
+	return maIntVec2(
 		maClamp(static_cast<int>(maFloor(position.x * invCellSize)), SHRT_MIN, SHRT_MAX),
 		maClamp(static_cast<int>(maFloor(position.z * invCellSize)), SHRT_MIN, SHRT_MAX));
 }
 
-int GRIMSpatialGrid::FindCell(const IVector2D& cellCoord) const
+int GRIMSpatialGrid::FindCell(const maIntVec2& cellCoord) const
 {
 	auto it = m_cellMap.find(GridCellKey(cellCoord));
 	return it.atEnd() ? -1 : *it;
 }
 
-int GRIMSpatialGrid::FindOrAddCell(const BoundingBox& bounds)
+int GRIMSpatialGrid::FindOrAddCell(const maBox& bounds)
 {
-	const Vector3D center = bounds.GetCenter();
+	const maVec3 center = bounds.GetCenter();
 	if (!isfinite(center.x) || !isfinite(center.z))
 		return 0;
 
@@ -225,7 +225,7 @@ void GRIMSpatialGrid::Sync(IGPUCommandRecorder* cmdRecorder, int numInstances, c
 		if (instanceId >= m_instances.numElem())
 			m_instances.setNum(instanceId + 1);
 
-		BoundingBox bounds;
+		maBox bounds;
 		int newCellIdx = -1;
 		switch (getInstanceState(instanceId, bounds))
 		{
@@ -256,7 +256,7 @@ void GRIMSpatialGrid::Sync(IGPUCommandRecorder* cmdRecorder, int numInstances, c
 			m_cells.SetUpdated(newCellIdx);
 
 			// the center is in the cell, so the bounds leave its square by at most the half size
-			const Vector3D halfSize = bounds.GetSize() * 0.5f;
+			const maVec3 halfSize = bounds.GetSize() * 0.5f;
 			m_maxHalfExtent = maMax(m_maxHalfExtent, maMax(halfSize.x, halfSize.z));
 		}
 	}

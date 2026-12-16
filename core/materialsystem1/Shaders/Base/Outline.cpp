@@ -10,7 +10,7 @@
 #include "BaseShader.h"
 
 struct OutlineParams {
-	Vector4D outlineColor;
+	maVec4 outlineColor;
 	int outlineWidth;
 	int _pad[3];
 };

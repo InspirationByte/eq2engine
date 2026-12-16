@@ -45,7 +45,7 @@ IMaterialSystem* g_matSystem = &s_matsystem;
 
 struct DynMeshVertexProto
 {
-	Vector4D		pos;
+	maVec4		pos;
 	TVec2D<half>	texCoord;
 	uint			color;
 	TVec4D<half>	normal;
@@ -1255,7 +1255,7 @@ bool CMaterialSystem::WaitAllMaterialsLoaded(int timeout)
 
 // transform operations
 // sets up a matrix, projection, view, and world
-void CMaterialSystem::SetMatrix(EMatrixMode mode, const Matrix4x4 &matrix)
+void CMaterialSystem::SetMatrix(EMatrixMode mode, const maMat4 &matrix)
 {
 	m_matrices[(int)mode] = matrix;
 	m_matrixDirty |= (1 << mode);
@@ -1263,12 +1263,12 @@ void CMaterialSystem::SetMatrix(EMatrixMode mode, const Matrix4x4 &matrix)
 }
 
 // returns a typed matrix
-void CMaterialSystem::GetMatrix(EMatrixMode mode, Matrix4x4 &matrix) const
+void CMaterialSystem::GetMatrix(EMatrixMode mode, maMat4 &matrix) const
 {
 	matrix = m_matrices[(int)mode];
 }
 
-void CMaterialSystem::GetViewProjection(Matrix4x4& matrix) const
+void CMaterialSystem::GetViewProjection(maMat4& matrix) const
 {
 	const int viewProjBits = (1 << MATRIXMODE_PROJECTION) | (1 << MATRIXMODE_VIEW);
 
@@ -1280,13 +1280,13 @@ void CMaterialSystem::GetViewProjection(Matrix4x4& matrix) const
 }
 
 // retunrs multiplied matrix
-void CMaterialSystem::GetWorldViewProjection(Matrix4x4 &matrix) const
+void CMaterialSystem::GetWorldViewProjection(maMat4 &matrix) const
 {
 	const int viewProjBits = (1 << MATRIXMODE_PROJECTION) | (1 << MATRIXMODE_VIEW);
 
 	const int wvpBits = viewProjBits | (1 << MATRIXMODE_WORLD) | (1 << MATRIXMODE_WORLD2);
-	Matrix4x4 vproj = m_viewProjMatrix;
-	Matrix4x4 wvpMatrix = m_wvpMatrix;
+	maMat4 vproj = m_viewProjMatrix;
+	maMat4 wvpMatrix = m_wvpMatrix;
 
 	if (m_matrixDirty & viewProjBits)
 		GetViewProjection(vproj);
@@ -1299,7 +1299,7 @@ void CMaterialSystem::GetWorldViewProjection(Matrix4x4 &matrix) const
 	matrix = wvpMatrix;
 }
 
-void CMaterialSystem::GetCameraParams(MatSysCamera& cameraParams, const Matrix4x4& proj, const Matrix4x4& view, const Matrix4x4& world) const
+void CMaterialSystem::GetCameraParams(MatSysCamera& cameraParams, const maMat4& proj, const maMat4& view, const maMat4& world) const
 {
 	cameraParams.proj = proj;
 	cameraParams.view = view;
@@ -1389,7 +1389,7 @@ bool CMaterialSystem::BeginFrame(ISwapChain* swapChain)
 	// reset viewport and scissor
 	if (!swapChain)
 	{
-		IVector2D backbufferSize = GetScaledBackbufferSize();
+		maIntVec2 backbufferSize = GetScaledBackbufferSize();
 		m_shaderAPI->ResizeRenderTarget(m_defaultDepthTexture, { backbufferSize.x, backbufferSize.y, 1 });
 	}
 
@@ -1524,15 +1524,15 @@ bool CMaterialSystem::CaptureScreenshot(CImage &img)
 	return m_renderLibrary->CaptureScreenshot( img );
 }
 
-IVector2D CMaterialSystem::GetScaledBackbufferSize() const
+maIntVec2 CMaterialSystem::GetScaledBackbufferSize() const
 {
-	return IVector2D(float(m_backbufferSize.x) * r_renderScale.GetFloat(), float(m_backbufferSize.y) * r_renderScale.GetFloat());
+	return maIntVec2(float(m_backbufferSize.x) * r_renderScale.GetFloat(), float(m_backbufferSize.y) * r_renderScale.GetFloat());
 }
 
 // resizes device back buffer. Must be called if window resized
 void CMaterialSystem::SetDeviceBackbufferSize(int wide, int tall)
 {
-	m_backbufferSize = IVector2D(wide, tall);
+	m_backbufferSize = maIntVec2(wide, tall);
 	if (!m_renderLibrary)
 		return;
 
@@ -2081,18 +2081,18 @@ bool CMaterialSystem::SetupDrawDefaultUP(EPrimTopology primTopology, int vertFVF
 	{
 		if (vertFVF & VERTEX_FVF_XYZ)
 		{
-			meshBuilder.Position3fv(*reinterpret_cast<const Vector3D*>(vertPtr));
-			vertPtr += sizeof(Vector3D);
+			meshBuilder.Position3fv(*reinterpret_cast<const maVec3*>(vertPtr));
+			vertPtr += sizeof(maVec3);
 		}
 		if (vertFVF & VERTEX_FVF_UVS)
 		{
-			meshBuilder.TexCoord2fv(*reinterpret_cast<const Vector2D*>(vertPtr));
-			vertPtr += sizeof(Vector2D);
+			meshBuilder.TexCoord2fv(*reinterpret_cast<const maVec2*>(vertPtr));
+			vertPtr += sizeof(maVec2);
 		}
 		if (vertFVF & VERTEX_FVF_NORMAL)
 		{
-			meshBuilder.Normal3fv(*reinterpret_cast<const Vector3D*>(vertPtr));
-			vertPtr += sizeof(Vector3D);
+			meshBuilder.Normal3fv(*reinterpret_cast<const maVec3*>(vertPtr));
+			vertPtr += sizeof(maVec3);
 		}
 		if (vertFVF & VERTEX_FVF_COLOR_DW)
 		{
@@ -2101,8 +2101,8 @@ bool CMaterialSystem::SetupDrawDefaultUP(EPrimTopology primTopology, int vertFVF
 		}
 		if (vertFVF & VERTEX_FVF_COLOR_VEC)
 		{
-			meshBuilder.Color4(*reinterpret_cast<const Vector4D*>(vertPtr));
-			vertPtr += sizeof(Vector4D);
+			meshBuilder.Color4(*reinterpret_cast<const maVec4*>(vertPtr));
+			vertPtr += sizeof(maVec4);
 		}
 		meshBuilder.AdvanceVertex();
 	}
@@ -2161,7 +2161,7 @@ bool CMaterialSystem::SetupDrawDefaultUP(EPrimTopology primTopology, int vertFVF
 
 	const MatSysDefaultRenderPass& rendPassInfo = *reinterpret_cast<const MatSysDefaultRenderPass*>(passContext.data);
 
-	if (rendPassInfo.scissorRectangle.leftTop != IVector2D(-1, -1) && rendPassInfo.scissorRectangle.rightBottom != IVector2D(-1, -1))
+	if (rendPassInfo.scissorRectangle.leftTop != maIntVec2(-1, -1) && rendPassInfo.scissorRectangle.rightBottom != maIntVec2(-1, -1))
 		passContext.recorder->SetScissorRectangle(rendPassInfo.scissorRectangle);
 
 	if (meshInfo.firstIndex < 0 && meshInfo.numIndices == 0)

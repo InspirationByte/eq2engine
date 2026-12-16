@@ -35,8 +35,8 @@ Panel::Panel()
 	, m_grabbed(false)
 	, m_screenOverlay(false)
 {
-	m_position = IVector2D(0);
-	m_size = IVector2D(32,32);
+	m_position = maIntVec2(0);
+	m_size = maIntVec2(32,32);
 
 	m_color = ColorRGBA(0.1,0.1,0.1,0.9f);
 	m_selColor = ColorRGBA(0.25f);
@@ -122,21 +122,21 @@ void Panel::GetSelectionColor(ColorRGBA &color) const
 
 void Panel::CenterOnScreen()
 {
-	const IAARectangle& screenRect = Manager->GetViewFrame();
+	const maIntRect& screenRect = Manager->GetViewFrame();
 
-	IVector2D panelSize = GetRectangle().GetSize();
+	maIntVec2 panelSize = GetRectangle().GetSize();
 
-	IVector2D screenCenter = screenRect.GetCenter();
+	maIntVec2 screenCenter = screenRect.GetCenter();
 	
 	SetPosition(screenCenter - panelSize/2);
 }
 
-void DrawWindowRectangle(const AARectangle& rect, const ColorRGBA& color1, const ColorRGBA& color2, IGPURenderPassRecorder* rendPassRecorder)
+void DrawWindowRectangle(const maRect& rect, const ColorRGBA& color1, const ColorRGBA& color2, IGPURenderPassRecorder* rendPassRecorder)
 {
-	const Vector2D r0[] = { MAKE_QUAD(rect.leftTop.x, rect.leftTop.y,rect.leftTop.x, rect.rightBottom.y, -1) };
-	const Vector2D r1[] = { MAKE_QUAD(rect.rightBottom.x, rect.leftTop.y,rect.rightBottom.x, rect.rightBottom.y, -1) };
-	const Vector2D r2[] = { MAKE_QUAD(rect.leftTop.x, rect.rightBottom.y,rect.rightBottom.x, rect.rightBottom.y, -1) };
-	const Vector2D r3[] = { MAKE_QUAD(rect.leftTop.x, rect.leftTop.y,rect.rightBottom.x, rect.leftTop.y, -1) };
+	const maVec2 r0[] = { MAKE_QUAD(rect.leftTop.x, rect.leftTop.y,rect.leftTop.x, rect.rightBottom.y, -1) };
+	const maVec2 r1[] = { MAKE_QUAD(rect.rightBottom.x, rect.leftTop.y,rect.rightBottom.x, rect.rightBottom.y, -1) };
+	const maVec2 r2[] = { MAKE_QUAD(rect.leftTop.x, rect.rightBottom.y,rect.rightBottom.x, rect.rightBottom.y, -1) };
+	const maVec2 r3[] = { MAKE_QUAD(rect.leftTop.x, rect.leftTop.y,rect.rightBottom.x, rect.leftTop.y, -1) };
 
 	// draw all rectangles with just single draw call
 	CMeshBuilder meshBuilder(g_matSystem->GetDynamicMesh());
@@ -166,7 +166,7 @@ void Panel::Render(int depth, RenderContextAbstract& context)
 	// move window controls
 	if(m_closeButton)
 	{
-		IVector2D closePos = IVector2D(m_size.x-m_closeButton->GetSize().x - 5, 5);
+		maIntVec2 closePos = maIntVec2(m_size.x-m_closeButton->GetSize().x - 5, 5);
 
 		m_closeButton->SetPosition(closePos);
 	}
@@ -174,12 +174,12 @@ void Panel::Render(int depth, RenderContextAbstract& context)
 	BaseClass::Render(depth, context);
 }
 
-void Panel::DrawSelf(const IAARectangle& rect, IGPURenderPassRecorder* rendPassRecorder)
+void Panel::DrawSelf(const maIntRect& rect, IGPURenderPassRecorder* rendPassRecorder)
 {
 	DrawWindowRectangle(rect, m_color, ColorRGBA(m_color.xyz()*0.25f, 1.0f), rendPassRecorder);
 }
 
-bool Panel::ProcessMouseEvents(const IVector2D& mousePos, const IVector2D& mouseDelta, int nMouseButtons, int flags)
+bool Panel::ProcessMouseEvents(const maIntVec2& mousePos, const maIntVec2& mouseDelta, int nMouseButtons, int flags)
 {
 	if(nMouseButtons & 1)
 	{
@@ -205,7 +205,7 @@ public:
 	HudElement() : IUIControl() {}
 	~HudElement() {}
 
-	void			DrawSelf( const IAARectangle& rect, IGPURenderPassRecorder* rendPassRecorder) override {}
+	void			DrawSelf( const maIntRect& rect, IGPURenderPassRecorder* rendPassRecorder) override {}
 };
 
 void Container::Parse(const KVSection& sec)

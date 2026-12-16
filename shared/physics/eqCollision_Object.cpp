@@ -178,14 +178,14 @@ bool CEqCollisionObject::Initialize( CEqBulletIndexedMesh* mesh, bool internalEd
 	return true;
 }
 
-bool CEqCollisionObject::Initialize(const Vector3D& boxMins, const Vector3D& boxMaxs)
+bool CEqCollisionObject::Initialize(const maVec3& boxMins, const maVec3& boxMaxs)
 {
 	using namespace EqBulletUtils;
 
 	ASSERT(!m_shape);
 
 	btVector3 vecHalfExtents;
-	Vector3D ext = (boxMaxs - boxMins) * 0.5f;
+	maVec3 ext = (boxMaxs - boxMins) * 0.5f;
 	
 	ConvertDKToBulletVectors(vecHalfExtents, ext);
 
@@ -258,7 +258,7 @@ bool CEqCollisionObject::Initialize(float radius, float height)
 	return true;
 }
 
-bool CEqCollisionObject::Initialize(ArrayCRef<Vector3D> points, float margin)
+bool CEqCollisionObject::Initialize(ArrayCRef<maVec3> points, float margin)
 {
 	ASSERT(!m_shape);
 
@@ -284,14 +284,14 @@ ArrayCRef<btCollisionShape*> CEqCollisionObject::GetBulletCollisionShapes() cons
 	return ArrayCRef<btCollisionShape*>(m_numShapes > 1 ? m_shapeList : &m_shape, m_numShapes);
 }
 
-const Transform3D CEqCollisionObject::GetTransform() const
+const maTransform CEqCollisionObject::GetTransform() const
 {
-	return Transform3D(m_position, m_orientation); 
+	return maTransform(m_position, m_orientation); 
 }
 
 //--------------------
 
-void CEqCollisionObject::SetPosition(const FVector3D& position)
+void CEqCollisionObject::SetPosition(const maFixVec3& position)
 {
 	m_position = position;
 	m_flags |= COLLOBJ_BOUNDBOX_DIRTY;
@@ -299,7 +299,7 @@ void CEqCollisionObject::SetPosition(const FVector3D& position)
 	UpdateBoundingBoxTransform();
 }
 
-void CEqCollisionObject::SetOrientation(const Quaternion& orient)
+void CEqCollisionObject::SetOrientation(const maQuat& orient)
 {
 	ASSERT(orient.isValid());
 
@@ -309,7 +309,7 @@ void CEqCollisionObject::SetOrientation(const Quaternion& orient)
 	UpdateBoundingBoxTransform();
 }
 
-void CEqCollisionObject::SetTransform(const Transform3D& trs)
+void CEqCollisionObject::SetTransform(const maTransform& trs)
 {
 	ASSERT(trs.isValid());
 	
@@ -326,12 +326,12 @@ void CEqCollisionObject::UpdateBoundingBoxTransform()
 	m_flags &= ~COLLOBJ_BOUNDBOX_DIRTY;
 	m_flags |= COLLOBJ_BROADPHASE_DIRTY;
 
-	BoundingBox srcBox = m_localAABB;
-	BoundingBox finalBox;
-	for(int i = 0; i < BoundingBox::VertexCount; i++)
+	maBox srcBox = m_localAABB;
+	maBox finalBox;
+	for(int i = 0; i < maBox::VertexCount; i++)
 		finalBox.AddVertex(maRotateVector(srcBox.GetVertex(i), m_orientation));
 
-	const Vector3D offset = m_position;
+	const maVec3 offset = m_position;
 	finalBox.Expand(EQPHYSICS_AABB_EXPAND);
 	finalBox.minPoint += offset;
 	finalBox.maxPoint += offset;

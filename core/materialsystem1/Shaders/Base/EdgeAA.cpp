@@ -27,7 +27,7 @@ BEGIN_SHADER_CLASS(EdgeAA)
 
 	void UpdateProxy(IGPUCommandRecorder* cmdRecorder) const override
 	{
-		FixedArray<Vector4D, 4> bufferData;
+		FixedArray<maVec4, 4> bufferData;
 		bufferData.append(m_edgeAASettings.Get());
 		cmdRecorder->WriteBufferView(m_settingsBuffer, bufferData.ptr(), bufferData.numElem() * sizeof(bufferData[0]), 0);
 	}

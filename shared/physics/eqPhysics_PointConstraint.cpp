@@ -24,8 +24,8 @@ CEqPointConstraint::~CEqPointConstraint()
 	Destroy();
 }
 
-void CEqPointConstraint::Init(CEqRigidBody* body0, const FVector3D& body0Pos,
-									CEqRigidBody* body1, const FVector3D& body1Pos,
+void CEqPointConstraint::Init(CEqRigidBody* body0, const maFixVec3& body0Pos,
+									CEqRigidBody* body1, const maFixVec3& body1Pos,
 									float allowedDistance,
 									float timescale, int flags)
 {
@@ -51,12 +51,12 @@ void CEqPointConstraint::PreApply(float dt)
 	m_R0 = maRotateVector(m_body0Pos, m_body0->GetOrientation());
 	m_R1 = maRotateVector(m_body1Pos, m_body1->GetOrientation());
 
-	const FVector3D worldPos0(m_body0->GetPosition() + m_R0);
-	const FVector3D worldPos1(m_body1->GetPosition() + m_R1);
+	const maFixVec3 worldPos0(m_body0->GetPosition() + m_R0);
+	const maFixVec3 worldPos1(m_body1->GetPosition() + m_R1);
 	m_worldPos = 0.5f * (worldPos0 + worldPos1);
 
 	// add a "correction" based on the deviation of point 0
-	const Vector3D deviation(worldPos0 - worldPos1);
+	const maVec3 deviation(worldPos0 - worldPos1);
 	float deviationAmount = maLength(deviation);
 	
 	if (deviationAmount > m_allowedDistance)
@@ -84,11 +84,11 @@ bool CEqPointConstraint::Apply(float dt)
 	for(int i = 0; i < CONSTRAINT_STEPS; i++)
 	{		
 		// velocity at point, but computed a bit differently
-		const Vector3D currentVel0(m_body0->GetLinearVelocity() + maCross(m_R0, m_body0->GetAngularVelocity()));
-		const Vector3D currentVel1(m_body1->GetLinearVelocity() + maCross(m_R1, m_body1->GetAngularVelocity()));
+		const maVec3 currentVel0(m_body0->GetLinearVelocity() + maCross(m_R0, m_body0->GetAngularVelocity()));
+		const maVec3 currentVel1(m_body1->GetLinearVelocity() + maCross(m_R1, m_body1->GetAngularVelocity()));
 		
 		// add a "correction" based on the deviation of point 0
-		Vector3D Vr(m_VrExtra + currentVel0 - currentVel1);
+		maVec3 Vr(m_VrExtra + currentVel0 - currentVel1);
 
 		float normalVel = maLength(Vr);
 		if (normalVel < minVelForProcessing)
@@ -101,7 +101,7 @@ bool CEqPointConstraint::Apply(float dt)
 			normalVel = MaxVelocityMagnitude;
 		}
 
-		const Vector3D N = Vr / normalVel;
+		const maVec3 N = Vr / normalVel;
 
 		const float numerator = -normalVel - dstep;
 		const float denominator = dstep + m_body0->GetInvMass() + m_body1->GetInvMass() + 
@@ -111,7 +111,7 @@ bool CEqPointConstraint::Apply(float dt)
 		if (denominator < F_EPS)
 			return false;
 	
-		const Vector3D normalImpulse = (numerator / denominator) * N;
+		const maVec3 normalImpulse = (numerator / denominator) * N;
 
 		if (!(m_flags & CONSTRAINT_FLAG_BODYA_NOIMPULSE))
 			m_body0->ApplyWorldImpulse(m_worldPos, normalImpulse);

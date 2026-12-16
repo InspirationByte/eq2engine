@@ -151,7 +151,7 @@ FBXSource "corvette.fbx" { body1 "car_model_clean_hi" shapeby "damage"; headligh
   by its index is written back as `materialGroup`. The compiler writes them into the `.skin` file of
   the model, the `.egf` has the default skin only.
 - Attachments: `attachment <name> <bone or none> <rotation x y z> <position x y z>;`
-  (`EGFAttachmentDesc`, rotation in degrees as `Matrix4x4::setRotation` takes it). With `none` the
+  (`EGFAttachmentDesc`, rotation in degrees as `maMat4::setRotation` takes it). With `none` the
   transform is in the model space (scaled by `global_scale`, moved by `global_offset`); on a bone
   it is in the bone space (scaled only) and follows the bone (`studioTransform_t::attachBoneIdx`).
   An unknown bone is an error, the attachment is skipped.

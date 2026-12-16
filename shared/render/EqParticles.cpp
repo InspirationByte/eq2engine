@@ -40,11 +40,11 @@ const VertexLayoutDesc& PFXVertex::GetVertexLayoutDesc()
 	return s_PFXVertexLayoutDesc;
 }
 
-PFXVertex::PFXVertex(const Vector3D& p, const Vector2D& t, const ColorRGBA& c)
+PFXVertex::PFXVertex(const maVec3& p, const maVec2& t, const ColorRGBA& c)
 {
 	point = p;
 	texcoord = t;
-	color = MColor(c).pack();
+	color = maColor(c).pack();
 }
 
 using namespace Threading;
@@ -301,7 +301,7 @@ CParticleBatch* CParticleRenderer::FindBatch(const char* materialName) const
 	return nullptr;
 }
 
-bool CParticleRenderer::GetBatchAndRectangle(PFXAtlasRef atlasRef, CParticleBatch*& batch, AARectangle& rect) const
+bool CParticleRenderer::GetBatchAndRectangle(PFXAtlasRef atlasRef, CParticleBatch*& batch, maRect& rect) const
 {
 	if (atlasRef == PFX_ATLAS_REF_INVALID)
 	{
@@ -320,10 +320,10 @@ bool CParticleRenderer::GetBatchAndRectangle(PFXAtlasRef atlasRef, CParticleBatc
 	return true;
 }
 
-AARectangle CParticleRenderer::GetRectangle(PFXAtlasRef atlasRef) const
+maRect CParticleRenderer::GetRectangle(PFXAtlasRef atlasRef) const
 {
 	if (atlasRef == PFX_ATLAS_REF_INVALID)
-		return AARectangle(0.0f, 0.0f, 1.0f, 1.0f);
+		return maRect(0.0f, 0.0f, 1.0f, 1.0f);
 
 	const int batchIdx = PFXAtlasRefUnpackBatchIdx(atlasRef);
 	const int atlIdx = PFXAtlasRefUnpackAtlasIdx(atlasRef);
@@ -380,7 +380,7 @@ void CParticleRenderer::ClearBuffers()
 
 //----------------------------------------------------------------------------------------------------
 
-void Effects_DrawBillboard(const PFXBillboard& effect, const CViewParams& view, const Volume* frustum)
+void Effects_DrawBillboard(const PFXBillboard& effect, const CViewParams& view, const maVolume* frustum)
 {
 	if(frustum)
 	{
@@ -389,7 +389,7 @@ void Effects_DrawBillboard(const PFXBillboard& effect, const CViewParams& view, 
 			return;
 	}
 
-	AARectangle rect;
+	maRect rect;
 	CParticleBatch* batch;
 	if (!g_pfxRender->GetBatchAndRectangle(effect.atlasRef, batch, rect))
 		return;
@@ -398,11 +398,11 @@ void Effects_DrawBillboard(const PFXBillboard& effect, const CViewParams& view, 
 	if(batch->AllocateGeom(4,4,&verts, nullptr, true) < 0)
 		return;
 
-	Vector3D angles;
+	maVec3 angles;
 	if(effect.flags & EFFECT_FLAG_RADIAL_ALIGNING)
 		angles = maVectorAngles(maFastNormalize(effect.origin - view.GetOrigin()));
 	else
-		angles = view.GetAngles() + Vector3D(0,0,effect.zAngle);
+		angles = view.GetAngles() + maVec3(0,0,effect.zAngle);
 
 	if(effect.flags & EFFECT_FLAG_LOCK_X)
 		angles.x = 0;
@@ -410,30 +410,30 @@ void Effects_DrawBillboard(const PFXBillboard& effect, const CViewParams& view, 
 	if(effect.flags & EFFECT_FLAG_LOCK_Y)
 		angles.y = 0;
 
-	Vector3D forward, right, up;
+	maVec3 forward, right, up;
 	maAngleVectors(angles, forward, right, up);
 
-	const AARectangle texCoords = rect;
+	const maRect texCoords = rect;
 	const uint color = effect.color;
 
 	verts[0].point = effect.origin + (up * effect.size.y) + (effect.size.x * right);
-	verts[0].texcoord = Vector2D(texCoords.rightBottom.x, texCoords.rightBottom.y);
+	verts[0].texcoord = maVec2(texCoords.rightBottom.x, texCoords.rightBottom.y);
 	verts[0].color = color;
 
 	verts[1].point = effect.origin + (up * effect.size.y) - (effect.size.x * right);
-	verts[1].texcoord = Vector2D(texCoords.rightBottom.x, texCoords.leftTop.y);
+	verts[1].texcoord = maVec2(texCoords.rightBottom.x, texCoords.leftTop.y);
 	verts[1].color = color;
 
 	verts[2].point = effect.origin - (up * effect.size.y) + (effect.size.x * right);
-	verts[2].texcoord = Vector2D(texCoords.leftTop.x, texCoords.rightBottom.y);
+	verts[2].texcoord = maVec2(texCoords.leftTop.x, texCoords.rightBottom.y);
 	verts[2].color = color;
 
 	verts[3].point = effect.origin - (up * effect.size.y) - (effect.size.x * right);
-	verts[3].texcoord = Vector2D(texCoords.leftTop.x, texCoords.leftTop.y);
+	verts[3].texcoord = maVec2(texCoords.leftTop.x, texCoords.leftTop.y);
 	verts[3].color = color;
 }
 
-void Effects_DrawBillboard(const PFXBillboard& effect, const Matrix4x4& viewMatrix, const Volume* frustum)
+void Effects_DrawBillboard(const PFXBillboard& effect, const maMat4& viewMatrix, const maVolume* frustum)
 {
 	ASSERT(effect.atlasRef != PFX_ATLAS_REF_INVALID);
 	if (effect.atlasRef == PFX_ATLAS_REF_INVALID)
@@ -446,7 +446,7 @@ void Effects_DrawBillboard(const PFXBillboard& effect, const Matrix4x4& viewMatr
 			return;
 	}
 
-	AARectangle rect;
+	maRect rect;
 	CParticleBatch* batch;
 	if (!g_pfxRender->GetBatchAndRectangle(effect.atlasRef, batch, rect))
 		return;
@@ -455,25 +455,25 @@ void Effects_DrawBillboard(const PFXBillboard& effect, const Matrix4x4& viewMatr
 	if(batch->AllocateGeom(4,4,&verts, nullptr, true) < 0)
 		return;
 
-	const Vector3D vRight = viewMatrix.rows[0].xyz();
-	const Vector3D vUp = viewMatrix.rows[1].xyz();
+	const maVec3 vRight = viewMatrix.rows[0].xyz();
+	const maVec3 vUp = viewMatrix.rows[1].xyz();
 
-	const AARectangle texCoords = rect;
+	const maRect texCoords = rect;
 	const uint color = effect.color;
 
 	verts[0].point = effect.origin + (vUp * effect.size.y) + (effect.size.x * vRight);
-	verts[0].texcoord = Vector2D(texCoords.rightBottom.x, texCoords.rightBottom.y);
+	verts[0].texcoord = maVec2(texCoords.rightBottom.x, texCoords.rightBottom.y);
 	verts[0].color = color;
 
 	verts[1].point = effect.origin + (vUp * effect.size.y) - (effect.size.x * vRight);
-	verts[1].texcoord = Vector2D(texCoords.rightBottom.x, texCoords.leftTop.y);
+	verts[1].texcoord = maVec2(texCoords.rightBottom.x, texCoords.leftTop.y);
 	verts[1].color = color;
 
 	verts[2].point = effect.origin - (vUp * effect.size.y) + (effect.size.x * vRight);
-	verts[2].texcoord = Vector2D(texCoords.leftTop.x, texCoords.rightBottom.y);
+	verts[2].texcoord = maVec2(texCoords.leftTop.x, texCoords.rightBottom.y);
 	verts[2].color = color;
 
 	verts[3].point = effect.origin - (vUp * effect.size.y) - (effect.size.x * vRight);
-	verts[3].texcoord = Vector2D(texCoords.leftTop.x, texCoords.leftTop.y);
+	verts[3].texcoord = maVec2(texCoords.leftTop.x, texCoords.leftTop.y);
 	verts[3].color = color;
 }

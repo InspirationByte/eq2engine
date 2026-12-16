@@ -225,17 +225,17 @@ struct WriteDescTestDef
 	int					count{ 0 };
 	float				scale{ 0.0f };
 	uint8				small{ 0 };
-	Vector3D			position{ vec3_zero };
-	IVector2D			cell{ 0 };
-	MColor				color{ 0.0f, 0.0f, 0.0f, 0.0f };
+	maVec3			position{ vec3_zero };
+	maIntVec2			cell{ 0 };
+	maColor				color{ 0.0f, 0.0f, 0.0f, 0.0f };
 	int					flags{ TEST_FLAGS_NONE };
 	int					noFlags{ TEST_FLAGS_NONE };
 	EmbeddedDef			embedded;
 	Array<EqString>		names{ PP_SL };
 	Array<float>		weights{ PP_SL };
 	Array<int>			emptyList{ PP_SL };
-	Array<Vector3D>		points{ PP_SL };
-	Vector2D			fixedPoints[2];
+	Array<maVec3>		points{ PP_SL };
+	maVec2			fixedPoints[2];
 	int					fixedList[3]{ 0 };
 	Array<EmbeddedDef>	embeddedList{ PP_SL };
 	EmbeddedDef			fixedEmbeddedList[2];
@@ -274,9 +274,9 @@ static void kvTestFillWriteDescDef(WriteDescTestDef& def)
 	def.count = -42;
 	def.scale = 0.25f;
 	def.small = 200;
-	def.position = Vector3D(1.5f, -2.0f, 3.25f);
-	def.cell = IVector2D(7, -8);
-	def.color = MColor(0.5f, 0.25f, 1.0f, 0.75f);
+	def.position = maVec3(1.5f, -2.0f, 3.25f);
+	def.cell = maIntVec2(7, -8);
+	def.color = maColor(0.5f, 0.25f, 1.0f, 0.75f);
 	def.flags = TEST_FLAG1 | TEST_FLAG3;
 	def.embedded.embeddedFlags = TEST_FLAG2 | TEST_FLAG4;
 	def.names.append("body1");
@@ -284,10 +284,10 @@ static void kvTestFillWriteDescDef(WriteDescTestDef& def)
 	def.names.append("case");
 	def.weights.append(0.5f);
 	def.weights.append(2.0f);
-	def.points.append(Vector3D(1.0f, 2.0f, 3.0f));
-	def.points.append(Vector3D(-4.5f, 5.0f, 0.25f));
-	def.fixedPoints[0] = Vector2D(0.5f, -1.0f);
-	def.fixedPoints[1] = Vector2D(8.0f, 16.0f);
+	def.points.append(maVec3(1.0f, 2.0f, 3.0f));
+	def.points.append(maVec3(-4.5f, 5.0f, 0.25f));
+	def.fixedPoints[0] = maVec2(0.5f, -1.0f);
+	def.fixedPoints[1] = maVec2(8.0f, 16.0f);
 	def.fixedList[0] = 10;
 	def.fixedList[1] = 20;
 	def.fixedList[2] = 30;
@@ -416,7 +416,7 @@ TEST(KEYVALUES_TESTS, DescWriter)
 	{
 		KVSection readSection;
 		KVSection& pointsSec = readSection.CreateSection("points");
-		pointsSec.AddValue(Vector3D(1.0f, 2.0f, 3.0f));
+		pointsSec.AddValue(maVec3(1.0f, 2.0f, 3.0f));
 		pointsSec.AddValue(4.0f);
 		pointsSec.AddValue(5.0f);
 
@@ -463,8 +463,8 @@ struct TestAttachmentDef
 	DEFINE_KEYVALUES_DESC();
 	EqString	name;
 	EqString	bone;
-	Vector3D	position{ vec3_zero };
-	Vector3D	rotation{ vec3_zero };
+	maVec3	position{ vec3_zero };
+	maVec3	rotation{ vec3_zero };
 };
 
 BEGIN_KEYVALUES_DESC(TestAttachmentDef)
@@ -701,7 +701,7 @@ TEST(KEYVALUES_TESTS, DescRepeatedCustom)
 struct OptionalTestDef
 {
 	DEFINE_KEYVALUES_DESC();
-	KVOptional<Vector3D>	center;
+	KVOptional<maVec3>	center;
 	KVOptional<bool>		division;
 	KVOptional<float>		missing;
 	bool					isStatic{ false };
@@ -717,7 +717,7 @@ END_KEYVALUES_DESC
 TEST(KEYVALUES_TESTS, DescOptional)
 {
 	KVSection section;
-	section.SetKey("center", Vector3D(1.0f, 2.0f, 3.0f));
+	section.SetKey("center", maVec3(1.0f, 2.0f, 3.0f));
 	section.SetKey("group_division", false);
 	section.SetKey("static", true);
 
@@ -726,7 +726,7 @@ TEST(KEYVALUES_TESTS, DescOptional)
 	KeyValues::ParseDesc(def, section);
 
 	EXPECT_TRUE(def.center.set);
-	EXPECT_EQ(def.center.value, Vector3D(1.0f, 2.0f, 3.0f));
+	EXPECT_EQ(def.center.value, maVec3(1.0f, 2.0f, 3.0f));
 	EXPECT_TRUE(def.division.set);
 	EXPECT_EQ(def.division.value, false);
 	EXPECT_FALSE(def.missing.set);
@@ -1018,7 +1018,7 @@ static void kvTestFillBinarySection(KVSection& section)
 	section.SetKey("count", 12);
 	section.SetKey("scale", 0.5f);
 	section.SetKey("enabled", true);
-	section.SetKey("position", Vector3D(1.0f, 2.0f, 3.0f));
+	section.SetKey("position", maVec3(1.0f, 2.0f, 3.0f));
 
 	KVSection& nested = section.CreateSection("item", "first");
 	nested.SetKey("value", 1);
@@ -1043,7 +1043,7 @@ TEST(KEYVALUES_TESTS, BinaryRoundTrip)
 	int count = 0;
 	float scale = 0.0f;
 	bool enabled = false;
-	Vector3D position = vec3_zero;
+	maVec3 position = vec3_zero;
 	readSection.Get("name").GetValues(name);
 	readSection.Get("count").GetValues(count);
 	readSection.Get("scale").GetValues(scale);

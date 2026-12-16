@@ -250,7 +250,7 @@ static bool uiPropsDrawPropertyValue(KVSection& sec, KVSection*& key, const Prop
 		}
 		case PROP_INT2:
 		{
-			IVector2D value(desc.defValue[0], desc.defValue[1]);
+			maIntVec2 value(desc.defValue[0], desc.defValue[1]);
 			if (key)
 				key->GetValues(value);
 
@@ -273,7 +273,7 @@ static bool uiPropsDrawPropertyValue(KVSection& sec, KVSection*& key, const Prop
 		}
 		case PROP_FLOAT2:
 		{
-			Vector2D value = KV_GetVector2D(key, 0, Vector2D(desc.defValue[0], desc.defValue[1]));
+			maVec2 value = KV_GetVector2D(key, 0, maVec2(desc.defValue[0], desc.defValue[1]));
 			if (!ImGui::DragFloat2("##value", &value.x, 0.01f))
 				return false;
 
@@ -284,7 +284,7 @@ static bool uiPropsDrawPropertyValue(KVSection& sec, KVSection*& key, const Prop
 		}
 		case PROP_COLOR:
 		{
-			Vector4D value = KV_GetVector4D(key, 0, Vector4D(desc.defValue[0], desc.defValue[1], desc.defValue[2], desc.defValue[3]));
+			maVec4 value = KV_GetVector4D(key, 0, maVec4(desc.defValue[0], desc.defValue[1], desc.defValue[2], desc.defValue[3]));
 			if (!ImGui::ColorEdit4("##value", &value.x, ImGuiColorEditFlags_Float))
 				return false;
 
@@ -343,9 +343,9 @@ static bool uiPropsDrawPropertyValue(KVSection& sec, KVSection*& key, const Prop
 		{
 			// same keys and defaults as in IUIControl::Parse
 			float rotate = KV_GetValueFloat(key ? key->FindSection("rotate") : nullptr, 0, 0.0f);
-			Vector2D translate = KV_GetVector2D(key ? key->FindSection("translate") : nullptr, 0, vec2_zero);
-			Vector2D elementScale = KV_GetVector2D(key ? key->FindSection("elementScale") : nullptr, 0, Vector2D(1.0f));
-			Vector2D skew = KV_GetVector2D(key ? key->FindSection("skew") : nullptr, 0, vec2_zero);
+			maVec2 translate = KV_GetVector2D(key ? key->FindSection("translate") : nullptr, 0, vec2_zero);
+			maVec2 elementScale = KV_GetVector2D(key ? key->FindSection("elementScale") : nullptr, 0, maVec2(1.0f));
+			maVec2 skew = KV_GetVector2D(key ? key->FindSection("skew") : nullptr, 0, vec2_zero);
 
 			// short labels to fit narrow columns and menus, key names are in the tooltips
 			const auto beginRow = [&](const char* label, const char* tooltip) {

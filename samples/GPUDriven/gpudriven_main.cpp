@@ -51,7 +51,7 @@ enum ECameraControls
 
 struct Object
 {
-	Transform3D trs;
+	maTransform trs;
 	int instId{ -1 };
 };
 static Array<Object>			s_objects{ PP_SL };
@@ -67,27 +67,27 @@ CState_GpuDrivenDemo::CState_GpuDrivenDemo()
 // @from - used to transfer data
 void CState_GpuDrivenDemo::OnEnter(CAppStateBase* from)
 {
-	g_inputCommandBinder->AddNamedBinding("forward", "W", [](void* _this, const Vector3D& value) {
+	g_inputCommandBinder->AddNamedBinding("forward", "W", [](void* _this, const maVec3& value) {
 		CState_GpuDrivenDemo* this_ = reinterpret_cast<CState_GpuDrivenDemo*>(_this);
 		bitsSet(this_->m_cameraButtons, CAM_FORWARD, value.x > 0);
 	}, this);
 
-	g_inputCommandBinder->AddNamedBinding("backward", "S", [](void* _this, const Vector3D& value) {
+	g_inputCommandBinder->AddNamedBinding("backward", "S", [](void* _this, const maVec3& value) {
 		CState_GpuDrivenDemo* this_ = reinterpret_cast<CState_GpuDrivenDemo*>(_this);
 		bitsSet(this_->m_cameraButtons, CAM_BACKWARD, value.x > 0);
 	}, this);
 
-	g_inputCommandBinder->AddNamedBinding("strafeleft", "A", [](void* _this, const Vector3D& value) {
+	g_inputCommandBinder->AddNamedBinding("strafeleft", "A", [](void* _this, const maVec3& value) {
 		CState_GpuDrivenDemo* this_ = reinterpret_cast<CState_GpuDrivenDemo*>(_this);
 		bitsSet(this_->m_cameraButtons, CAM_SIDE_LEFT, value.x > 0);
 	}, this);
 
-	g_inputCommandBinder->AddNamedBinding("straferight", "D", [](void* _this, const Vector3D& value) {
+	g_inputCommandBinder->AddNamedBinding("straferight", "D", [](void* _this, const maVec3& value) {
 		CState_GpuDrivenDemo* this_ = reinterpret_cast<CState_GpuDrivenDemo*>(_this);
 		bitsSet(this_->m_cameraButtons, CAM_SIDE_RIGHT, value.x > 0);
 	}, this);
 
-	g_inputCommandBinder->AddNamedBinding("reset", "R", [](void* _this, const Vector3D& value) {
+	g_inputCommandBinder->AddNamedBinding("reset", "R", [](void* _this, const maVec3& value) {
 		CState_GpuDrivenDemo* this_ = reinterpret_cast<CState_GpuDrivenDemo*>(_this);
 
 		if (value.x <= 0)
@@ -190,7 +190,7 @@ void CState_GpuDrivenDemo::InitGame()
 
 		Object& obj = s_objects.append();
 		obj.instId = DemoGRIMRenderer::GetAllocator().AddInstance<InstTransform>(*it);
-		obj.trs.t = Vector3D(maRandomFloat(-2900, 2900), maRandomFloat(-100, 100), maRandomFloat(-2900, 2900));
+		obj.trs.t = maVec3(maRandomFloat(-2900, 2900), maRandomFloat(-100, 100), maRandomFloat(-2900, 2900));
 		obj.trs.r = maRotateXYZ(maRandomFloat(-M_PI_2_F, M_PI_2_F), maRandomFloat(-M_PI_2_F, M_PI_2_F), maRandomFloat(-M_PI_2_F, M_PI_2_F));
 
 		obj.trs.t *= 0.25f;
@@ -207,10 +207,10 @@ void CState_GpuDrivenDemo::StepGame(float fDt)
 {
 	PROF_EVENT_F();
 
-	Vector3D forward, right;
+	maVec3 forward, right;
 	maAngleVectors(s_currentView.GetAngles(), forward, right);
 
-	Vector3D moveVec = vec3_zero;
+	maVec3 moveVec = vec3_zero;
 
 	if (m_cameraButtons & CAM_FORWARD)
 		moveVec += forward;
@@ -291,9 +291,9 @@ bool CState_GpuDrivenDemo::Update(float fDt)
 
 void CState_GpuDrivenDemo::RenderGame()
 {
-	const IVector2D screenSize = g_pHost->GetWindowSize();
+	const maIntVec2 screenSize = g_pHost->GetWindowSize();
 
-	Matrix4x4 projMat, viewMat;
+	maMat4 projMat, viewMat;
 	s_currentView.GetMatrices(projMat, viewMat, screenSize.x, screenSize.y, 0.1f, 10000.0f);
 
 	g_matSystem->SetMatrix(MATRIXMODE_PROJECTION, projMat);
@@ -327,7 +327,7 @@ void CState_GpuDrivenDemo::RenderGame()
 
 		if (inst_update.GetBool())
 		{
-			const Matrix4x4 viewProjMat = projMat * viewMat;
+			const maMat4 viewProjMat = projMat * viewMat;
 			s_storedRenderState.frustum.LoadAsFrustum(viewProjMat);
 			s_storedRenderState.viewPos = s_currentView.GetOrigin();
 
@@ -391,8 +391,8 @@ void CState_GpuDrivenDemo::HandleMouseMove(int x, int y, float deltaX, float del
 {
 	if (g_consoleInput->IsVisible())
 		return;
-	const Vector3D camAngles = s_currentView.GetAngles();
-	s_currentView.SetAngles(camAngles + Vector3D(deltaY, deltaX, 0.0f));
+	const maVec3 camAngles = s_currentView.GetAngles();
+	s_currentView.SetAngles(camAngles + maVec3(deltaY, deltaX, 0.0f));
 }
 
 void CState_GpuDrivenDemo::HandleMouseWheel(int x, int y, int scroll)

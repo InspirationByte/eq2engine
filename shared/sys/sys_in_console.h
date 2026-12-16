@@ -55,20 +55,20 @@ public:
 	// events
 	bool			KeyPress(int key, bool pressed);
 	bool			KeyChar(const char* utfChar);
-	bool			MouseEvent(const Vector2D &pos, int Button,bool pressed);
+	bool			MouseEvent(const maVec2 &pos, int Button,bool pressed);
 	bool			MouseWheel(int hscroll, int vscroll);
 
 	bool			IsShiftPressed() const { return m_shiftModifier; }
 	bool			IsCtrlPressed() const { return m_ctrlModifier; }
 
-	void			MousePos(const Vector2D &pos);
+	void			MousePos(const maVec2 &pos);
 
 	void			AddAutoCompletion(EqStringRef name, EqStringRef commaSeparatedArgs);
 
 protected:
 
-	void			DrawSelf(const IAARectangle& viewport, float frameTime, IGPURenderPassRecorder* rendPassRecorder);
-	void			DrawListBox(const IVector2D& pos, int width, ArrayCRef<EqString> items, const char* tooltipText, int maxItems, int startItem, int& selection, IGPURenderPassRecorder* rendPassRecorder);
+	void			DrawSelf(const maIntRect& viewport, float frameTime, IGPURenderPassRecorder* rendPassRecorder);
+	void			DrawListBox(const maIntVec2& pos, int width, ArrayCRef<EqString> items, const char* tooltipText, int maxItems, int startItem, int& selection, IGPURenderPassRecorder* rendPassRecorder);
 
 	void			DrawFastFind(float x, float y, float w, IGPURenderPassRecorder* rendPassRecorder);
 	void			DrawAutoCompletion(float x, float y, float w, IGPURenderPassRecorder* rendPassRecorder);
@@ -96,7 +96,7 @@ private:
 	IEqFont*						m_font{ nullptr };
 	float							m_fontScale{ 8.0f };
 
-	Vector2D						m_mousePosition{ 0 };
+	maVec2						m_mousePosition{ 0 };
 
 	float							m_cursorTime{ 0.0f };
 	int								m_maxLines{ 10 };

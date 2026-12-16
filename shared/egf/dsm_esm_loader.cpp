@@ -512,7 +512,7 @@ static bool esmReadBinaryLumps(IFileStream* stream, int ident, const char* name,
 static bool esmReadBinaryBones(CESMBinaryLumpReader& reader, Array<DSBone>& bones)
 {
 	int count = 0;
-	if (!reader.ReadCount(count, sizeof(int) * 4 + sizeof(Vector3D) * 2))
+	if (!reader.ReadCount(count, sizeof(int) * 4 + sizeof(maVec3) * 2))
 		return false;
 
 	bones.setNum(count);
@@ -531,10 +531,10 @@ void WriteESM(IFileStream* stream, const DSModel& model)
 	CESMBinaryWriter writer;
 	writer.WriteBones(model.bones);
 
-	Array<Vector3D> positions(PP_SL);
-	Array<Vector3D> normals(PP_SL);
-	Array<Vector2D> texcoords(PP_SL);
-	Array<MColor> colors(PP_SL);
+	Array<maVec3> positions(PP_SL);
+	Array<maVec3> normals(PP_SL);
+	Array<maVec2> texcoords(PP_SL);
+	Array<maColor> colors(PP_SL);
 	Array<int> vertexIds(PP_SL);
 
 	for (const DSMesh* mesh : model.meshes)
@@ -603,9 +603,9 @@ void WriteESM(IFileStream* stream, const DSModel& model)
 bool ReadESM(IFileStream* stream, DSModel& model)
 {
 	DSMesh* mesh = nullptr;
-	Array<Vector3D> vec3s(PP_SL);
-	Array<Vector2D> vec2s(PP_SL);
-	Array<MColor> colors(PP_SL);
+	Array<maVec3> vec3s(PP_SL);
+	Array<maVec2> vec2s(PP_SL);
+	Array<maColor> colors(PP_SL);
 	Array<int> ints(PP_SL);
 
 	return esmReadBinaryLumps(stream, ESM_BINARY_IDENT, "ESM2", [&](int type, CESMBinaryLumpReader& reader) {

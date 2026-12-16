@@ -43,9 +43,9 @@ enum EBodyFlags
 ///
 /// Converts angular velocity to spinning
 ///
-inline Quaternion AngularVelocityToSpin( const Quaternion& orientation, const Vector3D& angularVelocity )
+inline maQuat AngularVelocityToSpin( const maQuat& orientation, const maVec3& angularVelocity )
 {
-	Quaternion vel( 0, angularVelocity.x*0.5f, angularVelocity.y*0.5f, angularVelocity.z*0.5f );
+	maQuat vel( 0, angularVelocity.x*0.5f, angularVelocity.y*0.5f, angularVelocity.z*0.5f );
     return vel * orientation;
 }
 
@@ -60,7 +60,7 @@ class CEqRigidBody : public CEqCollisionObject
 public:
 
 	/// Computes friction velocity to apply
-	static Vector3D		ComputeFrictionVelocity( const Vector3D& collNormal, const Vector3D& collVelocity, float normalImpulse, float denominator, float staticFriction, float dynamicFriction);
+	static maVec3		ComputeFrictionVelocity( const maVec3& collNormal, const maVec3& collVelocity, float normalImpulse, float denominator, float staticFriction, float dynamicFriction);
 
 	/// Simply applies impulse response to single body
 	static float		ApplyImpulseResponseTo(eqContactPair& pair, float error_correction_factor);
@@ -78,47 +78,47 @@ public:
 	float				GetMass() const;
 	float				GetInvMass() const;
 
-	void				ApplyImpulse(const FVector3D& rel_pos, const Vector3D& impulse);			///< apply impulse at relative position
-	void				ApplyForce(const FVector3D& rel_pos, const Vector3D& force);				///< apply force at relative position
+	void				ApplyImpulse(const maFixVec3& rel_pos, const maVec3& impulse);			///< apply impulse at relative position
+	void				ApplyForce(const maFixVec3& rel_pos, const maVec3& force);				///< apply force at relative position
 
-	void				ApplyAngularImpulse( const Vector3D& impulse );
-	void				ApplyAngularImpulseAt(const FVector3D& rel_pos, const Vector3D& impulse);
+	void				ApplyAngularImpulse( const maVec3& impulse );
+	void				ApplyAngularImpulseAt(const maFixVec3& rel_pos, const maVec3& impulse);
 
-	void				ApplyAngularForce(const Vector3D& force);
-	void				ApplyAngularForceAt(const FVector3D& rel_pos, const Vector3D& force);
+	void				ApplyAngularForce(const maVec3& force);
+	void				ApplyAngularForceAt(const maFixVec3& rel_pos, const maVec3& force);
 
-	void				ApplyLinearImpulse(const Vector3D& impulse);
-	void				ApplyLinearForce(const Vector3D& force);
+	void				ApplyLinearImpulse(const maVec3& impulse);
+	void				ApplyLinearForce(const maVec3& force);
 
-	void				ApplyWorldImpulse(const FVector3D& position, const Vector3D& impulse);		///< apply impulse at world position
-	void				ApplyWorldForce(const FVector3D& position, const Vector3D& force);			///< apply impulse at world position
+	void				ApplyWorldImpulse(const maFixVec3& position, const maVec3& impulse);		///< apply impulse at world position
+	void				ApplyWorldForce(const maFixVec3& position, const maVec3& force);			///< apply impulse at world position
 
-	void				SetPosition(const FVector3D& position) override;							///< sets new position
-	void				SetOrientation(const Quaternion& orient) override;							///< sets new orientation and updates inertia tensor
-	void				SetTransform(const Transform3D& trs) override;
+	void				SetPosition(const maFixVec3& position) override;							///< sets new position
+	void				SetOrientation(const maQuat& orient) override;							///< sets new orientation and updates inertia tensor
+	void				SetTransform(const maTransform& trs) override;
 
-	const FVector3D&	GetPrevPosition() const;													///< returns last frame body position
-	const Quaternion&	GetPrevOrientation() const;													///< returns last frame body Quaternion orientation
+	const maFixVec3&	GetPrevPosition() const;													///< returns last frame body position
+	const maQuat&	GetPrevOrientation() const;													///< returns last frame body Quaternion orientation
 
-	void				SetCenterOfMass(const FVector3D& center);									///< sets new center of mass
-	const FVector3D&	GetCenterOfMass() const;													///< returns body center of mass
+	void				SetCenterOfMass(const maFixVec3& center);									///< sets new center of mass
+	const maFixVec3&	GetCenterOfMass() const;													///< returns body center of mass
 
-	Vector3D			GetVelocityAtLocalPoint(const FVector3D& point) const;						///< returns velocity at specified local point
-	Vector3D			GetVelocityAtWorldPoint(const FVector3D& point) const;						///< returns velocity at specified world point
+	maVec3			GetVelocityAtLocalPoint(const maFixVec3& point) const;						///< returns velocity at specified local point
+	maVec3			GetVelocityAtWorldPoint(const maFixVec3& point) const;						///< returns velocity at specified world point
 
-	const Vector3D&		GetLinearVelocity() const;													///< returns linear velocity
-	const Vector3D&		GetAngularVelocity() const;													///< returns angular velocity
+	const maVec3&		GetLinearVelocity() const;													///< returns linear velocity
+	const maVec3&		GetAngularVelocity() const;													///< returns angular velocity
 
-	void				SetLinearVelocity(const Vector3D& velocity);								///< sets new linear velocity (momentum / invMass)
-	void				SetAngularVelocity(const Vector3D& velocity);								///< sets new angular velocity
+	void				SetLinearVelocity(const maVec3& velocity);								///< sets new linear velocity (momentum / invMass)
+	void				SetAngularVelocity(const maVec3& velocity);								///< sets new angular velocity
 
-	void				SetLinearFactor(const Vector3D& fac);										///< sets new linear factor
-	void				SetAngularFactor(const Vector3D& fac);										///< sets new angular factor
+	void				SetLinearFactor(const maVec3& fac);										///< sets new linear factor
+	void				SetAngularFactor(const maVec3& fac);										///< sets new angular factor
 
 	float				GetGravity() const;
 	void				SetGravity(float value);													///< sets new gravity force
 
-	const Matrix3x3&	GetWorldInvInertiaTensor() const;											///< returns world transformed inverse inertia tensor
+	const maMat3&	GetWorldInvInertiaTensor() const;											///< returns world transformed inverse inertia tensor
 
 	bool				TryWake( bool velocityCheck = true );										///< tries to wake the body up
 	void				Wake();																		///< unfreezes the body even if it was forced to freeze
@@ -141,7 +141,7 @@ public:
 
 	void				SetConstraintsUnsatisfied();
 
-	float				ComputeImpulseDenominator(const FVector3D& pos, const Vector3D& normal) const;
+	float				ComputeImpulseDenominator(const maFixVec3& pos, const maVec3& normal) const;
 
 protected:
 	void				ClearContacts() override;
@@ -152,27 +152,27 @@ protected:
 	FixedArray<eqContactPair, 32>	m_contactPairs; // contact pair list in single frame
 	Array<IEqPhysicsConstraint*>	m_constraints{ PP_SL };
 
-	Matrix3x3			m_invInertiaTensor{ identity3 };
+	maMat3			m_invInertiaTensor{ identity3 };
 
-	Quaternion			m_prevOrientation{ qidentity };
-	FVector3D			m_prevPosition{ 0.0f };
+	maQuat			m_prevOrientation{ qidentity };
+	maFixVec3			m_prevPosition{ 0.0f };
 
-	FVector3D			m_centerOfMassTrans{ 0.0f };
+	maFixVec3			m_centerOfMassTrans{ 0.0f };
 
-	Vector3D			m_linearVelocity{ vec3_zero };	// linear velocity - IS READ ONLY! To set: linearMomentum * mass
-	Vector3D			m_angularVelocity{ vec3_zero };
+	maVec3			m_linearVelocity{ vec3_zero };	// linear velocity - IS READ ONLY! To set: linearMomentum * mass
+	maVec3			m_angularVelocity{ vec3_zero };
 
-	Vector3D			m_linearFactor{ 1.0f };
-	Vector3D			m_angularFactor{ 1.0f };
+	maVec3			m_linearFactor{ 1.0f };
+	maVec3			m_angularFactor{ 1.0f };
 
-	Vector3D			m_totalTorque{ vec3_zero };
-	Vector3D			m_totalForce{ vec3_zero };
+	maVec3			m_totalTorque{ vec3_zero };
+	maVec3			m_totalForce{ vec3_zero };
 
 	// constant params
-	Vector3D			m_inertia{ 1.0f };
-	Vector3D			m_invInertia{ 1.0f };
+	maVec3			m_inertia{ 1.0f };
+	maVec3			m_invInertia{ 1.0f };
 
-	FVector3D			m_centerOfMass{ 0.0f };
+	maFixVec3			m_centerOfMass{ 0.0f };
 
 	float				m_gravity{ 0.0f };
 	float				m_mass{ 1.0f };

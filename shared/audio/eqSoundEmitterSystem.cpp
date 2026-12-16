@@ -244,7 +244,7 @@ int CSoundEmitterSystem::EmitSoundInternal(EmitParams* ep, int objUniqueId, CSou
 		return CHAN_INVALID;
 	}
 
-	const Vector3D listenerPos = g_audioSystem->GetListenerPosition();
+	const maVec3 listenerPos = g_audioSystem->GetListenerPosition();
 
 	const bool releaseOnStop = soundingObj == nullptr || (ep->flags & EMITSOUND_FLAG_RELEASE_ON_STOP);
 	const bool is2Dsound = script->is2d || (ep->flags & EMITSOUND_FLAG_FORCE_2D);
@@ -583,7 +583,7 @@ int CSoundEmitterSystem::EmitterUpdateCallback(IEqAudioSource* soundSource, IEqA
 
 	if (!params.relative)
 	{
-		const Vector3D listenerPos = g_audioSystem->GetListenerPosition();
+		const maVec3 listenerPos = g_audioSystem->GetListenerPosition();
 
 		const float distToSoundSqr = maLengthSqr(params.position - listenerPos);
 		const float maxDistSqr = maSqr(script->maxDistance);
@@ -601,7 +601,7 @@ int CSoundEmitterSystem::LoopSourceUpdateCallback(IEqAudioSource* source, IEqAud
 	if (params.relative)
 		return 0;
 
-	const Vector3D listenerPos = g_audioSystem->GetListenerPosition();
+	const maVec3 listenerPos = g_audioSystem->GetListenerPosition();
 
 	const float distToSoundSqr = maLengthSqr(params.position - listenerPos);
 	const float maxDistSqr = maSqr(script->maxDistance);
@@ -616,7 +616,7 @@ void CSoundEmitterSystem::Execute()
 {
 	g_audioSystem->BeginUpdate();
 
-	const Vector3D listenerPos = g_audioSystem->GetListenerPosition();
+	const maVec3 listenerPos = g_audioSystem->GetListenerPosition();
 	{
 		CScopedMutex m(s_soundEmitterSystemMutex);
 

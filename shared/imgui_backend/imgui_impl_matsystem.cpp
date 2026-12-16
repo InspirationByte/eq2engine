@@ -58,7 +58,7 @@ static void ImGui_ImplMatSystem_SetupRenderState(ImDrawData* draw_data, IGPURend
 
 	g_matSystem->SetupMaterialPipeline(g_matSystem->GetDefaultMaterial(), nullptr, drawCmd.batchInfo.primTopology, drawCmd.instanceInfo.instFormat, RenderPassContext(rendPassRecorder, &defaultRenderPass));
 
-	rendPassRecorder->SetViewport(AARectangle(0.0f, 0.0f, draw_data->FramebufferScale.x * draw_data->DisplaySize.x, draw_data->FramebufferScale.y * draw_data->DisplaySize.y), 0.0f, 1.0f);
+	rendPassRecorder->SetViewport(maRect(0.0f, 0.0f, draw_data->FramebufferScale.x * draw_data->DisplaySize.x, draw_data->FramebufferScale.y * draw_data->DisplaySize.y), 0.0f, 1.0f);
 	rendPassRecorder->SetVertexBufferView(0, drawCmd.instanceInfo.vertexBuffers[0]);
 	rendPassRecorder->SetIndexBufferView(drawCmd.instanceInfo.indexBuffer, drawCmd.instanceInfo.indexFormat);
 }
@@ -93,7 +93,7 @@ static void ImGui_ImplMatSystem_DrawChunks(ImDrawData* draw_data, IGPURenderPass
 		for (int i = chunk.minVertex; i <= chunk.maxVertex; i++)
 		{
 			const ImDrawVert& vtx_src = cmd_list->VtxBuffer.Data[i];
-			MColor color(vtx_src.col);
+			maColor color(vtx_src.col);
 
 			mb.Position2f(vtx_src.pos.x, vtx_src.pos.y);
 			mb.TexCoord2f(vtx_src.uv.x, vtx_src.uv.y);
@@ -143,7 +143,7 @@ static void ImGui_ImplMatSystem_DrawChunks(ImDrawData* draw_data, IGPURenderPass
 
 		g_matSystem->SetupMaterialPipeline(g_matSystem->GetDefaultMaterial(), nullptr, drawCmd.batchInfo.primTopology, drawCmd.instanceInfo.instFormat, RenderPassContext(rendPassRecorder, &defaultRenderPass));
 
-		rendPassRecorder->SetScissorRectangle(IAARectangle((int)clip_min.x, (int)clip_min.y, (int)clip_max.x, (int)clip_max.y));
+		rendPassRecorder->SetScissorRectangle(maIntRect((int)clip_min.x, (int)clip_min.y, (int)clip_max.x, (int)clip_max.y));
 		rendPassRecorder->SetVertexBufferView(0, drawCmd.instanceInfo.vertexBuffers[0]);
 		rendPassRecorder->SetIndexBufferView(drawCmd.instanceInfo.indexBuffer, INDEXFMT_UINT16);
 		rendPassRecorder->DrawIndexed(chunk.numIndices, chunkFirstIndex, 1);
@@ -152,7 +152,7 @@ static void ImGui_ImplMatSystem_DrawChunks(ImDrawData* draw_data, IGPURenderPass
 
 static void ImGui_ImplMatSystem_UploadTexture(ImTextureData* tex, ITexture* texture)
 {
-	ITexture::LockInOutData writeTo(TEXLOCK_DISCARD, IAARectangle(0, 0, tex->Width, tex->Height));
+	ITexture::LockInOutData writeTo(TEXLOCK_DISCARD, maIntRect(0, 0, tex->Width, tex->Height));
 	if (!texture->Lock(writeTo))
 		return;
 

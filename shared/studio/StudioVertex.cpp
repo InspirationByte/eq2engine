@@ -12,7 +12,7 @@ ArrayCRef<EGFHwVertex::VertexStreamId> g_defaultVertexStreamMapping = { s_defaul
 
 EGFHwVertex::PositionUV::PositionUV(const studioVertexPosUv_t& initFrom)
 {
-	pos = Vector4D(initFrom.point, 1.0f);
+	pos = maVec4(initFrom.point, 1.0f);
 	texcoord = initFrom.texCoord;
 }
 

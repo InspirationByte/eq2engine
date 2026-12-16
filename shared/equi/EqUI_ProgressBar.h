@@ -19,7 +19,7 @@ namespace equi
 		~ProgressBar() {}
 
 		void				Parse(const KVSection& sec) override;
-		void				DrawSelf(const IAARectangle& rect, IGPURenderPassRecorder* rendPassRecorder) override;
+		void				DrawSelf(const maIntRect& rect, IGPURenderPassRecorder* rendPassRecorder) override;
 
 		void				SetValue(float value)				{ m_value = value; }
 		float				GetValue() const					{ return m_value; }

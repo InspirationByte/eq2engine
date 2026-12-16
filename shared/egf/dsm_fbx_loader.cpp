@@ -23,60 +23,60 @@ namespace SharedModel
 {
 
 template<typename T>
-Vector3D FixOrient(const T& v, const ofbx::GlobalSettings& settings)
+maVec3 FixOrient(const T& v, const ofbx::GlobalSettings& settings)
 {
-	Vector3D srcVec(v.x, v.y, v.z);
-	return srcVec * Vector3D((settings.CoordAxis == ofbx::CoordinateAxis::NEGATIVE_X) ? -1.0f : 1.0f, 1.0f, 1.0f);
+	maVec3 srcVec(v.x, v.y, v.z);
+	return srcVec * maVec3((settings.CoordAxis == ofbx::CoordinateAxis::NEGATIVE_X) ? -1.0f : 1.0f, 1.0f, 1.0f);
 }
 
-static Vector3D FromFBXVector(const ofbx::Vec3& v, const ofbx::GlobalSettings& settings)
+static maVec3 FromFBXVector(const ofbx::Vec3& v, const ofbx::GlobalSettings& settings)
 {
 	return FixOrient(v, settings);
 }
 
-static MColor FromFBXColorVector(const ofbx::Vec4& v)
+static maColor FromFBXColorVector(const ofbx::Vec4& v)
 {
-	return MColor((float)v.x, (float)v.y, (float)v.z, (float)v.w);
+	return maColor((float)v.x, (float)v.y, (float)v.z, (float)v.w);
 }
 
-static Vector2D FromFBXUvVector(const ofbx::Vec2& vec)
+static maVec2 FromFBXUvVector(const ofbx::Vec2& vec)
 {
-	return Vector2D(vec.x, 1.0f - vec.y);
+	return maVec2(vec.x, 1.0f - vec.y);
 }
 
-static Matrix4x4 FromFBXMatrix(const ofbx::DMatrix& mat, const Matrix3x3& orient)
+static maMat4 FromFBXMatrix(const ofbx::DMatrix& mat, const maMat3& orient)
 {
-	Matrix4x4 m(mat.m[0], mat.m[1], mat.m[2], mat.m[3],
+	maMat4 m(mat.m[0], mat.m[1], mat.m[2], mat.m[3],
 				mat.m[4], mat.m[5], mat.m[6], mat.m[7], 
 				mat.m[8], mat.m[9], mat.m[10], mat.m[11], 
 				mat.m[12], mat.m[13], mat.m[14], mat.m[15]);
 
-	m.rows[0] = Vector4D(orient * m.rows[0].xyz(), 0.0f);
-	m.rows[1] = Vector4D(orient * m.rows[1].xyz(), 0.0f);
-	m.rows[2] = Vector4D(orient * m.rows[2].xyz(), 0.0f);
-	m.rows[3] = Vector4D(orient * m.rows[3].xyz(), 1.0f);
+	m.rows[0] = maVec4(orient * m.rows[0].xyz(), 0.0f);
+	m.rows[1] = maVec4(orient * m.rows[1].xyz(), 0.0f);
+	m.rows[2] = maVec4(orient * m.rows[2].xyz(), 0.0f);
+	m.rows[3] = maVec4(orient * m.rows[3].xyz(), 1.0f);
 
 	return m;
 }
 
-static Matrix4x4 FromFBXMatrix(const ofbx::Matrix& mat, const Matrix3x3& orient)
+static maMat4 FromFBXMatrix(const ofbx::Matrix& mat, const maMat3& orient)
 {
-	Matrix4x4 m(mat.m[0], mat.m[1], mat.m[2], mat.m[3],
+	maMat4 m(mat.m[0], mat.m[1], mat.m[2], mat.m[3],
 				mat.m[4], mat.m[5], mat.m[6], mat.m[7], 
 				mat.m[8], mat.m[9], mat.m[10], mat.m[11], 
 				mat.m[12], mat.m[13], mat.m[14], mat.m[15]);
 
-	m.rows[0] = Vector4D(orient * m.rows[0].xyz(), 0.0f);
-	m.rows[1] = Vector4D(orient * m.rows[1].xyz(), 0.0f);
-	m.rows[2] = Vector4D(orient * m.rows[2].xyz(), 0.0f);
-	m.rows[3] = Vector4D(orient * m.rows[3].xyz(), 1.0f);
+	m.rows[0] = maVec4(orient * m.rows[0].xyz(), 0.0f);
+	m.rows[1] = maVec4(orient * m.rows[1].xyz(), 0.0f);
+	m.rows[2] = maVec4(orient * m.rows[2].xyz(), 0.0f);
+	m.rows[3] = maVec4(orient * m.rows[3].xyz(), 1.0f);
 
 	return m;
 }
 
-static Matrix4x4 FromFBXMatrix(const ofbx::DMatrix& mat)
+static maMat4 FromFBXMatrix(const ofbx::DMatrix& mat)
 {
-	Matrix4x4 m(mat.m[0], mat.m[1], mat.m[2], mat.m[3],
+	maMat4 m(mat.m[0], mat.m[1], mat.m[2], mat.m[3],
 		mat.m[4], mat.m[5], mat.m[6], mat.m[7],
 		mat.m[8], mat.m[9], mat.m[10], mat.m[11],
 		mat.m[12], mat.m[13], mat.m[14], mat.m[15]);
@@ -84,9 +84,9 @@ static Matrix4x4 FromFBXMatrix(const ofbx::DMatrix& mat)
 	return m;
 }
 
-static Matrix4x4 FromFBXMatrix(const ofbx::Matrix& mat)
+static maMat4 FromFBXMatrix(const ofbx::Matrix& mat)
 {
-	Matrix4x4 m(mat.m[0], mat.m[1], mat.m[2], mat.m[3],
+	maMat4 m(mat.m[0], mat.m[1], mat.m[2], mat.m[3],
 		mat.m[4], mat.m[5], mat.m[6], mat.m[7],
 		mat.m[8], mat.m[9], mat.m[10], mat.m[11],
 		mat.m[12], mat.m[13], mat.m[14], mat.m[15]);
@@ -94,7 +94,7 @@ static Matrix4x4 FromFBXMatrix(const ofbx::Matrix& mat)
 	return m;
 }
 
-static void GetFBXConvertMatrix(const ofbx::GlobalSettings& settings, Matrix3x3& convertMatrix, bool& invertFaces)
+static void GetFBXConvertMatrix(const ofbx::GlobalSettings& settings, maMat3& convertMatrix, bool& invertFaces)
 {
 	const float scaleFactor = settings.UnitScaleFactor * 0.01f;
 
@@ -102,9 +102,9 @@ static void GetFBXConvertMatrix(const ofbx::GlobalSettings& settings, Matrix3x3&
 	convertMatrix = maScale3(scaleFactor, scaleFactor, scaleFactor);
 }
 
-static void TransformModelGeom(DSModel& model, const Matrix4x4& transform)
+static void TransformModelGeom(DSModel& model, const maMat4& transform)
 {
-	Matrix3x3 normalsRotateVec = transform.getRotationComponent();
+	maMat3 normalsRotateVec = transform.getRotationComponent();
 	normalsRotateVec.rows[0] = maNormalize(normalsRotateVec.rows[0]);
 	normalsRotateVec.rows[1] = maNormalize(normalsRotateVec.rows[1]);
 	normalsRotateVec.rows[2] = maNormalize(normalsRotateVec.rows[2]);
@@ -119,11 +119,11 @@ static void TransformModelGeom(DSModel& model, const Matrix4x4& transform)
 	}
 }
 
-static void TransformShapeDataGeom(DSShapeData* shapeData, const Matrix4x4& transform)
+static void TransformShapeDataGeom(DSShapeData* shapeData, const maMat4& transform)
 {
 	// the shape positions are differences from the mesh, they are not moved
-	const Matrix3x3 linearTransform = transform.getRotationComponent();
-	Matrix3x3 normalsRotateVec = linearTransform;
+	const maMat3 linearTransform = transform.getRotationComponent();
+	maMat3 normalsRotateVec = linearTransform;
 	normalsRotateVec.rows[0] = maNormalize(normalsRotateVec.rows[0]);
 	normalsRotateVec.rows[1] = maNormalize(normalsRotateVec.rows[1]);
 	normalsRotateVec.rows[2] = maNormalize(normalsRotateVec.rows[2]);
@@ -143,7 +143,7 @@ struct VertexWeightData
 	Map<int, float>			indexWeightMap{ PP_SL };
 	const ofbx::Object*		sourceBone{ nullptr };
 	const ofbx::Cluster*	sourceCluster{nullptr};
-	Matrix4x4				boneMatrix{ identity4 };
+	maMat4				boneMatrix{ identity4 };
 	int						boneId{ -1 };
 };
 
@@ -152,7 +152,7 @@ struct ObjectData
 	Array<DSBone>			bones{ PP_SL };
 	Array<VertexWeightData> weightData{ PP_SL };
 
-	Matrix4x4				transform{ identity4 };
+	maMat4				transform{ identity4 };
 
 	const ofbx::Mesh*		mesh{ nullptr };
 	const ofbx::Geometry*	geom{ nullptr };
@@ -161,7 +161,7 @@ struct ObjectData
 
 };
 
-static void GetFBXBonesAsDSM(const ofbx::Mesh& mesh, Array<DSBone>& bones, Array<VertexWeightData>& weightData, const ofbx::GlobalSettings& settings, const Matrix4x4& transform, const Matrix3x3& convertMatrix)
+static void GetFBXBonesAsDSM(const ofbx::Mesh& mesh, Array<DSBone>& bones, Array<VertexWeightData>& weightData, const ofbx::GlobalSettings& settings, const maMat4& transform, const maMat3& convertMatrix)
 {
 	const ofbx::Geometry& geom = *mesh.getGeometry();
 	const ofbx::GeometryData& geomData = geom.getGeometryData();
@@ -174,10 +174,10 @@ static void GetFBXBonesAsDSM(const ofbx::Mesh& mesh, Array<DSBone>& bones, Array
 	const int weightDataStart = weightData.numElem();
 
 	const float matDet = settings.CoordAxis == ofbx::CoordinateAxis::NEGATIVE_X ? -1.0f : 1.0f;
-	const Matrix4x4 poseMatrix = FromFBXMatrix(pose.getMatrix());
+	const maMat4 poseMatrix = FromFBXMatrix(pose.getMatrix());
 
 	// collect matrices and weights first
-	Array<Matrix4x4> boneMatries(PP_SL);
+	Array<maMat4> boneMatries(PP_SL);
 	Set<const ofbx::Object*> boneSet(PP_SL);
 
 	const int numClusters = skin->getClusterCount();
@@ -194,7 +194,7 @@ static void GetFBXBonesAsDSM(const ofbx::Mesh& mesh, Array<DSBone>& bones, Array
 		const ofbx::DMatrix fbxBoneMat = fbxCluster.getTransformLinkMatrix(); 
 
 		// apply mesh transform alongside with FBX conversion matrix
-		const Matrix4x4 boneTransform = FromFBXMatrix(fbxBoneMat);
+		const maMat4 boneTransform = FromFBXMatrix(fbxBoneMat);
 		boneMatries.append(boneTransform);
 
 		VertexWeightData& wd = weightData.append();
@@ -240,14 +240,14 @@ static void GetFBXBonesAsDSM(const ofbx::Mesh& mesh, Array<DSBone>& bones, Array
 		// those bones stored as they are for later use
 		// to convert animation
 		{
-			Matrix4x4 boneMatrix = boneMatries[i];
+			maMat4 boneMatrix = boneMatries[i];
 			if (dsBone.parentIdx != -1)
 				boneMatrix = boneMatrix * !boneMatries[dsBone.parentIdx];
 			wd.boneMatrix = boneMatrix;
 		}
 
 		// FIXME: WTF m8, this does seem to work
-		Matrix4x4 boneMatrix = boneMatries[i] * identity4 * !poseMatrix;
+		maMat4 boneMatrix = boneMatries[i] * identity4 * !poseMatrix;
 		if (dsBone.parentIdx != -1)
 			boneMatrix = boneMatrix * !(boneMatries[dsBone.parentIdx] * identity4 * !poseMatrix);
 		else
@@ -260,14 +260,14 @@ static void GetFBXBonesAsDSM(const ofbx::Mesh& mesh, Array<DSBone>& bones, Array
 
 			if (matDet < 0)
 			{
-				dsBone.angles *= -Vector3D(maSign(matDet), 1.0f, 1.0f);
-				dsBone.position *= Vector3D(maSign(matDet), 1.0f, 1.0f);
+				dsBone.angles *= -maVec3(maSign(matDet), 1.0f, 1.0f);
+				dsBone.position *= maVec3(maSign(matDet), 1.0f, 1.0f);
 			}
 		}		
 	}
 }
 
-static void ConvertFBXMeshToDSM(int meshId, DSModel& model, DSShapeData* shapeData, Map<int, DSMesh*>& geomSkins, const ofbx::Mesh& mesh, const ofbx::GlobalSettings& settings, bool invertFaces, const Matrix4x4& transform, const Matrix3x3& convertMatrix)
+static void ConvertFBXMeshToDSM(int meshId, DSModel& model, DSShapeData* shapeData, Map<int, DSMesh*>& geomSkins, const ofbx::Mesh& mesh, const ofbx::GlobalSettings& settings, bool invertFaces, const maMat4& transform, const maMat3& convertMatrix)
 {
 	MsgInfo("Mesh '%s'\n", mesh.name);
 	
@@ -447,7 +447,7 @@ bool LoadFBX(Array<DSModelContainer>& modelContainerList, const char* filename, 
 		MsgInfo("  FBX Up: %s\n", axesNames[static_cast<int>(settings.UpAxis)]);
 		MsgInfo("  Original Up: %s\n", axesNames[static_cast<int>(settings.OriginalUpAxis)]);
 
-		Matrix3x3 convertMatrix = identity3;
+		maMat3 convertMatrix = identity3;
 		bool invertFaces = false;
 		GetFBXConvertMatrix(settings, convertMatrix, invertFaces);
 
@@ -461,9 +461,9 @@ bool LoadFBX(Array<DSModelContainer>& modelContainerList, const char* filename, 
 			const ofbx::Mesh& mesh = *scene->getMesh(i);
 
 			// this is used to transform mesh from FBX space
-			const Matrix4x4 globalTransform = FromFBXMatrix(mesh.getGlobalTransform());
-			const Matrix4x4 geomMatrix = FromFBXMatrix(mesh.getGeometricMatrix());
-			const Matrix4x4 transform = globalTransform * geomMatrix * Matrix4x4(convertMatrix);
+			const maMat4 globalTransform = FromFBXMatrix(mesh.getGlobalTransform());
+			const maMat4 geomMatrix = FromFBXMatrix(mesh.getGeometricMatrix());
+			const maMat4 transform = globalTransform * geomMatrix * maMat4(convertMatrix);
 
 			Map<int, DSMesh*> materialGroups(PP_SL);
 			ConvertFBXMeshToDSM(i, *container.model, container.shapeData, materialGroups, mesh, settings, invertFaces, transform, convertMatrix);
@@ -523,7 +523,7 @@ bool LoadFBXCompound( DSModel& model, const char* filename )
 	{
 		const ofbx::GlobalSettings& settings = *scene->getGlobalSettings();
 
-		Matrix3x3 convertMatrix;
+		maMat3 convertMatrix;
 		bool invertFaces;
 		GetFBXConvertMatrix(settings, convertMatrix, invertFaces);
 
@@ -535,9 +535,9 @@ bool LoadFBXCompound( DSModel& model, const char* filename )
 			const ofbx::Mesh& mesh = *scene->getMesh(i);
 
 			// this is used to transform mesh from FBX space
-			const Matrix4x4 globalTransform = FromFBXMatrix(mesh.getGlobalTransform());
-			const Matrix4x4 geomMatrix = FromFBXMatrix(mesh.getGeometricMatrix());
-			const Matrix4x4 transform = globalTransform * geomMatrix * Matrix4x4(convertMatrix);
+			const maMat4 globalTransform = FromFBXMatrix(mesh.getGlobalTransform());
+			const maMat4 geomMatrix = FromFBXMatrix(mesh.getGeometricMatrix());
+			const maMat4 transform = globalTransform * geomMatrix * maMat4(convertMatrix);
 
 			ConvertFBXMeshToDSM(i, model, nullptr, materialGroups, mesh, settings, invertFaces, transform, convertMatrix);
 		}
@@ -575,7 +575,7 @@ bool LoadFBXShapes(DSModelContainer& modelContainer, const char* filename)
 	{
 		const ofbx::GlobalSettings& settings = *scene->getGlobalSettings();
 
-		Matrix3x3 convertMatrix;
+		maMat3 convertMatrix;
 		bool invertFaces;
 		GetFBXConvertMatrix(settings, convertMatrix, invertFaces);
 
@@ -587,9 +587,9 @@ bool LoadFBXShapes(DSModelContainer& modelContainer, const char* filename)
 			const ofbx::Mesh& mesh = *scene->getMesh(i);
 
 			// this is used to transform mesh from FBX space
-			const Matrix4x4 globalTransform = FromFBXMatrix(mesh.getGlobalTransform());
-			const Matrix4x4 geomMatrix = FromFBXMatrix(mesh.getGeometricMatrix());
-			const Matrix4x4 transform = globalTransform * geomMatrix * Matrix4x4(convertMatrix);
+			const maMat4 globalTransform = FromFBXMatrix(mesh.getGlobalTransform());
+			const maMat4 geomMatrix = FromFBXMatrix(mesh.getGeometricMatrix());
+			const maMat4 transform = globalTransform * geomMatrix * maMat4(convertMatrix);
 
 			ConvertFBXMeshToDSM(i, *modelContainer.model, modelContainer.shapeData, materialGroups, mesh, settings, invertFaces, transform, convertMatrix);
 		}
@@ -605,20 +605,20 @@ bool LoadFBXShapes(DSModelContainer& modelContainer, const char* filename)
 // Samples the curves of the node at the frames of the animation, spread evenly over the take, by the key
 // times: OpenFBX interpolates between the keys linearly, a missing curve gives the default value of the
 // property. Exporters (Blender) simplify the baked keys, so they are not evenly spaced.
-static void fbxGetCurveAsKeyFrames(const ofbx::AnimationCurveNode* curveNode, Array<Vector3D>& keyFrames, int numFrames, double timeFrom, double duration)
+static void fbxGetCurveAsKeyFrames(const ofbx::AnimationCurveNode* curveNode, Array<maVec3>& keyFrames, int numFrames, double timeFrom, double duration)
 {
 	keyFrames.setNum(numFrames);
 	for (int i = 0; i < numFrames; ++i)
 	{
 		const ofbx::DVec3 value = curveNode->getNodeLocalTransform(timeFrom + duration * i / (numFrames - 1));
-		keyFrames[i] = Vector3D(static_cast<float>(value.x), static_cast<float>(value.y), static_cast<float>(value.z));
+		keyFrames[i] = maVec3(static_cast<float>(value.x), static_cast<float>(value.y), static_cast<float>(value.z));
 	}
 }
 
 struct FBXAnimationTR
 {
-	Array<Vector3D> translations{ PP_SL };
-	Array<Vector3D> rotations{ PP_SL };
+	Array<maVec3> translations{ PP_SL };
+	Array<maVec3> rotations{ PP_SL };
 };
 
 // The local translation and rotation of the object at the frames of the animation. Exporters (Blender)
@@ -629,15 +629,15 @@ static bool fbxGetObjectKeyFrames(const ofbx::AnimationLayer& layer, const ofbx:
 	const ofbx::AnimationCurveNode* translationNode = layer.getCurveNode(object, "Lcl Translation");
 	const ofbx::AnimationCurveNode* rotationNode = layer.getCurveNode(object, "Lcl Rotation");
 
-	const auto sample = [&](const ofbx::AnimationCurveNode* curveNode, const ofbx::DVec3& staticValue, Array<Vector3D>& frames) {
+	const auto sample = [&](const ofbx::AnimationCurveNode* curveNode, const ofbx::DVec3& staticValue, Array<maVec3>& frames) {
 		if (curveNode)
 		{
 			fbxGetCurveAsKeyFrames(curveNode, frames, numFrames, timeFrom, duration);
 			return;
 		}
 		frames.setNum(numFrames);
-		for (Vector3D& frame : frames)
-			frame = Vector3D(static_cast<float>(staticValue.x), static_cast<float>(staticValue.y), static_cast<float>(staticValue.z));
+		for (maVec3& frame : frames)
+			frame = maVec3(static_cast<float>(staticValue.x), static_cast<float>(staticValue.y), static_cast<float>(staticValue.z));
 	};
 
 	sample(translationNode, object.getLocalTranslation(), keyFrames.translations);
@@ -649,7 +649,7 @@ void CollectFBXAnimations(Array<DSAnimData>& animations, ofbx::IScene* scene, co
 {
 	const ofbx::GlobalSettings& settings = *scene->getGlobalSettings();
 
-	Matrix3x3 convertMatrix;
+	maMat3 convertMatrix;
 	bool invertFaces;
 	GetFBXConvertMatrix(settings, convertMatrix, invertFaces);
 	const float matDet = settings.CoordAxis == ofbx::CoordinateAxis::NEGATIVE_X ? -1.0f : 1.0f;
@@ -667,9 +667,9 @@ void CollectFBXAnimations(Array<DSAnimData>& animations, ofbx::IScene* scene, co
 			continue;
 
 		// this is used to transform mesh from FBX space
-		const Matrix4x4 globalTransform = FromFBXMatrix(mesh.getGlobalTransform());
-		const Matrix4x4 geomMatrix = FromFBXMatrix(mesh.getGeometricMatrix());
-		const Matrix4x4 transform = globalTransform * geomMatrix * Matrix4x4(convertMatrix);
+		const maMat4 globalTransform = FromFBXMatrix(mesh.getGlobalTransform());
+		const maMat4 geomMatrix = FromFBXMatrix(mesh.getGeometricMatrix());
+		const maMat4 transform = globalTransform * geomMatrix * maMat4(convertMatrix);
 
 		ObjectData& objData = objectDatas.append();
 		objData.transform = transform;
@@ -718,7 +718,7 @@ void CollectFBXAnimations(Array<DSAnimData>& animations, ofbx::IScene* scene, co
 				continue;
 
 			const ofbx::Object& skeletonObj = *objData.weightData[0].sourceBone->getParent();
-			const Matrix4x4 meshTransform = FromFBXMatrix(objData.mesh->getGlobalTransform());
+			const maMat4 meshTransform = FromFBXMatrix(objData.mesh->getGlobalTransform());
 
 			// keyframes are going to be interpolated and resampled in order to restore original keyframing
 			FBXAnimationTR rootAnimation;
@@ -739,7 +739,7 @@ void CollectFBXAnimations(Array<DSAnimData>& animations, ofbx::IScene* scene, co
 				// root animation
 				// FBX does not apply armature transform animation to the root bone
 				// so we have to do it ourselves
-				Matrix4x4 invBoneMatrix = wd.boneMatrix;
+				maMat4 invBoneMatrix = wd.boneMatrix;
 				if (bone.parentIdx == -1)
 				{
 					// don't forget to calc correct rest bone matrix
@@ -763,17 +763,17 @@ void CollectFBXAnimations(Array<DSAnimData>& animations, ofbx::IScene* scene, co
 				{
 					DSAnimFrame& outFrame = outBoneAnim.keyFrames[k];
 
-					const Vector3D rotation = boneAnimation.rotations[k];
-					const Vector3D translation = boneAnimation.translations[k];
+					const maVec3 rotation = boneAnimation.rotations[k];
+					const maVec3 translation = boneAnimation.translations[k];
 
 					const ofbx::DVec3 translationFrame{translation.x, translation.y, translation.z};
 					const ofbx::DVec3 rotationFrame{rotation.x, rotation.y, rotation.z};
 
-					Matrix4x4 meshAnimTransform = identity4;
+					maMat4 meshAnimTransform = identity4;
 					if (bone.parentIdx == -1)
 					{
-						const Vector3D rotation = rootAnimation.rotations[k];
-						const Vector3D translation = rootAnimation.translations[k];
+						const maVec3 rotation = rootAnimation.rotations[k];
+						const maVec3 translation = rootAnimation.translations[k];
 
 						const ofbx::DVec3 translationFrame{translation.x, translation.y, translation.z};
 						const ofbx::DVec3 rotationFrame{rotation.x, rotation.y, rotation.z};
@@ -782,7 +782,7 @@ void CollectFBXAnimations(Array<DSAnimData>& animations, ofbx::IScene* scene, co
 						meshAnimTransform = FromFBXMatrix(skeletonObj.evalLocal(translationFrame, rotationFrame)) * meshTransform;
 					}
 
-					const Matrix4x4 animBoneMatrix = FromFBXMatrix(wd.sourceBone->evalLocal(translationFrame, rotationFrame)) * meshAnimTransform * invBoneMatrix;
+					const maMat4 animBoneMatrix = FromFBXMatrix(wd.sourceBone->evalLocal(translationFrame, rotationFrame)) * meshAnimTransform * invBoneMatrix;
 
 					// in Eq each bone transform is strictly related to it's parent
 					{
@@ -791,8 +791,8 @@ void CollectFBXAnimations(Array<DSAnimData>& animations, ofbx::IScene* scene, co
 
 						if (matDet < 0)
 						{
-							outFrame.angles *= -Vector3D(maSign(matDet), 1.0f, 1.0f);
-							outFrame.position *= Vector3D(maSign(matDet), 1.0f, 1.0f);
+							outFrame.angles *= -maVec3(maSign(matDet), 1.0f, 1.0f);
+							outFrame.position *= maVec3(maSign(matDet), 1.0f, 1.0f);
 						}
 					}
 				}

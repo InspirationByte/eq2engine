@@ -109,7 +109,7 @@ float maFract(float value)
     return (float)maMod(static_cast<double>(value), 1.0);
 }
 
-void maAngleVectors(const Vector3D& angles, Vector3D& forward)
+void maAngleVectors(const maVec3& angles, maVec3& forward)
 {
 	float cp,cy,sp,sy;
 	maSinCos(maDeg2Rad(-angles.x),&sp,&cp);
@@ -120,7 +120,7 @@ void maAngleVectors(const Vector3D& angles, Vector3D& forward)
 	forward.z = cp*cy;
 }
 
-void maAngleVectors(const Vector3D& angles, Vector3D& forward, Vector3D& right)
+void maAngleVectors(const maVec3& angles, maVec3& forward, maVec3& right)
 {
 	float cp,cy,sp,sy,sr,cr;
 	maSinCos(maDeg2Rad(-angles.x),&sp,&cp);
@@ -139,7 +139,7 @@ void maAngleVectors(const Vector3D& angles, Vector3D& forward, Vector3D& right)
 	right.z = sp*cy*sr-sy*cr;
 }
 
-void maAngleVectors(const Vector3D& angles, Vector3D& forward, Vector3D& right, Vector3D& up)
+void maAngleVectors(const maVec3& angles, maVec3& forward, maVec3& right, maVec3& up)
 {
 	float cp,cy,sp,sy,sr,cr;
 	maSinCos(maDeg2Rad(-angles.x),&sp,&cp);
@@ -164,22 +164,22 @@ void maAngleVectors(const Vector3D& angles, Vector3D& forward, Vector3D& right, 
 	up.z = -sysr-sp*cycr;
 }
 
-Vector3D maVectorAngles(const Vector3D& forward)
+maVec3 maVectorAngles(const maVec3& forward)
 {
 	const float y = maMod(-maAtan2(forward.x, forward.z) + M_PI_2_F, M_PI_2_F);
 
 	const float z1 = maSqrt(forward.x * forward.x + forward.z * forward.z);
 	const float x = maMod(maAtan2(z1, forward.y) - M_PI_F * 0.5f + M_PI_2_F, M_PI_2_F);
 
-	return Vector3D(x, y, 0.0f) * M_RAD2DEG;
+	return maVec3(x, y, 0.0f) * M_RAD2DEG;
 }
 
-void maVectorVectors( const Vector3D &forward, Vector3D &right, Vector3D &up )
+void maVectorVectors( const maVec3 &forward, maVec3 &right, maVec3 &up )
 {
 	if (forward.x == 0 && forward.y == 0)
 	{
 		// pitch 90 degrees up/down from identity
-		right = Vector3D(-forward.z, 0.0f, 0.0f);
+		right = maVec3(-forward.z, 0.0f, 0.0f);
 		up = vec3_up;
 		return;
 	}
@@ -188,29 +188,29 @@ void maVectorVectors( const Vector3D &forward, Vector3D &right, Vector3D &up )
 	up = maNormalize(maCross( right, forward ));
 }
 
-unsigned int maToRGBA(const MColor& u)
+unsigned int maToRGBA(const maColor& u)
 {
 	return (int(u.r * 255.0f) | (int(u.g * 255.0f) << 8) | (int(u.b * 255.0f) << 16) | (int(u.a * 255.0f) << 24));
 }
 
-unsigned int maToBGRA(const MColor& u)
+unsigned int maToBGRA(const maColor& u)
 {
 	return (int(u.b * 255) | (int(u.g * 255) << 8) | (int(u.r * 255) << 16) | (int(u.a * 255) << 24));
 }
 
-MColor maRgbeToRGB(unsigned char *rgbe)
+maColor maRgbeToRGB(unsigned char *rgbe)
 {
 	if (rgbe[3])
 	{
-		Vector3D clr(rgbe[0], rgbe[1], rgbe[2]);
+		maVec3 clr(rgbe[0], rgbe[1], rgbe[2]);
 		clr *= ldexpf(1.0f, rgbe[3] - (int)(128 + 8));
-		return MColor(clr);
+		return maColor(clr);
 	} 
 	else
-		return MColor(0, 0, 0);
+		return maColor(0, 0, 0);
 }
 
-unsigned int maRgbToRGBE8(const MColor &rgb)
+unsigned int maRgbToRGBE8(const maColor &rgb)
 {
 	float v = maMax(rgb.r, rgb.g);
 	v = maMax(v, rgb.b);
@@ -233,7 +233,7 @@ unsigned int maRgbToRGBE8(const MColor &rgb)
 	}
 }
 
-unsigned int maRgbToRGB9E5(const MColor &rgb)
+unsigned int maRgbToRGB9E5(const maColor &rgb)
 {
 	float v = maMax(rgb.r, rgb.g);
 	v = maMax(v, rgb.b);

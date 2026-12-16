@@ -52,7 +52,7 @@ public:
 		ubyte*			m_vertexData{ nullptr };
 		ubyte*			m_indexData{ nullptr };
 
-		BoundingBox		m_bbox;
+		maBox		m_bbox;
 
 		PHY_ScalarType	m_indexType{ PHY_FLOAT };
 		int				m_vertexStride{ 0 };
@@ -68,7 +68,7 @@ protected:
 
 	Array<MeshSubPart>	m_subparts{ PP_SL }; // or batches
 	
-	BoundingBox	m_bbox;
+	maBox	m_bbox;
 
 	ubyte*		m_vertexData{ nullptr };
 	ubyte*		m_indexData{ nullptr };

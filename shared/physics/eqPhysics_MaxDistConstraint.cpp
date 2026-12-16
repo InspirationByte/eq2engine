@@ -24,8 +24,8 @@ CEqMaxDistConstraint::~CEqMaxDistConstraint()
 	Destroy();
 }
 
-void CEqMaxDistConstraint::Init(CEqRigidBody* body0, const FVector3D& body0Pos,
-										CEqRigidBody* body1, const FVector3D& body1Pos,
+void CEqMaxDistConstraint::Init(CEqRigidBody* body0, const maFixVec3& body0Pos,
+										CEqRigidBody* body1, const maFixVec3& body1Pos,
 										float maxDistance, int flags)
 {
 	m_body0Pos = body0Pos;
@@ -49,8 +49,8 @@ void CEqMaxDistConstraint::PreApply(float dt)
 	m_R0 = maRotateVector(m_body0Pos, m_body0->GetOrientation());
 	m_R1 = maRotateVector(m_body1Pos, m_body1->GetOrientation());
 
-	const FVector3D worldPos0(m_body0->GetPosition() + m_R0);
-	const FVector3D worldPos1(m_body1->GetPosition() + m_R1);
+	const maFixVec3 worldPos0(m_body0->GetPosition() + m_R0);
+	const maFixVec3 worldPos1(m_body1->GetPosition() + m_R1);
 	m_worldPos = 0.5f * (worldPos0 + worldPos1);
 
 	// current location of point 0 relative to point 1
@@ -69,14 +69,14 @@ bool CEqMaxDistConstraint::Apply(float dt)
 	//  if (body0FrozenPre && body1FrozenPre)
 	//    return false;
 
-	const Vector3D currentVel0(m_body0->GetLinearVelocity() + maCross(m_R0, m_body0->GetAngularVelocity()));
-	const Vector3D currentVel1(m_body1->GetLinearVelocity() + maCross(m_R1, m_body1->GetAngularVelocity()));
+	const maVec3 currentVel0(m_body0->GetLinearVelocity() + maCross(m_R0, m_body0->GetAngularVelocity()));
+	const maVec3 currentVel1(m_body1->GetLinearVelocity() + maCross(m_R1, m_body1->GetAngularVelocity()));
 
 	// predict a new location
-	Vector3D predRelPos0(m_currentRelPos0 + (currentVel0 - currentVel1) * dt);
+	maVec3 predRelPos0(m_currentRelPos0 + (currentVel0 - currentVel1) * dt);
 
 	// if the new position is out of range then clamp it
-	Vector3D clampedRelPos0 = predRelPos0;
+	maVec3 clampedRelPos0 = predRelPos0;
 
 	float clampedRelPos0Mag = maLength(clampedRelPos0);
 	if (clampedRelPos0Mag <= F_EPS)
@@ -87,10 +87,10 @@ bool CEqMaxDistConstraint::Apply(float dt)
 
 	// now claculate desired vel based on the current pos, new/clamped
 	// pos and dt
-	Vector3D desiredRelVel0((clampedRelPos0 - m_currentRelPos0) / maMax(dt, F_EPS));
+	maVec3 desiredRelVel0((clampedRelPos0 - m_currentRelPos0) / maMax(dt, F_EPS));
 
 	// Vr is -ve the total velocity change
-	Vector3D Vr((currentVel0 - currentVel1) - desiredRelVel0);
+	maVec3 Vr((currentVel0 - currentVel1) - desiredRelVel0);
 
 	float normalVel = maLength(Vr);
 
@@ -105,7 +105,7 @@ bool CEqMaxDistConstraint::Apply(float dt)
 		return false;
 	}
 
-	const Vector3D N = Vr / normalVel;
+	const maVec3 N = Vr / normalVel;
 
 	float denominator = m_body0->GetInvMass() + m_body1->GetInvMass() + 
 						maDot(N, maCross(m_body0->GetWorldInvInertiaTensor() * (maCross(m_R0, N)), m_R0)) + 

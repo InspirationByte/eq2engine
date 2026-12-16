@@ -32,19 +32,19 @@ public:
 
 	int					FindBone(const char* boneName) const;			// finds bone
 
-	const Vector3D&		GetLocalBoneOrigin(int nBone) const;			// gets local bone position
-	const Vector3D&		GetLocalBoneDirection(int nBone) const;			// gets local bone direction
+	const maVec3&		GetLocalBoneOrigin(int nBone) const;			// gets local bone position
+	const maVec3&		GetLocalBoneDirection(int nBone) const;			// gets local bone direction
 
-	Matrix4x4			GetLocalStudioTransformMatrix(int transformIdx) const;
+	maMat4			GetLocalStudioTransformMatrix(int transformIdx) const;
 
-	Matrix4x4*			GetBoneMatrices() const;						// returns transformed bones
+	maMat4*			GetBoneMatrices() const;						// returns transformed bones
 	bool				RecalcBoneTransforms();
 
 	// advances frame (and computes interpolation between all blended animations)
 	void				AdvanceFrame(float fDt);
-	void				UpdateIK(float fDt, const Matrix4x4& worldTransform);
+	void				UpdateIK(float fDt, const maMat4& worldTransform);
 
-	void				DebugRender(const Matrix4x4& worldTransform);
+	void				DebugRender(const maMat4& worldTransform);
 
 // activity control (simple sequence state machine)
 
@@ -88,8 +88,8 @@ public:
 
 // inverse kinematics
 
-	void				SetIKWorldTarget(int chainId, const Vector3D &world_position, const Matrix4x4& worldTransform); // sets ik world point, use external transform if model transform differs from entity transform
-	void				SetIKLocalTarget(int chainId, const Vector3D &local_position);	// sets local, model-space ik point target
+	void				SetIKWorldTarget(int chainId, const maVec3 &world_position, const maMat4& worldTransform); // sets ik world point, use external transform if model transform differs from entity transform
+	void				SetIKLocalTarget(int chainId, const maVec3 &local_position);	// sets local, model-space ik point target
 
 	void				SetIKChainEnabled(int chainId, bool enabled);				// enables or disables ik chain.
 	bool				IsIKChainEnabled(int chainId);								// returns status if ik chain
@@ -126,7 +126,7 @@ protected:
 	CEqStudioGeomPtr			m_geomReference;
 
 	// computed ready-to-use matrices
-	Matrix4x4*					m_boneTransforms{ nullptr };
+	maMat4*					m_boneTransforms{ nullptr };
 
 	// local bones/base pose
 	ArrayCRef<StudioJoint>		m_joints{ nullptr };

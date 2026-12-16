@@ -119,12 +119,12 @@ struct KVPairValuesGetter<TVec4D<T>>
 };
 
 template <>
-struct KVPairValuesGetter<MColor>
+struct KVPairValuesGetter<maColor>
 {
 	using CompGetter = KVPairValuesGetter<float>;
-	static MColor Get(const KVSection& section, int index)
+	static maColor Get(const KVSection& section, int index)
 	{
-		return MColor(CompGetter::Get(section, index), CompGetter::Get(section, index + 1), CompGetter::Get(section, index + 2), CompGetter::Get(section, index + 3));
+		return maColor(CompGetter::Get(section, index), CompGetter::Get(section, index + 1), CompGetter::Get(section, index + 2), CompGetter::Get(section, index + 3));
 	}
 	static const int vcount = 4;
 };
@@ -203,10 +203,10 @@ struct KVPairValuesSetter<TVec4D<T>>
 };
 
 template <>
-struct KVPairValuesSetter<MColor>
+struct KVPairValuesSetter<maColor>
 {
 	using CompSetter = KVPairValuesSetter<float>;
-	static void Set(KVSection& key, const MColor& value)
+	static void Set(KVSection& key, const maColor& value)
 	{
 		CompSetter::Set(key, value.r);
 		CompSetter::Set(key, value.g);

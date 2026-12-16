@@ -60,7 +60,7 @@ class CEqPhysicsWorld
 
 	struct SweptTestParams
 	{
-		Quaternion rotation;
+		maQuat rotation;
 		const btCollisionShape*	shape;
 	};
 
@@ -69,7 +69,7 @@ public:
 	~CEqPhysicsWorld();
 
 	void							InitWorld();										///< initializes world
-	void							InitGrid(const BoundingBox& worldBBox);				///< initializes broadphase grid
+	void							InitGrid(const maBox& worldBBox);				///< initializes broadphase grid
 
 	void							DestroyWorld();										///< destroys world
 	void							DestroyGrid();										///< destroys broadphase grid
@@ -106,26 +106,26 @@ public:
 	bool							RemoveController( IEqPhysController* controller );	///< removes controller from the world
 
 	//< Performs a line test in the world
-	bool							TestLineCollision(	const FVector3D& start,
-														const FVector3D& end,
+	bool							TestLineCollision(	const maFixVec3& start,
+														const maFixVec3& end,
 														eqCollisionInfo& coll,
 														int rayMask = COLLISION_MASK_ALL, 
 														const eqPhysCollisionFilter* filterParams = nullptr);
 
 	///< Pushes convex in the world for closest collision
 	bool							TestConvexSweepCollision(const btCollisionShape* shape,
-																const Quaternion& rotation,
-																const FVector3D& start,
-																const FVector3D& end,
+																const maQuat& rotation,
+																const maFixVec3& start,
+																const maFixVec3& end,
 																eqCollisionInfo& coll,
 																int rayMask = COLLISION_MASK_ALL, 
 																const eqPhysCollisionFilter* filterParams = nullptr);
 	///< Performs a line test for a single object.
 	///< start, end are world coordinates
 	bool							TestLineSingleObject(CEqCollisionObject* object,
-															const FVector3D& start,
-															const FVector3D& end,
-															const BoundingBox& raybox,
+															const maFixVec3& start,
+															const maFixVec3& end,
+															const maBox& raybox,
 															eqCollisionInfo& coll,
 															float closestHit,
 															int rayMask,
@@ -135,9 +135,9 @@ public:
 	// Pushes a convex sweep for closest collision for a single object.
 	///< start, end are world coordinates
 	bool							TestConvexSweepSingleObject( CEqCollisionObject* object,
-																const FVector3D& start,
-																const FVector3D& end,
-																const BoundingBox& raybox,
+																const maFixVec3& start,
+																const maFixVec3& end,
+																const maBox& raybox,
 																eqCollisionInfo& coll,
 																float closestHit,
 																int rayMask,

@@ -117,7 +117,7 @@ const float CONTACT_GROUPING_NORMAL_TOLERANCE		= 0.85f;		// cosine
 
 struct CEqManifoldResult : public btManifoldResult
 {
-	CEqManifoldResult(const btCollisionObjectWrapper* obj0Wrap, const btCollisionObjectWrapper* obj1Wrap, bool singleSided, const Vector3D& center)
+	CEqManifoldResult(const btCollisionObjectWrapper* obj0Wrap, const btCollisionObjectWrapper* obj1Wrap, bool singleSided, const maVec3& center)
 		: btManifoldResult(obj0Wrap, obj1Wrap)
 		, m_center(center)
 		, m_singleSided(singleSided)
@@ -185,11 +185,11 @@ struct CEqManifoldResult : public btManifoldResult
 			cp.m_normalWorldOnB != cp.m_normalWorldOnB)
 			return;
 
-		Vector3D position;
+		maVec3 position;
 		ConvertBulletToDKVectors(position, cp.m_positionWorldOnA);
 		position -= m_center;
 		
-		Vector3D normal;
+		maVec3 normal;
 		ConvertBulletToDKVectors(normal, cp.m_normalWorldOnB);
 
 		const btCollisionShape* shape1 = colObj1Wrap->getCollisionShape();
@@ -242,7 +242,7 @@ struct CEqManifoldResult : public btManifoldResult
 	}
 
 	FixedArray<eqCollisionInfo, 64>	m_collisions;
-	Vector3D						m_center;
+	maVec3						m_center;
 	bool							m_singleSided;
 };
 
@@ -268,10 +268,10 @@ template<typename F>
 struct CEqBroadphaseRayCallback : btBroadphaseRayCallback
 {
 	F m_func;
-	CEqBroadphaseRayCallback(const Vector3D& rayVec, F func)
+	CEqBroadphaseRayCallback(const maVec3& rayVec, F func)
 		: m_func(func)
 	{
-		const Vector3D rayDir = maNormalize(rayVec);
+		const maVec3 rayDir = maNormalize(rayVec);
 
 		///what about division by zero? --> just set rayDirection[i] to INF/BT_LARGE_FLOAT
 		m_rayDirectionInverse[0] = rayDir[0] == btScalar(0.0) ? btScalar(BT_LARGE_FLOAT) : btScalar(1.0) / rayDir[0];
@@ -401,7 +401,7 @@ void CEqPhysicsWorld::InitWorld()
 	}
 }
 
-void CEqPhysicsWorld::InitGrid(const BoundingBox& worldBBox)
+void CEqPhysicsWorld::InitGrid(const maBox& worldBBox)
 {
 	m_broadphase = PPNew CEqPhysicsBroadphase();
 	btDbvtNode::setNodeAllocFreeFunc(CEqPhysicsBroadphase::AllocNode, CEqPhysicsBroadphase::FreeNode);
@@ -709,9 +709,9 @@ void CEqPhysicsWorld::DetectBodyCollisions(CEqRigidBody* bodyA, CEqRigidBody* bo
 	const float lenA = maLengthSqr(bodyA->GetLocalAABB().GetSize());
 	const float lenB = maLengthSqr(bodyB->GetLocalAABB().GetSize());
 
-	const FVector3D centerOffset = (bodyA->GetPosition()-bodyB->GetPosition());
+	const maFixVec3 centerOffset = (bodyA->GetPosition()-bodyB->GetPosition());
 
-	const float distBetweenObjects = maLengthSqr(Vector3D(centerOffset));
+	const float distBetweenObjects = maLengthSqr(maVec3(centerOffset));
 
 	// yep, center is a length also...
 	if(distBetweenObjects > lenA+lenB)
@@ -734,16 +734,16 @@ void CEqPhysicsWorld::DetectBodyCollisions(CEqRigidBody* bodyA, CEqRigidBody* bo
 		return;
 
 	// body a
-	Matrix4x4 eqTransA = Matrix4x4( bodyA->GetOrientation() );
+	maMat4 eqTransA = maMat4( bodyA->GetOrientation() );
 	eqTransA.translate(bodyA->GetShapeCenter());
 	eqTransA = maTranspose(eqTransA);
-	eqTransA.rows[3] += Vector4D(bodyA->GetPosition()+centerOffset, 1.0f);
+	eqTransA.rows[3] += maVec4(bodyA->GetPosition()+centerOffset, 1.0f);
 
 	// body b
-	Matrix4x4 eqTransB = Matrix4x4( bodyB->GetOrientation() );
+	maMat4 eqTransB = maMat4( bodyB->GetOrientation() );
 	eqTransB.translate(bodyB->GetShapeCenter());
 	eqTransB = maTranspose(eqTransB);
-	eqTransB.rows[3] += Vector4D(bodyB->GetPosition()+centerOffset, 1.0f);
+	eqTransB.rows[3] += maVec4(bodyB->GetPosition()+centerOffset, 1.0f);
 
 	btTransform transA;
 	btTransform transB;
@@ -794,9 +794,9 @@ void CEqPhysicsWorld::DetectBodyCollisions(CEqRigidBody* bodyA, CEqRigidBody* bo
 		if (bodyA->m_contactPairs.numElem() == bodyA->m_contactPairs.numAllocated())
 			break;
 
-		Vector3D	hitNormal = coll.normal;
+		maVec3	hitNormal = coll.normal;
 		float		hitDepth = -coll.fract; // so hit depth is the time
-		FVector3D	hitPos = coll.position;
+		maFixVec3	hitPos = coll.position;
 
 		if(hitDepth < 0 && !(bodyA->m_flags & COLLOBJ_ISGHOST))
 			continue;
@@ -840,7 +840,7 @@ void CEqPhysicsWorld::DetectStaticVsBodyCollision(CEqCollisionObject* staticObj,
 	if( !staticObj->GetWorldAABB().Intersects(bodyB->GetWorldAABB()))
 		return;
 
-	Vector3D center = (staticObj->GetPosition()-bodyB->GetPosition());
+	maVec3 center = (staticObj->GetPosition()-bodyB->GetPosition());
 
 	// prepare for testing...
 	btCollisionObject* objA = staticObj->m_collObject;
@@ -849,33 +849,33 @@ void CEqPhysicsWorld::DetectStaticVsBodyCollision(CEqCollisionObject* staticObj,
 		return;
 
 	// body a
-	Matrix4x4 eqTransA;
+	maMat4 eqTransA;
 	{
 		// body a
-		eqTransA = Matrix4x4( staticObj->GetOrientation() );
+		eqTransA = maMat4( staticObj->GetOrientation() );
 		eqTransA.translate(staticObj->GetShapeCenter());
 		eqTransA = maTranspose(eqTransA);
-		eqTransA.rows[3] += Vector4D(staticObj->GetPosition()+center, 1.0f);
+		eqTransA.rows[3] += maVec4(staticObj->GetPosition()+center, 1.0f);
 	}
 
 	// body b
-	Matrix4x4 eqTransB_orig;
-	Matrix4x4 eqTransB_vel;
+	maMat4 eqTransB_orig;
+	maMat4 eqTransB_vel;
 
 	{
 		// body B
-		eqTransB_orig = Matrix4x4( bodyB->GetOrientation() );
+		eqTransB_orig = maMat4( bodyB->GetOrientation() );
 		eqTransB_orig.translate(bodyB->GetShapeCenter());
 		eqTransB_orig = maTranspose(eqTransB_orig);
-		eqTransB_orig.rows[3] += Vector4D(bodyB->GetPosition()+center, 1.0f);
+		eqTransB_orig.rows[3] += maVec4(bodyB->GetPosition()+center, 1.0f);
 	}
 
 	{
-		FVector3D addVelToPos = maNormalize(bodyB->GetLinearVelocity());
-		eqTransB_vel = Matrix4x4(bodyB->GetOrientation());
+		maFixVec3 addVelToPos = maNormalize(bodyB->GetLinearVelocity());
+		eqTransB_vel = maMat4(bodyB->GetOrientation());
 		eqTransB_vel.translate(bodyB->GetShapeCenter());
 		eqTransB_vel = maTranspose(eqTransB_vel);
-		eqTransB_vel.rows[3] += Vector4D(bodyB->GetPosition() + center + addVelToPos, 1.0f);
+		eqTransB_vel.rows[3] += maVec4(bodyB->GetPosition() + center + addVelToPos, 1.0f);
 	}
 
 	btTransform transA; 
@@ -949,9 +949,9 @@ void CEqPhysicsWorld::DetectStaticVsBodyCollision(CEqCollisionObject* staticObj,
 		if (bodyB->m_contactPairs.numElem() == bodyB->m_contactPairs.numAllocated())
 			break;
 
-		Vector3D	hitNormal = coll.normal;
+		maVec3	hitNormal = coll.normal;
 		float		hitDepth = -coll.fract; // so hit depth is the time
-		FVector3D	hitPos = coll.position;
+		maFixVec3	hitPos = coll.position;
 
 		if(hitDepth < 0 && !(staticObj->m_flags & COLLOBJ_ISGHOST))
 			continue;
@@ -1348,7 +1348,7 @@ void CEqPhysicsWorld::SimulateStep(float deltaTime, int iteration)
 //
 //----------------------------------------------------------------------------------------------------
 bool CEqPhysicsWorld::TestLineCollision(
-	const FVector3D& start, const FVector3D& end,
+	const maFixVec3& start, const maFixVec3& end,
 	eqCollisionInfo& coll,
 	int rayMask, const eqPhysCollisionFilter* filterParams)
 {
@@ -1367,7 +1367,7 @@ bool CEqPhysicsWorld::TestLineCollision(
 	coll.fract = COM_FLT_MAX;
 	float closest = coll.fract;
 
-	BoundingBox rayBox;
+	maBox rayBox;
 	rayBox.AddVertex(start);
 	rayBox.AddVertex(end);
 
@@ -1429,8 +1429,8 @@ bool CEqPhysicsWorld::TestLineCollision(
 //----------------------------------------------------------------------------------------------------
 bool CEqPhysicsWorld::TestConvexSweepCollision(
 	const btCollisionShape* shape,
-	const Quaternion& rotation,
-	const FVector3D& start, const FVector3D& end,
+	const maQuat& rotation,
+	const maFixVec3& start, const maFixVec3& end,
 	eqCollisionInfo& coll,
 	int rayMask, 
 	const eqPhysCollisionFilter* filterParams)
@@ -1460,12 +1460,12 @@ bool CEqPhysicsWorld::TestConvexSweepCollision(
 	btVector3 shapeMins, shapeMaxs;
 	shape->getAabb(startTrans, shapeMins, shapeMaxs);
 
-	BoundingBox shapeBox;
+	maBox shapeBox;
 	ConvertBulletToDKVectors(shapeBox.minPoint, shapeMins);
 	ConvertBulletToDKVectors(shapeBox.maxPoint, shapeMaxs);
 
-	const Vector3D sBoxSize = shapeBox.GetSize();
-	BoundingBox rayBox;
+	const maVec3 sBoxSize = shapeBox.GetSize();
+	maBox rayBox;
 	rayBox.AddVertex(start - sBoxSize);
 	rayBox.AddVertex(end + sBoxSize);
 
@@ -1605,9 +1605,9 @@ bool CEqPhysicsWorld::CheckAllowContactTest(const eqPhysCollisionFilter* filterP
 
 bool CEqPhysicsWorld::TestLineSingleObject(
 	CEqCollisionObject* object,
-	const FVector3D& start,
-	const FVector3D& end,
-	const BoundingBox& rayBox,
+	const maFixVec3& start,
+	const maFixVec3& end,
+	const maBox& rayBox,
 	eqCollisionInfo& coll,
 	float closestHit,
 	int rayMask,
@@ -1619,13 +1619,13 @@ bool CEqPhysicsWorld::TestLineSingleObject(
 	if(!object)
 		return false;
 
-	const Quaternion& objQuat = object->m_orientation;
-	const Vector3D& position = object->m_position;
+	const maQuat& objQuat = object->m_orientation;
+	const maVec3& position = object->m_position;
 
 	const btTransform objTransform(btQuaternion(-objQuat.x, -objQuat.y, -objQuat.z, objQuat.w));
 
-	const Vector3D lineStartLocal = start - position;
-	const Vector3D lineEndLocal = end - position;
+	const maVec3 lineStartLocal = start - position;
+	const maVec3 lineEndLocal = end - position;
 
 	btVector3 strt;
 	btVector3 endt;
@@ -1661,7 +1661,7 @@ bool CEqPhysicsWorld::TestLineSingleObject(
 	if (!hitResultCallback.hasHit())
 		return false;
 
-	Vector3D hitPoint;
+	maVec3 hitPoint;
 	ConvertBulletToDKVectors(hitPoint, hitResultCallback.m_hitPointWorld);
 	ConvertBulletToDKVectors(coll.normal, hitResultCallback.m_hitNormalWorld);
 
@@ -1727,9 +1727,9 @@ public:
 //-------------------------------------------------------------------------------------------------
 
 bool CEqPhysicsWorld::TestConvexSweepSingleObject(CEqCollisionObject* object,
-												const FVector3D& start,
-												const FVector3D& end,
-												const BoundingBox& raybox,
+												const maFixVec3& start,
+												const maFixVec3& end,
+												const maBox& raybox,
 												eqCollisionInfo& coll,
 												float closestHit,
 												int rayMask,
@@ -1740,13 +1740,13 @@ bool CEqPhysicsWorld::TestConvexSweepSingleObject(CEqCollisionObject* object,
 
 	const SweptTestParams& params = *reinterpret_cast<SweptTestParams*>(args);
 
-	const Quaternion objQuat = object->m_orientation;
-	const Vector3D position = object->m_position;
+	const maQuat objQuat = object->m_orientation;
+	const maVec3 position = object->m_position;
 
 	const btTransform objTransform(btQuaternion(-objQuat.x, -objQuat.y, -objQuat.z, objQuat.w));
 
-	const Vector3D lineStartLocal = start - position;
-	const Vector3D lineEndLocal = end - position;
+	const maVec3 lineStartLocal = start - position;
+	const maVec3 lineEndLocal = end - position;
 
 	btVector3 strt;
 	btVector3 endt;
@@ -1787,7 +1787,7 @@ bool CEqPhysicsWorld::TestConvexSweepSingleObject(CEqCollisionObject* object,
 	if (!hitResultCallback.hasHit())
 		return false;
 
-	Vector3D hitPoint;
+	maVec3 hitPoint;
 	ConvertBulletToDKVectors(hitPoint, hitResultCallback.m_hitPointWorld);
 	ConvertBulletToDKVectors(coll.normal, hitResultCallback.m_hitNormalWorld);
 

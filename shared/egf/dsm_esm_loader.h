@@ -16,8 +16,8 @@ struct DSAnimData;
 
 struct DSShapeVert
 {
-	Vector3D	position;
-	Vector3D	normal;
+	maVec3	position;
+	maVec3	normal;
 
 	int			vertexId{ -1 };
 };

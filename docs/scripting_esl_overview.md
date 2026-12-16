@@ -152,7 +152,7 @@ public:
 // member list: EQSCRIPT_BIND_EVENT(OnCollision)
 
 // vehicle is CVehicle*
-ESL_DECLARE_EVENT_CALL(vehicle, OnCollision, const Vector3D&);
+ESL_DECLARE_EVENT_CALL(vehicle, OnCollision, const maVec3&);
 ESL_CALL_EVENT(OnCollision, hitPos);
 ```
 

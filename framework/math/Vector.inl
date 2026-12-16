@@ -743,13 +743,13 @@ inline float maBezierCubic(const float p0, const float t0, const float t1, const
 	return a + s * (t1 * xs3 + p1 * ss - a);
 }
 
-inline Vector3D maBezierQuadratic(const Vector3D& p1, const Vector3D& p2, const Vector3D& p3, float t)
+inline maVec3 maBezierQuadratic(const maVec3& p1, const maVec3& p2, const maVec3& p3, float t)
 {
 	const float mu2 = maSqr(t);
 	const float mum1 = 1.0f - t;
 	const float mum12 = maSqr(mum1);
 
-	Vector3D p;
+	maVec3 p;
 	p.x = p1.x * mum12 + 2.0f * p2.x * mum1 * t + p3.x * mu2;
 	p.y = p1.y * mum12 + 2.0f * p2.y * mum1 * t + p3.y * mu2;
 	p.z = p1.z * mum12 + 2.0f * p2.z * mum1 * t + p3.z * mu2;
@@ -1228,7 +1228,7 @@ inline T maLineProjection(const TVec3D<T> &start, const TVec3D<T> &end, const TV
 const float _oneBy255 = 1.0f / 255.0f;
 
 template <typename CHAR_T>
-inline MColor maHexToColor3(CHAR_T* rgb)
+inline maColor maHexToColor3(CHAR_T* rgb)
 {
 	// parse color string
 	char hexcolor[6];
@@ -1250,7 +1250,7 @@ inline MColor maHexToColor3(CHAR_T* rgb)
 }
 
 template <typename CHAR_T>
-inline MColor maHexToColor4(CHAR_T* rgba)
+inline maColor maHexToColor4(CHAR_T* rgba)
 {
 	// parse color string
 	char hexcolor[8];
@@ -1319,35 +1319,35 @@ inline TVec4D<float> operator * (const float s, const TVec4D<float>& v)
 
 #ifndef FLOAT_AS_FREAL
 
-inline float maDot(const FVector3D& u, const FVector3D& v)
+inline float maDot(const maFixVec3& u, const maFixVec3& v)
 {
-	return maDot(Vector3D(u), Vector3D(v));
+	return maDot(maVec3(u), maVec3(v));
 }
 
-inline float maLengthSqr(const FVector3D& v)
+inline float maLengthSqr(const maFixVec3& v)
 {
-	return maLengthSqr(Vector3D(v));
+	return maLengthSqr(maVec3(v));
 }
 
-inline float maLength(const FVector3D& v)
+inline float maLength(const maFixVec3& v)
 {
-	return maLength(Vector3D(v));
+	return maLength(maVec3(v));
 }
 
 // the difference is exact in fixed point
-inline float maDistanceSqr(const FVector3D& u, const FVector3D& v)
+inline float maDistanceSqr(const maFixVec3& u, const maFixVec3& v)
 {
-	return maLengthSqr(Vector3D(u - v));
+	return maLengthSqr(maVec3(u - v));
 }
 
-inline float maDistance(const FVector3D& u, const FVector3D& v)
+inline float maDistance(const maFixVec3& u, const maFixVec3& v)
 {
-	return maLength(Vector3D(u - v));
+	return maLength(maVec3(u - v));
 }
 
-inline Vector3D maNormalize(const FVector3D& v)
+inline maVec3 maNormalize(const maFixVec3& v)
 {
-	return maNormalize(Vector3D(v));
+	return maNormalize(maVec3(v));
 }
 
 #endif // FLOAT_AS_FREAL

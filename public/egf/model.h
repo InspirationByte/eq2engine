@@ -71,7 +71,7 @@ struct StudioPhysData
 	ArrayRef<Object>		objects{ nullptr };
 	ArrayRef<physjoint_t>	joints{ nullptr };
 	ArrayRef<Shape>			shapes{ nullptr };
-	ArrayRef<Vector3D>		vertices{ nullptr };
+	ArrayRef<maVec3>		vertices{ nullptr };
 	ArrayRef<int>			indices{ nullptr };
 
 	EPhysModelUsage			usageType{ PHYSMODEL_USAGE_NONE };
@@ -99,9 +99,9 @@ struct StudioMotionData
 
 struct StudioJoint
 {
-	Matrix4x4			absTrans;
-	Matrix4x4			invAbsTrans;
-	Matrix4x4			localTrans;
+	maMat4			absTrans;
+	maMat4			invAbsTrans;
+	maMat4			localTrans;
 	FixedArray<int, 16>	childs;
 
 	const studioBoneDesc_t* bone{ nullptr };

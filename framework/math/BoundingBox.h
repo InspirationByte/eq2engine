@@ -269,5 +269,5 @@ void TAABBox3D<T>::Expand(const TVec3D<T>& value)
 	minPoint -= value;
 }
 
-typedef TAABBox3D<float>	BoundingBox;
-typedef TAABBox3D<int>		IBoundingBox;
+typedef TAABBox3D<float>	maBox;
+typedef TAABBox3D<int>		maIntBox;

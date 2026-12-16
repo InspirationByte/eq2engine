@@ -21,8 +21,8 @@ struct AnimFrame
 	AnimFrame() = default;
 	AnimFrame(const animframe_t& frame);
 
-	Quaternion	angBoneAngles{ qidentity };
-	Vector3D	vecBonePosition{ vec3_zero };
+	maQuat	angBoneAngles{ qidentity };
+	maVec3	vecBonePosition{ vec3_zero };
 	float		pad{ 0.0f };
 };
 
@@ -35,16 +35,16 @@ struct AnimIkChain
 		Link*			parent{ nullptr };
 		AnimIkChain*	chain{ nullptr };
 
-		Matrix4x4		localTrans{ identity4 };
-		Matrix4x4		absTrans{ identity4 };
-		Quaternion		quat{ qidentity };
-		Vector3D		position{ vec3_zero };
+		maMat4		localTrans{ identity4 };
+		maMat4		absTrans{ identity4 };
+		maQuat		quat{ qidentity };
+		maVec3		position{ vec3_zero };
 	};
 
 	~AnimIkChain();
 
 	const studioIkChain_t*	desc{ nullptr };
-	Vector3D				localTarget{ vec3_zero };
+	maVec3				localTarget{ vec3_zero };
 	ArrayRef<Link>			links { nullptr };
 	bool					enable{ false }; // if false then it will be updated from FK
 };

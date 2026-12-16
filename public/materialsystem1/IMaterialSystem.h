@@ -190,15 +190,15 @@ public:
 	virtual void					SetupProjection(float wide, float tall, float fFOV, float zNear, float zFar) = 0;
 	virtual void					SetupOrtho(float left, float right, float top, float bottom, float zNear, float zFar) = 0;
 
-	virtual void					SetMatrix(EMatrixMode mode, const Matrix4x4& matrix) = 0;
-	virtual void					GetMatrix(EMatrixMode mode, Matrix4x4& matrix) const = 0;
+	virtual void					SetMatrix(EMatrixMode mode, const maMat4& matrix) = 0;
+	virtual void					GetMatrix(EMatrixMode mode, maMat4& matrix) const = 0;
 
-	virtual void					GetViewProjection(Matrix4x4& matrix) const = 0;
-	virtual void					GetWorldViewProjection(Matrix4x4& matrix) const = 0;
+	virtual void					GetViewProjection(maMat4& matrix) const = 0;
+	virtual void					GetWorldViewProjection(maMat4& matrix) const = 0;
 
 	virtual int						GetCameraChangeId() const = 0;
 
-	virtual void					GetCameraParams(MatSysCamera& cameraParams, const Matrix4x4& proj, const Matrix4x4& view, const Matrix4x4& world = identity4) const = 0;
+	virtual void					GetCameraParams(MatSysCamera& cameraParams, const maMat4& proj, const maMat4& view, const maMat4& world = identity4) const = 0;
 	int								GetCameraParams(MatSysCamera& cameraParams);
 
 	//-----------------------------
@@ -243,7 +243,7 @@ public:
 
 inline int IMaterialSystem::GetCameraParams(MatSysCamera& cameraParams)
 {
-	Matrix4x4 world, world2;
+	maMat4 world, world2;
 	GetMatrix(MATRIXMODE_PROJECTION, cameraParams.proj);
 	GetMatrix(MATRIXMODE_VIEW, cameraParams.view);
 	GetMatrix(MATRIXMODE_WORLD, world);

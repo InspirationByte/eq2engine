@@ -769,18 +769,18 @@ void CSoundScriptEditor::ShowSplineEditor()
 	{
 		// auto-detect range on initialization
 		ImVec2* splinePoints = (ImVec2*)spline.values;
-		AARectangle rct;
+		maRect rct;
 		for (int i = 0; i < spline.valueCount / 2; ++i)
 		{
-			rct.AddVertex(Vector2D(splinePoints[i].x, splinePoints[i].y));
-			rct.AddVertex(Vector2D(splinePoints[i].x, splinePoints[i].y));
+			rct.AddVertex(maVec2(splinePoints[i].x, splinePoints[i].y));
+			rct.AddVertex(maVec2(splinePoints[i].x, splinePoints[i].y));
 		}
 
 		// correct too small boxes
 		const float yDiff = rct.rightBottom.y - rct.leftTop.y;
 		if (yDiff < 1.0f)
 		{
-			rct.Expand(Vector2D(0.0f, 1.0f - yDiff));
+			rct.Expand(maVec2(0.0f, 1.0f - yDiff));
 		}
 
 		splineRangeMin = ImVec2(rct.leftTop.x, rct.leftTop.y);
@@ -1124,18 +1124,18 @@ void CSoundScriptEditor::DrawNodeEditor(bool initializePositions)
 			{
 				SoundSplineDesc& spline = uiNode.spline;
 				ImVec2* splinePoints = (ImVec2*)spline.values;
-				AARectangle rct;
+				maRect rct;
 				for (int i = 0; i < spline.valueCount / 2; ++i)
 				{
-					rct.AddVertex(Vector2D(splinePoints[i].x, splinePoints[i].y + 0.25f));
-					rct.AddVertex(Vector2D(splinePoints[i].x, splinePoints[i].y - 0.25f));
+					rct.AddVertex(maVec2(splinePoints[i].x, splinePoints[i].y + 0.25f));
+					rct.AddVertex(maVec2(splinePoints[i].x, splinePoints[i].y - 0.25f));
 				}
 
 				// correct too small boxes
 				const float yDiff = rct.rightBottom.y - rct.leftTop.y;
 				if (yDiff < 1.0f)
 				{
-					rct.Expand(Vector2D(0.0f, 1.0f - yDiff));
+					rct.Expand(maVec2(0.0f, 1.0f - yDiff));
 				}
 
 				ImVec2 splineRangeMin(rct.leftTop.x, rct.leftTop.y);

@@ -196,9 +196,9 @@ void CEGFGenerator::WriteGroup(studioHdr_t* header, IFileStream* stream, const D
 	// calculate rest of tangent space
 	for(int32 i = 0; i < indexList.numElem(); i+=3)
 	{
-		Vector3D tangent;
-		Vector3D binormal;
-		Vector3D unormal;
+		maVec3 tangent;
+		maVec3 binormal;
+		maVec3 unormal;
 
 		const int32 idx0 = indexList[i];
 		const int32 idx1 = indexList[i+1];

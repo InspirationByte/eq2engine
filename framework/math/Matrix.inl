@@ -68,7 +68,7 @@ inline TMat2<T> operator ! (const TMat2<T> &m)
 /* --------------------------------------------------------------------------------- */
 
 template <typename T>
-TMat3<T>::TMat3(const Quaternion &q)
+TMat3<T>::TMat3(const maQuat &q)
 {
 	float wx, wy, wz, xx, yy, yz, xy, xz, zz, x2, y2, z2;
 
@@ -166,7 +166,7 @@ inline TMat3<T> operator ! (const TMat3<T> &m)
 /* --------------------------------------------------------------------------------- */
 
 template <typename T>
-TMat4<T>::TMat4(const Quaternion &q)
+TMat4<T>::TMat4(const maQuat &q)
 {
 	float wx, wy, wz, xx, yy, yz, xy, xz, zz, x2, y2, z2;
 

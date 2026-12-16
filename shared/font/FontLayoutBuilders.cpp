@@ -12,8 +12,8 @@
 void CRectangleTextLayoutBuilder::OnNewLine(const FontStyleParam& params,
 										void* strCurPos, bool isWideChar,
 										int lineNumber,
-										const Vector2D& textStart,
-										Vector2D& curTextPos )
+										const maVec2& textStart,
+										maVec2& curTextPos )
 {
 	float xPos = m_rectangle.leftTop.x;
 
@@ -59,8 +59,8 @@ bool CRectangleTextLayoutBuilder::LayoutChar(
 	const FontStyleParam& params,
 	void* strCurPos, bool isWideChar,
 	const FontChar& chr,
-	Vector2D& curTextPos,
-	Vector2D& cPos, Vector2D& cSize )
+	maVec2& curTextPos,
+	maVec2& cPos, maVec2& cSize )
 {
 	IEqFont* font = m_font;
 

@@ -48,7 +48,7 @@ enum class RPSType
 
 struct RPSObject
 {
-	Vector2D	pos;
+	maVec2	pos;
 	RPSType		type;
 };
 
@@ -176,11 +176,11 @@ void CState_SampleGameDemo::ShowMovie(IGPURenderPassRecorder* rendPassRecorder)
 
 		drawCmd.SetMaterial(g_matSystem->GetDefaultMaterial());
 
-		AARectangle rect1(0, 0, 0, 0);
-		AARectangle rect1UV(0, 0, 1, 1);
+		maRect rect1(0, 0, 0, 0);
+		maRect rect1UV(0, 0, 1, 1);
 
 		if (videoTexture)
-			rect1.Expand(Vector2D(videoTexture->GetWidth(), videoTexture->GetHeight()));
+			rect1.Expand(maVec2(videoTexture->GetWidth(), videoTexture->GetHeight()));
 
 		CMeshBuilder meshBuilder(g_matSystem->GetDynamicMesh());
 		meshBuilder.Begin(PRIM_TRIANGLES);
@@ -277,19 +277,19 @@ void CState_SampleGameDemo::InitGame()
 	{
 		{
 			RPSObject& newObj = m_objects.append();
-			newObj.pos = Vector2D(maRandomFloat(-1000.0f, 1000.0f), maRandomFloat(-1000.0f, 1000.0f));
+			newObj.pos = maVec2(maRandomFloat(-1000.0f, 1000.0f), maRandomFloat(-1000.0f, 1000.0f));
 			newObj.type = RPSType::ROCK;
 		}
 
 		{
 			RPSObject& newObj = m_objects.append();
-			newObj.pos = Vector2D(maRandomFloat(-1000.0f, 1000.0f), maRandomFloat(-1000.0f, 1000.0f));
+			newObj.pos = maVec2(maRandomFloat(-1000.0f, 1000.0f), maRandomFloat(-1000.0f, 1000.0f));
 			newObj.type = RPSType::PAPER;
 		}
 
 		{
 			RPSObject& newObj = m_objects.append();
-			newObj.pos = Vector2D(maRandomFloat(-1000.0f, 1000.0f), maRandomFloat(-1000.0f, 1000.0f));
+			newObj.pos = maVec2(maRandomFloat(-1000.0f, 1000.0f), maRandomFloat(-1000.0f, 1000.0f));
 			newObj.type = RPSType::SCISSORS;
 		}
 	}
@@ -300,7 +300,7 @@ bool CState_SampleGameDemo::Update(float fDt)
 {
 	//m_moviePlayer->Present();
 
-	const IVector2D& screenSize = g_pHost->GetWindowSize();
+	const maIntVec2& screenSize = g_pHost->GetWindowSize();
 
 	g_matSystem->SetupOrtho((-screenSize.x / 2) * m_zoomLevel, (screenSize.x / 2) * m_zoomLevel, (screenSize.y / 2) * m_zoomLevel, (-screenSize.y / 2) * m_zoomLevel, -1000, 1000);
 	g_matSystem->SetMatrix(MATRIXMODE_VIEW, maTranslate(-m_pan.x, -m_pan.y, 0.0f));
@@ -319,7 +319,7 @@ bool CState_SampleGameDemo::Update(float fDt)
 		RPSObject& curObj = m_objects[i];
 		++counts[static_cast<int>(curObj.type)];
 
-		Vector2D moveVector(0.0f);
+		maVec2 moveVector(0.0f);
 		float criticalMass = 1.0f;
 
 		// check for nearby objects
@@ -368,23 +368,23 @@ bool CState_SampleGameDemo::Update(float fDt)
 
 		// draw
 		{
-			const AARectangle rect = atlEntries[static_cast<int>(curObj.type)]->rect;
+			const maRect rect = atlEntries[static_cast<int>(curObj.type)]->rect;
 
 			PFXVertex* verts;
 			if (m_pfxGroup->AllocateGeom(4, 4, &verts, nullptr, true) == -1)
 				break;
 
-			verts[0].point = Vector3D(0, 0, 0);
-			verts[1].point = Vector3D(0, s_spriteSize, 0);
-			verts[2].point = Vector3D(s_spriteSize, 0, 0);
-			verts[3].point = Vector3D(s_spriteSize, s_spriteSize, 0);
+			verts[0].point = maVec3(0, 0, 0);
+			verts[1].point = maVec3(0, s_spriteSize, 0);
+			verts[2].point = maVec3(s_spriteSize, 0, 0);
+			verts[3].point = maVec3(s_spriteSize, s_spriteSize, 0);
 
 			verts[0].texcoord = rect.GetLeftTop();
 			verts[1].texcoord = rect.GetLeftBottom();
 			verts[2].texcoord = rect.GetRightTop();
 			verts[3].texcoord = rect.GetRightBottom();
 
-			const Vector3D transform = Vector3D(curObj.pos.x, curObj.pos.y, 0.0f);
+			const maVec3 transform = maVec3(curObj.pos.x, curObj.pos.y, 0.0f);
 
 			verts[0].point += transform;
 			verts[1].point += transform;

@@ -35,11 +35,11 @@ TEST(DISABLED_MATH_BENCH, All)
 {
 	MathTestInputs in(901);
 
-	Array<Matrix4x4> mats{ PP_SL };
-	Array<Vector4D> vec4s{ PP_SL };
-	Array<Vector3D> vec3s{ PP_SL };
-	Array<Quaternion> quats{ PP_SL };
-	Array<BoundingBox> boxes{ PP_SL };
+	Array<maMat4> mats{ PP_SL };
+	Array<maVec4> vec4s{ PP_SL };
+	Array<maVec3> vec3s{ PP_SL };
+	Array<maQuat> quats{ PP_SL };
+	Array<maBox> boxes{ PP_SL };
 	for (int i = 0; i < BENCH_ITEMS; ++i)
 	{
 		mats.append(in.Mat4());
@@ -49,10 +49,10 @@ TEST(DISABLED_MATH_BENCH, All)
 		boxes.append(in.Box(40.0f, 8.0f));
 	}
 
-	Array<Matrix4x4> outMats{ PP_SL };
-	Array<Vector4D> outVec4s{ PP_SL };
-	Array<Vector3D> outVec3s{ PP_SL };
-	Array<Quaternion> outQuats{ PP_SL };
+	Array<maMat4> outMats{ PP_SL };
+	Array<maVec4> outVec4s{ PP_SL };
+	Array<maVec3> outVec3s{ PP_SL };
+	Array<maQuat> outQuats{ PP_SL };
 	outMats.setNum(BENCH_ITEMS);
 	outVec4s.setNum(BENCH_ITEMS);
 	outVec3s.setNum(BENCH_ITEMS);
@@ -123,8 +123,8 @@ TEST(DISABLED_MATH_BENCH, All)
 			outVec3s[i] = vec3s[i] / vec4s[i].w;
 	});
 
-	Volume frustum;
-	frustum.LoadAsFrustum(maPerspectiveMatrixY(maDeg2Rad(70.0f), 1600.0f, 900.0f, 0.1f, 1000.0f) * maTranslate(Vector3D(0.0f, 0.0f, 20.0f)));
+	maVolume frustum;
+	frustum.LoadAsFrustum(maPerspectiveMatrixY(maDeg2Rad(70.0f), 1600.0f, 900.0f, 0.1f, 1000.0f) * maTranslate(maVec3(0.0f, 0.0f, 20.0f)));
 
 	benchRun("Volume::IsBoxInside", [&]() {
 		int numInside = 0;
@@ -141,19 +141,19 @@ TEST(DISABLED_MATH_BENCH, All)
 	});
 
 	benchRun("BoundingBox::AddVertices", [&]() {
-		BoundingBox box;
+		maBox box;
 		box.AddVertices(vec3s.ptr(), vec3s.numElem());
 		s_benchSink = s_benchSink + box.maxPoint.x;
 	});
 
 #ifndef FLOAT_AS_FREAL
 	// fixed point positions of the physics, compared with the same float operations
-	Array<FVector3D> fixedPos{ PP_SL };
-	Array<FVector3D> outFixedPos{ PP_SL };
+	Array<maFixVec3> fixedPos{ PP_SL };
+	Array<maFixVec3> outFixedPos{ PP_SL };
 	Array<FReal> fixedVals{ PP_SL };
 	for (int i = 0; i < BENCH_ITEMS; ++i)
 	{
-		fixedPos.append(FVector3D(vec3s[i] * 400.0f));
+		fixedPos.append(maFixVec3(vec3s[i] * 400.0f));
 		fixedVals.append(FReal(vec4s[i].w * 10.0f + 101.0f));
 	}
 	outFixedPos.setNum(BENCH_ITEMS);
@@ -161,7 +161,7 @@ TEST(DISABLED_MATH_BENCH, All)
 
 	benchRun("FVector3D - FVector3D -> float", [&]() {
 		for (int i = 0; i < BENCH_ITEMS; ++i)
-			outVec3s[i] = Vector3D(fixedPos[i] - fixedPos[(i + 1) & (BENCH_ITEMS - 1)]);
+			outVec3s[i] = maVec3(fixedPos[i] - fixedPos[(i + 1) & (BENCH_ITEMS - 1)]);
 	});
 
 	benchRun("Vector3D - Vector3D", [&]() {

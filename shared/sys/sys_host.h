@@ -87,7 +87,7 @@ public:
 
 	double				GetFrameTime() const {return m_accumTime;}
 
-	const IVector2D&	GetWindowSize() const {return m_winSize;}
+	const maIntVec2&	GetWindowSize() const {return m_winSize;}
 	IEqFont*			GetDefaultFont() const {return m_defaultFont;}
 
 	int					GetQuitState() const {return m_quitState;}
@@ -123,10 +123,10 @@ protected:
 
 	bool				FilterTime( double fDt );
 
-	IVector2D			m_winSize{ 0 };
-	IVector2D			m_mousePos{ 0 };
-	IVector2D			m_prevMousePos{ 0 };
-	Vector2D			m_mouseDelta{ 0.0f };
+	maIntVec2			m_winSize{ 0 };
+	maIntVec2			m_mousePos{ 0 };
+	maIntVec2			m_prevMousePos{ 0 };
+	maVec2			m_mouseDelta{ 0.0f };
 
 	EqString			m_windowTitle;
 	EQWNDHANDLE			m_window{ nullptr };

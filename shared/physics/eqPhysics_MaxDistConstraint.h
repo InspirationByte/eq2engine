@@ -20,8 +20,8 @@ public:
 	// @timescale indicates the timescale over which deviation is eliminated
 	// (suggest a few times dt - be careful if there's a variable timestep!)
 	// if @timescale < 0 then the value indicates the number of dts
-	void			Init(	CEqRigidBody* body0, const FVector3D& body0Pos,
-							CEqRigidBody* body1, const FVector3D& body1Pos,
+	void			Init(	CEqRigidBody* body0, const maFixVec3& body0Pos,
+							CEqRigidBody* body1, const maFixVec3& body1Pos,
 							float maxDistance,
 							int flags = 0);
 
@@ -33,12 +33,12 @@ protected:
 	// configuration
 	CEqRigidBody*	m_body0;
 	CEqRigidBody*	m_body1;
-	FVector3D		m_body0Pos;
-	FVector3D		m_body1Pos;
+	maFixVec3		m_body0Pos;
+	maFixVec3		m_body1Pos;
 	float			m_maxDistance;
 	// stuff that gets updated
-	Vector3D		m_R0;
-	Vector3D		m_R1;
-	FVector3D		m_worldPos;
-	Vector3D		m_currentRelPos0;
+	maVec3		m_R0;
+	maVec3		m_R1;
+	maFixVec3		m_worldPos;
+	maVec3		m_currentRelPos0;
 };

@@ -34,14 +34,14 @@ static constexpr int s_impostorSliceIndices = 6;
 
 
 // Software vertex transformation, only for compatibility
-static bool TransformEGFVertex(EGFHwVertex::PositionUV& vertPos, EGFHwVertex::TBN& tbn, EGFHwVertex::BoneWeights& vertWeight, Matrix4x4* pMatrices)
+static bool TransformEGFVertex(EGFHwVertex::PositionUV& vertPos, EGFHwVertex::TBN& tbn, EGFHwVertex::BoneWeights& vertWeight, maMat4* pMatrices)
 {
 	bool bAffected = false;
 
-	Vector3D pos = vec3_zero;
-	Vector3D normal = vec3_zero;
-	Vector3D tangent = vec3_zero;
-	Vector3D binormal = vec3_zero;
+	maVec3 pos = vec3_zero;
+	maVec3 normal = vec3_zero;
+	maVec3 tangent = vec3_zero;
+	maVec3 binormal = vec3_zero;
 
 	for (int i = 0; i < MAX_MODEL_VERTEX_WEIGHTS; ++i)
 	{
@@ -50,18 +50,18 @@ static bool TransformEGFVertex(EGFHwVertex::PositionUV& vertPos, EGFHwVertex::TB
 			continue;
 
 		const float weight = vertWeight.boneWeights[i];
-		pos += maTransformPoint(Vector3D(vertPos.pos.xyz()), pMatrices[boneIdx]) * weight;
+		pos += maTransformPoint(maVec3(vertPos.pos.xyz()), pMatrices[boneIdx]) * weight;
 
-		normal += maRotateVector(Vector3D(tbn.normal), pMatrices[boneIdx]) * weight;
-		tangent += maRotateVector(Vector3D(tbn.tangent), pMatrices[boneIdx]) * weight;
-		binormal += maRotateVector(Vector3D(tbn.binormal), pMatrices[boneIdx]) * weight;
+		normal += maRotateVector(maVec3(tbn.normal), pMatrices[boneIdx]) * weight;
+		tangent += maRotateVector(maVec3(tbn.tangent), pMatrices[boneIdx]) * weight;
+		binormal += maRotateVector(maVec3(tbn.binormal), pMatrices[boneIdx]) * weight;
 
 		bAffected = true;
 	}
 
 	if (bAffected)
 	{
-		vertPos.pos = Vector4D(pos, 1.0f);
+		vertPos.pos = maVec4(pos, 1.0f);
 
 		tbn.normal = normal;
 		tbn.tangent = tangent;
@@ -88,7 +88,7 @@ CEqStudioGeom::~CEqStudioGeom()
 	DestroyModel();
 }
 
-int CEqStudioGeom::ConvertBoneMatricesToQuaternions(const Matrix4x4* boneMatrices, RenderBoneTransform* bquats) const
+int CEqStudioGeom::ConvertBoneMatricesToQuaternions(const maMat4* boneMatrices, RenderBoneTransform* bquats) const
 {
 	const studioHdr_t& studio = GetStudioHdr();
 	const int numBones = studio.numBones;
@@ -97,15 +97,15 @@ int CEqStudioGeom::ConvertBoneMatricesToQuaternions(const Matrix4x4* boneMatrice
 
 	for (int i = 0; i < numBones; i++)
 	{
-		const Matrix4x4 transform = m_joints[i].invAbsTrans * boneMatrices[i];
+		const maMat4 transform = m_joints[i].invAbsTrans * boneMatrices[i];
 
 		// cast matrices to quaternions
 		// note that quaternions uses transposes matrix set.
-		bquats[i].quat = Quaternion(transform.getRotationComponentTransposed());
+		bquats[i].quat = maQuat(transform.getRotationComponentTransposed());
 		// the shader rotates by the quaternion as it is: a non-unit one (the matrix is never exactly
 		// orthonormal in floats) scales the vertices
 		bquats[i].quat.normalize();
-		bquats[i].origin = Vector4D(transform.getTranslationComponent(), 1);
+		bquats[i].origin = maVec4(transform.getTranslationComponent(), 1);
 	}
 
 	return numBones;
@@ -116,7 +116,7 @@ int CEqStudioGeom::ConvertBoneMatricesToQuaternions(const Matrix4x4* boneMatrice
 // Software skinning of model. Very slow, but recomputes bounding box for all model
 // Mobile GPUs could benefit from that at some point
 //------------------------------------------
-bool CEqStudioGeom::PrepareForSkinning(Matrix4x4* jointMatrices) const
+bool CEqStudioGeom::PrepareForSkinning(maMat4* jointMatrices) const
 {
 	const studiohdr_t* studio = m_studio;
 
@@ -149,7 +149,7 @@ bool CEqStudioGeom::PrepareForSkinning(Matrix4x4* jointMatrices) const
 		m_skinningDirty = true;
 
 		// multiply since jointMatrices are relative to bones
-		Matrix4x4 tempMatrixArray[128];
+		maMat4 tempMatrixArray[128];
 		for (int i = 0; i < studio->numBones; i++)
 			tempMatrixArray[i] = (!m_joints[i].absTrans * jointMatrices[i]);
 
@@ -218,7 +218,7 @@ void CEqStudioGeom::LoadPhysicsData()
 	g_studioShapeCache->InitStudioCache(m_physModel);
 }
 
-static int CopyGroupVertexDataToHWList(EGFHwVertex::PositionUV* hwVertPosList, EGFHwVertex::TBN* hwVertTbnList, EGFHwVertex::BoneWeights* hwVertWeightList, EGFHwVertex::Color* hwVertColorList, int currentVertexCount, const studioMeshDesc_t* pMesh, BoundingBox& aabb)
+static int CopyGroupVertexDataToHWList(EGFHwVertex::PositionUV* hwVertPosList, EGFHwVertex::TBN* hwVertTbnList, EGFHwVertex::BoneWeights* hwVertWeightList, EGFHwVertex::Color* hwVertColorList, int currentVertexCount, const studioMeshDesc_t* pMesh, maBox& aabb)
 {
 	for (int32 i = 0; i < pMesh->numVertices; i++)
 	{
@@ -1112,7 +1112,7 @@ void CEqStudioGeom::Draw(const DrawProps& drawProperties, const MeshInstanceData
 	}
 }
 
-const BoundingBox& CEqStudioGeom::GetBoundingBox() const
+const maBox& CEqStudioGeom::GetBoundingBox() const
 {
 	while (!m_studio && GetLoadingState() == MODEL_LOAD_IN_PROGRESS) // wait for hwdata
 		Platform_Sleep(1);
@@ -1169,7 +1169,7 @@ ArrayCRef<StudioJoint> CEqStudioGeom::GetJoints() const
 	return ArrayCRef(m_joints, GetStudioHdr().numBones);
 }
 
-float CEqStudioGeom::CheckIntersectionWithRay(const Vector3D& rayStart, const Vector3D& rayDir, int bodyGroupFlags, int lod) const
+float CEqStudioGeom::CheckIntersectionWithRay(const maVec3& rayStart, const maVec3& rayDir, int bodyGroupFlags, int lod) const
 {
 	float f1, f2;
 	if(!m_boundingBox.IntersectsRay(rayStart, rayDir, f1, f2))

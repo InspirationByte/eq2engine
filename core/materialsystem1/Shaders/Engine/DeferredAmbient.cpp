@@ -106,7 +106,7 @@ BEGIN_SHADER_CLASS(DeferredAmbient)
 			
 			//
 
-			Matrix4x4 view, proj, world;
+			maMat4 view, proj, world;
 			materials->GetMatrix(MATRIXMODE_VIEW, view);
 			materials->GetMatrix(MATRIXMODE_PROJECTION, proj);
 			materials->GetMatrix(MATRIXMODE_WORLD, world);

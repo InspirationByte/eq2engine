@@ -20,61 +20,61 @@ enum EVolumePlane
 };
 
 
-class Volume
+class maVolume
 {
 public:
 	static constexpr const int VOLUME_PLANE_COUNT = 6;
 
-	void				LoadAsFrustum(const Matrix4x4 &mvp);
+	void				LoadAsFrustum(const maMat4 &mvp);
 
 	// precision constructor
-	void				LoadAsFrustum(const Matrix4x4 &mvp, bool _PRECISION);
+	void				LoadAsFrustum(const maMat4 &mvp, bool _PRECISION);
 
-	void				LoadBoundingBox(const Vector3D &mins, const Vector3D &maxs);
+	void				LoadBoundingBox(const maVec3 &mins, const maVec3 &maxs);
 
 	// precision constructor
-	void				LoadBoundingBox(const Vector3D &mins, const Vector3D &maxs, bool _PRECISION);
+	void				LoadBoundingBox(const maVec3 &mins, const maVec3 &maxs, bool _PRECISION);
 
 	// returns back bounding box if not frustum.
-	void				GetBBOXBack(Vector3D &mins, Vector3D &maxs) const;
+	void				GetBBOXBack(maVec3 &mins, maVec3 &maxs) const;
 
-	bool				IsPointInside(const Vector3D &pos) const;
-	bool				IsSphereInside(const Vector3D& pos, const float radius) const;
+	bool				IsPointInside(const maVec3 &pos) const;
+	bool				IsSphereInside(const maVec3& pos, const float radius) const;
 	bool				IsBoxInside(const float minX, const float maxX, const float minY, const float maxY, const float minZ, const float maxZ, const float eps = 0.0f) const;
-	bool				IsBoxInside(const Vector3D &mins, const Vector3D &maxs, const float eps = 0.0f) const;
-	bool				IsBoxInside(const BoundingBox& box, const float eps = 0.0f) const;
-	bool				IsTriangleInside(const Vector3D& v0, const Vector3D& v1, const Vector3D& v2) const;
+	bool				IsBoxInside(const maVec3 &mins, const maVec3 &maxs, const float eps = 0.0f) const;
+	bool				IsBoxInside(const maBox& box, const float eps = 0.0f) const;
+	bool				IsTriangleInside(const maVec3& v0, const maVec3& v1, const maVec3& v2) const;
 
-	bool				IsIntersectsRay(const Vector3D &start,const Vector3D &dir, Vector3D &intersectionPos, float eps = 0.0f, int* planeId = nullptr) const;
+	bool				IsIntersectsRay(const maVec3 &start,const maVec3 &dir, maVec3 &intersectionPos, float eps = 0.0f, int* planeId = nullptr) const;
 
-	const Plane&		GetPlane(const int plane) const { return m_planes[plane]; }
-	ArrayCRef<Plane>	GetPlanes() const { return m_planes; }
+	const maPlane&		GetPlane(const int plane) const { return m_planes[plane]; }
+	ArrayCRef<maPlane>	GetPlanes() const { return m_planes; }
 
-	void				SetupPlane(const Plane &pl, int n);
+	void				SetupPlane(const maPlane &pl, int n);
 
-	Vector3D			GetFarRightDown() const;
-	Vector3D			GetFarRightUp() const;
-	Vector3D			GetFarLeftDown() const;
-	Vector3D			GetFarLeftUp() const;
+	maVec3			GetFarRightDown() const;
+	maVec3			GetFarRightUp() const;
+	maVec3			GetFarLeftDown() const;
+	maVec3			GetFarLeftUp() const;
 
-	static bool			IsPointInside(ArrayCRef<Plane> planes, const Vector3D& pos);
-	static bool			IsSphereInside(ArrayCRef<Plane> planes, const Vector3D& pos, const float radius);
-	static bool			IsBoxInside(ArrayCRef<Plane> planes, const float minX, const float maxX, const float minY, const float maxY, const float minZ, const float maxZ, const float eps = 0.0f);
-	static bool			IsBoxInside(ArrayCRef<Plane> planes, const Vector3D& mins, const Vector3D& maxs, const float eps = 0.0f);
-	static bool			IsBoxInside(ArrayCRef<Plane> planes, const BoundingBox& box, const float eps = 0.0f);
-	static bool			IsTriangleInside(ArrayCRef<Plane> planes, const Vector3D& v0, const Vector3D& v1, const Vector3D& v2);
-	static bool			IsIntersectsRay(ArrayCRef<Plane> planes, const Vector3D& start, const Vector3D& dir, Vector3D& intersectionPos, float eps = 0.0f, int* planeId = nullptr);
+	static bool			IsPointInside(ArrayCRef<maPlane> planes, const maVec3& pos);
+	static bool			IsSphereInside(ArrayCRef<maPlane> planes, const maVec3& pos, const float radius);
+	static bool			IsBoxInside(ArrayCRef<maPlane> planes, const float minX, const float maxX, const float minY, const float maxY, const float minZ, const float maxZ, const float eps = 0.0f);
+	static bool			IsBoxInside(ArrayCRef<maPlane> planes, const maVec3& mins, const maVec3& maxs, const float eps = 0.0f);
+	static bool			IsBoxInside(ArrayCRef<maPlane> planes, const maBox& box, const float eps = 0.0f);
+	static bool			IsTriangleInside(ArrayCRef<maPlane> planes, const maVec3& v0, const maVec3& v1, const maVec3& v2);
+	static bool			IsIntersectsRay(ArrayCRef<maPlane> planes, const maVec3& start, const maVec3& dir, maVec3& intersectionPos, float eps = 0.0f, int* planeId = nullptr);
 
 protected:
-	Plane			m_planes[VOLUME_PLANE_COUNT];
+	maPlane			m_planes[VOLUME_PLANE_COUNT];
 };
 
-inline Volume operator * (const Matrix4x4 &m, const Volume &v)
+inline maVolume operator * (const maMat4 &m, const maVolume &v)
 {
-	Volume out;
+	maVolume out;
 	for(int i = 0; i < 6; i++)
 	{
-		Plane pl = m * v.GetPlane(i);
+		maPlane pl = m * v.GetPlane(i);
 		out.SetupPlane(pl, i);
 	}
 	return out;

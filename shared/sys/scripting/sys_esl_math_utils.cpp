@@ -38,7 +38,7 @@ static void	CSpline3d_ToKeyValues(const CSpline3D& spline, KVSection& section)
 	for (const CSpline3D::Point& splinePt : spline.m_points)
 	{
 		KVSection& pointSec = points.CreateSection("point");
-		pointSec.SetKey("position", Vector4D(splinePt.position, splinePt.time));
+		pointSec.SetKey("position", maVec4(splinePt.position, splinePt.time));
 		pointSec.SetKey("tangentBefore", splinePt.tangents[TANGENT_BEFORE]);
 		pointSec.SetKey("tangentAfter", splinePt.tangents[TANGENT_AFTER]);
 	}
@@ -98,27 +98,27 @@ EQSCRIPT_TYPE_BEGIN(CSpline3D)
 EQSCRIPT_TYPE_END
 
 
-static esl::Any<2> L_LineIntersectsLine2D(const esl::ScriptState& state, const Vector2D& lAB, const Vector2D& lAE, const Vector2D& lBB, const Vector2D& lBE)
+static esl::Any<2> L_LineIntersectsLine2D(const esl::ScriptState& state, const maVec2& lAB, const maVec2& lAE, const maVec2& lBB, const maVec2& lBE)
 {
-	Vector2D isectPoint;
+	maVec2 isectPoint;
 	const bool result = maLineIntersectsLine2D(lAB, lAE, lBB, lBE, isectPoint);
 	state.PushValue(result);
 	state.PushValue(isectPoint);
 	return {};
 }
 
-static esl::Any<2> L_LineSegIntersectsLineSeg2D(const esl::ScriptState& state, const Vector2D& lAB, const Vector2D& lAE, const Vector2D& lBB, const Vector2D& lBE)
+static esl::Any<2> L_LineSegIntersectsLineSeg2D(const esl::ScriptState& state, const maVec2& lAB, const maVec2& lAE, const maVec2& lBB, const maVec2& lBE)
 {
-	Vector2D isectPoint;
+	maVec2 isectPoint;
 	const bool result = maLineSegIntersectsLineSeg2D(lAB, lAE, lBB, lBE, isectPoint);
 	state.PushValue(result);
 	state.PushValue(isectPoint);
 	return {};
 }
 
-static esl::Any<2> L_LineSegIntersectsCircle2D(const esl::ScriptState& state, const Vector2D& lB, const Vector2D& lE, const Vector2D& center, float radius)
+static esl::Any<2> L_LineSegIntersectsCircle2D(const esl::ScriptState& state, const maVec2& lB, const maVec2& lE, const maVec2& center, float radius)
 {
-	FixedArray<Vector2D, 2> isectPoints;
+	FixedArray<maVec2, 2> isectPoints;
 	const bool result = maLineSegIntersectsCircle2D(lB, lE, center, radius, isectPoints);
 	state.PushValue(result);
 	if (result)

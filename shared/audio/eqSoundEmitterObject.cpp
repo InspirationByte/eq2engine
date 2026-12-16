@@ -52,7 +52,7 @@ int CSoundingObject::EmitSound(int uniqueId, EmitParams* ep)
 	return g_sounds->EmitSoundInternal(ep, uniqueId & StringId24Mask, this);
 }
 
-bool CSoundingObject::UpdateEmitters(const Vector3D& listenerPos)
+bool CSoundingObject::UpdateEmitters(const maVec3& listenerPos)
 {
 	CScopedMutex m(m_mutex);
 
@@ -255,7 +255,7 @@ void CSoundingObject::StopLoop(int uniqueId, float fadeOutTime)
 	}
 }
 
-void CSoundingObject::SetPosition(int uniqueId, const Vector3D& position)
+void CSoundingObject::SetPosition(int uniqueId, const maVec3& position)
 {
 	if (uniqueId != ID_ALL)
 	{
@@ -270,7 +270,7 @@ void CSoundingObject::SetPosition(int uniqueId, const Vector3D& position)
 	}
 }
 
-void CSoundingObject::SetVelocity(int uniqueId, const Vector3D& velocity)
+void CSoundingObject::SetVelocity(int uniqueId, const maVec3& velocity)
 {
 	if (uniqueId != ID_ALL)
 	{
@@ -285,7 +285,7 @@ void CSoundingObject::SetVelocity(int uniqueId, const Vector3D& velocity)
 	}
 }
 
-void CSoundingObject::SetConeProperties(int uniqueId, const Vector3D& direction, float innerRadus, float outerRadius, float outerVolume, float outerVolumeHf)
+void CSoundingObject::SetConeProperties(int uniqueId, const maVec3& direction, float innerRadus, float outerRadius, float outerVolume, float outerVolumeHf)
 {
 	if (uniqueId != ID_ALL)
 	{
@@ -585,7 +585,7 @@ void CSoundingObject::StopLoop(SoundEmitterData* emitter, float fadeOutTime)
 	}
 }
 
-void CSoundingObject::SetPosition(SoundEmitterData* emitter, const Vector3D& position)
+void CSoundingObject::SetPosition(SoundEmitterData* emitter, const maVec3& position)
 {
 	if (!emitter)
 		return;
@@ -593,7 +593,7 @@ void CSoundingObject::SetPosition(SoundEmitterData* emitter, const Vector3D& pos
 	emitter->nodeParams.set_position(position);
 }
 
-void CSoundingObject::SetVelocity(SoundEmitterData* emitter, const Vector3D& velocity)
+void CSoundingObject::SetVelocity(SoundEmitterData* emitter, const maVec3& velocity)
 {
 	if (!emitter)
 		return;
@@ -601,7 +601,7 @@ void CSoundingObject::SetVelocity(SoundEmitterData* emitter, const Vector3D& vel
 	emitter->nodeParams.set_velocity(velocity);
 }
 
-void CSoundingObject::SetConeProperties(SoundEmitterData* emitter, const Vector3D& direction, float innerRadus, float outerRadius, float outerVolume, float outerVolumeHf)
+void CSoundingObject::SetConeProperties(SoundEmitterData* emitter, const maVec3& direction, float innerRadus, float outerRadius, float outerVolume, float outerVolumeHf)
 {
 	if (!emitter)
 		return;
@@ -609,8 +609,8 @@ void CSoundingObject::SetConeProperties(SoundEmitterData* emitter, const Vector3
 	IEqAudioSource::Params& nodeParams = emitter->nodeParams;
 	IEqAudioSource::Params params;
 	params.set_direction(direction);
-	params.set_coneAngles(Vector2D(innerRadus, outerRadius));
-	params.set_volume(Vector3D(nodeParams.volume.x, outerVolume, outerVolumeHf));
+	params.set_coneAngles(maVec2(innerRadus, outerRadius));
+	params.set_volume(maVec3(nodeParams.volume.x, outerVolume, outerVolumeHf));
 
 	emitter->nodeParams |= params;
 }
@@ -757,17 +757,17 @@ void CEmitterObjectSound::StopLoop(float fadeOutTime)
 	m_soundingObj.StopLoop(m_emitter.Ptr(), fadeOutTime);
 }
 
-void CEmitterObjectSound::SetPosition(const Vector3D& position)
+void CEmitterObjectSound::SetPosition(const maVec3& position)
 {
 	m_soundingObj.SetPosition(m_emitter.Ptr(), position);
 }
 
-void CEmitterObjectSound::SetVelocity(const Vector3D& velocity)
+void CEmitterObjectSound::SetVelocity(const maVec3& velocity)
 {
 	m_soundingObj.SetVelocity(m_emitter.Ptr(), velocity);
 }
 
-void CEmitterObjectSound::SetConeProperties(const Vector3D& direction, float innerRadus, float outerRadius, float outerVolume, float outerVolumeHf)
+void CEmitterObjectSound::SetConeProperties(const maVec3& direction, float innerRadus, float outerRadius, float outerVolume, float outerVolumeHf)
 {
 	m_soundingObj.SetConeProperties(m_emitter.Ptr(), direction, innerRadus, outerRadius, outerVolume, outerVolumeHf);
 }

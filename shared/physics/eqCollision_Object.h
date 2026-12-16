@@ -71,8 +71,8 @@ public:
 	bool					Initialize(const StudioPhysData& physData, int objIdx);				///< Studio data with physics object id
 	bool					Initialize(const StudioPhyObjData& physObject);						///< Studio physics object
 	bool					Initialize(CEqBulletIndexedMesh* mesh, bool internalEdges);			///< Triangle mesh shape TODO: different container
-	bool					Initialize(const Vector3D& boxMins, const Vector3D& boxMaxs);		///< bounding box
-	bool					Initialize(ArrayCRef<Vector3D> points, float margin = 0.0f);				///< convex shape
+	bool					Initialize(const maVec3& boxMins, const maVec3& boxMaxs);		///< bounding box
+	bool					Initialize(ArrayCRef<maVec3> points, float margin = 0.0f);				///< convex shape
 	bool					Initialize(float radius);											///< sphere
 	bool					Initialize(float radius, float height);								///< cylinder
 
@@ -82,18 +82,18 @@ public:
 	CollisionShapeCRefs		GetBulletCollisionShapes() const;								///< returns bullet physics shape
 	CEqBulletIndexedMesh*	GetMesh() const { return m_mesh; }									///< returns indexed shape
 
-	const Vector3D&			GetShapeCenter() const { return m_center; }
+	const maVec3&			GetShapeCenter() const { return m_center; }
 
 	void					SetUserData(void* ptr) { m_userData = ptr; }						///< sets user data (usually it's a pointer to game object)
 	void*					GetUserData() const { return m_userData; }							///< returns user data
 
-	const FVector3D&		GetPosition() const { return m_position; }							///< returns body position
-	const Quaternion&		GetOrientation() const { return m_orientation; }					///< returns body Quaternion orientation
-	const Transform3D		GetTransform() const;
+	const maFixVec3&		GetPosition() const { return m_position; }							///< returns body position
+	const maQuat&		GetOrientation() const { return m_orientation; }					///< returns body Quaternion orientation
+	const maTransform		GetTransform() const;
 
-	virtual void			SetPosition(const FVector3D& position);								///< sets new position
-	virtual void			SetOrientation(const Quaternion& orient);							///< sets new orientation and updates inertia tensor
-	virtual void			SetTransform(const Transform3D& trs);
+	virtual void			SetPosition(const maFixVec3& position);								///< sets new position
+	virtual void			SetOrientation(const maQuat& orient);							///< sets new orientation and updates inertia tensor
+	virtual void			SetTransform(const maTransform& trs);
 
 	virtual bool			IsDynamic() const { return false; }									///< is dynamic?
 
@@ -124,8 +124,8 @@ public:
 
 	void					UpdateBoundingBoxTransform();
 
-	const BoundingBox&		GetLocalAABB() const { return m_localAABB; }
-	const BoundingBox&		GetWorldAABB() const { return m_worldAABB; }
+	const maBox&		GetLocalAABB() const { return m_localAABB; }
+	const maBox&		GetWorldAABB() const { return m_worldAABB; }
 
 	CollisionPairListRef	GetCollisionList() const { return m_collisionList; }
 
@@ -142,12 +142,12 @@ protected:
 	EqString				m_debugName;
 #endif // _DEBUG
 
-	Quaternion				m_orientation{ qidentity };		// floating point Quaternions are ok
-	Vector3D				m_center{ vec3_zero };
-	FVector3D				m_position{ 0.0f };				// fixed point positions are ideal
+	maQuat				m_orientation{ qidentity };		// floating point Quaternions are ok
+	maVec3				m_center{ vec3_zero };
+	maFixVec3				m_position{ 0.0f };				// fixed point positions are ideal
 
-	BoundingBox				m_localAABB;			///< local shape bounding box
-	BoundingBox				m_worldAABB;			///< transformed bounding box, does not updated in dynamic objects
+	maBox				m_localAABB;			///< local shape bounding box
+	maBox				m_worldAABB;			///< transformed bounding box, does not updated in dynamic objects
 
 	IEqPhysCallback*		m_callbacks{ nullptr };
 	void*					m_userData{ nullptr };

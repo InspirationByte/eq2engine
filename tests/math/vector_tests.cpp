@@ -29,11 +29,11 @@ TEST(MATH_SCALAR_TESTS, IsFinite)
 	EXPECT_TRUE(maIsNan(nan));
 	EXPECT_FALSE(maIsNan(inf));
 
-	EXPECT_TRUE(maIsFinite(Vector3D(1.0f, 2.0f, 3.0f)));
-	EXPECT_FALSE(maIsFinite(Vector3D(1.0f, nan, 3.0f)));
-	EXPECT_FALSE(maIsFinite(Vector4D(1.0f, 2.0f, 3.0f, inf)));
-	EXPECT_FALSE(maIsValid(Vector3D(nan)));
-	EXPECT_TRUE(maIsValid(Vector3D(inf)));
+	EXPECT_TRUE(maIsFinite(maVec3(1.0f, 2.0f, 3.0f)));
+	EXPECT_FALSE(maIsFinite(maVec3(1.0f, nan, 3.0f)));
+	EXPECT_FALSE(maIsFinite(maVec4(1.0f, 2.0f, 3.0f, inf)));
+	EXPECT_FALSE(maIsValid(maVec3(nan)));
+	EXPECT_TRUE(maIsValid(maVec3(inf)));
 }
 
 TEST(MATH_SCALAR_TESTS, Sqrt)
@@ -64,13 +64,13 @@ TEST(MATH_VECTOR_TESTS, DotCrossReference)
 	MathTestInputs in(12);
 	for (int i = 0; i < 1000; ++i)
 	{
-		const Vector3D a = in.Vec3();
-		const Vector3D b = in.Vec3();
+		const maVec3 a = in.Vec3();
+		const maVec3 b = in.Vec3();
 
 		const double refDot = double(a.x) * b.x + double(a.y) * b.y + double(a.z) * b.z;
 		EXPECT_NEAR(maDot(a, b), refDot, 1e-4);
 
-		const Vector3D c = maCross(a, b);
+		const maVec3 c = maCross(a, b);
 		EXPECT_NEAR(c.x, double(a.y) * b.z - double(a.z) * b.y, 1e-4);
 		EXPECT_NEAR(c.y, double(a.z) * b.x - double(a.x) * b.z, 1e-4);
 		EXPECT_NEAR(c.z, double(a.x) * b.y - double(a.y) * b.x, 1e-4);
@@ -86,17 +86,17 @@ TEST(MATH_VECTOR_TESTS, LengthNormalize)
 	MathTestInputs in(13);
 	for (int i = 0; i < 1000; ++i)
 	{
-		const Vector3D a = in.Vec3();
+		const maVec3 a = in.Vec3();
 		const double refLen = maSqrt(double(a.x) * a.x + double(a.y) * a.y + double(a.z) * a.z);
 		EXPECT_NEAR(maLength(a), refLen, refLen * 1e-6);
 		EXPECT_NEAR(maLength(maNormalize(a)), 1.0f, VEC_TEST_EPS);
 		EXPECT_NEAR(maLength(maFastNormalize(a)), 1.0f, 0.002f);
 
-		Vector3D b = a;
+		maVec3 b = a;
 		EXPECT_EQ(maNormalizeSelf(b), maLength(a));
 		EXPECT_TRUE(maSimilar(b, maNormalize(a), VEC_TEST_EPS));
 
-		const Vector4D c = in.Vec4();
+		const maVec4 c = in.Vec4();
 		EXPECT_NEAR(maLength(maNormalize(c)), 1.0f, VEC_TEST_EPS);
 	}
 
@@ -120,34 +120,34 @@ TEST(MATH_VECTOR_TESTS, DivideByScalar)
 	MathTestInputs in(14);
 	for (int i = 0; i < 1000; ++i)
 	{
-		const Vector3D a = in.Vec3();
+		const maVec3 a = in.Vec3();
 		const float s = in.Float(0.5f, 10.0f);
 		// within 2 ulp: the reciprocal rounds once more than the division
-		const Vector3D d = a / s;
+		const maVec3 d = a / s;
 		EXPECT_NEAR(d.x, double(a.x) / s, maAbs(d.x) * 2.4e-7);
 		EXPECT_NEAR(d.y, double(a.y) / s, maAbs(d.y) * 2.4e-7);
 		EXPECT_NEAR(d.z, double(a.z) / s, maAbs(d.z) * 2.4e-7);
 
-		const Vector4D b = in.Vec4();
-		const Vector4D e = b / s;
+		const maVec4 b = in.Vec4();
+		const maVec4 e = b / s;
 		EXPECT_NEAR(e.w, double(b.w) / s, maAbs(e.w) * 2.4e-7);
 	}
 
 	// integer vectors divide as integers
-	EXPECT_EQ(IVector3D(7, -7, 9) / 2, IVector3D(3, -3, 4));
-	IVector2D iv(9, 5);
+	EXPECT_EQ(maIntVec3(7, -7, 9) / 2, maIntVec3(3, -3, 4));
+	maIntVec2 iv(9, 5);
 	iv /= 2;
-	EXPECT_EQ(iv, IVector2D(4, 2));
+	EXPECT_EQ(iv, maIntVec2(4, 2));
 }
 
 TEST(MATH_VECTOR_TESTS, Vector4Ops)
 {
-	const Vector4D a(1.0f, -2.0f, 3.0f, -4.0f);
-	const Vector4D b(0.5f, 4.0f, -1.0f, 2.0f);
-	EXPECT_EQ(a + b, Vector4D(1.5f, 2.0f, 2.0f, -2.0f));
-	EXPECT_EQ(a - b, Vector4D(0.5f, -6.0f, 4.0f, -6.0f));
-	EXPECT_EQ(a * b, Vector4D(0.5f, -8.0f, -3.0f, -8.0f));
-	EXPECT_EQ(a * 2.0f, Vector4D(2.0f, -4.0f, 6.0f, -8.0f));
-	EXPECT_EQ(-a, Vector4D(-1.0f, 2.0f, -3.0f, 4.0f));
+	const maVec4 a(1.0f, -2.0f, 3.0f, -4.0f);
+	const maVec4 b(0.5f, 4.0f, -1.0f, 2.0f);
+	EXPECT_EQ(a + b, maVec4(1.5f, 2.0f, 2.0f, -2.0f));
+	EXPECT_EQ(a - b, maVec4(0.5f, -6.0f, 4.0f, -6.0f));
+	EXPECT_EQ(a * b, maVec4(0.5f, -8.0f, -3.0f, -8.0f));
+	EXPECT_EQ(a * 2.0f, maVec4(2.0f, -4.0f, 6.0f, -8.0f));
+	EXPECT_EQ(-a, maVec4(-1.0f, 2.0f, -3.0f, 4.0f));
 	EXPECT_EQ(maDot(a, b), 0.5f - 8.0f - 3.0f - 8.0f);
 }

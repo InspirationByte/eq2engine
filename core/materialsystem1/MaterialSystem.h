@@ -155,14 +155,14 @@ public:
 	void						Setup2D(float wide, float tall);
 	void						SetupProjection(float wide, float tall, float fFOV, float zNear, float zFar);
 	void						SetupOrtho(float left, float right, float top, float bottom, float zNear, float zFar);
-	void						SetMatrix(EMatrixMode mode, const Matrix4x4 &matrix);
-	void						GetMatrix(EMatrixMode mode, Matrix4x4 &matrix) const;
+	void						SetMatrix(EMatrixMode mode, const maMat4 &matrix);
+	void						GetMatrix(EMatrixMode mode, maMat4 &matrix) const;
 
-	void						GetViewProjection(Matrix4x4& matrix) const;
-	void						GetWorldViewProjection(Matrix4x4 &matrix) const;
+	void						GetViewProjection(maMat4& matrix) const;
+	void						GetWorldViewProjection(maMat4 &matrix) const;
 	int							GetCameraChangeId() const { return m_cameraChangeId; }
 
-	void						GetCameraParams(MatSysCamera& cameraParams, const Matrix4x4& proj, const Matrix4x4& view, const Matrix4x4& world = identity4) const;
+	void						GetCameraParams(MatSysCamera& cameraParams, const maMat4& proj, const maMat4& view, const maMat4& world = identity4) const;
 
 	//-----------------------------
 	// Helper rendering operations
@@ -190,7 +190,7 @@ public:
 
 private:
 
-	IVector2D					GetScaledBackbufferSize() const;
+	maIntVec2					GetScaledBackbufferSize() const;
 
 	void						LoadShaderPackages();
 
@@ -237,11 +237,11 @@ private:
 	IVertexFormatPtr			m_dynamicMeshVertexFormat{ nullptr };
 
 	//-------------------------------------------------------------------------
-	IVector2D					m_backbufferSize{ 800, 600 };
+	maIntVec2					m_backbufferSize{ 800, 600 };
 
-	mutable Matrix4x4			m_viewProjMatrix{ identity4 };
-	mutable Matrix4x4			m_wvpMatrix{ identity4 };
-	mutable Matrix4x4			m_matrices[5]{ identity4 };
+	mutable maMat4			m_viewProjMatrix{ identity4 };
+	mutable maMat4			m_wvpMatrix{ identity4 };
+	mutable maMat4			m_matrices[5]{ identity4 };
 
 	Array<IGPUCommandBufferPtr>		m_pendingCmdBuffers{ PP_SL };
 	Array<IGPUCommandRecorderPtr*>	m_proxyUpdateCmdRecorders{ PP_SL };

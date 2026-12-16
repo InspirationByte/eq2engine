@@ -300,8 +300,8 @@ bool Studio_LoadPhysModel(const char* pszPath, StudioPhysData& physData)
 			}
 			case PHYSFILE_VERTEXDATA:
 			{
-				const int numVerts = pLump->size / sizeof(Vector3D);
-				physData.vertices = PPNewArrayRef(Vector3D, numVerts);
+				const int numVerts = pLump->size / sizeof(maVec3);
+				physData.vertices = PPNewArrayRef(maVec3, numVerts);
 
 				memcpy(physData.vertices.ptr(), pData, pLump->size);
 				break;

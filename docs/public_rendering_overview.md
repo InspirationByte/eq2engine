@@ -141,7 +141,7 @@ DrvSynWater
 
 ```cpp
 MatVec4Proxy colorVar = material->GetMaterialVar("color", "[1 1 1 1]");
-colorVar.Set(Vector4D(1.0f, 0.5f, 0.5f, 1.0f));
+colorVar.Set(maVec4(1.0f, 0.5f, 0.5f, 1.0f));
 
 MatTextureProxy baseTex = material->GetMaterialVar("basetexture");
 ```

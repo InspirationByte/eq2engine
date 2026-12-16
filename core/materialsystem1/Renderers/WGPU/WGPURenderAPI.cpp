@@ -1145,7 +1145,7 @@ IGPURenderPassRecorderPtr CWGPURenderAPI::BeginRenderPass(const RenderPassDesc& 
 	if (!rhiRenderPassEncoder)
 		return nullptr;
 
-	IVector2D renderTargetDims = 0;
+	maIntVec2 renderTargetDims = 0;
 	CRefPtr<CWGPURenderPassRecorder> renderPass = CWGPURenderPassRecorder::Create();
 	for (int i = 0; i < renderPassDesc.colorTargets.numElem(); ++i)
 	{

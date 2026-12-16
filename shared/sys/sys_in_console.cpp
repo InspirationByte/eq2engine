@@ -124,15 +124,15 @@ static ColorRGBA s_conHelpTextColor = ColorRGBA(0.9f,0.9f,0.8f,1);
 
 static ColorRGBA s_conListItemColor = ColorRGBA(0.9f, 0.9f, 0, 1);
 static ColorRGBA s_conListItem2Color = ColorRGBA(0.9f, 0.9f, 1.0f, 1);
-static ColorRGBA s_conListItemSelectedColor = Vector4D(0.1f, 0.1f, 0, 1);
+static ColorRGBA s_conListItemSelectedColor = maVec4(0.1f, 0.1f, 0, 1);
 
 static ColorRGBA s_spewColors[] =
 {
-	Vector4D(1,1,1,1),					// SPEW_NORM
-	Vector4D(0.8f,0.8f,0.8f,1.0f),		// SPEW_INFO
-	Vector4D(1.0f,0.8f,0.1f,1.0f),		// SPEW_WARNING
-	Vector4D(1.0f,0.05f,0.05f,1.0f),		// SPEW_ERROR
-	Vector4D(0.4f,1.0f,0.3f,1.0f)		// SPEW_SUCCESS
+	maVec4(1,1,1,1),					// SPEW_NORM
+	maVec4(0.8f,0.8f,0.8f,1.0f),		// SPEW_INFO
+	maVec4(1.0f,0.8f,0.1f,1.0f),		// SPEW_WARNING
+	maVec4(1.0f,0.05f,0.05f,1.0f),		// SPEW_ERROR
+	maVec4(0.4f,1.0f,0.3f,1.0f)		// SPEW_SUCCESS
 };
 
 DECLARE_CMD(con_addAutoCompletion,"Adds autocompletion variants", CV_INVISIBLE)
@@ -269,7 +269,7 @@ void CEqConsoleInput::EndFrame(int width, int height, float frameTime, IGPURende
 		if (conHeight < 400)
 			conHeight = maMin(height, 400);
 
-		IAARectangle consoleViewport(64, 26, width - 64, conHeight - 26);
+		maIntRect consoleViewport(64, 26, width - 64, conHeight - 26);
 		DrawSelf(consoleViewport, frameTime, rendPassRecorder);
 	}
 
@@ -279,7 +279,7 @@ void CEqConsoleInput::EndFrame(int width, int height, float frameTime, IGPURende
 	versionTextStl.textColor = ColorRGBA(1, 1, 1, 0.5f);
 	versionTextStl.scale = m_fontScale;
 
-	m_font->SetupRenderText(CONSOLE_ENGINEVERSION_STR, Vector2D(width / 2, height - m_fontScale - 25.0f), versionTextStl, rendPassRecorder);
+	m_font->SetupRenderText(CONSOLE_ENGINEVERSION_STR, maVec2(width / 2, height - m_fontScale - 25.0f), versionTextStl, rendPassRecorder);
 }
 
 void CEqConsoleInput::AddAutoCompletion(EqStringRef name, EqStringRef commaSeparatedArgs)
@@ -332,12 +332,12 @@ void CEqConsoleInput::SetText(const char* text, bool quiet /*= false*/)
 		OnTextUpdate();
 }
 
-void DrawAlphaFilledRectangle(const AARectangle &rect, const ColorRGBA &color1, const ColorRGBA &color2, IGPURenderPassRecorder* rendPassRecorder)
+void DrawAlphaFilledRectangle(const maRect &rect, const ColorRGBA &color1, const ColorRGBA &color2, IGPURenderPassRecorder* rendPassRecorder)
 {
-	const Vector2D r0[] = { MAKE_QUAD(rect.leftTop.x, rect.leftTop.y,rect.leftTop.x, rect.rightBottom.y, -1) };
-	const Vector2D r1[] = { MAKE_QUAD(rect.rightBottom.x, rect.leftTop.y,rect.rightBottom.x, rect.rightBottom.y, -1) };
-	const Vector2D r2[] = { MAKE_QUAD(rect.leftTop.x, rect.rightBottom.y,rect.rightBottom.x, rect.rightBottom.y, -1) };
-	const Vector2D r3[] = { MAKE_QUAD(rect.leftTop.x, rect.leftTop.y,rect.rightBottom.x, rect.leftTop.y, -1) };
+	const maVec2 r0[] = { MAKE_QUAD(rect.leftTop.x, rect.leftTop.y,rect.leftTop.x, rect.rightBottom.y, -1) };
+	const maVec2 r1[] = { MAKE_QUAD(rect.rightBottom.x, rect.leftTop.y,rect.rightBottom.x, rect.rightBottom.y, -1) };
+	const maVec2 r2[] = { MAKE_QUAD(rect.leftTop.x, rect.rightBottom.y,rect.rightBottom.x, rect.rightBottom.y, -1) };
+	const maVec2 r3[] = { MAKE_QUAD(rect.leftTop.x, rect.leftTop.y,rect.rightBottom.x, rect.leftTop.y, -1) };
 
 	// draw all rectangles with just single draw call
 	CMeshBuilder meshBuilder(g_matSystem->GetDynamicMesh());
@@ -372,7 +372,7 @@ static float conLineTextOffset(IEqFont* font, const FontStyleParam& style)
 	return maFloor((lineHeight - font->GetCapHeight(style) - descent) * 0.5f);
 }
 
-void CEqConsoleInput::DrawListBox(const IVector2D& pos, int width, ArrayCRef<EqString> items, const char* tooltipText, int maxItems, int startItem, int& selection, IGPURenderPassRecorder* rendPassRecorder)
+void CEqConsoleInput::DrawListBox(const maIntVec2& pos, int width, ArrayCRef<EqString> items, const char* tooltipText, int maxItems, int startItem, int& selection, IGPURenderPassRecorder* rendPassRecorder)
 {
 	FontStyleParam tooltipStyle;
 	tooltipStyle.textColor = s_conHelpTextColor;
@@ -411,18 +411,18 @@ void CEqConsoleInput::DrawListBox(const IVector2D& pos, int width, ArrayCRef<EqS
 	const float itemLineHeight = m_font->GetLineHeight(itemStyle);
 	const float textOffset = conLineTextOffset(m_font, itemStyle);
 
-	AARectangle rect((float)pos.x, (float)pos.y, (float)(pos.x+width), (float)pos.y + boxLines * tooltipLineHeight + 2);
+	maRect rect((float)pos.x, (float)pos.y, (float)(pos.x+width), (float)pos.y + boxLines * tooltipLineHeight + 2);
 	DrawAlphaFilledRectangle(rect, s_conBackColor, s_conBorderColor, rendPassRecorder);
 
 	const float linesTop = rect.GetLeftTop().y + 1;
 
-	m_font->SetupRenderText(tooltipText, Vector2D(rect.leftTop.x + 5, linesTop + textOffset), tooltipStyle, rendPassRecorder);
+	m_font->SetupRenderText(tooltipText, maVec2(rect.leftTop.x + 5, linesTop + textOffset), tooltipStyle, rendPassRecorder);
 
 	if (topDotsLines)
-		m_font->SetupRenderText("...", Vector2D(rect.leftTop.x + 5, linesTop + textOffset + tooltipLineHeight * tooltipLines), tooltipStyle, rendPassRecorder);
+		m_font->SetupRenderText("...", maVec2(rect.leftTop.x + 5, linesTop + textOffset + tooltipLineHeight * tooltipLines), tooltipStyle, rendPassRecorder);
 
 	if (bottomDotsLines)
-		m_font->SetupRenderText("...", Vector2D(rect.leftTop.x + 5, linesTop + textOffset + tooltipLineHeight * (linesToDraw + topDotsLines + tooltipLines)), tooltipStyle, rendPassRecorder);
+		m_font->SetupRenderText("...", maVec2(rect.leftTop.x + 5, linesTop + textOffset + tooltipLineHeight * (linesToDraw + topDotsLines + tooltipLines)), tooltipStyle, rendPassRecorder);
 
 
 	// draw lines
@@ -445,7 +445,7 @@ void CEqConsoleInput::DrawListBox(const IVector2D& pos, int width, ArrayCRef<EqS
 			g_matSystem->SetupDrawDefaultUP(PRIM_TRIANGLE_STRIP, selrect, RenderPassContext(rendPassRecorder, &defaultRender));
 		}
 
-		m_font->SetupRenderText(item, Vector2D(rect.leftTop.x + 5, lineTop + textOffset), (selection == itemIdx) ? selectedItemStyle : itemStyle, rendPassRecorder);
+		m_font->SetupRenderText(item, maVec2(rect.leftTop.x + 5, lineTop + textOffset), (selection == itemIdx) ? selectedItemStyle : itemStyle, rendPassRecorder);
 	}
 }
 
@@ -469,7 +469,7 @@ void CEqConsoleInput::DrawFastFind(float x, float y, float w, IGPURenderPassReco
 		while (m_histIndex - displayStart > CON_SUGGESTIONS_MAX - 1)
 			displayStart += CON_SUGGESTIONS_MAX;
 
-		DrawListBox(IVector2D(x,y), 0, m_commandHistory, "Last executed command: (cycle: Up/Down, press Enter to repeat)", CON_SUGGESTIONS_MAX, displayStart, m_histIndex, rendPassRecorder);
+		DrawListBox(maIntVec2(x,y), 0, m_commandHistory, "Last executed command: (cycle: Up/Down, press Enter to repeat)", CON_SUGGESTIONS_MAX, displayStart, m_histIndex, rendPassRecorder);
 		return;
 	}
 
@@ -503,7 +503,7 @@ void CEqConsoleInput::DrawFastFind(float x, float y, float w, IGPURenderPassReco
 		const float textY = y + 1 + conLineTextOffset(m_font, helpTextParams);
 
 		// draw as autocompletion
-		AARectangle rect(x,y,w,y + numLines * lineHeight + 2);
+		maRect rect(x,y,w,y + numLines * lineHeight + 2);
 		DrawAlphaFilledRectangle(rect, s_conBackFastFind, s_conBorderColor, rendPassRecorder);
 
 		EqString displayText;
@@ -514,12 +514,12 @@ void CEqConsoleInput::DrawFastFind(float x, float y, float w, IGPURenderPassReco
 		displayText.Append(' ');
 		displayText.Append(m_fastfind_cmdbase->GetDesc());
 
-		m_font->SetupRenderText(displayText, Vector2D(x + 5, textY), helpTextParams, rendPassRecorder);
+		m_font->SetupRenderText(displayText, maVec2(x + 5, textY), helpTextParams, rendPassRecorder);
 		if(conVar)
 		{
-			m_font->SetupRenderText(EqString::Format(" Current: %s\n Default: %s", conVar->GetString(), conVar->GetDefaultValue()), Vector2D(x + 5, textY + lineHeight * (numLines - 2 - (conVar->HasClamp() ? 1 : 0))), defaultValueTextParams, rendPassRecorder);
+			m_font->SetupRenderText(EqString::Format(" Current: %s\n Default: %s", conVar->GetString(), conVar->GetDefaultValue()), maVec2(x + 5, textY + lineHeight * (numLines - 2 - (conVar->HasClamp() ? 1 : 0))), defaultValueTextParams, rendPassRecorder);
 			if(conVar->HasClamp())
-				m_font->SetupRenderText(EqString::Format(" Value in range [%g..%g]", conVar->GetMinClamp(), conVar->GetMaxClamp()), Vector2D(x + 5, textY + lineHeight * (numLines - 1)), defaultValueTextParams, rendPassRecorder);
+				m_font->SetupRenderText(EqString::Format(" Value in range [%g..%g]", conVar->GetMinClamp(), conVar->GetMaxClamp()), maVec2(x + 5, textY + lineHeight * (numLines - 1)), defaultValueTextParams, rendPassRecorder);
 		}
 
 		// draw autocompletion if available
@@ -528,11 +528,11 @@ void CEqConsoleInput::DrawFastFind(float x, float y, float w, IGPURenderPassReco
 
 	if(m_foundCmdList.numElem() >= CON_SUGGESTIONS_MAX)
 	{
-		AARectangle rect(x,y,w,y + m_font->GetLineHeight(helpTextParams) + 2 );
+		maRect rect(x,y,w,y + m_font->GetLineHeight(helpTextParams) + 2 );
 		DrawAlphaFilledRectangle(rect, s_conBackFastFind, s_conBorderColor, rendPassRecorder);
 
 		// Set color
-		m_font->SetupRenderText(EqString::Format("%d commands found (too many to show here)", m_foundCmdList.numElem()), Vector2D(x + 5, y + 1 + conLineTextOffset(m_font, helpTextParams)), helpTextParams, rendPassRecorder);
+		m_font->SetupRenderText(EqString::Format("%d commands found (too many to show here)", m_foundCmdList.numElem()), maVec2(x + 5, y + 1 + conLineTextOffset(m_font, helpTextParams)), helpTextParams, rendPassRecorder);
 	}
 	else if(m_foundCmdList.numElem() > 0)
 	{
@@ -549,7 +549,7 @@ void CEqConsoleInput::DrawFastFind(float x, float y, float w, IGPURenderPassReco
 		const float lineHeight = m_font->GetLineHeight(variantsTextParams);
 		const float textOffset = conLineTextOffset(m_font, variantsTextParams);
 
-		AARectangle rect(x,y,x+maxStringLen*CMDLIST_SYMBOL_SIZE,y+numElemsToDraw*lineHeight+2);
+		maRect rect(x,y,x+maxStringLen*CMDLIST_SYMBOL_SIZE,y+numElemsToDraw*lineHeight+2);
 		DrawAlphaFilledRectangle(rect, s_conBackFastFind, s_conBorderColor, rendPassRecorder);
 
 		for(int i = 0; i < numElemsToDraw;i++)
@@ -575,7 +575,7 @@ void CEqConsoleInput::DrawFastFind(float x, float y, float w, IGPURenderPassReco
 
 				MatSysDefaultRenderPass defaultRender;
 				defaultRender.blendMode = SHADER_BLEND_TRANSLUCENT;
-				defaultRender.drawColor = MColor(1.0f, 1.0f, 1.0f, 0.8f);
+				defaultRender.drawColor = maColor(1.0f, 1.0f, 1.0f, 0.8f);
 				g_matSystem->SetupDrawDefaultUP(PRIM_TRIANGLE_STRIP, selrect, RenderPassContext(rendPassRecorder, &defaultRender));
 
 				m_cmdSelection = i;
@@ -587,7 +587,7 @@ void CEqConsoleInput::DrawFastFind(float x, float y, float w, IGPURenderPassReco
 			if(cmdBase->IsConCommand())
 				textColor = s_conListItem2Color;
 
-			variantsTextParams.textColor = bSelected ? Vector4D(0.1f, 0.1f, 0, 1) : textColor;;
+			variantsTextParams.textColor = bSelected ? maVec4(0.1f, 0.1f, 0, 1) : textColor;;
 
 			EqString str;
 			if(cmdBase->IsConVar())
@@ -607,7 +607,7 @@ void CEqConsoleInput::DrawFastFind(float x, float y, float w, IGPURenderPassReco
 					str = EqString::Format("%s ()", cmdBase->GetName());
 			}
 
-			m_font->SetupRenderText( str, Vector2D(x+5, textYPos),variantsTextParams, rendPassRecorder);
+			m_font->SetupRenderText( str, maVec2(x+5, textYPos),variantsTextParams, rendPassRecorder);
 
 			const char* cstr = CString::SubStringCaseIns(cmdBase->GetName(), m_inputText.ToCString());
 			if (!cstr)
@@ -624,7 +624,7 @@ void CEqConsoleInput::DrawFastFind(float x, float y, float w, IGPURenderPassReco
 
 			MatSysDefaultRenderPass defaultRender;
 			defaultRender.blendMode = SHADER_BLEND_TRANSLUCENT;
-			defaultRender.drawColor = MColor(1.0f, 1.0f, 1.0f, 0.3f);
+			defaultRender.drawColor = maColor(1.0f, 1.0f, 1.0f, 0.3f);
 			g_matSystem->SetupDrawDefaultUP(PRIM_TRIANGLE_STRIP, rectVerts, RenderPassContext(rendPassRecorder, &defaultRender));
 		} // for i
 	}
@@ -960,7 +960,7 @@ void CEqConsoleInput::DrawAutoCompletion(float x, float y, float w, IGPURenderPa
 	while (m_variantSelection - displayStart > CON_SUGGESTIONS_MAX - 1)
 		displayStart += CON_SUGGESTIONS_MAX;
 
-	DrawListBox(IVector2D(x, y), 0, m_variantList, "Possible variants: ", CON_SUGGESTIONS_MAX, displayStart, m_variantSelection, rendPassRecorder);
+	DrawListBox(maIntVec2(x, y), 0, m_variantList, "Possible variants: ", CON_SUGGESTIONS_MAX, displayStart, m_variantSelection, rendPassRecorder);
 }
 
 void CEqConsoleInput::SetLastLine()
@@ -975,7 +975,7 @@ void CEqConsoleInput::AddToLinePos(int num)
 	m_logScrollPosition = maClamp(m_logScrollPosition + num, 0, s_spewMessages.numElem());
 }
 
-void CEqConsoleInput::DrawSelf(const IAARectangle& viewport, float frameTime, IGPURenderPassRecorder* rendPassRecorder)
+void CEqConsoleInput::DrawSelf(const maIntRect& viewport, float frameTime, IGPURenderPassRecorder* rendPassRecorder)
 {
 	CScopedMutex m(s_conInputMutex);
 	m_cursorTime -= frameTime;
@@ -1014,13 +1014,13 @@ void CEqConsoleInput::DrawSelf(const IAARectangle& viewport, float frameTime, IG
 	}
 #endif // #ifdef EXTENDED_DEVELOPER_CONSOLE
 
-	const IVector2D consolePos = viewport.leftTop;
-	const IVector2D consoleSize = viewport.GetSize();
+	const maIntVec2 consolePos = viewport.leftTop;
+	const maIntVec2 consoleSize = viewport.GetSize();
 
-	const AARectangle inputTextEntryRect(consolePos.x, consolePos.y, consolePos.x + consoleSize.x, consolePos.y + 20);
+	const maRect inputTextEntryRect(consolePos.x, consolePos.y, consolePos.x + consoleSize.x, consolePos.y + 20);
 
 	{
-		const Vector2D inputTextPos(inputTextEntryRect.leftTop.x + 4, inputTextEntryRect.rightBottom.y - 6);
+		const maVec2 inputTextPos(inputTextEntryRect.leftTop.x + 4, inputTextEntryRect.rightBottom.y - 6);
 
 		FontStyleParam inputTextStyle;
 		inputTextStyle.textColor = s_conInputTextColor;
@@ -1046,7 +1046,7 @@ void CEqConsoleInput::DrawSelf(const IAARectangle& viewport, float frameTime, IG
 												inputTextPos.x + cursorPosition,
 												inputTextPos.y + 4, 0) };
 
-			defaultRender.drawColor = MColor(1.0f, 1.0f, 1.0f, 0.3f);
+			defaultRender.drawColor = maColor(1.0f, 1.0f, 1.0f, 0.3f);
 			g_matSystem->SetupDrawDefaultUP(PRIM_TRIANGLE_STRIP, rect, defaultPassContext);
 		}
 
@@ -1066,7 +1066,7 @@ void CEqConsoleInput::DrawSelf(const IAARectangle& viewport, float frameTime, IG
 #ifdef EXTENDED_DEVELOPER_CONSOLE
 	if (m_logVisible)
 	{
-		AARectangle outputRectangle(
+		maRect outputRectangle(
 			(float)consolePos.x, 
 			inputTextEntryRect.rightBottom.y + 26,
 			(float)consolePos.x + consoleSize.x,
@@ -1106,7 +1106,7 @@ void CEqConsoleInput::DrawSelf(const IAARectangle& viewport, float frameTime, IG
 				hasLinesStyle.styleFlag = TEXT_STYLE_FROM_CAP;
 
 				m_font->SetupRenderText(EqString::Format("-------- %d more messages below --------", s_spewMessages.numElem() - i - 1), 
-					Vector2D(outputRectangle.leftTop.x, outputRectangle.rightBottom.y - outputLineHeight + conLineTextOffset(m_font, hasLinesStyle)), hasLinesStyle, rendPassRecorder);
+					maVec2(outputRectangle.leftTop.x, outputRectangle.rightBottom.y - outputLineHeight + conLineTextOffset(m_font, hasLinesStyle)), hasLinesStyle, rendPassRecorder);
 				break;
 			}
 		}
@@ -1116,7 +1116,7 @@ void CEqConsoleInput::DrawSelf(const IAARectangle& viewport, float frameTime, IG
 	DrawFastFind(inputTextEntryRect.leftTop.x + 15, inputTextEntryRect.leftTop.y + 25, consoleSize.x - 128, rendPassRecorder);
 }
 
-void CEqConsoleInput::MousePos(const Vector2D &pos)
+void CEqConsoleInput::MousePos(const maVec2 &pos)
 {
 	m_mousePosition = pos;
 }
@@ -1149,7 +1149,7 @@ bool CEqConsoleInput::KeyChar(const char* utfChar)
 	return true;
 }
 
-bool CEqConsoleInput::MouseEvent(const Vector2D &pos, int Button,bool pressed)
+bool CEqConsoleInput::MouseEvent(const maVec2 &pos, int Button,bool pressed)
 {
 	if (!m_hostCursorActive)
 		return false;

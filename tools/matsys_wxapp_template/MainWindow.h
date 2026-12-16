@@ -42,7 +42,7 @@ public:
 
 	void			RefreshGUI();
 
-	void			GetMouseScreenVectors(int x, int y, Vector3D& origin, Vector3D& dir);
+	void			GetMouseScreenVectors(int x, int y, maVec3& origin, maVec3& dir);
 
 	void			ProcessKeyboardDownEvents(wxKeyEvent& event);
 	void			ProcessKeyboardUpEvents(wxKeyEvent& event);

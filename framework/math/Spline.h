@@ -71,15 +71,15 @@ public:
 	struct Point
 	{
 		//Quaternion	rotation;
-		Vector3D	position{ vec3_zero };
-		Vector3D	tangents[TANGENT_COUNT]{ -vec3_forward, vec3_forward };
+		maVec3	position{ vec3_zero };
+		maVec3	tangents[TANGENT_COUNT]{ -vec3_forward, vec3_forward };
 		float		time{ -1.0f };
 
-		const Vector3D& GetTangentBefore() const { return tangents[TANGENT_BEFORE]; }
-		void			SetTangentBefore(const Vector3D& tangent) { tangents[TANGENT_BEFORE] = tangent; }
+		const maVec3& GetTangentBefore() const { return tangents[TANGENT_BEFORE]; }
+		void			SetTangentBefore(const maVec3& tangent) { tangents[TANGENT_BEFORE] = tangent; }
 
-		const Vector3D& GetTangentAfter() const { return tangents[TANGENT_AFTER]; }
-		void			SetTangentAfter(const Vector3D& tangent) { tangents[TANGENT_AFTER] = tangent; }
+		const maVec3& GetTangentAfter() const { return tangents[TANGENT_AFTER]; }
+		void			SetTangentAfter(const maVec3& tangent) { tangents[TANGENT_AFTER] = tangent; }
 	};
 
 	CSpline3D() = default;
@@ -99,18 +99,18 @@ public:
 	const Point&		GetPoint(int idx) const { return m_points[idx]; }
 	float				GetPointTime(int idx) const { return m_points[idx].time; }
 	float				GetPointDistance(int idx) const { return m_distances[idx * m_stepsPerSegment].y; }
-	const Vector3D&		GetTangent(int idx, ESplineTangent tangentId) const { return m_points[idx].tangents[tangentId]; }
+	const maVec3&		GetTangent(int idx, ESplineTangent tangentId) const { return m_points[idx].tangents[tangentId]; }
 
 	// spline samplers
-	Vector3D			GetPositionAtTime(float time) const;
-	Vector3D			GetTangentAtTime(float time) const;
+	maVec3			GetPositionAtTime(float time) const;
+	maVec3			GetTangentAtTime(float time) const;
 	float				GetDistanceAtTime(float time) const;
 	float				GetTimeAtDistance(float time) const;
 
 	// distance utils
 	void				UpdateDistances();
-	Vector3D			GetPositionAtDistance(float dist) const;
-	Vector3D			GetTangentAtDistance(float dist) const;
+	maVec3			GetPositionAtDistance(float dist) const;
+	maVec3			GetTangentAtDistance(float dist) const;
 
 	// segments
 	float				GetSegmentLength(int segIdx) const;
@@ -123,13 +123,13 @@ public:
 protected:
 	int					GetSegmentIndexAndLocalTime(float time, float& localTime) const;
 protected:
-	Array<Vector2D>		m_distances{ PP_SL };
+	Array<maVec2>		m_distances{ PP_SL };
 	float				m_duration{ 0.0f };
 	int					m_stepsPerSegment{ 5 };
 };
 
-Vector3D maBezierCubicPoint(const Vector3D& p0, const Vector3D& p1, const Vector3D& p2, const Vector3D& p3, float t);
-Vector3D maBezierCubicTangent(const Vector3D& d0, const Vector3D& d1, const Vector3D& d2, float t);
+maVec3 maBezierCubicPoint(const maVec3& p0, const maVec3& p1, const maVec3& p2, const maVec3& p3, float t);
+maVec3 maBezierCubicTangent(const maVec3& d0, const maVec3& d1, const maVec3& d2, float t);
 
-Vector3D maSpline3DPositionAtLocalTime(ArrayCRef<CSpline3D::Point> points, int startPtIdx, float t);
-Vector3D maSpline3DTangentAtLocalTime(ArrayCRef<CSpline3D::Point> points, int startPtIdx, float t);
+maVec3 maSpline3DPositionAtLocalTime(ArrayCRef<CSpline3D::Point> points, int startPtIdx, float t);
+maVec3 maSpline3DTangentAtLocalTime(ArrayCRef<CSpline3D::Point> points, int startPtIdx, float t);

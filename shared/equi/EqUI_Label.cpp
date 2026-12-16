@@ -19,9 +19,9 @@ namespace equi
 {
 
 // drawn rectangle
-IAARectangle Label::GetClientScissorRectangle(int depth, const RenderContextAbstract& context) const
+maIntRect Label::GetClientScissorRectangle(int depth, const RenderContextAbstract& context) const
 {
-	IAARectangle clientRect = GetClientRectangle();
+	maIntRect clientRect = GetClientRectangle();
 
 	// apply line height offset
 	{
@@ -40,17 +40,17 @@ IAARectangle Label::GetClientScissorRectangle(int depth, const RenderContextAbst
 		return clientRect;
 	}
 
-	const IAARectangle parentRect = m_parent->GetClientScissorRectangle(depth - 1, context);
+	const maIntRect parentRect = m_parent->GetClientScissorRectangle(depth - 1, context);
 	return ClipScissorRectangle(clientRect, parentRect);
 }
 
-void Label::DrawSelf( const IAARectangle& rect, IGPURenderPassRecorder* rendPassRecorder)
+void Label::DrawSelf( const maIntRect& rect, IGPURenderPassRecorder* rendPassRecorder)
 {
 	if (!m_labelText.IsValid() || m_labelText.Length() == 0)
 		return;
 
 	CRectangleTextLayoutBuilder rectLayout;
-	rectLayout.SetRectangle(AARectangle(rect));
+	rectLayout.SetRectangle(maRect(rect));
 
 	IEqFont* font = GetFont();
 	FontStyleParam style;
@@ -58,7 +58,7 @@ void Label::DrawSelf( const IAARectangle& rect, IGPURenderPassRecorder* rendPass
 
 	style.layoutBuilder = &rectLayout;
 
-	IVector2D pos = rect.GetLeftTop() + IVector2D(0, font->GetLineHeight(style)*0.5f);
+	maIntVec2 pos = rect.GetLeftTop() + maIntVec2(0, font->GetLineHeight(style)*0.5f);
 
 	// draw label
 	font->SetupRenderText(m_labelText, pos, style, rendPassRecorder);

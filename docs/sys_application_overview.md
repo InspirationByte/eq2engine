@@ -321,7 +321,7 @@ if (ImGui::Begin("Scene"))
 ImGui::End();
 
 // Update
-const IVector2D viewSize = m_viewport.GetSize();
+const maIntVec2 viewSize = m_viewport.GetSize();
 projMat = maPerspectiveMatrixY(fov, viewSize.x, viewSize.y, zNear, zFar);
 g_renderAPI->BeginRenderPass(
 	Builder<RenderPassDesc>()

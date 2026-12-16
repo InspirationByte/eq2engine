@@ -92,12 +92,12 @@ public:
 	const GPUBufferView&	GetVertexBuffer(EGFHwVertex::VertexStreamId vertStream) const;
 	const GPUBufferView&	GetIndexBuffer() const { return m_indexBuffer; }
 	int						GetIndexFormat() const { return m_indexFmt; }
-	int						ConvertBoneMatricesToQuaternions(const Matrix4x4* boneMatrices, RenderBoneTransform* bquats) const;
+	int						ConvertBoneMatricesToQuaternions(const maMat4* boneMatrices, RenderBoneTransform* bquats) const;
 
 	void					Draw(const DrawProps& drawProperties, const MeshInstanceData& instData, const RenderPassContext& passContext) const;
 
-	const BoundingBox&		GetBoundingBox() const;
-	float					CheckIntersectionWithRay(const Vector3D& rayStart, const Vector3D& rayDir, int bodyGroupFlags, int lod = 0) const;
+	const maBox&		GetBoundingBox() const;
+	float					CheckIntersectionWithRay(const maVec3& rayStart, const maVec3& rayDir, int bodyGroupFlags, int lod = 0) const;
 private:
 	bool					LoadModel(const char* pszPath, bool useJob = true);
 	void					DestroyModel();
@@ -126,7 +126,7 @@ private:
 	MotionDataList			m_motionData;
 
 	Array<EqString>			m_additionalMotionPackages{ PP_SL };
-	BoundingBox				m_boundingBox; // FIXME: bounding boxes for each groups?
+	maBox				m_boundingBox; // FIXME: bounding boxes for each groups?
 	EqString				m_name;
 	int						m_nameHash{ 0 };
 	int						m_cacheIdx{ 0 };

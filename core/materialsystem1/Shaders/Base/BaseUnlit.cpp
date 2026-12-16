@@ -28,7 +28,7 @@ BEGIN_SHADER_CLASS(
 	{
 		m_materialParamsBuffer = MakeParameterUniformBuffer(
 			m_colorVar.Get(),
-			Vector4D(1, 1, 0, 0)
+			maVec4(1, 1, 0, 0)
 		);
 		SHADER_PARAM_TEXTURE(BaseTexture, m_baseTexture);
 	}
@@ -48,8 +48,8 @@ BEGIN_SHADER_CLASS(
 
 	void UpdateProxy(IGPUCommandRecorder* cmdRecorder) const override
 	{
-		Vector4D bufferData[2];
-		Vector4D textureTransform = GetTextureTransform(m_baseTextureTransformVar, m_baseTextureScaleVar);
+		maVec4 bufferData[2];
+		maVec4 textureTransform = GetTextureTransform(m_baseTextureTransformVar, m_baseTextureScaleVar);
 
 		bufferData[0] = m_colorVar.Get();
 		bufferData[1] = textureTransform;

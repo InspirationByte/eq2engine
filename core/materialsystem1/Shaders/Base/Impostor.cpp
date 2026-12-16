@@ -24,7 +24,7 @@ BEGIN_SHADER_CLASS(
 	SHADER_INIT_RESOURCES()
 	{
 		m_paramsBuffer = MakeParameterUniformBuffer(
-			Vector4D(GetMaterialValue("ImpostorCenter", vec3_zero), GetMaterialValue("ImpostorRadius", 1.0f)),
+			maVec4(GetMaterialValue("ImpostorCenter", vec3_zero), GetMaterialValue("ImpostorRadius", 1.0f)),
 			static_cast<float>(GetMaterialValue("ImpostorFrames", 2)),
 			GetMaterialValue("ImpostorHemi", false) ? 1.0f : 0.0f,
 			static_cast<float>(GetMaterialValue("ImpostorSlices", 1)),

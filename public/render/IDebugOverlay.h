@@ -122,12 +122,12 @@ struct DDText3D : DDNodeBase
 
 		return *this;
 	}
-	DDText3D& Position(const Vector3D& v) { origin = v; return *this; }
-	DDText3D& Color(const MColor& v) { color = v.pack(); return *this; }
+	DDText3D& Position(const maVec3& v) { origin = v; return *this; }
+	DDText3D& Color(const maColor& v) { color = v.pack(); return *this; }
 	DDText3D& Distance(float v) { dist = v; return *this; }
 
 	EqString		text;
-	Vector3D		origin;
+	maVec3		origin;
 	float			dist{ -1 };
 	uint			color{ color_white.pack() };
 };
@@ -144,16 +144,16 @@ struct DDBox : DDShapeBase<DDBox>
 
 	void Dispatch();
 
-	DDBox& Box(const BoundingBox& bbox) { mins = bbox.minPoint; maxs = bbox.maxPoint; return *this; }
-	DDBox& CenterSize(const Vector3D& center, const Vector3D& size) { mins = center - size; maxs = center + size; return *this; }
-	DDBox& Mins(const Vector3D& v) { mins = v; return *this; }
-	DDBox& Maxs(const Vector3D& v) { maxs = v; return *this; }
-	DDBox& Color(const MColor& v) { color = v.pack(); return *this; }
+	DDBox& Box(const maBox& bbox) { mins = bbox.minPoint; maxs = bbox.maxPoint; return *this; }
+	DDBox& CenterSize(const maVec3& center, const maVec3& size) { mins = center - size; maxs = center + size; return *this; }
+	DDBox& Mins(const maVec3& v) { mins = v; return *this; }
+	DDBox& Maxs(const maVec3& v) { maxs = v; return *this; }
+	DDBox& Color(const maColor& v) { color = v.pack(); return *this; }
 	DDBox& Fill(bool value) { fill = value; return *this; }
 	DDBox& Lit(bool v = true) { lit = v; return *this; }	// the filled faces are lit from the camera
 
-	Vector3D		mins;
-	Vector3D		maxs;
+	maVec3		mins;
+	maVec3		maxs;
 	uint			color{ color_white.pack() };
 	bool			fill{ false };
 	bool			lit{ false };
@@ -171,19 +171,19 @@ struct DDOrientedBox : DDShapeBase<DDOrientedBox>
 
 	void Dispatch();
 
-	DDOrientedBox& Mins(const Vector3D& v) { mins = v; return *this; }
-	DDOrientedBox& Maxs(const Vector3D& v) { maxs = v; return *this; }
-	DDOrientedBox& Box(const BoundingBox& bbox) { mins = bbox.minPoint; maxs = bbox.maxPoint; return *this; }
-	DDOrientedBox& CenterSize(const Vector3D& center, const Vector3D& size) { mins = center - size; maxs = center + size; return *this; }
-	DDOrientedBox& Position(const Vector3D& v) { position = v; return *this; }
-	DDOrientedBox& Rotation(const Quaternion& r) { rotation = r; return *this; }
-	DDOrientedBox& Color(const MColor& v) { color = v.pack(); return *this; }
+	DDOrientedBox& Mins(const maVec3& v) { mins = v; return *this; }
+	DDOrientedBox& Maxs(const maVec3& v) { maxs = v; return *this; }
+	DDOrientedBox& Box(const maBox& bbox) { mins = bbox.minPoint; maxs = bbox.maxPoint; return *this; }
+	DDOrientedBox& CenterSize(const maVec3& center, const maVec3& size) { mins = center - size; maxs = center + size; return *this; }
+	DDOrientedBox& Position(const maVec3& v) { position = v; return *this; }
+	DDOrientedBox& Rotation(const maQuat& r) { rotation = r; return *this; }
+	DDOrientedBox& Color(const maColor& v) { color = v.pack(); return *this; }
 	DDOrientedBox& Fill(bool value) { fill = value; return *this; }
 	DDOrientedBox& Lit(bool v = true) { lit = v; return *this; }	// the filled faces are lit from the camera
 
-	Vector3D		mins, maxs;
-	Quaternion		rotation{ qidentity };
-	Vector3D		position;
+	maVec3		mins, maxs;
+	maQuat		rotation{ qidentity };
+	maVec3		position;
 	uint			color{ color_white.pack() };
 	bool			fill{ false };
 	bool			lit{ false };
@@ -201,13 +201,13 @@ struct DDSphere : DDShapeBase<DDSphere>
 
 	void Dispatch();
 
-	DDSphere& Position(const Vector3D& v) { origin = v; return *this; }
+	DDSphere& Position(const maVec3& v) { origin = v; return *this; }
 	DDSphere& Radius(float v) { radius = v; return *this; }
-	DDSphere& Color(const MColor& v) { color = v.pack(); return *this; }
+	DDSphere& Color(const maColor& v) { color = v.pack(); return *this; }
 	DDSphere& Fill(bool value) { fill = value; return *this; }
 	DDSphere& Lit(bool v = true) { lit = v; return *this; }	// the filled faces are lit from the camera
 
-	Vector3D		origin;
+	maVec3		origin;
 	float			radius{ 1.0f };
 	uint			color{ color_white.pack() };
 	bool			fill{ false };
@@ -226,12 +226,12 @@ struct DDCylinder : DDShapeBase<DDCylinder>
 
 	void Dispatch();
 
-	DDCylinder& Position(const Vector3D& v) { origin = v; return *this; }
+	DDCylinder& Position(const maVec3& v) { origin = v; return *this; }
 	DDCylinder& Radius(float v) { radius = v; return *this; }
 	DDCylinder& Height(float v) { height = v; return *this; }
-	DDCylinder& Color(const MColor& v) { color = v.pack(); return *this; }
+	DDCylinder& Color(const maColor& v) { color = v.pack(); return *this; }
 
-	Vector3D		origin;
+	maVec3		origin;
 	float			radius{ 1.0f };
 	float			height{ 1.0f };
 	uint			color{ color_white.pack() };
@@ -249,16 +249,16 @@ struct DDLine : DDShapeBase<DDLine>
 
 	void Dispatch();
 
-	DDLine& Start(const Vector3D& v) { start = v; return *this; }
-	DDLine& End(const Vector3D& v) { end = v; return *this; }
-	DDLine& Color(const MColor& v) { color1 = color2 = v.pack(); return *this; }
-	DDLine& ColorStart(const MColor& v) { color1 = v.pack(); return *this; }
-	DDLine& ColorEnd(const MColor& v) { color2 = v.pack(); return *this; }
+	DDLine& Start(const maVec3& v) { start = v; return *this; }
+	DDLine& End(const maVec3& v) { end = v; return *this; }
+	DDLine& Color(const maColor& v) { color1 = color2 = v.pack(); return *this; }
+	DDLine& ColorStart(const maColor& v) { color1 = v.pack(); return *this; }
+	DDLine& ColorEnd(const maColor& v) { color2 = v.pack(); return *this; }
 	DDLine& Width(float v) { width = v; return *this; }
 	DDLine& Dash(float v) { dash = v; return *this; }
 
-	Vector3D		start;
-	Vector3D		end;
+	maVec3		start;
+	maVec3		end;
 	uint			color1{ color_white.pack() };
 	uint			color2{ color_white.pack() };
 	float			width{ 0.0f };	// line width in pixels, up to 1 draws a regular line
@@ -277,15 +277,15 @@ struct DDPoly : DDShapeBase<DDPoly>
 
 	void Dispatch();
 
-	DDPoly& Point(const Vector3D& v) { verts.append(v); return *this; }
-	DDPoly& ClipPlane(const Plane& pl, const Vector3D& origin, float size);
-	DDPoly& Points(const ArrayCRef<Vector3D> _verts) { verts.append(_verts.ptr(), _verts.numElem()); return *this; }
-	DDPoly& Color(const MColor& v) { color = v.pack(); return *this; }
+	DDPoly& Point(const maVec3& v) { verts.append(v); return *this; }
+	DDPoly& ClipPlane(const maPlane& pl, const maVec3& origin, float size);
+	DDPoly& Points(const ArrayCRef<maVec3> _verts) { verts.append(_verts.ptr(), _verts.numElem()); return *this; }
+	DDPoly& Color(const maColor& v) { color = v.pack(); return *this; }
 	DDPoly& Fill(bool v = true) { fill = v; return *this; }
 	DDPoly& Lit(bool v = true) { lit = v; return *this; }	// the filled faces are lit from the camera
 	DDPoly& Outline(bool v = true) { outline = v; return *this; }
 
-	FixedArray<Vector3D, 20> verts;
+	FixedArray<maVec3, 20> verts;
 	uint			color{ color_white.pack() };
 	bool			fill{ true };
 	bool			lit{ false };
@@ -304,11 +304,11 @@ struct DDVolume : DDNodeBase
 
 	void Dispatch();
 
-	DDVolume& Planes(const ArrayCRef<Plane> _planes) { planes.append(_planes.ptr(), _planes.numElem()); return *this; }
-	DDVolume& Volume(const Volume& volume) { planes.append(volume.GetPlanes().ptr(), volume.GetPlanes().numElem()); return *this; }
-	DDVolume& Color(const MColor& v) { color = v.pack(); return *this; }
+	DDVolume& Planes(const ArrayCRef<maPlane> _planes) { planes.append(_planes.ptr(), _planes.numElem()); return *this; }
+	DDVolume& Volume(const maVolume& volume) { planes.append(volume.GetPlanes().ptr(), volume.GetPlanes().numElem()); return *this; }
+	DDVolume& Color(const maColor& v) { color = v.pack(); return *this; }
 
-	FixedArray<Plane, 20> planes;
+	FixedArray<maPlane, 20> planes;
 	uint			color{ color_white.pack() };
 };
 
@@ -332,8 +332,8 @@ public:
 
 	virtual void		Clear() = 0;
 
-	virtual void		Text(const MColor& color, char const* fmt, ...) = 0;
-	virtual void		TextFadeOut(int position, const MColor& color, float fFadeTime, char const* fmt, ...) = 0;
+	virtual void		Text(const maColor& color, char const* fmt, ...) = 0;
+	virtual void		TextFadeOut(int position, const maColor& color, float fFadeTime, char const* fmt, ...) = 0;
 
 	virtual void		Add(DDText3D& prim) = 0;
 	virtual void		Add(DDLine& prim) = 0;
@@ -350,21 +350,21 @@ public:
 	virtual void		Graph_DrawBucket(DDGraphBucket* pBucket) = 0;
 	virtual void		Graph_AddValue( DDGraphBucket* pBucket, float value) = 0;
 
-	virtual void		SetMatrices( const Matrix4x4 &proj, const Matrix4x4 &view ) = 0;
+	virtual void		SetMatrices( const maMat4 &proj, const maMat4 &view ) = 0;
 	// targets are the backbuffer and the default depth buffer when not set
 	virtual void		Draw(int winWide, int winTall, float timeScale = 1.0f, ITexture* colorTarget = nullptr, ITexture* depthTarget = nullptr) = 0;
 
 	// Old interfaces for compatibility
 
-	void		Text3D(const Vector3D& origin, float distance, const MColor& color, const char* text, float fTime = 0.0f, int hashId = 0, PPSourceLine sl = PPSourceLine::Empty());
-	void		Line3D(const Vector3D& start, const Vector3D& end, const MColor& color1, const MColor& color2, float fTime = 0.0f, int hashId = 0, PPSourceLine sl = PPSourceLine::Empty());
-	void		Box3D(const Vector3D& mins, const Vector3D& maxs, const MColor& color, float fTime = 0.0f, int hashId = 0, PPSourceLine sl = PPSourceLine::Empty());
-	void		Cylinder3D(const Vector3D& position, float radius, float height, const MColor& color, float fTime = 0.0f, int hashId = 0, PPSourceLine sl = PPSourceLine::Empty());
-	void		OrientedBox3D(const Vector3D& mins, const Vector3D& maxs, const Vector3D& position, const Quaternion& rotation, const MColor& color, float fTime = 0.0f, int hashId = 0, PPSourceLine sl = PPSourceLine::Empty());
-	void		Sphere3D(const Vector3D& position, float radius, const MColor& color, float fTime = 0.0f, int hashId = 0, PPSourceLine sl = PPSourceLine::Empty());
-	void		Polygon3D(const Vector3D& v0, const Vector3D& v1, const Vector3D& v2, const MColor& color, bool outline = false, float fTime = 0.0f, int hashId = 0, PPSourceLine sl = PPSourceLine::Empty());
-	void		Polygon3D(ArrayCRef<Vector3D> verts, const MColor& color, bool outline = false, float fTime = 0.0f, int hashId = 0, PPSourceLine sl = PPSourceLine::Empty());
-	void		Volume3D(ArrayCRef<Plane> planes, const MColor& color, float fTime = 0.0f, int hashId = 0, PPSourceLine sl = PPSourceLine::Empty());
+	void		Text3D(const maVec3& origin, float distance, const maColor& color, const char* text, float fTime = 0.0f, int hashId = 0, PPSourceLine sl = PPSourceLine::Empty());
+	void		Line3D(const maVec3& start, const maVec3& end, const maColor& color1, const maColor& color2, float fTime = 0.0f, int hashId = 0, PPSourceLine sl = PPSourceLine::Empty());
+	void		Box3D(const maVec3& mins, const maVec3& maxs, const maColor& color, float fTime = 0.0f, int hashId = 0, PPSourceLine sl = PPSourceLine::Empty());
+	void		Cylinder3D(const maVec3& position, float radius, float height, const maColor& color, float fTime = 0.0f, int hashId = 0, PPSourceLine sl = PPSourceLine::Empty());
+	void		OrientedBox3D(const maVec3& mins, const maVec3& maxs, const maVec3& position, const maQuat& rotation, const maColor& color, float fTime = 0.0f, int hashId = 0, PPSourceLine sl = PPSourceLine::Empty());
+	void		Sphere3D(const maVec3& position, float radius, const maColor& color, float fTime = 0.0f, int hashId = 0, PPSourceLine sl = PPSourceLine::Empty());
+	void		Polygon3D(const maVec3& v0, const maVec3& v1, const maVec3& v2, const maColor& color, bool outline = false, float fTime = 0.0f, int hashId = 0, PPSourceLine sl = PPSourceLine::Empty());
+	void		Polygon3D(ArrayCRef<maVec3> verts, const maColor& color, bool outline = false, float fTime = 0.0f, int hashId = 0, PPSourceLine sl = PPSourceLine::Empty());
+	void		Volume3D(ArrayCRef<maPlane> planes, const maColor& color, float fTime = 0.0f, int hashId = 0, PPSourceLine sl = PPSourceLine::Empty());
 };
 
 extern IDebugOverlay* debugoverlay;
@@ -404,12 +404,12 @@ inline void DDPoly::Dispatch()
 	dispatch = true; debugoverlay->Add(*this);
 }
 
-inline DDPoly& DDPoly::ClipPlane(const Plane& plane, const Vector3D& origin, float size)
+inline DDPoly& DDPoly::ClipPlane(const maPlane& plane, const maVec3& origin, float size)
 {
-	Vector3D vRight, vUp;
+	maVec3 vRight, vUp;
 	maVectorVectors(plane.normal, vRight, vUp);
 
-	const Vector3D org = origin - plane.Distance(origin) * plane.normal;
+	const maVec3 org = origin - plane.Distance(origin) * plane.normal;
 	vRight *= size;
 	vUp *= size;
 
@@ -427,7 +427,7 @@ inline void DDVolume::Dispatch()
 	dispatch = true; debugoverlay->Add(*this);
 }
 
-inline void IDebugOverlay::Text3D(const Vector3D &origin, float dist, const MColor& color, const char* text, float fTime, int hashId, PPSourceLine sl)
+inline void IDebugOverlay::Text3D(const maVec3 &origin, float dist, const maColor& color, const char* text, float fTime, int hashId, PPSourceLine sl)
 {
 #ifdef ENABLE_DEBUG_DRAWING_PROFILE
 	auto dd = DDText3D(sl).Position(origin).Distance(dist).Color(color).Text(text);
@@ -436,7 +436,7 @@ inline void IDebugOverlay::Text3D(const Vector3D &origin, float dist, const MCol
 #endif // ENABLE_DEBUG_DRAWING_PROFILE
 }
 
-inline void IDebugOverlay::Box3D(const Vector3D &mins, const Vector3D &maxs, const MColor& color, float fTime, int hashId, PPSourceLine sl)
+inline void IDebugOverlay::Box3D(const maVec3 &mins, const maVec3 &maxs, const maColor& color, float fTime, int hashId, PPSourceLine sl)
 {
 #ifdef ENABLE_DEBUG_DRAWING_PROFILE
 	auto dd = DDBox(sl).Mins(mins).Maxs(maxs).Color(color);
@@ -445,7 +445,7 @@ inline void IDebugOverlay::Box3D(const Vector3D &mins, const Vector3D &maxs, con
 #endif // ENABLE_DEBUG_DRAWING_PROFILE
 }
 
-inline void IDebugOverlay::Cylinder3D(const Vector3D& position, float radius, float height, const MColor& color, float fTime, int hashId, PPSourceLine sl)
+inline void IDebugOverlay::Cylinder3D(const maVec3& position, float radius, float height, const maColor& color, float fTime, int hashId, PPSourceLine sl)
 {
 #ifdef ENABLE_DEBUG_DRAWING_PROFILE
 	auto dd = DDCylinder(sl).Position(position).Radius(radius).Height(height).Color(color);
@@ -454,7 +454,7 @@ inline void IDebugOverlay::Cylinder3D(const Vector3D& position, float radius, fl
 #endif // ENABLE_DEBUG_DRAWING_PROFILE
 }
 
-inline void IDebugOverlay::Line3D(const Vector3D &start, const Vector3D &end, const MColor& color1, const MColor& color2, float fTime, int hashId, PPSourceLine sl)
+inline void IDebugOverlay::Line3D(const maVec3 &start, const maVec3 &end, const maColor& color1, const maColor& color2, float fTime, int hashId, PPSourceLine sl)
 {
 #ifdef ENABLE_DEBUG_DRAWING_PROFILE
 	auto dd = DDLine(sl).Start(start).End(end).ColorStart(color1).ColorEnd(color2);
@@ -463,7 +463,7 @@ inline void IDebugOverlay::Line3D(const Vector3D &start, const Vector3D &end, co
 #endif // ENABLE_DEBUG_DRAWING_PROFILE
 }
 
-inline void IDebugOverlay::OrientedBox3D(const Vector3D& mins, const Vector3D& maxs, const Vector3D& position, const Quaternion& rotation, const MColor& color, float fTime, int hashId, PPSourceLine sl)
+inline void IDebugOverlay::OrientedBox3D(const maVec3& mins, const maVec3& maxs, const maVec3& position, const maQuat& rotation, const maColor& color, float fTime, int hashId, PPSourceLine sl)
 {
 #ifdef ENABLE_DEBUG_DRAWING_PROFILE
 	auto dd = DDOrientedBox(sl).Mins(mins).Maxs(maxs).Position(position).Rotation(rotation).Color(color);
@@ -472,7 +472,7 @@ inline void IDebugOverlay::OrientedBox3D(const Vector3D& mins, const Vector3D& m
 #endif // ENABLE_DEBUG_DRAWING_PROFILE
 }
 
-inline void IDebugOverlay::Sphere3D(const Vector3D& position, float radius, const MColor& color, float fTime, int hashId, PPSourceLine sl)
+inline void IDebugOverlay::Sphere3D(const maVec3& position, float radius, const maColor& color, float fTime, int hashId, PPSourceLine sl)
 {
 #ifdef ENABLE_DEBUG_DRAWING_PROFILE
 	auto dd = DDSphere(sl).Position(position).Radius(radius).Color(color);
@@ -481,7 +481,7 @@ inline void IDebugOverlay::Sphere3D(const Vector3D& position, float radius, cons
 #endif // ENABLE_DEBUG_DRAWING_PROFILE
 }
 
-inline void IDebugOverlay::Polygon3D(const Vector3D &v0, const Vector3D &v1,const Vector3D &v2, const MColor& color, bool outline, float fTime, int hashId, PPSourceLine sl)
+inline void IDebugOverlay::Polygon3D(const maVec3 &v0, const maVec3 &v1,const maVec3 &v2, const maColor& color, bool outline, float fTime, int hashId, PPSourceLine sl)
 {
 #ifdef ENABLE_DEBUG_DRAWING_PROFILE
 	auto dd = DDPoly(sl).Point(v0).Point(v1).Point(v2).Color(color).Outline(outline);
@@ -490,7 +490,7 @@ inline void IDebugOverlay::Polygon3D(const Vector3D &v0, const Vector3D &v1,cons
 #endif // ENABLE_DEBUG_DRAWING_PROFILE
 }
 
-inline void IDebugOverlay::Polygon3D(ArrayCRef<Vector3D> verts, const MColor& color, bool outline, float fTime, int hashId, PPSourceLine sl)
+inline void IDebugOverlay::Polygon3D(ArrayCRef<maVec3> verts, const maColor& color, bool outline, float fTime, int hashId, PPSourceLine sl)
 {
 #ifdef ENABLE_DEBUG_DRAWING_PROFILE
 	auto dd = DDPoly(sl).Points(verts).Color(color).Outline(outline);
@@ -499,7 +499,7 @@ inline void IDebugOverlay::Polygon3D(ArrayCRef<Vector3D> verts, const MColor& co
 #endif // ENABLE_DEBUG_DRAWING_PROFILE
 }
 
-inline void IDebugOverlay::Volume3D(ArrayCRef<Plane> planes, const MColor& color, float fTime, int hashId, PPSourceLine sl)
+inline void IDebugOverlay::Volume3D(ArrayCRef<maPlane> planes, const maColor& color, float fTime, int hashId, PPSourceLine sl)
 {
 #ifdef ENABLE_DEBUG_DRAWING_PROFILE
 	auto dd = DDVolume(sl).Planes(planes).Color(color);

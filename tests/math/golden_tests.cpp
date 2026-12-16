@@ -24,24 +24,24 @@ static void goldenCheck(const char* name, const MathGoldenHash& hash, uint32 exp
 }
 
 // camera frustum built without trigonometry
-static Matrix4x4 goldenViewProjection(MathTestInputs& in)
+static maMat4 goldenViewProjection(MathTestInputs& in)
 {
-	const Matrix4x4 proj(
+	const maMat4 proj(
 		1.2f, 0.0f, 0.0f, 0.0f,
 		0.0f, 1.6f, 0.0f, 0.0f,
 		0.0f, 0.0f, 1.0002f, -0.20002f,
 		0.0f, 0.0f, 1.0f, 0.0f);
 
-	const Vector3D forward = maNormalize(in.Vec3());
-	const Vector3D right = maNormalize(maCross(vec3_up, forward));
-	const Vector3D up = maCross(forward, right);
-	const Vector3D pos = in.Vec3(5.0f);
+	const maVec3 forward = maNormalize(in.Vec3());
+	const maVec3 right = maNormalize(maCross(vec3_up, forward));
+	const maVec3 up = maCross(forward, right);
+	const maVec3 pos = in.Vec3(5.0f);
 
-	const Matrix4x4 view(
-		Vector4D(right, -maDot(right, pos)),
-		Vector4D(up, -maDot(up, pos)),
-		Vector4D(forward, -maDot(forward, pos)),
-		Vector4D(0.0f, 0.0f, 0.0f, 1.0f));
+	const maMat4 view(
+		maVec4(right, -maDot(right, pos)),
+		maVec4(up, -maDot(up, pos)),
+		maVec4(forward, -maDot(forward, pos)),
+		maVec4(0.0f, 0.0f, 0.0f, 1.0f));
 
 	return proj * view;
 }
@@ -54,8 +54,8 @@ TEST(MATH_GOLDEN_TESTS, Vector3Arith)
 	MathGoldenHash hash;
 	for (int i = 0; i < GOLDEN_SAMPLES; ++i)
 	{
-		const Vector3D a = in.Vec3();
-		const Vector3D b = in.Vec3();
+		const maVec3 a = in.Vec3();
+		const maVec3 b = in.Vec3();
 		const float s = in.Float();
 		hash.Put(a + b);
 		hash.Put(a - b);
@@ -73,13 +73,13 @@ TEST(MATH_GOLDEN_TESTS, Vector3Div)
 	MathGoldenHash hash;
 	for (int i = 0; i < GOLDEN_SAMPLES; ++i)
 	{
-		Vector3D a = in.Vec3();
+		maVec3 a = in.Vec3();
 		const float s = in.Float();
 		hash.Put(a / s);
 		hash.Put(a / 3);
 		a /= s;
 		hash.Put(a);
-		hash.Put(Vector2D(a.x, a.y) / s);
+		hash.Put(maVec2(a.x, a.y) / s);
 	}
 	goldenCheck("Vector3Div", hash, 0x599F2936u);
 }
@@ -90,8 +90,8 @@ TEST(MATH_GOLDEN_TESTS, Vector3Products)
 	MathGoldenHash hash;
 	for (int i = 0; i < GOLDEN_SAMPLES; ++i)
 	{
-		const Vector3D a = in.Vec3();
-		const Vector3D b = in.Vec3();
+		const maVec3 a = in.Vec3();
+		const maVec3 b = in.Vec3();
 		hash.Put(maDot(a, b));
 		hash.Put(maCross(a, b));
 		hash.Put(maReflect(a, b));
@@ -105,17 +105,17 @@ TEST(MATH_GOLDEN_TESTS, Vector3Length)
 	MathGoldenHash hash;
 	for (int i = 0; i < GOLDEN_SAMPLES; ++i)
 	{
-		const Vector3D a = in.Vec3();
-		const Vector3D b = in.Vec3();
+		const maVec3 a = in.Vec3();
+		const maVec3 b = in.Vec3();
 		hash.Put(maLength(a));
 		hash.Put(maLengthSqr(a));
 		hash.Put(maDistance(a, b));
 		hash.Put(maNormalize(a));
 		hash.Put(maFastNormalize(a));
-		hash.Put(maLength(Vector2D(a.x, a.y)));
-		hash.Put(maNormalize(Vector2D(a.x, a.y)));
+		hash.Put(maLength(maVec2(a.x, a.y)));
+		hash.Put(maNormalize(maVec2(a.x, a.y)));
 
-		Vector3D c = b;
+		maVec3 c = b;
 		hash.Put(maNormalizeSelf(c));
 		hash.Put(c);
 	}
@@ -128,8 +128,8 @@ TEST(MATH_GOLDEN_TESTS, Vector4Arith)
 	MathGoldenHash hash;
 	for (int i = 0; i < GOLDEN_SAMPLES; ++i)
 	{
-		const Vector4D a = in.Vec4();
-		const Vector4D b = in.Vec4();
+		const maVec4 a = in.Vec4();
+		const maVec4 b = in.Vec4();
 		const float s = in.Float();
 		hash.Put(a + b);
 		hash.Put(a - b);
@@ -142,7 +142,7 @@ TEST(MATH_GOLDEN_TESTS, Vector4Arith)
 		hash.Put(maNormalize(a));
 		hash.Put(maLerp(a, b, s));
 
-		Vector4D c = a;
+		maVec4 c = a;
 		c += b;
 		c -= a * s;
 		c *= b;
@@ -158,7 +158,7 @@ TEST(MATH_GOLDEN_TESTS, Vector4Div)
 	MathGoldenHash hash;
 	for (int i = 0; i < GOLDEN_SAMPLES; ++i)
 	{
-		Vector4D a = in.Vec4();
+		maVec4 a = in.Vec4();
 		const float s = in.Float();
 		hash.Put(a / s);
 		a /= s;
@@ -173,8 +173,8 @@ TEST(MATH_GOLDEN_TESTS, Matrix4Mul)
 	MathGoldenHash hash;
 	for (int i = 0; i < GOLDEN_SAMPLES; ++i)
 	{
-		const Matrix4x4 m = in.Mat4();
-		const Matrix4x4 n = in.Mat4();
+		const maMat4 m = in.Mat4();
+		const maMat4 n = in.Mat4();
 		hash.Put(m * n);
 	}
 	goldenCheck("Matrix4Mul", hash, 0x0FAB74EFu);
@@ -186,8 +186,8 @@ TEST(MATH_GOLDEN_TESTS, Matrix4Vector)
 	MathGoldenHash hash;
 	for (int i = 0; i < GOLDEN_SAMPLES; ++i)
 	{
-		const Matrix4x4 m = in.Mat4();
-		const Vector4D v = in.Vec4();
+		const maMat4 m = in.Mat4();
+		const maVec4 v = in.Vec4();
 		hash.Put(m * v);
 		hash.Put(m * v.xyz());
 		hash.Put(maTransformPoint(v.xyz(), m));
@@ -220,9 +220,9 @@ TEST(MATH_GOLDEN_TESTS, Matrix3)
 	MathGoldenHash hash;
 	for (int i = 0; i < GOLDEN_SAMPLES; ++i)
 	{
-		const Matrix3x3 m = in.Mat3();
-		const Matrix3x3 n = in.Mat3();
-		const Vector3D v = in.Vec3();
+		const maMat3 m = in.Mat3();
+		const maMat3 n = in.Mat3();
+		const maVec3 v = in.Vec3();
 		hash.Put(m * n);
 		hash.Put(m * v);
 		hash.Put(!m);
@@ -237,8 +237,8 @@ TEST(MATH_GOLDEN_TESTS, QuaternionMul)
 	MathGoldenHash hash;
 	for (int i = 0; i < GOLDEN_SAMPLES; ++i)
 	{
-		const Quaternion q = in.Quat();
-		const Quaternion p = in.Quat();
+		const maQuat q = in.Quat();
+		const maQuat p = in.Quat();
 		hash.Put(q * p);
 		hash.Put(p * q);
 	}
@@ -251,9 +251,9 @@ TEST(MATH_GOLDEN_TESTS, QuaternionOps)
 	MathGoldenHash hash;
 	for (int i = 0; i < GOLDEN_SAMPLES; ++i)
 	{
-		const Quaternion q = in.Quat();
-		const Quaternion p = in.Quat();
-		const Vector3D v = in.Vec3();
+		const maQuat q = in.Quat();
+		const maQuat p = in.Quat();
+		const maVec3 v = in.Vec3();
 		const float s = in.Float();
 		hash.Put(maRotateVector(v, q));
 		hash.Put(v * q);
@@ -265,14 +265,14 @@ TEST(MATH_GOLDEN_TESTS, QuaternionOps)
 		hash.Put(s * q);
 		hash.Put(maLength(q));
 		hash.Put(maInverse(q));
-		hash.Put(Matrix3x3(q));
-		hash.Put(Matrix4x4(q));
+		hash.Put(maMat3(q));
+		hash.Put(maMat4(q));
 
-		Quaternion r(in.Vec4());
+		maQuat r(in.Vec4());
 		r.normalize();
 		hash.Put(r);
 
-		Quaternion t = q;
+		maQuat t = q;
 		t += p;
 		t -= q * s;
 		t *= s;
@@ -287,7 +287,7 @@ TEST(MATH_GOLDEN_TESTS, QuaternionDiv)
 	MathGoldenHash hash;
 	for (int i = 0; i < GOLDEN_SAMPLES; ++i)
 	{
-		Quaternion q = in.Quat();
+		maQuat q = in.Quat();
 		const float s = in.Float();
 		hash.Put(q / s);
 		q /= s;
@@ -296,21 +296,21 @@ TEST(MATH_GOLDEN_TESTS, QuaternionDiv)
 	goldenCheck("QuaternionDiv", hash, 0x64597852u);
 }
 
-TEST(MATH_GOLDEN_TESTS, Plane)
+TEST(MATH_GOLDEN_TESTS, maPlane)
 {
 	MathTestInputs in(401);
 	MathGoldenHash hash;
 	for (int i = 0; i < GOLDEN_SAMPLES; ++i)
 	{
-		const Vector4D e = in.Vec4();
-		const Vector3D v0 = in.Vec3();
-		const Vector3D v1 = in.Vec3();
-		const Vector3D v2 = in.Vec3();
-		const Plane pl(e.x, e.y, e.z, e.w);
+		const maVec4 e = in.Vec4();
+		const maVec3 v0 = in.Vec3();
+		const maVec3 v1 = in.Vec3();
+		const maVec3 v2 = in.Vec3();
+		const maPlane pl(e.x, e.y, e.z, e.w);
 		hash.Put(pl);
-		hash.Put(Plane(e.x, e.y, e.z, e.w, true));
-		hash.Put(Plane(v0, v1, v2));
-		hash.Put(Plane(v0, v1, v2, true));
+		hash.Put(maPlane(e.x, e.y, e.z, e.w, true));
+		hash.Put(maPlane(v0, v1, v2));
+		hash.Put(maPlane(v0, v1, v2, true));
 		hash.Put(pl.Distance(v0));
 	}
 	goldenCheck("Plane", hash, 0x5122E219u);
@@ -322,9 +322,9 @@ TEST(MATH_GOLDEN_TESTS, Frustum)
 	MathGoldenHash hash;
 	for (int i = 0; i < GOLDEN_SAMPLES / 8; ++i)
 	{
-		Volume frustum;
+		maVolume frustum;
 		frustum.LoadAsFrustum(goldenViewProjection(in));
-		for (const Plane& pl : frustum.GetPlanes())
+		for (const maPlane& pl : frustum.GetPlanes())
 			hash.Put(pl);
 	}
 	goldenCheck("Frustum", hash, 0xA03B1265u);
@@ -339,13 +339,13 @@ TEST(MATH_GOLDEN_TESTS, VolumeTests)
 	int numTests = 0;
 	for (int i = 0; i < GOLDEN_SAMPLES / 8; ++i)
 	{
-		Volume frustum;
+		maVolume frustum;
 		frustum.LoadAsFrustum(goldenViewProjection(in));
 
 		for (int j = 0; j < 32; ++j)
 		{
-			const BoundingBox box = in.Box(20.0f, 8.0f);
-			const Vector3D point = in.Vec3(20.0f);
+			const maBox box = in.Box(20.0f, 8.0f);
+			const maVec3 point = in.Vec3(20.0f);
 			const float radius = in.Float(0.0f, 4.0f);
 
 			const bool boxInside = frustum.IsBoxInside(box);
@@ -353,7 +353,7 @@ TEST(MATH_GOLDEN_TESTS, VolumeTests)
 			hash.Put(frustum.IsBoxInside(box.minPoint.x, box.maxPoint.x, box.minPoint.y, box.maxPoint.y, box.minPoint.z, box.maxPoint.z));
 			// unsorted corners, as DebugOverlay passes line ends
 			hash.Put(frustum.IsBoxInside(box.maxPoint, box.minPoint));
-			hash.Put(Volume::IsBoxInside(frustum.GetPlanes(), box.minPoint, point));
+			hash.Put(maVolume::IsBoxInside(frustum.GetPlanes(), box.minPoint, point));
 			hash.Put(frustum.IsSphereInside(point, radius));
 			hash.Put(frustum.IsPointInside(point));
 			hash.Put(frustum.IsTriangleInside(box.minPoint, box.maxPoint, point));
@@ -374,12 +374,12 @@ TEST(MATH_GOLDEN_TESTS, VolumeBoxEps)
 	MathGoldenHash hash;
 	for (int i = 0; i < GOLDEN_SAMPLES / 8; ++i)
 	{
-		Volume frustum;
+		maVolume frustum;
 		frustum.LoadAsFrustum(goldenViewProjection(in));
 
 		for (int j = 0; j < 32; ++j)
 		{
-			const BoundingBox box = in.Box(20.0f, 8.0f);
+			const maBox box = in.Box(20.0f, 8.0f);
 			const float eps = in.Float(0.0f, 2.0f);
 			hash.Put(frustum.IsBoxInside(box, eps));
 			hash.Put(frustum.IsBoxInside(box.minPoint, box.maxPoint, eps));
@@ -389,27 +389,27 @@ TEST(MATH_GOLDEN_TESTS, VolumeBoxEps)
 	goldenCheck("VolumeBoxEps", hash, 0x0914AF2Au);
 }
 
-TEST(MATH_GOLDEN_TESTS, BoundingBox)
+TEST(MATH_GOLDEN_TESTS, maBox)
 {
 	MathTestInputs in(501);
 	MathGoldenHash hash;
-	Vector3D points[16];
+	maVec3 points[16];
 	for (int i = 0; i < GOLDEN_SAMPLES; ++i)
 	{
-		for (Vector3D& p : points)
+		for (maVec3& p : points)
 			p = in.Vec3();
 
-		BoundingBox box;
+		maBox box;
 		box.AddVertices(points, elementsOf(points));
 		hash.Put(box);
 
-		BoundingBox strided;
+		maBox strided;
 		strided.AddVertices(points, elementsOf(points) / 2, sizeof(points[0]), sizeof(points[0]) * 2);
 		hash.Put(strided);
 
-		const BoundingBox other = in.Box();
-		const Vector3D point = in.Vec3();
-		const Vector3D dir = in.Vec3();
+		const maBox other = in.Box();
+		const maVec3 point = in.Vec3();
+		const maVec3 dir = in.Vec3();
 		hash.Put(box.Intersects(other));
 		hash.Put(box.Contains(point));
 		hash.Put(box.FullyInside(other));

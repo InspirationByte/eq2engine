@@ -43,7 +43,7 @@ struct EvtHandler
 	int				uid{ 0 };
 };
 
-using TransformStack = FixedArray<Matrix4x4, MAX_CONTROL_DEPTH>;
+using TransformStack = FixedArray<maMat4, MAX_CONTROL_DEPTH>;
 
 struct RenderContextAbstract
 {
@@ -124,11 +124,11 @@ public:
 	virtual bool				IsEnabled() const;
 
 	// position and size
-	void						SetSize(const IVector2D& size);
-	void						SetPosition(const IVector2D& pos);
+	void						SetSize(const maIntVec2& size);
+	void						SetPosition(const maIntVec2& pos);
 
-	const IVector2D&			GetSize() const;
-	const IVector2D&			GetPosition() const;
+	const maIntVec2&			GetSize() const;
+	const maIntVec2&			GetPosition() const;
 
 	void						SetAnchors(int anchor)				{ m_anchors = anchor; }
 	int							GetAnchors() const					{ return m_anchors; }
@@ -140,27 +140,27 @@ public:
 	int							GetScaling() const					{ return m_scaling; }
 
 	// real rectangle, size position
-	void						SetRectangle(const IAARectangle& rect);
-	virtual IAARectangle		GetRectangle() const;
+	void						SetRectangle(const maIntRect& rect);
+	virtual maIntRect		GetRectangle() const;
 
 	// sets new transformation. Set all zeros to reset
 	// NOTE: does not touch skew, so code animating translate/scale/rotate keeps a skew set in the layout
-	void						SetTransform(const Vector2D& translate, const Vector2D& scale, float rotate);
+	void						SetTransform(const maVec2& translate, const maVec2& scale, float rotate);
 
 	// skew (shear) in degrees, applied around the control's centre before rotation and scale.
 	// x > 0: top edge leans right ("/"), the vertical sides tilt. y > 0: right edge rises, the horizontal sides tilt.
 	// Clamped to +/-80 degrees.
-	void						SetSkew(const Vector2D& skewDegrees);
-	Vector2D					GetSkew() const;
+	void						SetSkew(const maVec2& skewDegrees);
+	maVec2					GetSkew() const;
 
 	// drawn rectangle
-	virtual IAARectangle		GetClientRectangle() const;
+	virtual maIntRect		GetClientRectangle() const;
 
 	// returns the scaling of element
-	Vector2D					CalcScaling() const;
+	maVec2					CalcScaling() const;
 
-	const Vector2D&				GetSizeDiff() const;
-	const Vector2D&				GetSizeDiffPerc() const;
+	const maVec2&				GetSizeDiff() const;
+	const maVec2&				GetSizeDiffPerc() const;
 
 	// child controls
 	void						AddChild(IUIControl* pControl);
@@ -178,8 +178,8 @@ public:
 
 	virtual IEqFont*			GetFont() const;
 
-	virtual void				SetFontScale(const Vector2D& scale)		{ m_font.fontScale = scale; }
-	virtual const Vector2D&		GetFontScale() const					{ return m_font.fontScale; }
+	virtual void				SetFontScale(const maVec2& scale)		{ m_font.fontScale = scale; }
+	virtual const maVec2&		GetFontScale() const					{ return m_font.fontScale; }
 
 	// text properties
 	const ColorRGBA&			GetTextColor() const					{ return m_font.textColor; }
@@ -196,7 +196,7 @@ public:
 	// rendering
 	virtual void				Render(int depth, RenderContextAbstract& context);
 
-	virtual IUIControl*			HitTest(const IVector2D& point) const;
+	virtual IUIControl*			HitTest(const maIntVec2& point) const;
 
 	// Events
 	int							AddEventHandler(const char* pszName, EvtCallback&& cb);
@@ -206,17 +206,17 @@ public:
 	int							RaiseEvent(const char* name, void* userData);
 	int							RaiseEventUid(int uid, void* userData);
 
-	virtual IAARectangle		GetClientScissorRectangle(int depth, const RenderContextAbstract& context) const;
-	static IAARectangle			TransformScissorRectangle(const IAARectangle& rect, const Matrix4x4& transform);
-	static IAARectangle			ClipScissorRectangle(const IAARectangle& rect, const IAARectangle& parentRect);
+	virtual maIntRect		GetClientScissorRectangle(int depth, const RenderContextAbstract& context) const;
+	static maIntRect			TransformScissorRectangle(const maIntRect& rect, const maMat4& transform);
+	static maIntRect			ClipScissorRectangle(const maIntRect& rect, const maIntRect& parentRect);
 
 protected:
 	struct Transform
 	{
 		float		rotation{ 0.0f };
-		Vector2D	translation{ 0.0f };
-		Vector2D	scale{ 1.0f };
-		Vector2D	skew{ 0.0f };	// degrees
+		maVec2	translation{ 0.0f };
+		maVec2	scale{ 1.0f };
+		maVec2	skew{ 0.0f };	// degrees
 	};
 
 	struct FontProps
@@ -228,7 +228,7 @@ protected:
 			LOWER_CASE,
 		};
 		IEqFont*	font{ nullptr };
-		Vector2D	fontScale{ 1 };
+		maVec2	fontScale{ 1 };
 		ColorRGBA	textColor{ 1.0f };
 		float		textWeight{ 0.0f };
 		int			textAlignment{ TEXT_ALIGN_LEFT | TEXT_ALIGN_TOP };
@@ -252,12 +252,12 @@ protected:
 	void						InitChildItems(const KVSection& sec, bool keepElements = false);
 
 	void						ResetSizeDiffs();
-	virtual void				DrawSelf(const IAARectangle& rect, IGPURenderPassRecorder* rendPassRecorder) = 0;
+	virtual void				DrawSelf(const maIntRect& rect, IGPURenderPassRecorder* rendPassRecorder) = 0;
 
 	static int					CommandCb(IUIControl* control, const EvtHandler& event, void* userData);
 
 	// events
-	virtual bool				ProcessMouseEvents(const IVector2D& mousePos, const IVector2D& mouseDelta, int nMouseButtons, int flags) { return true; }
+	virtual bool				ProcessMouseEvents(const maIntVec2& mousePos, const maIntVec2& mouseDelta, int nMouseButtons, int flags) { return true; }
 	virtual bool				ProcessKeyboardEvents(int nKeyButtons, int flags) { return true; }
 
 	IUIControl*					m_parent{ nullptr };
@@ -268,12 +268,12 @@ protected:
 
 	Transform					m_transform;
 
-	IVector2D					m_position{ 0 };
-	IVector2D					m_size{ 64 };
-	IVector2D					m_sizeReal{ 64 };
+	maIntVec2					m_position{ 0 };
+	maIntVec2					m_size{ 64 };
+	maIntVec2					m_sizeReal{ 64 };
 	// for anchors
-	Vector2D					m_sizeDiff{ 0.0f };
-	Vector2D					m_sizeDiffPerc{ 1.0f };
+	maVec2					m_sizeDiff{ 0.0f };
+	maVec2					m_sizeDiffPerc{ 1.0f };
 
 	EqString					m_name;
 	EqString					m_label;

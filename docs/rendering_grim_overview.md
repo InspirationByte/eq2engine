@@ -55,8 +55,8 @@ struct InstTransform
 {
 	DEFINE_GPU_BUFFER_INSTANCE_COMPONENT(GPUINST_PROP_ID_TRANSFORM, InstTransform);
 
-	Quaternion	orientation{ qidentity };
-	Vector3D	position{ vec3_zero };
+	maQuat	orientation{ qidentity };
+	maVec3	position{ vec3_zero };
 	float		boundingSphere{ 1.0f };
 };
 

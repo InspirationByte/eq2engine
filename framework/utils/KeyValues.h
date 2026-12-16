@@ -336,17 +336,17 @@ struct KVSection
 	KVSection&			SetKey(const char* name, int nValue);
 	KVSection&			SetKey(const char* name, float fValue);
 	KVSection&			SetKey(const char* name, bool bValue);
-	KVSection&			SetKey(const char* name, const Vector2D& value);
-	KVSection&			SetKey(const char* name, const Vector3D& value);
-	KVSection&			SetKey(const char* name, const Vector4D& value);
+	KVSection&			SetKey(const char* name, const maVec2& value);
+	KVSection&			SetKey(const char* name, const maVec3& value);
+	KVSection&			SetKey(const char* name, const maVec4& value);
 
 	KVSection&			AddKey(const char* name, const char* value);
 	KVSection&			AddKey(const char* name, int nValue);
 	KVSection&			AddKey(const char* name, float fValue);
 	KVSection&			AddKey(const char* name, bool bValue);
-	KVSection&			AddKey(const char* name, const Vector2D& value);
-	KVSection&			AddKey(const char* name, const Vector3D& value);
-	KVSection&			AddKey(const char* name, const Vector4D& value);
+	KVSection&			AddKey(const char* name, const maVec2& value);
+	KVSection&			AddKey(const char* name, const maVec3& value);
+	KVSection&			AddKey(const char* name, const maVec4& value);
 
 	//-----------------------------------------------------
 	// Values
@@ -363,9 +363,9 @@ struct KVSection
 	void				AddValue(int nValue);
 	void				AddValue(float fValue);
 	void				AddValue(bool bValue);
-	void				AddValue(const Vector2D& vecValue);
-	void				AddValue(const Vector3D& vecValue);
-	void				AddValue(const Vector4D& vecValue);
+	void				AddValue(const maVec2& vecValue);
+	void				AddValue(const maVec3& vecValue);
+	void				AddValue(const maVec4& vecValue);
 	void				AddValue(const KVSection& section);
 	void				AddValue(const KVPairValue& value);
 
@@ -374,9 +374,9 @@ struct KVSection
 	void				SetValue(int nValue, int idxAt = 0);
 	void				SetValue(float fValue, int idxAt = 0);
 	void				SetValue(bool bValue, int idxAt = 0);
-	void				SetValue(const Vector2D& value, int idxAt = 0);
-	void				SetValue(const Vector3D& value, int idxAt = 0);
-	void				SetValue(const Vector4D& value, int idxAt = 0);
+	void				SetValue(const maVec2& value, int idxAt = 0);
+	void				SetValue(const maVec3& value, int idxAt = 0);
+	void				SetValue(const maVec4& value, int idxAt = 0);
 	void				SetValue(const KVPairValue& value, int idxAt = 0);
 
 	//----------------------------------------------
@@ -473,10 +473,10 @@ const char*		KV_GetValueString(const KVSection* pBase, int nIndex = 0, const cha
 int				KV_GetValueInt(const KVSection* pBase, int nIndex = 0, int nDefault = 0 );
 float			KV_GetValueFloat(const KVSection* pBase, int nIndex = 0, float fDefault = 0.0f );
 bool			KV_GetValueBool(const KVSection* pBase, int nIndex = 0, bool bDefault = false );
-Vector2D		KV_GetVector2D(const KVSection* pBase, int nIndex = 0, const Vector2D& vDefault = vec2_zero);
-IVector2D		KV_GetIVector2D(const KVSection* pBase, int nIndex = 0, const IVector2D& vDefault = 0);
-Vector3D		KV_GetVector3D(const KVSection* pBase, int nIndex = 0, const Vector3D& vDefault = vec3_zero);
-Vector4D		KV_GetVector4D(const KVSection* pBase, int nIndex = 0, const Vector4D& vDefault = vec4_zero);
+maVec2		KV_GetVector2D(const KVSection* pBase, int nIndex = 0, const maVec2& vDefault = vec2_zero);
+maIntVec2		KV_GetIVector2D(const KVSection* pBase, int nIndex = 0, const maIntVec2& vDefault = 0);
+maVec3		KV_GetVector3D(const KVSection* pBase, int nIndex = 0, const maVec3& vDefault = vec3_zero);
+maVec4		KV_GetVector4D(const KVSection* pBase, int nIndex = 0, const maVec4& vDefault = vec4_zero);
 
 #include "KeyValues.inl"
 

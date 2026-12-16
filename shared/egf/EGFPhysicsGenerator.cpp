@@ -25,8 +25,8 @@ using namespace SharedModel;
 
 struct RagdollJoint
 {
-	Matrix4x4 localTrans;
-	Matrix4x4 absTrans;
+	maMat4 localTrans;
+	maMat4 absTrans;
 };
 
 struct PhyNamedObject
@@ -44,7 +44,7 @@ static void physParseJointAxis(const KVSection& axisKey, PhysJointAxisDesc& axis
 	for (int i = 0; i < axisKey.ValueCount(); ++i)
 	{
 		if (!CString::CompareCaseIns(KV_GetValueString(&axisKey, i), "limit"))
-			axis.limit = Vector2D(KV_GetValueFloat(&axisKey, i + 1), KV_GetValueFloat(&axisKey, i + 2));
+			axis.limit = maVec2(KV_GetValueFloat(&axisKey, i + 1), KV_GetValueFloat(&axisKey, i + 2));
 		else if (!CString::CompareCaseIns(KV_GetValueString(&axisKey, i), "limitOffset"))
 			axis.limitOffset = KV_GetValueFloat(&axisKey, i + 1);
 	}
@@ -205,9 +205,9 @@ int CEGFPhysicsGenerator::AddShape(ArrayCRef<DSVertex> vertices, ArrayCRef<int> 
 
 			for(int i = 0; i < indices.numElem(); i+=3)
 			{
-				Vector3D pos1 = vertices[indices[i]].position;
-				Vector3D pos2 = vertices[indices[i+1]].position;
-				Vector3D pos3 = vertices[indices[i+2]].position;
+				maVec3 pos1 = vertices[indices[i]].position;
+				maVec3 pos2 = vertices[indices[i+1]].position;
+				maVec3 pos3 = vertices[indices[i+2]].position;
 
 				trimesh.addTriangle(	btVector3(pos1.x,pos1.y,pos1.z),
 										btVector3(pos2.x,pos2.y,pos2.z),
@@ -230,7 +230,7 @@ int CEGFPhysicsGenerator::AddShape(ArrayCRef<DSVertex> vertices, ArrayCRef<int> 
 			for(int i = 0; i < shapeHull.numVertices(); i++)
 			{
 				const btVector3& vertex = shapeHull.getVertexPointer()[i];
-				m_vertices.append(Vector3D(vertex[0], vertex[1], vertex[2]));
+				m_vertices.append(maVec3(vertex[0], vertex[1], vertex[2]));
 			}
 
 			for(int i = 0; i < shapeHull.numIndices(); i++)
@@ -245,13 +245,13 @@ int CEGFPhysicsGenerator::AddShape(ArrayCRef<DSVertex> vertices, ArrayCRef<int> 
 	{
 		// just make trimesh
 
-		Array<Vector3D> shapeVerts(PP_SL);
+		Array<maVec3> shapeVerts(PP_SL);
 
 		int start_vertex = m_vertices.numElem();
 
 		for(int i = 0; i < indices.numElem(); i++)
 		{
-			Vector3D pos = vertices[indices[i]].position;
+			maVec3 pos = vertices[indices[i]].position;
 
 			const int found_idx = arrayFindIndex(shapeVerts, pos);
 			if(found_idx == -1 && indices[i] != found_idx)
@@ -405,7 +405,7 @@ void CEGFPhysicsGenerator::CreateRagdollObjects(ArrayRef<DSVertex> vertices, Arr
 		const DSBone& bone = m_srcModel->bones[i];
 		boneGeomIndices.clear();
 
-		BoundingBox localBox;
+		maBox localBox;
 
 		// add indices of attached groups and also build bounding box
 		for(int j = 0; j < indexGroups.numElem(); j++)
@@ -431,7 +431,7 @@ void CEGFPhysicsGenerator::CreateRagdollObjects(ArrayRef<DSVertex> vertices, Arr
 			continue;
 
 		// compute object center
-		const Vector3D objCenter = localBox.GetCenter();
+		const maVec3 objCenter = localBox.GetCenter();
 				
 		// transform objects to origin
 		Array<int> processed_index(PP_SL);
@@ -497,7 +497,7 @@ void CEGFPhysicsGenerator::CreateRagdollObjects(ArrayRef<DSVertex> vertices, Arr
 		joint.maxLimit = vec3_zero;
 
 		// set bone position
-		Vector3D bone_position = ragJoints[i].absTrans.rows[3].xyz();
+		maVec3 bone_position = ragJoints[i].absTrans.rows[3].xyz();
 		joint.position = bone_position;
 		joint.objA = m_objects.numElem() - 1;
 
@@ -777,7 +777,7 @@ void CEGFPhysicsGenerator::WriteToStream(IFileStream* stream)
 	}
 
 	WriteLumpToStream(&lumpsStream, PHYSFILE_INDEXDATA,	(ubyte*)m_indices.ptr(), sizeof(int) * m_indices.numElem());
-	WriteLumpToStream(&lumpsStream, PHYSFILE_VERTEXDATA, (ubyte*)m_vertices.ptr(), sizeof(Vector3D) * m_vertices.numElem());
+	WriteLumpToStream(&lumpsStream, PHYSFILE_VERTEXDATA, (ubyte*)m_vertices.ptr(), sizeof(maVec3) * m_vertices.numElem());
 	WriteLumpToStream(&lumpsStream, PHYSFILE_JOINTDATA,	(ubyte*)m_joints.ptr(), sizeof(physjoint_t) * m_joints.numElem());
 
 	Msg("Total lumps size: %" PRId64 "\n", lumpsStream.GetSize());

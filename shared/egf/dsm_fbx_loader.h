@@ -26,7 +26,7 @@ struct DSModelContainer
 {
 	DSModelPtr		model;
 	DSShapeDataPtr	shapeData;
-	Matrix4x4		transform{ identity4 };
+	maMat4		transform{ identity4 };
 };
 
 // loads multiple FBX geometries; animations gets the animations LoadFBXAnimations can make

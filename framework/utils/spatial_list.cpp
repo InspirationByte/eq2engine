@@ -13,7 +13,7 @@ constexpr const float	s_spatialOneByObjectGridCell = 1.0f / static_cast<float>(s
 constexpr const int		s_spatialObjectGridSize = 2048 * s_spatialObjectGridCell;
 
 
-int SpatialListUtil::Hash(const IVector2D& cell, int maxSize)
+int SpatialListUtil::Hash(const maIntVec2& cell, int maxSize)
 {
 	return ((cell.x * 73856093) ^ (cell.y * 19349663)) & (maxSize - 1);
 }
@@ -23,19 +23,19 @@ int SpatialListUtil::SizeInCells(float units)
 	return maFloor(static_cast<double>(units * s_spatialOneByObjectGridCell + 0.5f));
 }
 
-IVector2D SpatialListUtil::GetCell(const Vector3D& pos)
+maIntVec2 SpatialListUtil::GetCell(const maVec3& pos)
 {
-	IVector2D cell(
+	maIntVec2 cell(
 		SizeInCells(static_cast<float>(s_spatialObjectGridSize) + pos.x),
 		SizeInCells(static_cast<float>(s_spatialObjectGridSize) + pos.z));
 	return cell;
 }
 
-Vector3D SpatialListUtil::GetPosition(const IVector2D& cell)
+maVec3 SpatialListUtil::GetPosition(const maIntVec2& cell)
 {
 	const float gridCell = static_cast<float>(s_spatialObjectGridCell);
 
-	Vector3D pos(
+	maVec3 pos(
 		cell.x * gridCell - s_spatialObjectGridSize,
 		0,
 		cell.y * gridCell - s_spatialObjectGridSize
@@ -63,7 +63,7 @@ void SpatialList::Clear()
 	m_poolHead = 0;
 }
 
-void SpatialList::Add(const IVector2D cell, ushort id)
+void SpatialList::Add(const maIntVec2 cell, ushort id)
 {
 	if (m_poolHead >= m_pool.numElem())
 		return;
@@ -77,7 +77,7 @@ void SpatialList::Add(const IVector2D cell, ushort id)
 	m_buckets[h] = idx;
 }
 
-void SpatialList::QueryCell(const IVector2D& cell, const WalkCellFunc& func) const
+void SpatialList::QueryCell(const maIntVec2& cell, const WalkCellFunc& func) const
 {
 	const int h = SpatialListUtil::Hash(cell, m_buckets.numElem());
 	ushort idx = m_buckets[h];

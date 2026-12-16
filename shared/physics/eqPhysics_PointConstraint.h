@@ -20,8 +20,8 @@ public:
 	// @timescale indicates the timescale over which deviation is eliminated
 	// (suggest a few times dt - be careful if there's a variable timestep!)
 	// if @timescale < 0 then the value indicates the number of dts
-	void			Init(	CEqRigidBody* body0, const FVector3D& body0Pos,
-							CEqRigidBody* body1, const FVector3D& body1Pos,
+	void			Init(	CEqRigidBody* body0, const maFixVec3& body0Pos,
+							CEqRigidBody* body1, const maFixVec3& body1Pos,
 							float allowedDistance,
 							float timescale = 1.0f,
 							int flags = 0);
@@ -31,16 +31,16 @@ public:
 	void			Destroy();
 
 protected:
-	FVector3D		m_body0Pos;
+	maFixVec3		m_body0Pos;
 	CEqRigidBody*	m_body0;
-	FVector3D		m_body1Pos;
+	maFixVec3		m_body1Pos;
 	CEqRigidBody*	m_body1;
 	float			m_allowedDistance;
 	float			m_timescale;
 
 	// some values that we calculate once in PreApply
-	FVector3D	m_worldPos;	///< mid point of the two joint positions
-	Vector3D	m_R0;		///< position relative to body 0 (in world space)
-	Vector3D	m_R1;
-	Vector3D	m_VrExtra;	///< extra vel for restoring deviation
+	maFixVec3	m_worldPos;	///< mid point of the two joint positions
+	maVec3	m_R0;		///< position relative to body 0 (in world space)
+	maVec3	m_R1;
+	maVec3	m_VrExtra;	///< extra vel for restoring deviation
 };

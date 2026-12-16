@@ -25,15 +25,15 @@ using namespace SharedModel;
 // egfCa script description
 
 // global_scale and global_offset take missing components from the default, as KV_GetVector3D
-static bool egfParseScriptVector(const KVSection& key, Vector3D& out)
+static bool egfParseScriptVector(const KVSection& key, maVec3& out)
 {
 	out = KV_GetVector3D(&key, 0, out);
 	return true;
 }
 
-static void egfWriteScriptVector(KVSection& key, const Vector3D& in)
+static void egfWriteScriptVector(KVSection& key, const maVec3& in)
 {
-	KVPairValuesSetter<Vector3D>::Set(key, in);
+	KVPairValuesSetter<maVec3>::Set(key, in);
 }
 
 // a model key replaces the whole model ref, also over a base one
@@ -1088,8 +1088,8 @@ void CEGFGenerator::LoadIKChain(const EGFIKChainDesc& chainDesc)
 		GenIKLink& link = ikCh.links.append();
 		link.damping = 1.0f;
 		link.bone = bone;
-		link.mins = Vector3D(-360);
-		link.maxs = Vector3D(360);
+		link.mins = maVec3(-360);
+		link.maxs = maVec3(360);
 	}
 
 	auto findLink = [&ikCh](const EqString& boneName) -> GenIKLink* {

@@ -53,7 +53,7 @@ BEGIN_SHADER_CLASS(
 	SHADER_INIT_RESOURCES()		// create GPU resources, load textures
 	{
 		m_paramsBuffer = MakeParameterUniformBuffer(
-			m_colorVar.Get(), Vector4D(1, 1, 0, 0));
+			m_colorVar.Get(), maVec4(1, 1, 0, 0));
 		SHADER_PARAM_TEXTURE(BaseTexture, m_baseTexture);
 	}
 

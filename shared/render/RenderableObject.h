@@ -27,7 +27,7 @@ public:
 	virtual ~IRenderableObject() = default;
 
 	virtual void				Render(const RenderInfo& rinfo) = 0;
-	virtual const BoundingBox&	GetBoundingBox() const = 0;
+	virtual const maBox&	GetBoundingBox() const = 0;
 
 	void						SetRenderFlags(int flags);
 	int							GetRenderFlags() const;

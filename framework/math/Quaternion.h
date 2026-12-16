@@ -27,26 +27,26 @@ enum EQuatRotationSequence
 	QuatRot_xzy,
 };
 
-struct Quaternion
+struct maQuat
 {
 	float x,y,z,w;
 
-	Quaternion() {}
-	Quaternion(const float iw, const float ix, const float iy, const float iz) 
+	maQuat() {}
+	maQuat(const float iw, const float ix, const float iy, const float iz) 
 		: w(iw), x(ix),y(iy),z(iz)
 	{
 	}
 
-	Quaternion(const Matrix3x3& m);
-	Quaternion(const Vector4D& v);
-	Quaternion(const float a, const Vector3D& axis);
+	maQuat(const maMat3& m);
+	maQuat(const maVec4& v);
+	maQuat(const float a, const maVec3& axis);
 
 	operator float *() const { return (float *) &x; }
 
-	Vector4D& asVector4D() const;
+	maVec4& asVector4D() const;
 
-	void operator += (const Quaternion &v);
-	void operator -= (const Quaternion &v);
+	void operator += (const maQuat &v);
+	void operator -= (const maQuat &v);
 	void operator *= (const float s);
 	void operator /= (const float d);
 
@@ -56,65 +56,65 @@ struct Quaternion
 	bool isValid() const;
 };
 
-inline Quaternion operator + (const Quaternion &u, const Quaternion &v);
-inline Quaternion operator - (const Quaternion &u, const Quaternion &v);
-inline Quaternion operator - (const Quaternion &v);
-inline Quaternion operator * (const Quaternion &u, const Quaternion &v);
-inline Quaternion operator * (float scalar, const Quaternion &v);
-inline Quaternion operator * (const Quaternion &v, const float scalar);
-inline Quaternion operator / (const Quaternion &v, const float dividend);
-inline Quaternion operator * (const Vector3D& v, const Quaternion& q);
-inline Quaternion operator ! (const Quaternion &q);
+inline maQuat operator + (const maQuat &u, const maQuat &v);
+inline maQuat operator - (const maQuat &u, const maQuat &v);
+inline maQuat operator - (const maQuat &v);
+inline maQuat operator * (const maQuat &u, const maQuat &v);
+inline maQuat operator * (float scalar, const maQuat &v);
+inline maQuat operator * (const maQuat &v, const float scalar);
+inline maQuat operator / (const maQuat &v, const float dividend);
+inline maQuat operator * (const maVec3& v, const maQuat& q);
+inline maQuat operator ! (const maQuat &q);
 
 // ------------------------------------------------------------------------------
 
 // constructs quaternion with rotation around X axis
-Quaternion		maRotateX(float angle);
+maQuat		maRotateX(float angle);
 
 // constructs quaternion with rotation around Y axis
-Quaternion		maRotateY(float angle);
+maQuat		maRotateY(float angle);
 
 // constructs quaternion with rotation around Z axis
-Quaternion		maRotateZ(float angle);
+maQuat		maRotateZ(float angle);
 
 // constructs quaternion with rotation in X-Y order
-Quaternion		maRotateXY(float x, float y);
+maQuat		maRotateXY(float x, float y);
 
 // constructs quaternion with rotation in X-Y-Z order
-Quaternion		maRotateXYZ(float x, float y, float z);
+maQuat		maRotateXYZ(float x, float y, float z);
 
 // constructs quaternion with rotation in Z-X-Y order
-Quaternion		maRotateZXY(float x, float y, float z);
+maQuat		maRotateZXY(float x, float y, float z);
 
 // interpolates quaternion
-Quaternion		maSlerp(const Quaternion &q0, const Quaternion &q1, const float t);
-Quaternion		maScerp(const Quaternion &q0, const Quaternion &q1, const Quaternion &q2, const Quaternion &q3, const float t);
+maQuat		maSlerp(const maQuat &q0, const maQuat &q1, const float t);
+maQuat		maScerp(const maQuat &q0, const maQuat &q1, const maQuat &q2, const maQuat &q3, const float t);
 
 // finds inverse of quaternion
-Quaternion		maInverse(const Quaternion& q);
+maQuat		maInverse(const maQuat& q);
 
 // makes look at quaternion
-Quaternion		maLookAt(const Vector3D& forward, const Vector3D& up);
+maQuat		maLookAt(const maVec3& forward, const maVec3& up);
 
 // length of quaternion
-inline float	maLength(const Quaternion &q);
+inline float	maLength(const maQuat &q);
 
 // returns euler angles of quaternion
-Vector3D		maEulersXYZ(const Quaternion &q);
+maVec3		maEulersXYZ(const maQuat &q);
 
 // stores euler angles of quaternion to res
-Vector3D		maQuaternionToEulers(const Quaternion& q, EQuatRotationSequence seq);
+maVec3		maQuaternionToEulers(const maQuat& q, EQuatRotationSequence seq);
 
 // recalculates w comp
-void			maRenormalize(Quaternion& q);
+void			maRenormalize(maQuat& q);
 
 // axis angle of quaternion
-void			maAxisAngle(const Quaternion& q, Vector3D& axis, float& angle);
+void			maAxisAngle(const maQuat& q, maVec3& axis, float& angle);
 
 // compares quaternion with epsilon
-bool			maSimilar(const Quaternion& u, const Quaternion& v, const float eps);
+bool			maSimilar(const maQuat& u, const maQuat& v, const float eps);
 
 // vector rotation
-inline Vector3D	maRotateVector( const Vector3D& p, const Quaternion& q );
+inline maVec3	maRotateVector( const maVec3& p, const maQuat& q );
 
-static const Quaternion qidentity = Quaternion(1.0f, 0.0f, 0.0f, 0.0f);
+static const maQuat qidentity = maQuat(1.0f, 0.0f, 0.0f, 0.0f);

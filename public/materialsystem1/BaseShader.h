@@ -51,9 +51,9 @@ constexpr int GetAlignment()
 {
     if constexpr (std::is_same_v<T, float> || std::is_same_v<T, int> || std::is_same_v<T, uint>)
         return 4;
-    else if constexpr (std::is_same_v<T, Vector2D> || std::is_same_v<T, IVector2D>)
+    else if constexpr (std::is_same_v<T, maVec2> || std::is_same_v<T, maIntVec2>)
         return 8;
-    else if constexpr (std::is_same_v<T, Vector3D> || std::is_same_v<T, IVector3D> || std::is_same_v<T, IVector4D> || std::is_same_v<T, Vector4D> || std::is_same_v<T, Matrix4x4>)
+    else if constexpr (std::is_same_v<T, maVec3> || std::is_same_v<T, maIntVec3> || std::is_same_v<T, maIntVec4> || std::is_same_v<T, maVec4> || std::is_same_v<T, maMat4>)
         return 16;
     else
         return alignof(T);
@@ -206,7 +206,7 @@ protected:
 	IGPUBufferPtr				CreateAtlasBuffer(IShaderAPI* renderAPI) const;
 
 	// makes a texture transform (scale + offset)
-	Vector4D					GetTextureTransform(const MatVec2Proxy& transformVar, const MatVec2Proxy& scaleVar) const;
+	maVec4					GetTextureTransform(const MatVec2Proxy& transformVar, const MatVec2Proxy& scaleVar) const;
 
 	using PipelineInfoMap = Map<uint, PipelineInfo>;
 	PipelineInfo*				m_lastPipelineInfo{ nullptr };

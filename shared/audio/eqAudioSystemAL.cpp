@@ -659,10 +659,10 @@ void CEqAudioSystemAL::SetMasterVolume(float value)
 }
 
 // sets listener properties
-void CEqAudioSystemAL::SetListener(const Vector3D& position,
-	const Vector3D& velocity,
-	const Vector3D& forwardVec,
-	const Vector3D& upVec)
+void CEqAudioSystemAL::SetListener(const maVec3& position,
+	const maVec3& velocity,
+	const maVec3& forwardVec,
+	const maVec3& upVec)
 {
 	m_listener.position = position;
 	m_listener.velocity = velocity;
@@ -671,7 +671,7 @@ void CEqAudioSystemAL::SetListener(const Vector3D& position,
 }
 
 // gets listener properties
-const Vector3D& CEqAudioSystemAL::GetListenerPosition() const
+const maVec3& CEqAudioSystemAL::GetListenerPosition() const
 {
 	return m_listener.position;
 }

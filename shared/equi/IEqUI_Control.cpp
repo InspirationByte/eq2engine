@@ -296,11 +296,11 @@ void IUIControl::Parse(const KVSection& sec)
 	if (transformSec)
 	{
 		const float rotateVal = KV_GetValueFloat(transformSec->FindSection("rotate"), 0.0f);
-		const Vector2D scaleVal = KV_GetVector2D(transformSec->FindSection("elementScale"), 0, 1.0f);
-		const Vector2D translate = KV_GetVector2D(transformSec->FindSection("translate"), 0, 0.0f);
+		const maVec2 scaleVal = KV_GetVector2D(transformSec->FindSection("elementScale"), 0, 1.0f);
+		const maVec2 translate = KV_GetVector2D(transformSec->FindSection("translate"), 0, 0.0f);
 
 		// "skew x;" or "skew x y;" in degrees, a missing y reads as 0
-		const Vector2D skewVal = KV_GetVector2D(transformSec->FindSection("skew"), 0, 0.0f);
+		const maVec2 skewVal = KV_GetVector2D(transformSec->FindSection("skew"), 0, 0.0f);
 
 		SetTransform(translate, scaleVal, rotateVal);
 		SetSkew(skewVal);
@@ -416,29 +416,29 @@ const IUIControl::FontProps* IUIControl::FindFont(const char* name, const char* 
 	return nullptr;
 }
 
-void IUIControl::SetSize(const IVector2D &size)
+void IUIControl::SetSize(const maIntVec2 &size)
 {
 	if (m_size == size)
 		return;
 	m_size = size;
 
 	m_sizeDiff = m_size - m_sizeReal;
-	m_sizeDiffPerc = Vector2D(m_size) / Vector2D(m_sizeReal);
+	m_sizeDiffPerc = maVec2(m_size) / maVec2(m_sizeReal);
 }
 
-void IUIControl::SetPosition(const IVector2D &pos)
+void IUIControl::SetPosition(const maIntVec2 &pos)
 {
 	m_position = pos;
 }
 
-void IUIControl::SetRectangle(const IAARectangle& rect)
+void IUIControl::SetRectangle(const maIntRect& rect)
 {
 	SetPosition(rect.leftTop);
 	SetSize(rect.rightBottom - m_position);
 }
 
 // sets new transformation. Set all zeros to reset
-void IUIControl::SetTransform(const Vector2D& translateVal, const Vector2D& scaleVal, float rotateVal)
+void IUIControl::SetTransform(const maVec2& translateVal, const maVec2& scaleVal, float rotateVal)
 {
 	m_transform.translation = translateVal;
 	m_transform.scale = scaleVal;
@@ -447,13 +447,13 @@ void IUIControl::SetTransform(const Vector2D& translateVal, const Vector2D& scal
 
 static constexpr float UI_MAX_SKEW_DEGREES = 80.0f;
 
-void IUIControl::SetSkew(const Vector2D& skewDegrees)
+void IUIControl::SetSkew(const maVec2& skewDegrees)
 {
 	m_transform.skew.x = maClamp(skewDegrees.x, -UI_MAX_SKEW_DEGREES, UI_MAX_SKEW_DEGREES);
 	m_transform.skew.y = maClamp(skewDegrees.y, -UI_MAX_SKEW_DEGREES, UI_MAX_SKEW_DEGREES);
 }
 
-Vector2D IUIControl::GetSkew() const
+maVec2 IUIControl::GetSkew() const
 {
 	return m_transform.skew;
 }
@@ -474,19 +474,19 @@ bool IUIControl::IsEnabled() const
 	return m_enabled;
 }
 
-const IVector2D& IUIControl::GetSize() const
+const maIntVec2& IUIControl::GetSize() const
 {
 	return m_size;
 }
 
-const IVector2D& IUIControl::GetPosition() const
+const maIntVec2& IUIControl::GetPosition() const
 {
 	return m_position;
 }
 
-IAARectangle IUIControl::GetRectangle() const
+maIntRect IUIControl::GetRectangle() const
 {
-	return IAARectangle(m_position, m_position + m_size);
+	return maIntRect(m_position, m_position + m_size);
 }
 
 void IUIControl::ResetSizeDiffs()
@@ -495,38 +495,38 @@ void IUIControl::ResetSizeDiffs()
 	m_sizeDiffPerc = 1.0f;
 }
 
-const Vector2D& IUIControl::GetSizeDiff() const 
+const maVec2& IUIControl::GetSizeDiff() const 
 {
 	return m_sizeDiff;
 }
 
-const Vector2D& IUIControl::GetSizeDiffPerc() const
+const maVec2& IUIControl::GetSizeDiffPerc() const
 {
 	return m_sizeDiffPerc;
 }
 
-Vector2D IUIControl::CalcScaling() const
+maVec2 IUIControl::CalcScaling() const
 {
 	if(!m_parent)
-		return Vector2D(1.0f, 1.0f);
+		return maVec2(1.0f, 1.0f);
 
-	Vector2D scale(m_parent->m_sizeDiffPerc);
+	maVec2 scale(m_parent->m_sizeDiffPerc);
 
 	if(Manager->GetRootPanel() == m_parent)
-		return Vector2D(1.0f, 1.0f);
+		return maVec2(1.0f, 1.0f);
 
-	Vector2D parentScaling = m_parent->CalcScaling();
+	maVec2 parentScaling = m_parent->CalcScaling();
 
 	switch (m_scaling)
 	{
 		case UI_SCALING_INHERIT_MIN:
 		{
-			parentScaling = Vector2D(maMin(parentScaling.x, parentScaling.y));
+			parentScaling = maVec2(maMin(parentScaling.x, parentScaling.y));
 			break;
 		}
 		case UI_SCALING_INHERIT_MAX:
 		{
-			parentScaling = Vector2D(maMax(parentScaling.x, parentScaling.y));
+			parentScaling = maVec2(maMax(parentScaling.x, parentScaling.y));
 			break;
 		}
 		case UI_SCALING_ASPECT_W:
@@ -568,14 +568,14 @@ Vector2D IUIControl::CalcScaling() const
 	return scale * parentScaling;
 }
 
-IAARectangle IUIControl::GetClientRectangle() const
+maIntRect IUIControl::GetClientRectangle() const
 {
-	const Vector2D scale = CalcScaling();
+	const maVec2 scale = CalcScaling();
 
-	const IVector2D scaledSize(m_size * scale);
-	const IVector2D scaledPos(m_position * scale);
+	const maIntVec2 scaledSize(m_size * scale);
+	const maIntVec2 scaledPos(m_position * scale);
 
-	IAARectangle thisRect(scaledPos, scaledPos + scaledSize);
+	maIntRect thisRect(scaledPos, scaledPos + scaledSize);
 
 	if (!m_parent)
 		return thisRect;
@@ -583,13 +583,13 @@ IAARectangle IUIControl::GetClientRectangle() const
 	// move by anchor border
 	if (m_anchors > 0)
 	{
-		const IVector2D parentSizeDiff = m_parent->m_sizeDiff;
+		const maIntVec2 parentSizeDiff = m_parent->m_sizeDiff;
 
-		const IVector2D offsetAnchorsLT((m_anchors & UI_BORDER_LEFT) > 0, (m_anchors & UI_BORDER_TOP) > 0);
-		const IVector2D offsetAnchorsRB((m_anchors & UI_BORDER_RIGHT) > 0, (m_anchors & UI_BORDER_BOTTOM) > 0);
+		const maIntVec2 offsetAnchorsLT((m_anchors & UI_BORDER_LEFT) > 0, (m_anchors & UI_BORDER_TOP) > 0);
+		const maIntVec2 offsetAnchorsRB((m_anchors & UI_BORDER_RIGHT) > 0, (m_anchors & UI_BORDER_BOTTOM) > 0);
 
-		const Vector2D anchorSizeLT = parentSizeDiff * offsetAnchorsLT;
-		const Vector2D anchorSizeRB = parentSizeDiff * offsetAnchorsRB;
+		const maVec2 anchorSizeLT = parentSizeDiff * offsetAnchorsLT;
+		const maVec2 anchorSizeRB = parentSizeDiff * offsetAnchorsRB;
 
 		// apply offset of each bound based on anchors
 		// all anchors enabled will just stretch elements
@@ -597,7 +597,7 @@ IAARectangle IUIControl::GetClientRectangle() const
 		thisRect.rightBottom += anchorSizeRB;
 	}
 
-	const IAARectangle parentRect = m_parent->GetClientRectangle();
+	const maIntRect parentRect = m_parent->GetClientRectangle();
 
 	// compute alignment to the parent client rectangle
 	if(m_alignment & UI_ALIGN_LEFT)
@@ -612,7 +612,7 @@ IAARectangle IUIControl::GetClientRectangle() const
 	}
 	else if (m_alignment & UI_ALIGN_HCENTER)
 	{
-		const IVector2D center = parentRect.GetCenter();
+		const maIntVec2 center = parentRect.GetCenter();
 		thisRect.leftTop.x += center.x - scaledSize.x / 2;
 		thisRect.rightBottom.x += center.x - scaledSize.x / 2;
 	}
@@ -629,7 +629,7 @@ IAARectangle IUIControl::GetClientRectangle() const
 	}
 	else if (m_alignment & UI_ALIGN_VCENTER)
 	{
-		const IVector2D center = parentRect.GetCenter();
+		const maIntVec2 center = parentRect.GetCenter();
 		thisRect.leftTop.y += center.y - scaledSize.y / 2;
 		thisRect.rightBottom.y += center.y - scaledSize.y / 2;
 	}
@@ -637,33 +637,33 @@ IAARectangle IUIControl::GetClientRectangle() const
 	return thisRect;
 }
 
-IAARectangle IUIControl::TransformScissorRectangle(const IAARectangle& rect, const Matrix4x4& transform)
+maIntRect IUIControl::TransformScissorRectangle(const maIntRect& rect, const maMat4& transform)
 {
 	// transform scissor rectangle accordingly
-	IAARectangle ret;
+	maIntRect ret;
 	for (int i = 0; i < 4; ++i)
 	{
-		const Vector2D vertex = rect.GetVertex(i);
-		ret.AddVertex(maTransformPointTransposed(Vector3D(vertex, 0.0f), transform).xy());
+		const maVec2 vertex = rect.GetVertex(i);
+		ret.AddVertex(maTransformPointTransposed(maVec3(vertex, 0.0f), transform).xy());
 	}
 	return ret;
 }
 
-IAARectangle IUIControl::ClipScissorRectangle(const IAARectangle& rect, const IAARectangle& parentRect)
+maIntRect IUIControl::ClipScissorRectangle(const maIntRect& rect, const maIntRect& parentRect)
 {
-	IAARectangle newRect;
+	maIntRect newRect;
 	newRect.Reset();
 	for (int i = 0; i < 4; ++i)
 	{
-		const IVector2D clippedVertex = parentRect.ClampPointInRectangle(rect.GetVertex(i));
+		const maIntVec2 clippedVertex = parentRect.ClampPointInRectangle(rect.GetVertex(i));
 		newRect.AddVertex(clippedVertex);
 	}
 	return newRect;
 }
 
-IAARectangle IUIControl::GetClientScissorRectangle(int depth, const RenderContextAbstract& context) const
+maIntRect IUIControl::GetClientScissorRectangle(int depth, const RenderContextAbstract& context) const
 {
-	IAARectangle clientRect = GetClientRectangle();
+	maIntRect clientRect = GetClientRectangle();
 	if (m_clipTransform)
 		clientRect = TransformScissorRectangle(clientRect, context.transformStack[depth]);
 
@@ -672,7 +672,7 @@ IAARectangle IUIControl::GetClientScissorRectangle(int depth, const RenderContex
 		return clientRect;
 	}
 
-	const IAARectangle parentRect = m_parent->GetClientScissorRectangle(depth - 1, context);
+	const maIntRect parentRect = m_parent->GetClientScissorRectangle(depth - 1, context);
 	return ClipScissorRectangle(clientRect, parentRect);
 }
 
@@ -719,12 +719,12 @@ void IUIControl::GetCalcFontStyle(FontStyleParam& style) const
 }
 
 #ifdef ENABLE_DEBUG_DRAWING
-inline void DebugDrawRectangle(const AARectangle &rect, const ColorRGBA &color1, const ColorRGBA &color2, IGPURenderPassRecorder* rendPassRecorder)
+inline void DebugDrawRectangle(const maRect &rect, const ColorRGBA &color1, const ColorRGBA &color2, IGPURenderPassRecorder* rendPassRecorder)
 {
-	const Vector2D r0[] = { MAKE_QUAD(rect.leftTop.x, rect.leftTop.y,rect.leftTop.x, rect.rightBottom.y, -0.5f) };
-	const Vector2D r1[] = { MAKE_QUAD(rect.rightBottom.x, rect.leftTop.y,rect.rightBottom.x, rect.rightBottom.y, -0.5f) };
-	const Vector2D r2[] = { MAKE_QUAD(rect.leftTop.x, rect.rightBottom.y,rect.rightBottom.x, rect.rightBottom.y, -0.5f) };
-	const Vector2D r3[] = { MAKE_QUAD(rect.leftTop.x, rect.leftTop.y,rect.rightBottom.x, rect.leftTop.y, -0.5f) };
+	const maVec2 r0[] = { MAKE_QUAD(rect.leftTop.x, rect.leftTop.y,rect.leftTop.x, rect.rightBottom.y, -0.5f) };
+	const maVec2 r1[] = { MAKE_QUAD(rect.rightBottom.x, rect.leftTop.y,rect.rightBottom.x, rect.rightBottom.y, -0.5f) };
+	const maVec2 r2[] = { MAKE_QUAD(rect.leftTop.x, rect.rightBottom.y,rect.rightBottom.x, rect.rightBottom.y, -0.5f) };
+	const maVec2 r3[] = { MAKE_QUAD(rect.leftTop.x, rect.leftTop.y,rect.rightBottom.x, rect.leftTop.y, -0.5f) };
 
 	// draw all rectangles with just single draw call
 	CMeshBuilder meshBuilder(g_matSystem->GetDynamicMesh());
@@ -758,21 +758,21 @@ void IUIControl::Render(int depth, RenderContextAbstract& context)
 
 	IGPURenderPassRecorder* rendPassRecorder = context.rendPassRecorder;
 
-	static const IAARectangle defaultScissorRect(IVector2D(COM_INT_MIN), IVector2D(COM_INT_MAX));
+	static const maIntRect defaultScissorRect(maIntVec2(COM_INT_MIN), maIntVec2(COM_INT_MAX));
 
 	g_matSystem->SetFogInfo(FogInfo());			// disable fog
 
 	// calculate absolute transformation using previous matrix
-	Matrix4x4 prevTransform = context.transformStack.back();
+	maMat4 prevTransform = context.transformStack.back();
 
 	// we apply scaling to our transform to match the units of the elements
-	const Vector2D elementScale = CalcScaling();
+	const maVec2 elementScale = CalcScaling();
 
-	const IAARectangle clientRectRender = GetClientRectangle();
+	const maIntRect clientRectRender = GetClientRectangle();
 	{
-		const Vector2D clientRectCenter = clientRectRender.GetCenter();
-		const Matrix4x4 clientPosMat = maTranslate(clientRectCenter.x, clientRectCenter.y, 0.0f);
-		Matrix4x4 rotationScale = clientPosMat * maScale4(m_transform.scale.x, m_transform.scale.y, 1.0f) * maRotateZ4(maDeg2Rad(m_transform.rotation));
+		const maVec2 clientRectCenter = clientRectRender.GetCenter();
+		const maMat4 clientPosMat = maTranslate(clientRectCenter.x, clientRectCenter.y, 0.0f);
+		maMat4 rotationScale = clientPosMat * maScale4(m_transform.scale.x, m_transform.scale.y, 1.0f) * maRotateZ4(maDeg2Rad(m_transform.rotation));
 
 		// skew around the centre, applied first so rotation and scale act on the sheared shape.
 		// screen Y points down, so a positive x skew moves rows above the centre to the right.
@@ -780,7 +780,7 @@ void IUIControl::Render(int depth, RenderContextAbstract& context)
 		{
 			const float shearX = maTan(maDeg2Rad(m_transform.skew.x));
 			const float shearY = maTan(maDeg2Rad(m_transform.skew.y));
-			const Matrix4x4 skewMat(
+			const maMat4 skewMat(
 				1.0f,		-shearX,	0.0f,	0.0f,
 				-shearY,	1.0f,		0.0f,	0.0f,
 				0.0f,		0.0f,		1.0f,	0.0f,
@@ -790,12 +790,12 @@ void IUIControl::Render(int depth, RenderContextAbstract& context)
 
 		rotationScale = rotationScale * !clientPosMat;
 
-		const Matrix4x4 localTransform = maTranslate(m_transform.translation.x * elementScale.x, m_transform.translation.y * elementScale.y, 0.0f) * rotationScale;
-		const Matrix4x4 newTransform = (prevTransform * localTransform);
+		const maMat4 localTransform = maTranslate(m_transform.translation.x * elementScale.x, m_transform.translation.y * elementScale.y, 0.0f) * rotationScale;
+		const maMat4 newTransform = (prevTransform * localTransform);
 		context.transformStack.append(newTransform);
 	}
 
-	IAARectangle scissorRect = GetClientScissorRectangle(depth, context);
+	maIntRect scissorRect = GetClientScissorRectangle(depth, context);
 
 #ifdef ENABLE_DEBUG_DRAWING
 	HOOK_TO_CVAR(equi_debug);
@@ -841,14 +841,14 @@ void IUIControl::RenderChilds(int depth, RenderContextAbstract& context)
 		(*it)->Render(depth, context);
 }
 
-IUIControl* IUIControl::HitTest(const IVector2D& point) const
+IUIControl* IUIControl::HitTest(const maIntVec2& point) const
 {
 	if(!m_visible)
 		return nullptr;
 
 	IUIControl* bestControl = const_cast<IUIControl*>(this);
 
-	IAARectangle clientRect = GetClientRectangle();
+	maIntRect clientRect = GetClientRectangle();
 
 	if(!clientRect.Contains(point))
 		return nullptr;

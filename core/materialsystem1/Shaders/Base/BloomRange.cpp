@@ -35,7 +35,7 @@ BEGIN_SHADER_CLASS(BloomRange)
 
 	void UpdateProxy(IGPUCommandRecorder* cmdRecorder) const override
 	{
-		FixedArray<Vector4D, 4> bufferData;
+		FixedArray<maVec4, 4> bufferData;
 		bufferData.append(m_rangeProps.Get());
 		cmdRecorder->WriteBufferView(m_proxyBuffer, bufferData.ptr(), bufferData.numElem() * sizeof(bufferData[0]), 0);
 	}

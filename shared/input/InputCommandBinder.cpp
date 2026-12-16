@@ -290,14 +290,14 @@ void UTIL_GetBindingKeyStringLocalized(EqWString& outStr, const InputBinding* bi
 
 //---------------------------------------------------------
 
-void CInputCommandBinder::InputExecAxisActionCommand(void* userData, const Vector3D& value)
+void CInputCommandBinder::InputExecAxisActionCommand(void* userData, const maVec3& value)
 {
 	const InputBinding& binding = *reinterpret_cast<const InputBinding*>(userData);
 	const InputVectorAction& axisAct = g_inputCommandBinder->m_axisActs[binding.boundAxisActionIdx];
 	axisAct.func(axisAct.userData, value);
 }
 
-void CInputCommandBinder::InputExecInputCommand(void* userData, const Vector3D& value)
+void CInputCommandBinder::InputExecInputCommand(void* userData, const maVec3& value)
 {
 	const InputCommand& cmd = *reinterpret_cast<const InputCommand*>(userData);
 
@@ -871,7 +871,7 @@ void CInputCommandBinder::OnPressEvent(int keyIdent, bool pressed)
 		ExecuteBinding(*binding, pressure);
 }
 
-void CInputCommandBinder::OnVectorEvent(int keyIdent, const Vector3D& value)
+void CInputCommandBinder::OnVectorEvent(int keyIdent, const maVec3& value)
 {
 	for (InputBinding* binding : m_bindings)
 	{
@@ -885,7 +885,7 @@ void CInputCommandBinder::OnVectorEvent(int keyIdent, const Vector3D& value)
 	}
 }
 
-void CInputCommandBinder::OnTouchEvent(int finger, const Vector2D& position, bool down)
+void CInputCommandBinder::OnTouchEvent(int finger, const maVec2& position, bool down)
 {
 	if(!down)
 		m_lastInputDev = INPUTDEV_TOUCHPAD;
@@ -895,7 +895,7 @@ void CInputCommandBinder::OnTouchEvent(int finger, const Vector2D& position, boo
 
 	for(InputTouchZone& tz : m_touchZones)
 	{
-		const AARectangle rect(tz.position - tz.size*0.5f, tz.position + tz.size*0.5f);
+		const maRect rect(tz.position - tz.size*0.5f, tz.position + tz.size*0.5f);
 		if(!down)
 		{
 			if(tz.finger == finger) // if finger up
@@ -915,7 +915,7 @@ void CInputCommandBinder::OnTouchEvent(int finger, const Vector2D& position, boo
 	}
 }
 
-void CInputCommandBinder::DebugDraw(const Vector2D& screenSize, IGPURenderPassRecorder* rendPassRecorder)
+void CInputCommandBinder::DebugDraw(const maVec2& screenSize, IGPURenderPassRecorder* rendPassRecorder)
 {
 #ifdef ENABLE_DEBUG_DRAWING
 	if(!in_touchZones_debug.GetBool())
@@ -927,7 +927,7 @@ void CInputCommandBinder::DebugDraw(const Vector2D& screenSize, IGPURenderPassRe
 	fontParams.styleFlag |= TEXT_STYLE_SHADOW;
 	fontParams.textColor = color_white;
 
-	Array<AARectangle> rects(PP_SL);
+	Array<maRect> rects(PP_SL);
 	rects.resize(m_touchZones.numElem());
 
 	CMeshBuilder meshBuilder(g_matSystem->GetDynamicMesh());
@@ -944,7 +944,7 @@ void CInputCommandBinder::DebugDraw(const Vector2D& screenSize, IGPURenderPassRe
 	for (int i = 0; i < m_touchZones.numElem(); i++)
 	{
 		const InputTouchZone* tz = &m_touchZones[i];
-		AARectangle rect((tz->position - tz->size * 0.5f) * screenSize, (tz->position + tz->size * 0.5f) * screenSize);
+		maRect rect((tz->position - tz->size * 0.5f) * screenSize, (tz->position + tz->size * 0.5f) * screenSize);
 
 		rects.append(rect);
 		const Vertex2D touchQuad[] = { MAKE_QUAD_UVS(rect.leftTop.x, rect.leftTop.y,rect.rightBottom.x, rect.rightBottom.y, 0) };
@@ -964,7 +964,7 @@ void CInputCommandBinder::DebugDraw(const Vector2D& screenSize, IGPURenderPassRe
 	for (int i = 0; i < m_touchZones.numElem(); i++)
 	{
 		const InputTouchZone& tz = m_touchZones[i];
-		const AARectangle& rect = rects[i];
+		const maRect& rect = rects[i];
 
 		defaultFont->SetupRenderText(tz.name, rect.leftTop, fontParams, rendPassRecorder);
 	}
@@ -972,7 +972,7 @@ void CInputCommandBinder::DebugDraw(const Vector2D& screenSize, IGPURenderPassRe
 }
 
 // executes binding with selected state
-void CInputCommandBinder::ExecuteBinding(InputBinding& binding, const Vector3D& value)
+void CInputCommandBinder::ExecuteBinding(InputBinding& binding, const maVec3& value)
 {
 	ResolveCommandBinding(binding, false);
 
@@ -982,7 +982,7 @@ void CInputCommandBinder::ExecuteBinding(InputBinding& binding, const Vector3D& 
 	binding.func(binding.custom ? binding.userData : &binding, value);
 }
 
-void CInputCommandBinder::ExecuteTouchZone(InputTouchZone& zone, const Vector3D& value)
+void CInputCommandBinder::ExecuteTouchZone(InputTouchZone& zone, const maVec3& value)
 {
 	if (!zone.func)
 		return;

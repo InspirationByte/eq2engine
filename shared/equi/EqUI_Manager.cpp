@@ -226,17 +226,17 @@ void CUIManager::DumpPanelsToConsole() const
 	}
 }
 
-void CUIManager::SetViewFrame(const IAARectangle& rect)
+void CUIManager::SetViewFrame(const maIntRect& rect)
 {
 	m_viewFrameRect = rect;
 }
 
-const IAARectangle& CUIManager::GetViewFrame() const
+const maIntRect& CUIManager::GetViewFrame() const
 {
 	return m_viewFrameRect;
 }
 
-IVector2D CUIManager::GetScreenSize() const
+maIntVec2 CUIManager::GetScreenSize() const
 {
 	return m_viewFrameRect.GetSize();
 }
@@ -316,7 +316,7 @@ bool CUIManager::ProcessMouseEvents(float x, float y, int nMouseButtons, int fla
 	if(!IsWindowsVisible())
 		return false;
 
-	const IVector2D mousePos(x,y);
+	const maIntVec2 mousePos(x,y);
 
 	IUIControl* oldMouseOver = m_mouseOver;
 	m_mouseOver = m_rootPanel->HitTest(mousePos);

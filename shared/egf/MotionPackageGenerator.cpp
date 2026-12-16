@@ -182,7 +182,7 @@ int	CMotionPackageGenerator::GetPoseControllerIndex(const char* name)
 //*******************************************************
 // TODO: use from bonesetup.h
 //*******************************************************
-void CMotionPackageGenerator::TranslateAnimationFrames(DSBoneFrames& bone, const Vector3D &offset)
+void CMotionPackageGenerator::TranslateAnimationFrames(DSBoneFrames& bone, const maVec3 &offset)
 {
 	for(int i = 0; i < bone.numFrames; i++)
 		bone.keyFrames[i].position += offset;
@@ -204,7 +204,7 @@ void CMotionPackageGenerator::SubtractAnimationFrames(DSBoneFrames& bone, const 
 //*******************************************************
 // Subtracts root motion from the bone transform
 //*******************************************************
-void CMotionPackageGenerator::VelocityBackTransform(DSBoneFrames& bone, const Vector3D &velocity)
+void CMotionPackageGenerator::VelocityBackTransform(DSBoneFrames& bone, const maVec3 &velocity)
 {
 	for(int i = 0; i < bone.numFrames; i++)
 		bone.keyFrames[i].position -= velocity * float(i);
@@ -568,11 +568,11 @@ void CMotionPackageGenerator::LoadAnimation(const MotionAnimationDesc& animDesc)
 
 	// TODO: validate animation bone count
 
-	const Vector3D animRootOffset = animDesc.offset;
+	const maVec3 animRootOffset = animDesc.offset;
 	if (maLength(animRootOffset) > 0)
 		Msg("...animation offset: %f %f %f\n", animRootOffset.x, animRootOffset.y, animRootOffset.z);
 
-	const Vector3D animRootVelocity = animDesc.moveVelocity.velocity / animDesc.moveVelocity.rate;
+	const maVec3 animRootVelocity = animDesc.moveVelocity.velocity / animDesc.moveVelocity.rate;
 
 	DSAnimData& currentAnim = m_animations[ animIdx ];
 	for(int i = 0; i < m_model->numBones; i++)

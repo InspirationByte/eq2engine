@@ -654,11 +654,11 @@ IGPUBufferPtr CBaseShader::CreateAtlasBuffer(IShaderAPI* renderAPI) const
 	struct {
 		int entryCount{ 0 };
 		int _pad[3];
-		Vector4D entries[64]{ 0 };
+		maVec4 entries[64]{ 0 };
 	} atlasBufferData;
 
 	// add default atlas entry
-	atlasBufferData.entries[0] = Vector4D(1.0f, 1.0f, 0.0f, 0.0f);
+	atlasBufferData.entries[0] = maVec4(1.0f, 1.0f, 0.0f, 0.0f);
 
 	const CTextureAtlas* atlas = m_material->GetAtlas();
 	if (atlas)
@@ -667,10 +667,10 @@ IGPUBufferPtr CBaseShader::CreateAtlasBuffer(IShaderAPI* renderAPI) const
 		{
 			if (atlasBufferData.entryCount + 1 >= 64)
 				break;
-			atlasBufferData.entries[1 + atlasBufferData.entryCount++] = Vector4D(entry.rect.GetSize(), entry.rect.leftTop);
+			atlasBufferData.entries[1 + atlasBufferData.entryCount++] = maVec4(entry.rect.GetSize(), entry.rect.leftTop);
 		}
 	}
-	return renderAPI->CreateBuffer(BufferInfo(reinterpret_cast<ubyte*>(&atlasBufferData), sizeof(int) * 4 + sizeof(Vector4D) * (1 + atlasBufferData.entryCount)), BUFFERUSAGE_STORAGE, "atlasRects");
+	return renderAPI->CreateBuffer(BufferInfo(reinterpret_cast<ubyte*>(&atlasBufferData), sizeof(int) * 4 + sizeof(maVec4) * (1 + atlasBufferData.entryCount)), BUFFERUSAGE_STORAGE, "atlasRects");
 }
 
 void CBaseShader::InitShader(IShaderAPI* renderAPI)
@@ -826,12 +826,12 @@ MatTextureProxy CBaseShader::LoadTextureByVar(const char* paramName, bool errorT
 }
 
 // get texture transformation from vars
-Vector4D CBaseShader::GetTextureTransform(const MatVec2Proxy& transformVar, const MatVec2Proxy& scaleVar) const
+maVec4 CBaseShader::GetTextureTransform(const MatVec2Proxy& transformVar, const MatVec2Proxy& scaleVar) const
 {
 	if (transformVar.IsValid() && scaleVar.IsValid())
-		return Vector4D(scaleVar.Get(), transformVar.Get());
+		return maVec4(scaleVar.Get(), transformVar.Get());
 
-	return Vector4D(1, 1, 0, 0);
+	return maVec4(1, 1, 0, 0);
 }
 
 void CBaseShader::AddManagedTexture(MatTextureProxy var, const ITexturePtr& tex)

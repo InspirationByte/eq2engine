@@ -41,7 +41,7 @@ static void S_IDebugOverlay_TextFadeOut(IDebugOverlay* _self, int position, cons
 	_self->TextFadeOut(position, color, fFadeTime, text);
 }
 
-static void S_IDebugOverlay_Text3D(IDebugOverlay* _self, const Vector3D& origin, float distance, const ColorRGBA& color, float fTime, char const* text)
+static void S_IDebugOverlay_Text3D(IDebugOverlay* _self, const maVec3& origin, float distance, const ColorRGBA& color, float fTime, char const* text)
 {
 	_self->Text3D(origin, distance, color, text, fTime);
 }
@@ -244,8 +244,8 @@ EQSCRIPT_TYPE_BEGIN(EmitParams)
 	EQSCRIPT_BIND_CONSTRUCTOR(const char*)
 	EQSCRIPT_BIND_CONSTRUCTOR(const char*, int)
 	EQSCRIPT_BIND_CONSTRUCTOR(const char*, float, float)
-	EQSCRIPT_BIND_CONSTRUCTOR(const char*, const Vector3D&)
-	EQSCRIPT_BIND_CONSTRUCTOR(const char*, const Vector3D&, float, float)
+	EQSCRIPT_BIND_CONSTRUCTOR(const char*, const maVec3&)
+	EQSCRIPT_BIND_CONSTRUCTOR(const char*, const maVec3&, float, float)
 
 	EQSCRIPT_BIND_STATIC_FUNC("SetInputValue", S_EmitParams_SetInputValue)
 
@@ -286,9 +286,9 @@ EQSCRIPT_TYPE_BEGIN(CSoundingObject)
 	EQSCRIPT_BIND_FUNC_OVERLOAD(SetPitch, void, (int, float))
 	EQSCRIPT_BIND_FUNC_OVERLOAD(SetVolume, void, (int, float))
 
-	EQSCRIPT_BIND_FUNC_OVERLOAD(SetPosition, void, (int, const Vector3D&))
-	EQSCRIPT_BIND_FUNC_OVERLOAD(SetVelocity, void, (int, const Vector3D&))
-	EQSCRIPT_BIND_FUNC_OVERLOAD(SetConeProperties, void, (int, const Vector3D&, float, float, float, float))
+	EQSCRIPT_BIND_FUNC_OVERLOAD(SetPosition, void, (int, const maVec3&))
+	EQSCRIPT_BIND_FUNC_OVERLOAD(SetVelocity, void, (int, const maVec3&))
+	EQSCRIPT_BIND_FUNC_OVERLOAD(SetConeProperties, void, (int, const maVec3&, float, float, float, float))
 
 	EQSCRIPT_BIND_FUNC_OVERLOAD(SetSamplePlaybackPosition, void, (int, int, float))
 	EQSCRIPT_BIND_FUNC_OVERLOAD(SetSampleVolume, void, (int, int, float))
@@ -360,7 +360,7 @@ static esl::LuaTable S_Host_GetVideoModes(const esl::ScriptState& state)
 	return luaVideoModeTable;
 }
 
-static IVector2D S_Host_GetWindowSize()
+static maIntVec2 S_Host_GetWindowSize()
 {
 	return g_pHost->GetWindowSize();
 }
@@ -393,7 +393,7 @@ struct LuaInputBinding
 		s_bindings.clear(true);
 	}
 
-	static void CommandHandler(void* userData, const Vector3D& value)
+	static void CommandHandler(void* userData, const maVec3& value)
 	{
 		const int nameHash = reinterpret_cast<intptr_t>(userData);
 		auto it = s_bindings.find(nameHash);
@@ -461,7 +461,7 @@ struct LuaInputVectorAction
 		s_actions.clear(true);
 	}
 
-	static void CommandHandler(void* userData, const Vector3D& value)
+	static void CommandHandler(void* userData, const maVec3& value)
 	{
 		const int nameHash = reinterpret_cast<intptr_t>(userData);
 		auto it = s_actions.find(nameHash);
@@ -469,7 +469,7 @@ struct LuaInputVectorAction
 
 		const LuaInputVectorAction& ref = it.value();
 
-		using AxisFunc = esl::runtime::FunctionCall<void, Vector3D>;
+		using AxisFunc = esl::runtime::FunctionCall<void, maVec3>;
 		auto callResult = AxisFunc::Invoke(ref.funcRef, value);
 		LUA_CHECK_CALL(callResult, ref.name);
 	}

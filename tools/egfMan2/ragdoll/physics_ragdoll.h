@@ -26,14 +26,14 @@ public:
 	bool				IsInWorld() const { return m_inWorld; }
 
 	// get bones transformation for rendering, relative to GetPosition() (NOTE: before this operation, reset input bone transform to identity)
-	void				GetVisualBonesTransforms(Matrix4x4* bones) const;
+	void				GetVisualBonesTransforms(maMat4* bones) const;
 
-	BoundingBox			GetBoundingBox() const;
-	Vector3D			GetPosition() const;
+	maBox			GetBoundingBox() const;
+	maVec3			GetPosition() const;
 
 	// sets bone tranformations (useful for animated death, etc)
 	// you can setup from here a global transform by multipling all matrices on model transform
-	void				SetBoneTransform(const Matrix4x4* bones, const Matrix4x4& translation);
+	void				SetBoneTransform(const maMat4* bones, const maMat4& translation);
 
 	void				Wake();
 	void				Freeze();
@@ -41,11 +41,11 @@ public:
 	template<typename F>
 	void				ForEachBodyPart(F func);
 
-	void				Translate(const Vector3D& move);
+	void				Translate(const maVec3& move);
 	void				ResetVelocities();
 
 	// bone transformation in body part space
-	const Matrix4x4&	GetPartBoneFrame(int partIdx) const;
+	const maMat4&	GetPartBoneFrame(int partIdx) const;
 	int					GetBoneIdx(int partIdx) const;
 	int					GetPartIdx(int boneIdx) const;
 
@@ -57,7 +57,7 @@ protected:
 		CEqRigidBody*				body{ nullptr };
 		CEqPointConstraint*			pointConstraint{ nullptr };
 		CEqAngularLimitConstraint*	angularConstraint{ nullptr };
-		Matrix4x4					boneFrame{ identity4 };
+		maMat4					boneFrame{ identity4 };
 	};
 
 	// finds far parent bone in ragdoll

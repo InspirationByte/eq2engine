@@ -272,7 +272,7 @@ static CHostViewport* sysHostGetStateViewport()
 }
 
 // pressed inside viewport buttons send input to the state until released
-static bool sysHostViewportMouseButtonInput(CHostViewport* viewport, const IVector2D& windowPos, int buttons, bool down)
+static bool sysHostViewportMouseButtonInput(CHostViewport* viewport, const maIntVec2& windowPos, int buttons, bool down)
 {
 	if (!down)
 	{
@@ -288,7 +288,7 @@ static bool sysHostViewportMouseButtonInput(CHostViewport* viewport, const IVect
 	return true;
 }
 
-static bool sysHostViewportMouseInput(CHostViewport* viewport, const IVector2D& windowPos)
+static bool sysHostViewportMouseInput(CHostViewport* viewport, const maIntVec2& windowPos)
 {
 	return viewport->IsMouseCaptured() || viewport->IsMouseOver(windowPos);
 }
@@ -886,7 +886,7 @@ void CGameHost::UpdateCursorState()
 	if (previousCenterState = previousCenterState != m_cursorCentered)
 	{
 		CHostViewport* viewport = sysHostGetStateViewport();
-		const IVector2D centerPos = viewport ? viewport->GetScreenRect().GetCenter() : m_winSize / 2;
+		const maIntVec2 centerPos = viewport ? viewport->GetScreenRect().GetCenter() : m_winSize / 2;
 		SDL_WarpMouseInWindow(m_window, centerPos.x, centerPos.y);
 	}
 
@@ -898,7 +898,7 @@ void CGameHost::SetCursorPosition(int x, int y)
 {
 	// state uses viewport coordinates
 	CHostViewport* viewport = sysHostGetStateViewport();
-	const IVector2D windowPos = viewport ? viewport->ToWindow(IVector2D(x, y)) : IVector2D(x, y);
+	const maIntVec2 windowPos = viewport ? viewport->ToWindow(maIntVec2(x, y)) : maIntVec2(x, y);
 
 	SDL_WarpMouseInWindow(m_window, windowPos.x, windowPos.y);
 	m_mousePos = windowPos;
@@ -976,10 +976,10 @@ bool CGameHost::Frame()
 
 	// EqUI, debug overlays and console are drawn in the state viewport
 	const CHostViewport* viewport = sysHostGetStateViewport();
-	const IVector2D viewportSize = viewport ? viewport->GetSize() : m_winSize;
+	const maIntVec2 viewportSize = viewport ? viewport->GetSize() : m_winSize;
 	ITexturePtr viewColorTarget = viewport ? viewport->GetColorTarget() : g_matSystem->GetCurrentBackbuffer();
 
-	equi::Manager->SetViewFrame(IAARectangle(0, 0, viewportSize.x, viewportSize.y));
+	equi::Manager->SetViewFrame(maIntRect(0, 0, viewportSize.x, viewportSize.y));
 	equi::Manager->Render(viewColorTarget);
 
 	// DO AA after we done scene and UI
@@ -1014,7 +1014,7 @@ bool CGameHost::Frame()
 	if (!s_hostRenderThread.work)
 		g_matSystem->SubmitQueuedCommandsAwaitable();
 
-	debugoverlay->Text(Vector4D(1, 1, 0, 1), "-----ENGINE STATISTICS-----");
+	debugoverlay->Text(maVec4(1, 1, 0, 1), "-----ENGINE STATISTICS-----");
 
 	// Engine frames status
 	static float gameAccTime = 0.1f;
@@ -1096,14 +1096,14 @@ bool CGameHost::Frame()
 			else if (fps < 60)
 				params.textColor = ColorRGBA(1, 0.8f, 0, 1);
 
-			m_defaultFont->SetupRenderText(EqString::Format("SYS/GAME FPS: %d/%d", maMin(fps, 1000), gamefps), Vector2D(15), params, rendPassRecorder);
+			m_defaultFont->SetupRenderText(EqString::Format("SYS/GAME FPS: %d/%d", maMin(fps, 1000), gamefps), maVec2(15), params, rendPassRecorder);
 
 			size_t totalMem = PPMemGetUsage();
 			if (totalMem)
 			{
 				FontStyleParam memParams;
 				memParams.styleFlag = TEXT_STYLE_SHADOW | TEXT_STYLE_FROM_CAP;
-				m_defaultFont->SetupRenderText(EqString::Format("MEM: %.2f", (totalMem / 1024.0f) / 1024.0f), Vector2D(15, 35), memParams, rendPassRecorder);
+				m_defaultFont->SetupRenderText(EqString::Format("MEM: %.2f", (totalMem / 1024.0f) / 1024.0f), maVec2(15, 35), memParams, rendPassRecorder);
 			}
 		}
 
@@ -1338,24 +1338,24 @@ void CGameHost::Mouse_Event( float x, float y, int buttons, bool down )
 	CHostViewport* viewport = sysHostGetStateViewport();
 	if (viewport)
 	{
-		if (!sysHostViewportMouseButtonInput(viewport, IVector2D(x, y), buttons, down))
+		if (!sysHostViewportMouseButtonInput(viewport, maIntVec2(x, y), buttons, down))
 			return;
 
-		const IVector2D viewportPos = viewport->ToViewport(IVector2D(x, y));
+		const maIntVec2 viewportPos = viewport->ToViewport(maIntVec2(x, y));
 		x = viewportPos.x;
 		y = viewportPos.y;
 	}
 	else if (g_imGuiHost->IsImGuiItemsInFocus())
 		return;
 
-	if( g_consoleInput->MouseEvent( Vector2D(x,y), buttons, down ) )
+	if( g_consoleInput->MouseEvent( maVec2(x,y), buttons, down ) )
 		return;
 
 	const int equiMouseButtons = (buttons - MOU_B1) + 1;
 	if( equi::Manager->ProcessMouseEvents( x, y, equiMouseButtons, down ? equi::UI_EVENT_DOWN : equi::UI_EVENT_UP) )
 		return;
 
-	const IVector2D viewSize = viewport ? viewport->GetSize() : m_winSize;
+	const maIntVec2 viewSize = viewport ? viewport->GetSize() : m_winSize;
 	if(m_clicks_to_touch.GetBool())
 		Touch_Event( x/viewSize.x, y/viewSize.y, 0, down);
 
@@ -1371,17 +1371,17 @@ void CGameHost::MouseMove_Event(int x, int y, int dx, int dy)
 		return;
 	}
 
-	m_mousePos = IVector2D(x,y);
+	m_mousePos = maIntVec2(x,y);
 
 	CHostViewport* viewport = sysHostGetStateViewport();
 	if (viewport)
 	{
-		const IVector2D viewportPos = viewport->ToViewport(m_mousePos);
+		const maIntVec2 viewportPos = viewport->ToViewport(m_mousePos);
 		x = viewportPos.x;
 		y = viewportPos.y;
 	}
 
-	g_consoleInput->MousePos( Vector2D(x, y) );
+	g_consoleInput->MousePos( maVec2(x, y) );
 
 	if (viewport && !sysHostViewportMouseInput(viewport, m_mousePos))
 		return;
@@ -1389,7 +1389,7 @@ void CGameHost::MouseMove_Event(int x, int y, int dx, int dy)
 	if( equi::Manager->ProcessMouseEvents(x, y, 0, equi::UI_EVENT_MOUSE_MOVE) )
 		return;
 
-	Vector3D delta(dx, dy, 0);
+	maVec3 delta(dx, dy, 0);
 	delta.y *= (m_invert.GetBool() ? 1.0f : -1.0f);
 	delta *= m_sensitivity.GetFloat();
 
@@ -1411,7 +1411,7 @@ void CGameHost::MouseWheel_Event(int x, int y, int hscroll, int vscroll)
 		if (!sysHostViewportMouseInput(viewport, m_mousePos))
 			return;
 
-		const IVector2D viewportPos = viewport->ToViewport(IVector2D(x, y));
+		const maIntVec2 viewportPos = viewport->ToViewport(maIntVec2(x, y));
 		x = viewportPos.x;
 		y = viewportPos.y;
 	}
@@ -1421,7 +1421,7 @@ void CGameHost::MouseWheel_Event(int x, int y, int hscroll, int vscroll)
 	if (g_consoleInput->MouseWheel(hscroll, vscroll))
 		return;
 
-	g_inputCommandBinder->OnVectorEvent(MOU_MOVE, Vector3D(hscroll, vscroll, 0));
+	g_inputCommandBinder->OnVectorEvent(MOU_MOVE, maVec3(hscroll, vscroll, 0));
 
 	if(eqAppStateMng::GetCurrentState())
 		eqAppStateMng::GetCurrentState()->HandleMouseWheel(x, y, vscroll);
@@ -1432,7 +1432,7 @@ void CGameHost::JoyAxis_Event( short axis, short value )
 	constexpr float invAxisInputScale = 1.0f / SHRT_MAX;
 
 	// TODO: accumulate x and y value and process in input queue instead
-	Vector3D axisValue(0);
+	maVec3 axisValue(0);
 	axisValue[0] = static_cast<float>(value)* invAxisInputScale;
 
 	g_inputCommandBinder->OnVectorEvent( JOYSTICK_START_AXES + axis, axisValue);
@@ -1456,7 +1456,7 @@ void CGameHost::TouchMotion_Event( float x, float y, int finger )
 
 void CGameHost::Touch_Event( float x, float y, int finger, bool down )
 {
-	g_inputCommandBinder->OnTouchEvent( finger, Vector2D(x, y), down );
+	g_inputCommandBinder->OnTouchEvent( finger, maVec2(x, y), down );
 }
 
 void CGameHost::ProcessKeyChar(const char* utfChar)

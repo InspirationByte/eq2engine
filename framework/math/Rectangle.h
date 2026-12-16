@@ -346,5 +346,5 @@ void TAARectangle<T>::FlipY()
 	QuickSwap(leftTop.y, rightBottom.y);
 }
 
-typedef TAARectangle<float>		AARectangle;
-typedef TAARectangle<int>		IAARectangle;
+typedef TAARectangle<float>		maRect;
+typedef TAARectangle<int>		maIntRect;

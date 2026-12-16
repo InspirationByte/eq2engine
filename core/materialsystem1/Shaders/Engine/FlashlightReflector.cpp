@@ -63,7 +63,7 @@ BEGIN_SHADER_CLASS(FlashlightReflector)
 			// set needed cull mode
 			materials->SetRasterizerStates(materials->GetCurrentCullMode(), FILL_SOLID);
 
-			Matrix4x4 view, proj, world;
+			maMat4 view, proj, world;
 			materials->GetMatrix(MATRIXMODE_VIEW, view);
 			materials->GetMatrix(MATRIXMODE_PROJECTION, proj);
 			materials->GetMatrix(MATRIXMODE_WORLD, world);
@@ -78,7 +78,7 @@ BEGIN_SHADER_CLASS(FlashlightReflector)
 			FogInfo_t fog;
 			materials->GetFogInfo(fog);
 
-			Vector3D lightPosView = materials->GetLight()->position-fog.viewPos;
+			maVec3 lightPosView = materials->GetLight()->position-fog.viewPos;
 
 			g_pShaderAPI->SetShaderConstantMatrix4("WorldView", view*world);
 			g_pShaderAPI->SetShaderConstantVector3D("LightPos", lightPosView);
@@ -95,7 +95,7 @@ BEGIN_SHADER_CLASS(FlashlightReflector)
 	void SetupColors()
 	{
 		// Light color, and inv light radius
-		g_pShaderAPI->SetShaderConstantVector4D("LightColorAndInvRad", Vector4D(materials->GetLight()->color * materials->GetLight()->curintensity * r_lightscale->GetFloat(), 1.0 / materials->GetLight()->radius.x));
+		g_pShaderAPI->SetShaderConstantVector4D("LightColorAndInvRad", maVec4(materials->GetLight()->color * materials->GetLight()->curintensity * r_lightscale->GetFloat(), 1.0 / materials->GetLight()->radius.x));
 	}
 
 	ITexture* GetBaseTexture(int n)		{return NULL;}

@@ -43,6 +43,6 @@ protected:
 	RenderWindowInfo	m_winInfo;
 
 	WGPUSurface			m_surface{ nullptr };
-	IVector2D			m_backbufferSize{ 0 };
+	maIntVec2			m_backbufferSize{ 0 };
 	int					m_vSync{ -1 };
 };

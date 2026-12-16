@@ -161,7 +161,7 @@ bool enable = true;
 consoleSec.Get("MaxLines").GetValues(maxLines);
 consoleSec.Get("Enable").GetValues(enable);
 
-IVector2D position;							// vector types consume 2/3/4 values
+maIntVec2 position;							// vector types consume 2/3/4 values
 panelSec.Get("position").GetValues(position);
 
 EqString type, name;
@@ -173,7 +173,7 @@ childSec.GetValues(type, name);				// child [image "background"] -> "image", "ba
   to the variables when destroyed; call `Cancel()` on it to discard them. Convert it to `int` for
   the number of values read.
 - Supported types: `const char*`, `EqString`, `EqStringRef`, `int`, `uint`, `int8`…`uint16`,
-  `float`, `bool`, `TVec2D`/`TVec3D`/`TVec4D` (`Vector2D`, `IVector2D`, ...), `MColor`.
+  `float`, `bool`, `TVec2D`/`TVec3D`/`TVec4D` (`maVec2`, `maIntVec2`, ...), `maColor`.
 - `KV_GetValueString`, `KV_GetValueInt`, `KV_GetVector3D` and other `KV_Get*` functions are
   deprecated for direct use; prefer `GetValues`.
 
@@ -192,7 +192,7 @@ for (const KVSection& childSec : panelSec.Keys("child"))
 for (EqStringRef appName : debugSec.Get("ForceLogApplications").Values<EqStringRef>())
 	...
 
-for (Vector2D point : sec.Get("points").Values<Vector2D>())	// steps by 2 values
+for (maVec2 point : sec.Get("points").Values<maVec2>())	// steps by 2 values
 	...
 ```
 
@@ -311,7 +311,7 @@ arrayOfEmbedded
 | `KV_DESC_FIELD_NAMED(name, "key")` | Same, from key `key` (a script key that is not a valid field name, such as `static`) |
 | `KV_DESC_OPTIONAL(name)` / `KV_DESC_OPTIONAL_NAMED(name, "key")` | `KVOptional<T>`: `value` read like `KV_DESC_FIELD`, `set` becomes true when the key has the values; a missing key leaves both unchanged, so the user code applies its own default (one computed from other data, for example) |
 | `KV_DESC_EMBEDDED(name)` | Nested structure with its own `Desc`, read from section `name` |
-| `KV_DESC_ARRAY_FIELD(name)` | `Array<T>` or C array filled from the values of key `name`; an element takes as many values as its type (3 for `Vector3D`), trailing values of an incomplete element are ignored |
+| `KV_DESC_ARRAY_FIELD(name)` | `Array<T>` or C array filled from the values of key `name`; an element takes as many values as its type (3 for `maVec3`), trailing values of an incomplete element are ignored |
 | `KV_DESC_ARRAY_EMBEDDED(name)` | `Array<T>` or C array of structures, one per nested key of `name` |
 | `KV_DESC_FLAGS(name, enumType)` | Bit flags combined from value names, matched case-insensitively |
 | `KV_DESC_CUSTOM(name, parseFunc, writeFunc)` / `KV_DESC_CUSTOM_NAMED(name, "key", parseFunc, writeFunc)` | Any type, read by `parseFunc` from the key section `name` (or `key`) |
@@ -328,7 +328,7 @@ description order and does not replace keys already in the section, so write int
 
 | Macro | Written as |
 |---|---|
-| `KV_DESC_FIELD(name)` | Key `name` with the field values (a vector or `MColor` writes one value per component) |
+| `KV_DESC_FIELD(name)` | Key `name` with the field values (a vector or `maColor` writes one value per component) |
 | `KV_DESC_OPTIONAL(name)` | Key `name` with the value only when `set`, no key otherwise |
 | `KV_DESC_EMBEDDED(name)` | Section `name` with the nested description written into it |
 | `KV_DESC_ARRAY_FIELD(name)` | Key `name` with one value per element: all `N` elements of a C array, the `Array<T>` elements in order; the key is written even if the array is empty |
@@ -341,7 +341,7 @@ description order and does not replace keys already in the section, so write int
 
 Values are written by `KVPairValuesSetter<T>`, the counterpart of `KVPairValuesGetter<T>`, with
 specializations for strings (`const char*`, `EqString`, `EqStringRef`), `bool`, integer types,
-`float`, `FReal`, `TVec2D` / `TVec3D` / `TVec4D` and `MColor`. A `KV_DESC_FIELD` or
+`float`, `FReal`, `TVec2D` / `TVec3D` / `TVec4D` and `maColor`. A `KV_DESC_FIELD` or
 `KV_DESC_ARRAY_FIELD` whose (element) type has only a getter, such as the ImGui style values in
 `shared/imgui_backend/imgui_host.cpp`, gets no write function and `WriteDesc` skips it. Floats are
 written as text with `%g` (six significant digits), so the text round trip is exact only for
@@ -376,8 +376,8 @@ struct AttachmentDef
 	DEFINE_KEYVALUES_DESC();
 	EqString	name;
 	EqString	bone;
-	Vector3D	position{ vec3_zero };
-	Vector3D	rotation{ vec3_zero };
+	maVec3	position{ vec3_zero };
+	maVec3	rotation{ vec3_zero };
 };
 
 BEGIN_KEYVALUES_DESC(AttachmentDef)

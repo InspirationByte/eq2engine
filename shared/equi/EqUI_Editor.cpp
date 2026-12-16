@@ -30,15 +30,15 @@ static constexpr const int s_maxZoomPercent = 400;
 struct PreviewSize
 {
 	const char*	name;
-	IVector2D	size;
+	maIntVec2	size;
 };
 
 static const PreviewSize s_previewSizes[] = {
-	{ "Fit to window",	IVector2D(0, 0) },
-	{ "640x480",		IVector2D(640, 480) },
-	{ "800x600",		IVector2D(800, 600) },
-	{ "1280x720",		IVector2D(1280, 720) },
-	{ "1920x1080",		IVector2D(1920, 1080) },
+	{ "Fit to window",	maIntVec2(0, 0) },
+	{ "640x480",		maIntVec2(640, 480) },
+	{ "800x600",		maIntVec2(800, 600) },
+	{ "1280x720",		maIntVec2(1280, 720) },
+	{ "1920x1080",		maIntVec2(1920, 1080) },
 };
 
 static constexpr const ImU32 s_selectionColor = IM_COL32(255, 160, 0, 255);
@@ -129,10 +129,10 @@ private:
 	void			DrawAddChildMenu(const SectionRef& ref, const EqString& path, bool editorOnly);
 	void			DrawPreviewTab();
 	void			DrawLayoutPopup();
-	void			MoveSelectedControl(const IVector2D& move);
+	void			MoveSelectedControl(const maIntVec2& move);
 	void			DrawPreviewOverlay(const ImVec2& origin, float zoom, IUIControl* hovered);
-	void			DrawPreviewRulers(const ImVec2& origin, const IVector2D& size, float zoom, const ImVec2& rulerSize);
-	void			RenderPreview(const IVector2D& size);
+	void			DrawPreviewRulers(const ImVec2& origin, const maIntVec2& size, float zoom, const ImVec2& rulerSize);
+	void			RenderPreview(const maIntVec2& size);
 	void			DrawKeyValuesTab();
 	void			DrawInspector();
 	void			DrawIncludes(const SectionRef& ref);
@@ -269,7 +269,7 @@ static bool uiEditIsDrawnControl(const IUIControl* control)
 
 // Unlike IUIControl::HitTest, children outside of the parent rectangle are tested, and controls
 // that draw nothing are picked only when no drawn control is under the point.
-static void uiEditHitTest(IUIControl* control, const IVector2D& point, IUIControl*& drawnHit, IUIControl*& anyHit)
+static void uiEditHitTest(IUIControl* control, const maIntVec2& point, IUIControl*& drawnHit, IUIControl*& anyHit)
 {
 	if (!control->IsVisible())
 		return;
@@ -1268,7 +1268,7 @@ void CUIEditor::DrawAddChildMenu(const SectionRef& ref, const EqString& path, bo
 
 //-------------------------------------------------------------------------------------------------
 
-void CUIEditor::RenderPreview(const IVector2D& size)
+void CUIEditor::RenderPreview(const maIntVec2& size)
 {
 	if (!m_previewTarget)
 	{
@@ -1305,7 +1305,7 @@ void CUIEditor::RenderPreview(const IVector2D& size)
 	}
 
 	// editor is drawn in the middle of the host frame
-	Matrix4x4 prevProj, prevView, prevWorld, prevWorld2;
+	maMat4 prevProj, prevView, prevWorld, prevWorld2;
 	g_matSystem->GetMatrix(MATRIXMODE_PROJECTION, prevProj);
 	g_matSystem->GetMatrix(MATRIXMODE_VIEW, prevView);
 	g_matSystem->GetMatrix(MATRIXMODE_WORLD, prevWorld);
@@ -1359,7 +1359,7 @@ void CUIEditor::DrawPreviewTab()
 	ImGui::SameLine();
 	ImGui::Checkbox("Bounds", &m_showBounds);
 
-	IVector2D size = s_previewSizes[m_previewSizeIdx].size;
+	maIntVec2 size = s_previewSizes[m_previewSizeIdx].size;
 	const bool fitToWindow = size.x == 0;
 
 	ImGui::SameLine();
@@ -1382,7 +1382,7 @@ void CUIEditor::DrawPreviewTab()
 
 	const ImVec2 availSize = ImGui::GetContentRegionAvail();
 	if (fitToWindow)
-		size = IVector2D(maMax(static_cast<int>(availSize.x), 1), maMax(static_cast<int>(availSize.y), 1));
+		size = maIntVec2(maMax(static_cast<int>(availSize.x), 1), maMax(static_cast<int>(availSize.y), 1));
 
 	const float zoom = fitToWindow ? 1.0f : m_zoomPercent / 100.0f;
 	const ImVec2 displaySize(maFloor(size.x * zoom), maFloor(size.y * zoom));
@@ -1420,7 +1420,7 @@ void CUIEditor::DrawPreviewTab()
 		if (previewHovered)
 		{
 			const ImVec2 mousePos = ImGui::GetMousePos();
-			const IVector2D point(static_cast<int>((mousePos.x - origin.x) / zoom), static_cast<int>((mousePos.y - origin.y) / zoom));
+			const maIntVec2 point(static_cast<int>((mousePos.x - origin.x) / zoom), static_cast<int>((mousePos.y - origin.y) / zoom));
 
 			IUIControl* drawnHit = nullptr;
 			IUIControl* anyHit = nullptr;
@@ -1447,7 +1447,7 @@ void CUIEditor::DrawPreviewTab()
 		if (ImGui::IsWindowFocused() && !io.WantTextInput)
 		{
 			const int step = io.KeyShift ? 10 : 1;
-			const IVector2D move(
+			const maIntVec2 move(
 				(ImGui::IsKeyPressed(ImGuiKey_RightArrow) ? step : 0) - (ImGui::IsKeyPressed(ImGuiKey_LeftArrow) ? step : 0),
 				(ImGui::IsKeyPressed(ImGuiKey_DownArrow) ? step : 0) - (ImGui::IsKeyPressed(ImGuiKey_UpArrow) ? step : 0));
 
@@ -1500,7 +1500,7 @@ void CUIEditor::DrawLayoutPopup()
 }
 
 // position is the offset from the right and bottom sides with these alignments
-void CUIEditor::MoveSelectedControl(const IVector2D& move)
+void CUIEditor::MoveSelectedControl(const maIntVec2& move)
 {
 	const IUIControl* control = GetSelectedControl();
 	const SectionRef ref = FindSectionByPath(m_selection);
@@ -1508,12 +1508,12 @@ void CUIEditor::MoveSelectedControl(const IVector2D& move)
 		return;
 
 	const int alignment = control->GetAlignment();
-	const IVector2D offset(
+	const maIntVec2 offset(
 		(alignment & UI_ALIGN_RIGHT) ? -move.x : move.x,
 		(alignment & UI_ALIGN_BOTTOM) ? -move.y : move.y);
 
 	KVSection* key = ref.sec->FindSection("position");
-	IVector2D position(0);
+	maIntVec2 position(0);
 	if (key)
 		key->GetValues(position);
 	else
@@ -1527,7 +1527,7 @@ void CUIEditor::MoveSelectedControl(const IVector2D& move)
 	OnDocumentChanged(ref.doc);
 }
 
-void CUIEditor::DrawPreviewRulers(const ImVec2& origin, const IVector2D& size, float zoom, const ImVec2& rulerSize)
+void CUIEditor::DrawPreviewRulers(const ImVec2& origin, const maIntVec2& size, float zoom, const ImVec2& rulerSize)
 {
 	const ImVec2 displaySize(maFloor(size.x * zoom), maFloor(size.y * zoom));
 
@@ -1589,7 +1589,7 @@ void CUIEditor::DrawPreviewOverlay(const ImVec2& origin, float zoom, IUIControl*
 
 	// control transforms are not applied to the rectangles
 	const auto drawControlRect = [&](const IUIControl* control, ImU32 color, float thickness) {
-		const IAARectangle rect = control->GetClientRectangle();
+		const maIntRect rect = control->GetClientRectangle();
 		drawList->AddRect(
 			ImVec2(origin.x + maFloor(rect.leftTop.x * zoom), origin.y + maFloor(rect.leftTop.y * zoom)),
 			ImVec2(origin.x + maFloor(rect.rightBottom.x * zoom), origin.y + maFloor(rect.rightBottom.y * zoom)),
@@ -1618,11 +1618,11 @@ void CUIEditor::DrawPreviewOverlay(const ImVec2& origin, float zoom, IUIControl*
 	drawControlRect(selected, s_selectionColor, 2.0f);
 
 	// layout values as written in the file, above the rectangle or below it near the top edge
-	const IVector2D position = selected->GetPosition();
-	const IVector2D size = selected->GetSize();
+	const maIntVec2 position = selected->GetPosition();
+	const maIntVec2 size = selected->GetSize();
 	const EqString label = EqString::Format("pos X: %d Y: %d  size W: %d H: %d", position.x, position.y, size.x, size.y);
 
-	const IAARectangle rect = selected->GetClientRectangle();
+	const maIntRect rect = selected->GetClientRectangle();
 	const ImVec2 textSize = ImGui::CalcTextSize(label);
 	const float padding = 2.0f;
 
@@ -1724,7 +1724,7 @@ void CUIEditor::DrawInspector()
 
 	ImGui::Text("Class: %s", control->GetClassname());
 
-	const IAARectangle rect = control->GetClientRectangle();
+	const maIntRect rect = control->GetClientRectangle();
 	ImGui::TextDisabled("Screen rect: %d %d - %d %d", rect.leftTop.x, rect.leftTop.y, rect.rightBottom.x, rect.rightBottom.y);
 
 	if (!sec)

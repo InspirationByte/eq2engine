@@ -14,9 +14,9 @@ static BlinkMesh blinkTestMesh()
 	mesh.BeginBatch("mat_a");
 	for (int i = 0; i < 4; ++i)
 	{
-		mesh.positions.append(Vector3D(static_cast<float>(i & 1), 0.0f, static_cast<float>(i >> 1)));
-		mesh.normals.append(Vector3D(0.0f, 1.0f, 0.0f));
-		mesh.texcoords.append(Vector2D(static_cast<float>(i & 1), static_cast<float>(i >> 1)));
+		mesh.positions.append(maVec3(static_cast<float>(i & 1), 0.0f, static_cast<float>(i >> 1)));
+		mesh.normals.append(maVec3(0.0f, 1.0f, 0.0f));
+		mesh.texcoords.append(maVec2(static_cast<float>(i & 1), static_cast<float>(i >> 1)));
 		mesh.colors.append(TVec4D<ubyte>(static_cast<ubyte>(i * 10), 255, 0, 7));
 	}
 	for (const int index : { 0, 1, 2, 2, 1, 3 })
@@ -180,8 +180,8 @@ static void blinkTestMakeStudio(BlinkTestStudio& studio)
 
 	for (int i = 0; i < 4; ++i)
 	{
-		studio.vertices[i].point = Vector3D(static_cast<float>(i & 1), 0.0f, static_cast<float>(i >> 1));
-		studio.vertices[i].texCoord = Vector2D(static_cast<float>(i), 0.0f);
+		studio.vertices[i].point = maVec3(static_cast<float>(i & 1), 0.0f, static_cast<float>(i >> 1));
+		studio.vertices[i].texCoord = maVec2(static_cast<float>(i), 0.0f);
 	}
 
 	const uint32 stripIndices[] = { 0, 1, 2, 3, 3, 0 };
@@ -208,7 +208,7 @@ TEST(BLINK_MESH_TESTS, StudioMesh)
 	ASSERT_EQ(mesh.positions.numElem(), 4);
 	ASSERT_EQ(mesh.normals.numElem(), 4);
 	EXPECT_EQ(mesh.normals[0], vec3_zero);
-	EXPECT_EQ(mesh.texcoords[3], Vector2D(3.0f, 0.0f));
+	EXPECT_EQ(mesh.texcoords[3], maVec2(3.0f, 0.0f));
 	const int stripTriangles[] = { 0, 1, 2, 3, 2, 1 };		// the second one flipped, the degenerate ones skipped
 	ASSERT_EQ(mesh.indices.numElem(), 6);
 	for (int i = 0; i < 6; ++i)

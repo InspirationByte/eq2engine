@@ -513,7 +513,7 @@ bool CMoviePlayer::Init(const char* pathToVideo)
 	if (!m_player)
 		return false;
 
-	const IVector2D videoSize = m_player->demux.GetVideoSize();
+	const maIntVec2 videoSize = m_player->demux.GetVideoSize();
 
 	ASSERT(g_renderAPI->FindTexture(nameOfPlayer) == nullptr);
 	if (!m_player->yuvConverter.Init(nameOfPlayer, videoSize.x, videoSize.y))

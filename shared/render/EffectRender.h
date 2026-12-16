@@ -19,16 +19,16 @@ public:
 	virtual bool	DrawEffect(float dTime) = 0;
 	virtual void	Release() { delete this; }
 
-	void			SetSortOrigin(const Vector3D &origin);
-	const Vector3D& GetOrigin() const { return m_origin; }
+	void			SetSortOrigin(const maVec3 &origin);
+	const maVec3& GetOrigin() const { return m_origin; }
 
 	float			GetLifetimePercent() const	{ return m_lifeTime * m_lifeTimeRcp; }
 	float			GetDistanceToCamera() const	{ return m_distToView; }
 
 protected:
-	void			InternalInit(const Vector3D& origin, float lifetime, PFXAtlasRef atlasRef);
+	void			InternalInit(const maVec3& origin, float lifetime, PFXAtlasRef atlasRef);
 
-	Vector3D		m_origin{ vec3_zero };
+	maVec3		m_origin{ vec3_zero };
 	PFXAtlasRef		m_atlasRef;
 
 	float			m_lifeTimeRcp{ 0.0f };
@@ -52,12 +52,12 @@ public:
 
 	void		RemoveAllEffects();
 
-	void		SetViewSortPosition(const Vector3D& origin);
-	Vector3D	GetViewSortPosition() const;
+	void		SetViewSortPosition(const maVec3& origin);
+	maVec3	GetViewSortPosition() const;
 
 private:
 	Array<IEffect*>	m_effectList{ PP_SL };
-	Vector3D		m_viewPos{ vec3_zero };
+	maVec3		m_viewPos{ vec3_zero };
 };
 
 extern CStaticAutoPtr<CEffectRenderer> g_effectRenderer;

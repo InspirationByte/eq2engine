@@ -16,7 +16,7 @@ static int GetSoundFuncTypeByString(const char* name)
 
 float SoundSplineDesc::splineInterpLinear(float t, int maxPoints, const float* points)
 {
-	const Vector2D* pts = (const Vector2D*)points;
+	const maVec2* pts = (const maVec2*)points;
 
 	if (t < pts[0].x)
 		return pts[0].y;
@@ -30,8 +30,8 @@ float SoundSplineDesc::splineInterpLinear(float t, int maxPoints, const float* p
 	if (left >= maxPoints - 1)
 		return pts[maxPoints - 1].y;
 
-	const Vector2D p = pts[left];
-	const Vector2D q = pts[left + 1];
+	const maVec2 p = pts[left];
+	const maVec2 q = pts[left + 1];
 
 	const float h = (t - p.x) / (q.x - p.x);
 	return p.y + (q.y - p.y) * h;

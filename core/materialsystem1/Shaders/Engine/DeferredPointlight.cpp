@@ -88,7 +88,7 @@ BEGIN_SHADER_CLASS(DeferredPointLight)
 			// setup light mask
 			g_pShaderAPI->SetTexture(masks[has_mask], "MaskTexture", 4);
 
-			Matrix4x4 view, proj, world;
+			maMat4 view, proj, world;
 			materials->GetMatrix(MATRIXMODE_VIEW, view);
 			materials->GetMatrix(MATRIXMODE_PROJECTION, proj);
 			materials->GetMatrix(MATRIXMODE_WORLD, world);
@@ -97,7 +97,7 @@ BEGIN_SHADER_CLASS(DeferredPointLight)
 			FogInfo_t fog;
 			materials->GetFogInfo(fog);
 
-			Vector3D lightPosView = materials->GetLight()->position-fog.viewPos;
+			maVec3 lightPosView = materials->GetLight()->position-fog.viewPos;
 
 			g_pShaderAPI->SetShaderConstantMatrix4("WorldView", view*world);
 			g_pShaderAPI->SetShaderConstantVector3D("LightPos", lightPosView);
@@ -112,7 +112,7 @@ BEGIN_SHADER_CLASS(DeferredPointLight)
 			int x,y,vW,vH;
 			g_pShaderAPI->GetViewport(x,y,vW,vH);
 
-			g_pShaderAPI->SetShaderConstantVector2D("ScreenTexel", Vector2D(1.0f/vW, 1.0f/vH));
+			g_pShaderAPI->SetShaderConstantVector2D("ScreenTexel", maVec2(1.0f/vW, 1.0f/vH));
 
 		}
 	}
@@ -120,7 +120,7 @@ BEGIN_SHADER_CLASS(DeferredPointLight)
 	void SetupColors()
 	{
 		// Light color, and inv light radius
-		g_pShaderAPI->SetShaderConstantVector4D("LightColorAndInvRad", Vector4D(materials->GetLight()->color * materials->GetLight()->curintensity * r_lightscale->GetFloat(), 1.0 / materials->GetLight()->radius.x));
+		g_pShaderAPI->SetShaderConstantVector4D("LightColorAndInvRad", maVec4(materials->GetLight()->color * materials->GetLight()->curintensity * r_lightscale->GetFloat(), 1.0 / materials->GetLight()->radius.x));
 	}
 
 	ITexture* GetBaseTexture(int n)		{return NULL;}

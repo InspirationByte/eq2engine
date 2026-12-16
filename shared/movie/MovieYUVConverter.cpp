@@ -50,7 +50,7 @@ static void movGetMatrixWeights(int colorMatrix, float& kr, float& kb)
 
 static void movUploadPlane(ITexture* texture, const ubyte* data, int stride, int width, int height)
 {
-	ITexture::LockInOutData writeTo(TEXLOCK_DISCARD, IAARectangle(0, 0, width, height));
+	ITexture::LockInOutData writeTo(TEXLOCK_DISCARD, maIntRect(0, 0, width, height));
 	if (!texture->Lock(writeTo))
 		return;
 

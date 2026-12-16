@@ -195,7 +195,7 @@ bool CWGPUSwapChain::UpdateResize()
 
 bool CWGPUSwapChain::SetBackbufferSize(int wide, int tall)
 {	 
-	m_backbufferSize = IVector2D(wide, tall);
+	m_backbufferSize = maIntVec2(wide, tall);
 	return true;
 }
 	 

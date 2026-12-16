@@ -290,7 +290,7 @@ struct RPCPayloadChunkHeader    // little-endian, followed by the chunk data
   elements). New fields go to the end; a layout change increases the protocol version.
 
   ```cpp
-  payload->WriteObj(positions);     // Array<Vector3D>
+  payload->WriteObj(positions);     // Array<maVec3>
   payload->WriteObj(indices);       // Array<uint32>
   ...
   payload->ReadObj(positions);

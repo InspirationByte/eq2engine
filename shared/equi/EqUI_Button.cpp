@@ -13,14 +13,14 @@
 namespace equi
 {
 
-void DrawWindowRectangle(const AARectangle &rect, const ColorRGBA &color1, const ColorRGBA &color2, IGPURenderPassRecorder* rendPassRecorder);
+void DrawWindowRectangle(const maRect &rect, const ColorRGBA &color1, const ColorRGBA &color2, IGPURenderPassRecorder* rendPassRecorder);
 
 Button::Button() : m_state(false)
 {
 
 }
 
-void Button::DrawSelf(const IAARectangle& rect, IGPURenderPassRecorder* rendPassRecorder)
+void Button::DrawSelf(const maIntRect& rect, IGPURenderPassRecorder* rendPassRecorder)
 {
 	ColorRGBA btnColor(0.8f);
 
@@ -32,14 +32,14 @@ void Button::DrawSelf(const IAARectangle& rect, IGPURenderPassRecorder* rendPass
 	FontStyleParam style;
 	GetCalcFontStyle(style);
 
-	IVector2D pos = rect.GetLeftTop() + IVector2D(0,25);
+	maIntVec2 pos = rect.GetLeftTop() + maIntVec2(0,25);
 
 	// draw label
 	GetFont()->SetupRenderText(m_labelText, pos, style, rendPassRecorder);
 }
 
 // events
-bool Button::ProcessMouseEvents(const IVector2D& mousePos, const IVector2D& mouseDelta, int nMouseButtons, int flags)
+bool Button::ProcessMouseEvents(const maIntVec2& mousePos, const maIntVec2& mouseDelta, int nMouseButtons, int flags)
 {
 	if(flags & UI_EVENT_MOUSE_OUT)
 		m_state = false;
