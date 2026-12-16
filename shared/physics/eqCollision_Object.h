@@ -71,6 +71,7 @@ public:
 	bool					Initialize(const StudioPhysData& physData, int objIdx);				///< Studio data with physics object id
 	bool					Initialize(const StudioPhyObjData& physObject);						///< Studio physics object
 	bool					Initialize(CEqBulletIndexedMesh* mesh, bool internalEdges);			///< Triangle mesh shape TODO: different container
+	bool					Initialize(const CEqCollisionObject& shapeSource);					///< Shares the shapes of an initialized object, which must outlive this one
 	bool					Initialize(const maVec3& boxMins, const maVec3& boxMaxs);		///< bounding box
 	bool					Initialize(ArrayCRef<maVec3> points, float margin = 0.0f);				///< convex shape
 	bool					Initialize(float radius);											///< sphere

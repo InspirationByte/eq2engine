@@ -88,7 +88,8 @@ obj->Initialize(boxMins, boxMaxs);		// box
 // Initialize(radius) - sphere, Initialize(radius, height) - cylinder,
 // Initialize(points, margin) - convex hull,
 // Initialize(physModel, objIdx) - EGF physics object,
-// Initialize(indexedMesh, internalEdges) - triangle mesh (static geometry)
+// Initialize(indexedMesh, internalEdges) - triangle mesh (static geometry),
+// Initialize(shapeSource) - the shapes of another initialized object, shared
 
 obj->SetTransform(maTransform(rotation, position));
 obj->SetContents(OBJECTCONTENTS_SOLID_GROUND);	// game-defined bits
@@ -116,6 +117,11 @@ physics->AddStaticObject(obj);
   copied and must stay alive). `AddSubpart(firstIndex, numIndices, firstVertex, numVerts, materialId)`
   adds a batch with a surface param ID. `internalEdges = true` builds the Bullet internal edge
   info to reduce bumps on triangle edges, which is slow.
+- **Shared shapes:** `Initialize(mesh, internalEdges)` builds the BVH of the mesh (and the internal
+  edge info) for the object. For many objects with the same mesh, initialize one object as the
+  shape source and the others with `Initialize(shapeSource)`: they use its shapes, mesh, bounds and
+  surface param without copying or owning them, so the source must outlive them. The source does
+  not have to be added to the world.
 
 ### Object flags — `ECollisionObjectFlags`
 

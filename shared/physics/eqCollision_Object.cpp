@@ -178,6 +178,34 @@ bool CEqCollisionObject::Initialize( CEqBulletIndexedMesh* mesh, bool internalEd
 	return true;
 }
 
+bool CEqCollisionObject::Initialize(const CEqCollisionObject& shapeSource)
+{
+	ASSERT(!m_shape);
+	ASSERT_MSG(shapeSource.m_shape, "Shape source is not initialized");
+
+	if (!shapeSource.m_shape)
+		return false;
+
+	// the shapes (with the BVH and the internal edge info) stay owned by the source,
+	// they are only read during collision tests
+	m_mesh = shapeSource.m_mesh;
+	m_shape = shapeSource.m_shape;
+	m_shapeList = shapeSource.m_shapeList;
+	m_numShapes = shapeSource.m_numShapes;
+	m_surfParamId = shapeSource.m_surfParamId;
+	m_center = shapeSource.m_center;
+	m_shapeOwning = 0;
+
+	m_localAABB = shapeSource.m_localAABB;
+	m_worldAABB = m_localAABB;
+
+	m_collObject = new btCollisionObject();
+	m_collObject->setCollisionShape(m_shape);
+	m_collObject->setUserPointer(this);
+
+	return true;
+}
+
 bool CEqCollisionObject::Initialize(const maVec3& boxMins, const maVec3& boxMaxs)
 {
 	using namespace EqBulletUtils;
