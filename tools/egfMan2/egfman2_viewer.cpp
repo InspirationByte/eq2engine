@@ -1029,7 +1029,7 @@ bool CState_EGFViewer::Update(float fDt)
 	const IVector2D screenSize = m_viewport.GetSize();
 
 	Vector3D forward, right;
-	AngleVectors(m_cameraRotation, forward, right);
+	maAngleVectors(m_cameraRotation, forward, right);
 
 	s_cameraParams.SetAngles(m_cameraRotation);
 	s_cameraParams.SetOrigin(m_cameraTarget - forward * m_cameraDistance);
@@ -1252,7 +1252,7 @@ void CState_EGFViewer::ProcessMouse(int x, int y, const Vector2D& moveDelta, EGi
 	const float cameraMoveFactor = -(fov / h) * 2;
 
 	Vector3D forward, right, up;
-	AngleVectors(camAngles, forward, right, up);
+	maAngleVectors(camAngles, forward, right, up);
 
 	// the release may be consumed by ImGui or come with Shift held
 	if (m_transformGizmo.IsDragging() && !(m_mouseButtons & MOUSE_BIT_LEFT))
@@ -1285,13 +1285,13 @@ void CState_EGFViewer::ProcessMouse(int x, int y, const Vector2D& moveDelta, EGi
 	else if (UpdateTransformGizmo())
 	{
 		Vector3D rayStart, rayDir;
-		ScreenToDirection(Vector2D(w - x, y), Vector2D(w, h), s_cameraParams.GetOrigin(), m_projMat, m_viewMat, false, rayStart, rayDir);
+		maScreenToDirection(Vector2D(w - x, y), Vector2D(w, h), s_cameraParams.GetOrigin(), m_projMat, m_viewMat, false, rayStart, rayDir);
 		m_transformGizmo.HandleMouse(gizmoEvent, rayStart, rayDir, maDistance(m_transformGizmo.m_transform.t, s_cameraParams.GetOrigin()));
 	}
 	else if (m_mouseButtons & MOUSE_BIT_LEFT)
 	{
 		Vector3D rayStart, rayDir;
-		ScreenToDirection(Vector2D(w - x, y), Vector2D(w, h), s_cameraParams.GetOrigin(), m_projMat, m_viewMat, false, rayStart, rayDir);
+		maScreenToDirection(Vector2D(w - x, y), Vector2D(w, h), s_cameraParams.GetOrigin(), m_projMat, m_viewMat, false, rayStart, rayDir);
 
 		if (g_viewerModel.IsPhysicsEnabled() && m_dragObj == nullptr)
 		{

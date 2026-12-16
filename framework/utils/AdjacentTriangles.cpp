@@ -370,7 +370,7 @@ static void EdgeListToStripXZ(Array<Vector3D>& edgeVerts, Array<EdgeSpan>& edgeS
 		edgeVertsUniqueMap.reserve(edgeVerts.numElem());
 		for (int i = 0; i < edgeVerts.numElem(); ++i)
 		{
-			const UINT fixedHash = HashVector2D(edgeVerts[i].xz(), 0.1f);
+			const UINT fixedHash = maHashVector2D(edgeVerts[i].xz(), 0.1f);
 			int vertIdx = arrayFindIndexF(edgeVertsUniqueMap, [=](const VertHash& vertId) {
 				return vertId.first == fixedHash;
 			});
@@ -429,7 +429,7 @@ static void EdgeListToStripXZ(Array<Vector3D>& edgeVerts, Array<EdgeSpan>& edgeS
 				for (const Vector3D vert : currentEdgeVerts)
 				{
 					Vector3D tmp;
-					if (DistancePointPoly2D(vert, otherEdgeVerts, tmp) > 0.0f)
+					if (maDistancePointPoly2D(vert, otherEdgeVerts, tmp) > 0.0f)
 					{
 						curEdgeSpan->direction *= -1;
 						anyInside = true;

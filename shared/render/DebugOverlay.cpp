@@ -1411,7 +1411,7 @@ void CDebugOverlay::Draw(int winWide, int winTall, float timescale, ITexture* co
 				continue;
 
 			Vector3D screen(0);
-			const bool behind = PointToScreen(current.origin, screen, m_projMat * m_viewMat, Vector2D(winWide, winTall));
+			const bool behind = maPointToScreen(current.origin, screen, m_projMat * m_viewMat, Vector2D(winWide, winTall));
 			if (behind)
 				continue;
 

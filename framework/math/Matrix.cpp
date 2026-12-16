@@ -191,7 +191,7 @@ Matrix4x4 maCubeProjectionMatrixD3D(const float zNear, const float zFar)
 }
 
 // converts matrix to euler angles of X-Y-Z order
-Vector3D EulerMatrixXYZ(const Matrix3x3 &matrix)
+Vector3D maEulerMatrixXYZ(const Matrix3x3 &matrix)
 {
 	double angle_x,angle_y,angle_z;
 	double ftrx,ftry;
@@ -227,7 +227,7 @@ Vector3D EulerMatrixXYZ(const Matrix3x3 &matrix)
 }
 
 // converts matrix to euler angles of Z-X-Y order
-Vector3D EulerMatrixZXY(const Matrix3x3 &matrix)
+Vector3D maEulerMatrixZXY(const Matrix3x3 &matrix)
 {
 	const float a = maAsin(matrix.rows[1][2]);
 	const float ca = maCos(a);

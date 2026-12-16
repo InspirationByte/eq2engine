@@ -190,8 +190,8 @@ void CState_GpuDrivenDemo::InitGame()
 
 		Object& obj = s_objects.append();
 		obj.instId = DemoGRIMRenderer::GetAllocator().AddInstance<InstTransform>(*it);
-		obj.trs.t = Vector3D(RandomFloat(-2900, 2900), RandomFloat(-100, 100), RandomFloat(-2900, 2900));
-		obj.trs.r = maRotateXYZ(RandomFloat(-M_PI_2_F, M_PI_2_F), RandomFloat(-M_PI_2_F, M_PI_2_F), RandomFloat(-M_PI_2_F, M_PI_2_F));
+		obj.trs.t = Vector3D(maRandomFloat(-2900, 2900), maRandomFloat(-100, 100), maRandomFloat(-2900, 2900));
+		obj.trs.r = maRotateXYZ(maRandomFloat(-M_PI_2_F, M_PI_2_F), maRandomFloat(-M_PI_2_F, M_PI_2_F), maRandomFloat(-M_PI_2_F, M_PI_2_F));
 
 		obj.trs.t *= 0.25f;
 
@@ -208,7 +208,7 @@ void CState_GpuDrivenDemo::StepGame(float fDt)
 	PROF_EVENT_F();
 
 	Vector3D forward, right;
-	AngleVectors(s_currentView.GetAngles(), forward, right);
+	maAngleVectors(s_currentView.GetAngles(), forward, right);
 
 	Vector3D moveVec = vec3_zero;
 

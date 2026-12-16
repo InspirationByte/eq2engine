@@ -277,19 +277,19 @@ void CState_SampleGameDemo::InitGame()
 	{
 		{
 			RPSObject& newObj = m_objects.append();
-			newObj.pos = Vector2D(RandomFloat(-1000.0f, 1000.0f), RandomFloat(-1000.0f, 1000.0f));
+			newObj.pos = Vector2D(maRandomFloat(-1000.0f, 1000.0f), maRandomFloat(-1000.0f, 1000.0f));
 			newObj.type = RPSType::ROCK;
 		}
 
 		{
 			RPSObject& newObj = m_objects.append();
-			newObj.pos = Vector2D(RandomFloat(-1000.0f, 1000.0f), RandomFloat(-1000.0f, 1000.0f));
+			newObj.pos = Vector2D(maRandomFloat(-1000.0f, 1000.0f), maRandomFloat(-1000.0f, 1000.0f));
 			newObj.type = RPSType::PAPER;
 		}
 
 		{
 			RPSObject& newObj = m_objects.append();
-			newObj.pos = Vector2D(RandomFloat(-1000.0f, 1000.0f), RandomFloat(-1000.0f, 1000.0f));
+			newObj.pos = Vector2D(maRandomFloat(-1000.0f, 1000.0f), maRandomFloat(-1000.0f, 1000.0f));
 			newObj.type = RPSType::SCISSORS;
 		}
 	}

@@ -486,13 +486,13 @@ int	CEditGizmo::TestRay(const Vector3D& start, const Vector3D& dir, float camDis
 	if(testPlanes)
 	{
 		// check the 2D coords
-		if(IsRayIntersectsTriangle(m_transform.t, m_transform.t +v_z*fLengthHalf, m_transform.t +v_x*fLengthHalf, start, dir, frac, true))
+		if(maIsRayIntersectsTriangle(m_transform.t, m_transform.t +v_z*fLengthHalf, m_transform.t +v_x*fLengthHalf, start, dir, frac, true))
 			return (AXIS_X | AXIS_Z);
 
-		if(IsRayIntersectsTriangle(m_transform.t, m_transform.t +v_y*fLengthHalf, m_transform.t +v_z*fLengthHalf, start, dir, frac, true))
+		if(maIsRayIntersectsTriangle(m_transform.t, m_transform.t +v_y*fLengthHalf, m_transform.t +v_z*fLengthHalf, start, dir, frac, true))
 			return (AXIS_Y | AXIS_Z);
 
-		if(IsRayIntersectsTriangle(m_transform.t, m_transform.t +v_x*fLengthHalf, m_transform.t +v_y*fLengthHalf, start, dir, frac, true))
+		if(maIsRayIntersectsTriangle(m_transform.t, m_transform.t +v_x*fLengthHalf, m_transform.t +v_y*fLengthHalf, start, dir, frac, true))
 			return (AXIS_X | AXIS_Y);
 	}
 

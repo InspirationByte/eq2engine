@@ -510,10 +510,10 @@ Matrix4x4 maCubeProjectionMatrixGL(const float zNear, const float zFar);
 Matrix4x4 maCubeProjectionMatrixD3D(const float zNear, const float zFar);
 
 // converts matrix3 to euler angles of X-Y-Z order
-Vector3D EulerMatrixXYZ(const Matrix3x3 &matrix);
+Vector3D maEulerMatrixXYZ(const Matrix3x3 &matrix);
 
 // converts matrix3 to euler angles of Z-X-Y order
-Vector3D EulerMatrixZXY(const Matrix3x3 &matrix);
+Vector3D maEulerMatrixZXY(const Matrix3x3 &matrix);
 
 // Like D3D
 typedef TMat2<float> float2x2;

@@ -96,7 +96,7 @@ const ISoundSource* SoundScriptDesc::GetBestSample(int sampleId /*= -1*/)
 
 		int sampleId;
 		do {
-			sampleId = RandomInt(0, numSamples - 1);
+			sampleId = maRandomInt(0, numSamples - 1);
 		} while (((1 << sampleId) & sampleRandomizer) != 0);
 		sampleRandomizer |= (1 << sampleId);
 

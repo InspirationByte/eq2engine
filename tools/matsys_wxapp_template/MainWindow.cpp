@@ -316,7 +316,7 @@ void CMainWindow::ProcessMouseEvents(wxMouseEvent& event)
 	bool bAnyMoveButton = false;
 
 	Vector3D forward, right, up;
-	AngleVectors(cam_angles, forward, right, up);
+	maAngleVectors(cam_angles, forward, right, up);
 
 	if(event.ShiftDown())
 	{
@@ -415,7 +415,7 @@ void CMainWindow::GetMouseScreenVectors(int x, int y, Vector3D& origin, Vector3D
 	int w, h;
 	m_renderPanel->GetSize(&w, &h);
 
-	ScreenToDirection(g_pCameraParams.GetOrigin(), Vector2D(w-x,y), Vector2D(w,h), origin, dir, g_mProjMat*g_mViewMat, false);
+	maScreenToDirection(g_pCameraParams.GetOrigin(), Vector2D(w-x,y), Vector2D(w,h), origin, dir, g_mProjMat*g_mViewMat, false);
 
 	dir = maNormalize(dir);
 }
@@ -546,7 +546,7 @@ void CMainWindow::ReDraw()
 		g_pShaderAPI->Clear(true,true,false, ColorRGBA(0.0,0.0,0.0, 1));
 
 		Vector3D forward, right;
-		AngleVectors(g_camera_rotation, forward, right);
+		maAngleVectors(g_camera_rotation, forward, right);
 
 		g_pCameraParams.SetAngles(g_camera_rotation);
 		g_pCameraParams.SetOrigin(g_camera_target + forward);

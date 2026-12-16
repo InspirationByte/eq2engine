@@ -212,7 +212,7 @@ data = esm.write_esm(model)
   vertex per triangle corner (UV, normal and the first color attribute per corner, V is `1 - v`);
   `vertex_ids` are the Blender vertex indices, which the shape keys refer to.
 - The bones are the armature bones in their order, a bone relative to its parent and a root bone
-  in world space; the angles are `EulerMatrixXYZ` of the engine matrix (`euler_xyz`).
+  in world space; the angles are `maEulerMatrixXYZ` of the engine matrix (`euler_xyz`).
 - The weights are the bone vertex groups balanced like `SortAndBalanceBones`
   (`balance_weights`: 4 at most, the ones under 0.05 dropped, the sum is 1).
 - A shape key is the vertices whose position or normal differs from its relative key, with the

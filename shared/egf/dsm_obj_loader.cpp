@@ -413,7 +413,7 @@ bool LoadOBJ(DSModel& model, IFileStreamPtr pFile)
 			for(int v = 0; v < i-2; v++)
 			{
 				Vector3D cnormal;
-				ComputeTriangleNormal(verts[0].position, verts[v + 1].position, verts[v + 2].position, cnormal);
+				maComputeTriangleNormal(verts[0].position, verts[v + 1].position, verts[v + 2].position, cnormal);
 
 				if(maDot(cnormal, verts[0].normal) < 0.0f)
 				{
@@ -534,9 +534,9 @@ bool SaveOBJ(const DSModel& model, IFileStreamPtr pFile)
 				n = { -n.x, n.y, n.z };
 
 				// calc hash
-				const int hv = HashVector3D(v, 0.001f);
-				const int ht = HashVector2D(t, 0.001f);
-				const int hn = HashVector3D(n, 0.001f);
+				const int hv = maHashVector3D(v, 0.001f);
+				const int ht = maHashVector2D(t, 0.001f);
+				const int hn = maHashVector3D(n, 0.001f);
 
 				const int idxV = objV.addUnique(std::make_pair(hv, v), ObjCompareHash<Vector3D>{});
 				const int idxVT = objVT.addUnique(std::make_pair(ht, t), ObjCompareHash<Vector2D>{});

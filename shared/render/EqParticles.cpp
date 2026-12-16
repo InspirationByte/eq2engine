@@ -400,7 +400,7 @@ void Effects_DrawBillboard(const PFXBillboard& effect, const CViewParams& view, 
 
 	Vector3D angles;
 	if(effect.flags & EFFECT_FLAG_RADIAL_ALIGNING)
-		angles = VectorAngles(maFastNormalize(effect.origin - view.GetOrigin()));
+		angles = maVectorAngles(maFastNormalize(effect.origin - view.GetOrigin()));
 	else
 		angles = view.GetAngles() + Vector3D(0,0,effect.zAngle);
 
@@ -411,7 +411,7 @@ void Effects_DrawBillboard(const PFXBillboard& effect, const CViewParams& view, 
 		angles.y = 0;
 
 	Vector3D forward, right, up;
-	AngleVectors(angles, forward, right, up);
+	maAngleVectors(angles, forward, right, up);
 
 	const AARectangle texCoords = rect;
 	const uint color = effect.color;

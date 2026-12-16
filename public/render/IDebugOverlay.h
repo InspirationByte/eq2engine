@@ -407,7 +407,7 @@ inline void DDPoly::Dispatch()
 inline DDPoly& DDPoly::ClipPlane(const Plane& plane, const Vector3D& origin, float size)
 {
 	Vector3D vRight, vUp;
-	VectorVectors(plane.normal, vRight, vUp);
+	maVectorVectors(plane.normal, vRight, vUp);
 
 	const Vector3D org = origin - plane.Distance(origin) * plane.normal;
 	vRight *= size;

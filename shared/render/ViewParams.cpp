@@ -21,7 +21,7 @@ CViewParams::CViewParams()
 CViewParams::CViewParams(const Vector3D &origin,const Vector3D &angles,float fFov)
 {
 	m_vecOrigin = origin;
-	m_vecAngles = NormalizeAngles180(angles);
+	m_vecAngles = maNormalizeAngles180(angles);
 	m_fFOV = fFov;
 }
 
@@ -32,7 +32,7 @@ void CViewParams::SetOrigin(const Vector3D &origin)
 
 void CViewParams::SetAngles(const Vector3D &angles)
 {
-	m_vecAngles = NormalizeAngles180(angles);
+	m_vecAngles = maNormalizeAngles180(angles);
 }
 
 void CViewParams::SetFOV(float fFov)

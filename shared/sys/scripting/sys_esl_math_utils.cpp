@@ -101,7 +101,7 @@ EQSCRIPT_TYPE_END
 static esl::Any<2> L_LineIntersectsLine2D(const esl::ScriptState& state, const Vector2D& lAB, const Vector2D& lAE, const Vector2D& lBB, const Vector2D& lBE)
 {
 	Vector2D isectPoint;
-	const bool result = LineIntersectsLine2D(lAB, lAE, lBB, lBE, isectPoint);
+	const bool result = maLineIntersectsLine2D(lAB, lAE, lBB, lBE, isectPoint);
 	state.PushValue(result);
 	state.PushValue(isectPoint);
 	return {};
@@ -110,7 +110,7 @@ static esl::Any<2> L_LineIntersectsLine2D(const esl::ScriptState& state, const V
 static esl::Any<2> L_LineSegIntersectsLineSeg2D(const esl::ScriptState& state, const Vector2D& lAB, const Vector2D& lAE, const Vector2D& lBB, const Vector2D& lBE)
 {
 	Vector2D isectPoint;
-	const bool result = LineSegIntersectsLineSeg2D(lAB, lAE, lBB, lBE, isectPoint);
+	const bool result = maLineSegIntersectsLineSeg2D(lAB, lAE, lBB, lBE, isectPoint);
 	state.PushValue(result);
 	state.PushValue(isectPoint);
 	return {};
@@ -119,7 +119,7 @@ static esl::Any<2> L_LineSegIntersectsLineSeg2D(const esl::ScriptState& state, c
 static esl::Any<2> L_LineSegIntersectsCircle2D(const esl::ScriptState& state, const Vector2D& lB, const Vector2D& lE, const Vector2D& center, float radius)
 {
 	FixedArray<Vector2D, 2> isectPoints;
-	const bool result = LineSegIntersectsCircle2D(lB, lE, center, radius, isectPoints);
+	const bool result = maLineSegIntersectsCircle2D(lB, lE, center, radius, isectPoints);
 	state.PushValue(result);
 	if (result)
 	{
@@ -143,8 +143,8 @@ bool eslSysMathUtilsInit(const esl::ScriptState& state)
 	state.SetGlobal("LineSegIntersectsLineSeg2D", EQSCRIPT_CFUNC(L_LineSegIntersectsLineSeg2D));
 	state.SetGlobal("LineSegIntersectsCircle2D", EQSCRIPT_CFUNC(L_LineSegIntersectsCircle2D));
 
-	state.SetGlobal("AngleDiff", EQSCRIPT_CFUNC(AngleDiff));
-	state.SetGlobal("AnglesDiff", EQSCRIPT_CFUNC(AnglesDiff));
+	state.SetGlobal("AngleDiff", EQSCRIPT_CFUNC(maAngleDiff));
+	state.SetGlobal("AnglesDiff", EQSCRIPT_CFUNC(maAnglesDiff));
 
 	return true;
 }

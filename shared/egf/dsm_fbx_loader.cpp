@@ -256,7 +256,7 @@ static void GetFBXBonesAsDSM(const ofbx::Mesh& mesh, Array<DSBone>& bones, Array
 		// in Eq each bone transform is strictly related to it's parent
 		{
 			dsBone.position = boneMatrix.getTranslationComponent();
-			dsBone.angles = EulerMatrixXYZ(boneMatrix.getRotationComponent());
+			dsBone.angles = maEulerMatrixXYZ(boneMatrix.getRotationComponent());
 
 			if (matDet < 0)
 			{
@@ -787,7 +787,7 @@ void CollectFBXAnimations(Array<DSAnimData>& animations, ofbx::IScene* scene, co
 					// in Eq each bone transform is strictly related to it's parent
 					{
 						outFrame.position = animBoneMatrix.getTranslationComponent();
-						outFrame.angles = EulerMatrixXYZ(animBoneMatrix.getRotationComponent());
+						outFrame.angles = maEulerMatrixXYZ(animBoneMatrix.getRotationComponent());
 
 						if (matDet < 0)
 						{

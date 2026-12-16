@@ -366,8 +366,8 @@ EQSCRIPT_TYPE_BEGIN(Matrix3x3)
 	EQSCRIPT_BIND_STATIC_FUNC("transformVec", +[](const Matrix3x3& self, const Vector3D& vec) { return maRotateVector(vec, self); })
 	EQSCRIPT_BIND_STATIC_FUNC("transformVecInv", +[](const Matrix3x3& self, const Vector3D& vec) { return maRotateVector(vec, self); })
 	EQSCRIPT_BIND_STATIC_FUNC("transposed", +[](const Matrix3x3& self) { return maTranspose(self); })
-	EQSCRIPT_BIND_STATIC_FUNC("eulersXYZ", EulerMatrixXYZ)
-	EQSCRIPT_BIND_STATIC_FUNC("eulersZXY", EulerMatrixZXY)
+	EQSCRIPT_BIND_STATIC_FUNC("eulersXYZ", maEulerMatrixXYZ)
+	EQSCRIPT_BIND_STATIC_FUNC("eulersZXY", maEulerMatrixZXY)
 
 	// common matrix generators
 	EQSCRIPT_BIND_STATIC_FUNC("identity", +[]() {return identity3; })
@@ -438,8 +438,8 @@ EQSCRIPT_TYPE_BEGIN(Matrix4x4)
 	EQSCRIPT_BIND_STATIC_FUNC("transformVec", +[](const Matrix4x4& self, const Vector3D& vec) { return maTransformPoint(vec, self); })
 	EQSCRIPT_BIND_STATIC_FUNC("transformVecInv", +[](const Matrix4x4& self, const Vector3D& vec) { return maTransformPoint(vec, self); })
 	EQSCRIPT_BIND_STATIC_FUNC("transposed", +[](const Matrix4x4& self) { return maTranspose(self); })
-	EQSCRIPT_BIND_STATIC_FUNC("eulersXYZ", +[](const Matrix4x4& self) { return EulerMatrixXYZ(self.getRotationComponent()); })
-	EQSCRIPT_BIND_STATIC_FUNC("eulersZXY", +[](const Matrix4x4& self) { return EulerMatrixZXY(self.getRotationComponent()); })
+	EQSCRIPT_BIND_STATIC_FUNC("eulersXYZ", +[](const Matrix4x4& self) { return maEulerMatrixXYZ(self.getRotationComponent()); })
+	EQSCRIPT_BIND_STATIC_FUNC("eulersZXY", +[](const Matrix4x4& self) { return maEulerMatrixZXY(self.getRotationComponent()); })
 
 	// common matrix generators
 	EQSCRIPT_BIND_STATIC_FUNC("identity", +[]() {return identity4; })
@@ -697,7 +697,7 @@ static Quaternion quatIdentity()
 static esl::Any<2> L_AngleVectors(const esl::ScriptState& state, const Vector3D& v)
 {
 	Vector3D forward, right, up;
-	AngleVectors(v, forward, right, up);
+	maAngleVectors(v, forward, right, up);
 
 	state.PushValue(forward);
 	state.PushValue(right);
@@ -758,7 +758,7 @@ bool eslSysMathInit(const esl::ScriptState& state)
 	state.SetGlobal("qlookAt", EQSCRIPT_CFUNC(maLookAt));
 
 	state.SetGlobal("AngleVectors", EQSCRIPT_CFUNC(L_AngleVectors));
-	state.SetGlobal("VectorAngles", EQSCRIPT_CFUNC(VectorAngles));
+	state.SetGlobal("VectorAngles", EQSCRIPT_CFUNC(maVectorAngles));
 
 	return true;
 }

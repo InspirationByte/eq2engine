@@ -392,7 +392,7 @@ static void animatedModelDrawBone(const Vector3D& head, const Vector3D& tail, co
 		return;
 
 	Vector3D right, up;
-	VectorVectors(dir / boneLength, right, up);
+	maVectorVectors(dir / boneLength, right, up);
 	const Vector3D center = head + dir * 0.1f;
 	const float width = boneLength * 0.1f;
 

@@ -666,15 +666,15 @@ template <typename T>
 TVec3D<T>	maRotateVectorYZ(const TVec3D<T>& v, float theta);
 
 // computes direction vectors from angles (degrees)
-void		AngleVectors(const Vector3D& angles, Vector3D& forward);
-void		AngleVectors(const Vector3D& angles, Vector3D& forward, Vector3D& right);
-void		AngleVectors(const Vector3D& angles, Vector3D& forward, Vector3D& right, Vector3D& up);
+void		maAngleVectors(const Vector3D& angles, Vector3D& forward);
+void		maAngleVectors(const Vector3D& angles, Vector3D& forward, Vector3D& right);
+void		maAngleVectors(const Vector3D& angles, Vector3D& forward, Vector3D& right, Vector3D& up);
 
 // computes ZXY angles in degrees from given direction vector
-Vector3D	VectorAngles(const Vector3D& forward);
+Vector3D	maVectorAngles(const Vector3D& forward);
 
 // computes other direction vectors from one
-void		VectorVectors( const Vector3D& forward, Vector3D& right, Vector3D& up );
+void		maVectorVectors( const Vector3D& forward, Vector3D& right, Vector3D& up );
 
 // computes distance to plane
 template <typename T>

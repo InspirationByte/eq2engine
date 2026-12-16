@@ -109,7 +109,7 @@ float maFract(float value)
     return (float)maMod(static_cast<double>(value), 1.0);
 }
 
-void AngleVectors(const Vector3D& angles, Vector3D& forward)
+void maAngleVectors(const Vector3D& angles, Vector3D& forward)
 {
 	float cp,cy,sp,sy;
 	maSinCos(maDeg2Rad(-angles.x),&sp,&cp);
@@ -120,7 +120,7 @@ void AngleVectors(const Vector3D& angles, Vector3D& forward)
 	forward.z = cp*cy;
 }
 
-void AngleVectors(const Vector3D& angles, Vector3D& forward, Vector3D& right)
+void maAngleVectors(const Vector3D& angles, Vector3D& forward, Vector3D& right)
 {
 	float cp,cy,sp,sy,sr,cr;
 	maSinCos(maDeg2Rad(-angles.x),&sp,&cp);
@@ -139,7 +139,7 @@ void AngleVectors(const Vector3D& angles, Vector3D& forward, Vector3D& right)
 	right.z = sp*cy*sr-sy*cr;
 }
 
-void AngleVectors(const Vector3D& angles, Vector3D& forward, Vector3D& right, Vector3D& up)
+void maAngleVectors(const Vector3D& angles, Vector3D& forward, Vector3D& right, Vector3D& up)
 {
 	float cp,cy,sp,sy,sr,cr;
 	maSinCos(maDeg2Rad(-angles.x),&sp,&cp);
@@ -164,7 +164,7 @@ void AngleVectors(const Vector3D& angles, Vector3D& forward, Vector3D& right, Ve
 	up.z = -sysr-sp*cycr;
 }
 
-Vector3D VectorAngles(const Vector3D& forward)
+Vector3D maVectorAngles(const Vector3D& forward)
 {
 	const float y = maMod(-maAtan2(forward.x, forward.z) + M_PI_2_F, M_PI_2_F);
 
@@ -174,7 +174,7 @@ Vector3D VectorAngles(const Vector3D& forward)
 	return Vector3D(x, y, 0.0f) * M_RAD2DEG;
 }
 
-void VectorVectors( const Vector3D &forward, Vector3D &right, Vector3D &up )
+void maVectorVectors( const Vector3D &forward, Vector3D &right, Vector3D &up )
 {
 	if (forward.x == 0 && forward.y == 0)
 	{

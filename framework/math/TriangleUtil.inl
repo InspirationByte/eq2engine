@@ -6,13 +6,13 @@
 //////////////////////////////////////////////////////////////////////////////////
 
 template <typename T>
-void ComputeTriangleNormal( const TVec3D<T> &v0, const TVec3D<T> &v1, const TVec3D<T> &v2, TVec3D<T>& normal)
+void maComputeTriangleNormal( const TVec3D<T> &v0, const TVec3D<T> &v1, const TVec3D<T> &v2, TVec3D<T>& normal)
 {
 	normal = maNormalize(maCross(v2 - v1, v0 - v1));
 }
 
 template <typename T, typename T2>
-void ComputeTriangleTBN( const TVec3D<T> &v0, const TVec3D<T> &v1, const TVec3D<T> &v2, const TVec2D<T2> &t0, const TVec2D<T2> &t1, const TVec2D<T2> &t2, TVec3D<T>& normal, TVec3D<T>& tangent, TVec3D<T>& binormal)
+void maComputeTriangleTBN( const TVec3D<T> &v0, const TVec3D<T> &v1, const TVec3D<T> &v2, const TVec2D<T2> &t0, const TVec2D<T2> &t1, const TVec2D<T2> &t2, TVec3D<T>& normal, TVec3D<T>& tangent, TVec3D<T>& binormal)
 {
 	//Calculate vectors along polygon sides
 	TVec3D<T> side0 = v0-v1;
@@ -49,7 +49,7 @@ void ComputeTriangleTBN( const TVec3D<T> &v0, const TVec3D<T> &v1, const TVec3D<
 }
 
 template <typename T>
-float ComputeTriangleArea( const TVec3D<T> &v0, const TVec3D<T> &v1, const TVec3D<T> &v2 )
+float maComputeTriangleArea( const TVec3D<T> &v0, const TVec3D<T> &v1, const TVec3D<T> &v2 )
 {
 	return 0.25f * maLength(maCross(v1 - v0, v2 - v0));
 }

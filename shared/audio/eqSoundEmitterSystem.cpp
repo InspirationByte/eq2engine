@@ -294,7 +294,7 @@ int CSoundEmitterSystem::EmitSoundInternal(EmitParams* ep, int objUniqueId, CSou
 	edata->soundingObj = soundingObj;
 	edata->channelType = channelType;
 
-	const float randPitch = (ep->flags & EMITSOUND_FLAG_RANDOM_PITCH) ? RandomFloat(-0.05f, 0.05f) : 0.0f;
+	const float randPitch = (ep->flags & EMITSOUND_FLAG_RANDOM_PITCH) ? maRandomFloat(-0.05f, 0.05f) : 0.0f;
 	edata->epPitch = ep->pitch + randPitch;
 	edata->epVolume = ep->volume;
 	edata->epRadiusMultiplier = ep->radiusMultiplier;

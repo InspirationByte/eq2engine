@@ -10,17 +10,17 @@
 
 static CUniformRandomStream s_UniformRandomStream;
 
-void RandomSeed(int nSeed)
+void maRandomSeed(int nSeed)
 {
 	s_UniformRandomStream.SetSeed(nSeed);
 }
 
-float RandomFloat(float fMinVal, float fMaxVal)
+float maRandomFloat(float fMinVal, float fMaxVal)
 {
 	return s_UniformRandomStream.RandomFloat(fMinVal, fMaxVal);
 }
 
-int RandomInt(int nMinVal, int nMaxVal)
+int maRandomInt(int nMinVal, int nMaxVal)
 {
 	return s_UniformRandomStream.RandomInt(nMinVal, nMaxVal);
 }

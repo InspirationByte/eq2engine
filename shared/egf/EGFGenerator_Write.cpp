@@ -204,7 +204,7 @@ void CEGFGenerator::WriteGroup(studioHdr_t* header, IFileStream* stream, const D
 		const int32 idx1 = indexList[i+1];
 		const int32 idx2 = indexList[i+2];
 
-		ComputeTriangleTBN(	usedVertList[idx0].posUvs.point,usedVertList[idx1].posUvs.point, usedVertList[idx2].posUvs.point,
+		maComputeTriangleTBN(	usedVertList[idx0].posUvs.point,usedVertList[idx1].posUvs.point, usedVertList[idx2].posUvs.point,
 							usedVertList[idx0].posUvs.texCoord,usedVertList[idx1].posUvs.texCoord, usedVertList[idx2].posUvs.texCoord,
 							unormal,
 							tangent,

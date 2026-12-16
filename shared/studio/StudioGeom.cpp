@@ -1193,7 +1193,7 @@ float CEqStudioGeom::CheckIntersectionWithRay(const Vector3D& rayStart, const Ve
 			const studioMeshDesc_t* pMesh = modDesc->pMesh(j);
 			Studio_ForEachTriangle(pMesh, [&](int i0, int i1, int i2) {
 				float dist = F_INFINITY;
-				if (!IsRayIntersectsTriangle(pMesh->pPosUvs(i0)->point, pMesh->pPosUvs(i1)->point, pMesh->pPosUvs(i2)->point, rayStart, rayDir, dist, true))
+				if (!maIsRayIntersectsTriangle(pMesh->pPosUvs(i0)->point, pMesh->pPosUvs(i1)->point, pMesh->pPosUvs(i2)->point, rayStart, rayDir, dist, true))
 					return;
 
 				if (dist < best_dist && dist > 0)

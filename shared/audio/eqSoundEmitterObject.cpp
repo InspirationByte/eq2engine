@@ -43,7 +43,7 @@ int CSoundingObject::EmitSound(int uniqueId, EmitParams* ep)
 		CScopedMutex m(m_mutex);
 		// ensure that no collisions happen
 		do {
-			uniqueId = RandomInt(0, StringId24Mask);
+			uniqueId = maRandomInt(0, StringId24Mask);
 		} while (m_emitters.contains(uniqueId));
 	}
 

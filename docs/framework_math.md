@@ -74,8 +74,8 @@ and `Utility.h` functions use PascalCase. Keep to the existing API.
   every platform. `FReal` division by zero raises the integer division exception.
 - Constants: `vec2_zero`, `vec3_zero`, `vec4_zero`, `vec*_unit`, `vec3_undef`, `vec3_infinity`,
   axis vectors `vec3_right` (+X), `vec3_up` (+Y), `vec3_forward` (+Z).
-- Euler angles: `AngleVectors(angles, forward, right, up)`, `VectorAngles(forward)`,
-  `VectorVectors(forward, right, up)`. These take and return **degrees** (legacy convention; most
+- Euler angles: `maAngleVectors(angles, forward, right, up)`, `maVectorAngles(forward)`,
+  `maVectorVectors(forward, right, up)`. These take and return **degrees** (legacy convention; most
   other angle APIs — matrix and quaternion rotations, `Transform3D` — use radians); `x` — pitch,
   `y` — yaw, `z` — roll.
 - Colors: `color_white`, `color_black`, `color_red`, ...; `maToRGBA`, `maToBGRA`,
@@ -113,7 +113,7 @@ if (maSimilar(a, b, 0.001f))
 - Projections: `maPerspectiveMatrix`, `maPerspectiveMatrixX`/`Y` (FOV along X/Y), `maOrthoMatrix`,
   `maOrthoMatrixR`, `maProjection2DScreen`, `maToD3DProjection`, `maToGLProjection`, cube map
   `maCubeViewMatrix` / `maCubeProjectionMatrixGL` / `D3D`.
-- Euler extraction: `EulerMatrixXYZ`, `EulerMatrixZXY`.
+- Euler extraction: `maEulerMatrixXYZ`, `maEulerMatrixZXY`.
 
 ```cpp
 const Matrix4x4 world = maTranslate(position) * Matrix4x4(rotation) * maScale4(s.x, s.y, s.z);
@@ -132,7 +132,7 @@ const Matrix4x4 worldToLocal = !world;
   `maQuaternionToEulers(q, EQuatRotationSequence)`.
 - `maRotateVector(v, q)` rotates a vector.
 - `Transform3D` — translation + orientation + scale; the `eulerAnglesXYZ` constructor argument is in
-  **radians** (unlike `AngleVectors` / `VectorAngles`, which use degrees): `forward()`, `right()`, `up()`,
+  **radians** (unlike `maAngleVectors` / `maVectorAngles`, which use degrees): `forward()`, `right()`, `up()`,
   `toMatrix()`, `!t` / `maInverse(t)`, `maTransformPoint`, `maTransformPointInverse`,
   `maRotateVector`.
 
@@ -187,36 +187,36 @@ the result of an operation, even by one ulp, changes the simulation and breaks o
 
 Implemented in `Utility.cpp`:
 
-- Hashing and snapping: `HashVector2D/3D(v, tolerance)` (spatial hash of quantized vectors),
-  `SnapFloat`, `SnapVector`.
-- Screen-space: `PointToScreen(point, screen, worldToScreen, screenDims)` (returns `true` when
-  the point is **behind** the camera), `ScreenToDirection` (picking ray), `ScreenFrustum` (frustum of
+- Hashing and snapping: `maHashVector2D/3D(v, tolerance)` (spatial hash of quantized vectors),
+  `maSnapFloat`, `maSnapVector`.
+- Screen-space: `maPointToScreen(point, screen, worldToScreen, screenDims)` (returns `true` when
+  the point is **behind** the camera), `maScreenToDirection` (picking ray), `maScreenFrustum` (frustum of
   a screen rectangle).
-- Triangles: `UVFromPointOnTriangle`, `PointFromUVOnTriangle`, `IsRayIntersectsTriangle`,
-  `PlaneTriangleIntersection`, `ComputeTriangleNormal`, `ComputeTriangleTBN`,
-  `ComputeTriangleArea`.
-- `IsPointInCone`.
-- 2D: `LineIntersectsLine2D`, `LineSegIntersectsLineSeg2D`, `LineSegIntersectsCircle2D`,
-  `DistancePointPoly2D`, `ConvexHull2D`, `RectangleRectangleSeparation` (negative when overlapping).
-- 2D polygons: `PolygonSignedArea2D` (positive counter-clockwise with Y up, as the `ConvexHull2D`
-  hull), `PolygonTriangulate2D` (a simple polygon of any winding split into positive triangles by
+- Triangles: `maUVFromPointOnTriangle`, `maPointFromUVOnTriangle`, `maIsRayIntersectsTriangle`,
+  `maPlaneTriangleIntersection`, `maComputeTriangleNormal`, `maComputeTriangleTBN`,
+  `maComputeTriangleArea`.
+- `maIsPointInCone`.
+- 2D: `maLineIntersectsLine2D`, `maLineSegIntersectsLineSeg2D`, `maLineSegIntersectsCircle2D`,
+  `maDistancePointPoly2D`, `maConvexHull2D`, `maRectangleRectangleSeparation` (negative when overlapping).
+- 2D polygons: `maPolygonSignedArea2D` (positive counter-clockwise with Y up, as the `maConvexHull2D`
+  hull), `maPolygonTriangulate2D` (a simple polygon of any winding split into positive triangles by
   ear clipping, three point indices each; collinear points stay triangle points while there is an
-  ear; false for a self-crossing or degenerate polygon), `PolygonTriangulateMinAngle` (the most even
+  ear; false for a self-crossing or degenerate polygon), `maPolygonTriangulateMinAngle` (the most even
   triangles: the smallest angle on the 3D points as big as it can be, the diagonals checked on the 2D
-  points; n^3, for small polygons where the triangle shape matters, such as the generated road faces), `PolygonConvexPartition2D` (the same
-  triangles merged into convex parts of limited size, Hertel-Mehlhorn), `PolylineMiterOffsets2D` (per-point offsets of a unit half
+  points; n^3, for small polygons where the triangle shape matters, such as the generated road faces), `maPolygonConvexPartition2D` (the same
+  triangles merged into convex parts of limited size, Hertel-Mehlhorn), `maPolylineMiterOffsets2D` (per-point offsets of a unit half
   width strip along a polyline, mitered at the bends).
-- 3D distances: `DistanceLineLine`, `DistanceLineSegLineSeg` (optional closest-point outputs).
-- Angles (degrees unless the name says `Rad`/`PI`): `ConstrainAngle180`, `ConstrainAnglePI`,
-  `NormalizeAngles180`, `AngleDiff`, `AngleDiffRad`, `AnglesDiff`, `VecAngleDiff`.
-- `PackNormal` / `UnpackNormal` — normal packed into one float.
-- `SpringFunction(value, velocity, constant, damping, dt)`, `FT_SquareWave<N>(x)`.
+- 3D distances: `maDistanceLineLine`, `maDistanceLineSegLineSeg` (optional closest-point outputs).
+- Angles (degrees unless the name says `Rad`/`PI`): `maConstrainAngle180`, `maConstrainAnglePI`,
+  `maNormalizeAngles180`, `maAngleDiff`, `maAngleDiffRad`, `maAnglesDiff`, `maVecAngleDiff`.
+- `maPackNormal` / `maUnpackNormal` — normal packed into one float.
+- `maSpringFunction(value, velocity, constant, damping, dt)`, `maSquareWave<N>(x)`.
 
 ## Other headers
 
 | Header | Contents |
 |---|---|
-| `Random.h` | `RandomFloat`, `RandomInt`, `RandomSeed` (global); `CUniformRandomStream` and `CPseudoRandomGenerator` for independent, seedable sequences |
-| `Spline.h` | `CSpline3D` — timed 3D spline with tangents: position/tangent at time or distance, length; `BezierCubicPoint`, `BezierCubicTangent`, `spline<DIM>` key interpolation |
+| `Random.h` | `maRandomFloat`, `maRandomInt`, `maRandomSeed` (global); `CUniformRandomStream` and `CPseudoRandomGenerator` for independent, seedable sequences |
+| `Spline.h` | `CSpline3D` — timed 3D spline with tangents: position/tangent at time or distance, length; `maBezierCubicPoint`, `maBezierCubicTangent`, `maSpline<DIM>` key interpolation |
 | `FixedMath.h` | `FReal` 16.16 fixed point scalar type and `FPmath` functions (`float` with `FLOAT_AS_FREAL`) |
 | `QuadTree.h` | Barnes-Hut style quad tree over float point data |
