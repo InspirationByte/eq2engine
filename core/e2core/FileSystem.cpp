@@ -422,6 +422,8 @@ bool CFileSystem::Init(bool editorMode)
 #ifdef ENABLE_SOURCE_CONTROL
 	// p4 finds its client config (P4CONFIG) from the working directory
 	m_sourceControl = ISourceControl::Create(g_eqCore->GetConfig(), *fsConfig, GetAbsoluteFullPath(SP_ROOT, "."));
+	if (m_sourceControl)
+		g_eqCore->RegisterInterface(m_sourceControl.Ptr());
 #endif
 
 	m_isInit = true;
@@ -432,6 +434,8 @@ void CFileSystem::Shutdown()
 {
 	m_isInit = false;
 #ifdef ENABLE_SOURCE_CONTROL
+	if (m_sourceControl)
+		g_eqCore->UnregisterInterface<ISourceControl>();
 	m_sourceControl = nullptr;
 #endif
 	m_fsPackages.clear(true);

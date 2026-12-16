@@ -12,7 +12,7 @@
 #include "utils/KeyValues.h"
 #include "FileSystem.h"
 #include "SourceControlP4.h"
-#include "SourceControl.h"
+#include "core/ISourceControl.h"
 
 #ifdef ENABLE_SOURCE_CONTROL
 

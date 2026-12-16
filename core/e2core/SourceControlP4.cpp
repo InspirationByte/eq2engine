@@ -1545,6 +1545,16 @@ void CSourceControlP4::FinishConnectedFileWrite(EqStringRef fullPath, ESourceCon
 		DeferScopeRevertUnchanged(fullPath);
 }
 
+bool CSourceControlP4::IsDepotFile(EqStringRef fullPath)
+{
+	CScopedMutex m(m_mutex);
+	if (!EnsureConnected() || !IsUnderClientRoot(fullPath))
+		return false;
+
+	const EP4FileState state = GetFileInfo(fullPath).state;
+	return state == P4_FILE_SYNCED || state == P4_FILE_OPENED_EDIT || state == P4_FILE_OPENED_DELETE;
+}
+
 bool CSourceControlP4::RemoveFile(EqStringRef fullPath)
 {
 	CScopedMutex m(m_mutex);

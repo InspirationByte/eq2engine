@@ -6,7 +6,7 @@
 //////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
-#include "SourceControl.h"
+#include "core/ISourceControl.h"
 
 #ifdef ENABLE_SOURCE_CONTROL
 
@@ -78,6 +78,7 @@ public:
 	void			PrepareFileWrite(EqStringRef fullPath, ESourceControlFileType fileType) override;
 	void			FinishFileWrite(EqStringRef fullPath, ESourceControlFileType fileType) override;
 	bool			RemoveFile(EqStringRef fullPath) override;
+	bool			IsDepotFile(EqStringRef fullPath) override;
 	bool			RenameFile(EqStringRef oldFullPath, EqStringRef newFullPath) override;
 
 	void			ResetCache() override;

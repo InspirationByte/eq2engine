@@ -7,6 +7,7 @@
 
 #pragma once
 #include "core/IFileSystem.h"
+#include "core/InterfaceManager.h"
 
 #ifdef ENABLE_SOURCE_CONTROL
 
@@ -17,9 +18,15 @@ using ISourceControlPtr = CRefPtr<ISourceControl>;
 
 // Source control provider used by CFileSystem to check out, add, delete and move files
 // it writes. All paths are absolute full paths with platform separators.
-class ISourceControl : public RefCountedObject<ISourceControl>
+// CFileSystem registers the provider as a core interface when source control is configured for
+// the application: g_eqCore->GetInterface<ISourceControl>() is nullptr otherwise.
+class ISourceControl : public RefCountedObject<ISourceControl>, public IEqCoreModule
 {
 public:
+	CORE_INTERFACE("E2_SourceControl_001")
+
+	bool				IsInitialized() const override { return true; }
+
 	// Creates the provider selected by 'UseSourceControl' of the FileSystem config section.
 	// Returns nullptr when source control is not configured or not enabled for this application.
 	static ISourceControlPtr Create(const KVSection& coreConfig, const KVSection& fsConfig, EqStringRef workDir);
@@ -66,6 +73,9 @@ public:
 
 	// returns true when the provider renamed the file, false to rename it without source control
 	virtual bool		RenameFile(EqStringRef oldFullPath, EqStringRef newFullPath) = 0;
+
+	// true when the provider is online and the depot has the file (synced or opened, not added)
+	virtual bool		IsDepotFile(EqStringRef fullPath) = 0;
 
 	// drops cached file states (after changes made outside the application)
 	virtual void		ResetCache() = 0;

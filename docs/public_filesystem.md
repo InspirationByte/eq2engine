@@ -88,7 +88,11 @@ from.
 In tools and the editor the file system can keep written files under source control. Only
 Perforce (`p4`) is supported; it runs the `p4` command line client found in `PATH`, in the
 Perforce installation directory (`P4INSTROOT`, Windows) or set by `Executable`.
-The implementation is in `core/e2core/SourceControl.cpp` and `core/e2core/SourceControlP4.cpp`.
+The provider interface is `ISourceControl` (`core/ISourceControl.h`), the implementation is in
+`core/e2core/SourceControl.cpp` and `core/e2core/SourceControlP4.cpp`. `CFileSystem` creates the
+provider and registers it as a core interface: `g_eqCore->GetInterface<ISourceControl>()` returns it
+to tools that need more than the `IFileSystem` methods, `nullptr` when source control is not
+configured for the application.
 
 Source control exists only when `ENABLE_SOURCE_CONTROL` is defined (`core/IFileSystem.h`, not in
 Profile and Retail builds). Without it the provider and the source control code of `CFileSystem`
@@ -151,6 +155,12 @@ by its contents, so it can take a binary file for text and convert its line endi
 
 `IsSourceControlEnabled` connects on the first call and tells whether written files are handled
 (online). `GetSourceControlStatus` returns the status without connecting.
+`ISourceControl::IsDepotFile` tells whether the depot keeps the previous versions of a file (full
+path): true when the provider is online and the file is synced or opened (edit or delete; a file
+opened for add is not in the depot yet); false offline and outside the client root or view. It
+connects on the first call and caches the state like a write (one `p4 fstat` per file, none in a
+checked out directory). The level editor save backs up the level project when this is false for
+its `level.ekv`.
 
 A directory checked out with `CheckoutSourceControlFiles` keeps the states of all its depot files
 in the cache, so writing files there does not query the server per file; a file missing in its

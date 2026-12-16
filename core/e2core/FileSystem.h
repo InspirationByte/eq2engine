@@ -9,7 +9,7 @@
 #include "core/IFileSystem.h"
 #include "core/platform/OSFile.h"
 #ifdef ENABLE_SOURCE_CONTROL
-#include "SourceControl.h"
+#include "core/ISourceControl.h"
 #endif
 
 class CBasePackageReader;
