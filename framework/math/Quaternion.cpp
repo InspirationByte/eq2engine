@@ -179,38 +179,6 @@ Quaternion::Quaternion(const float a, const Vector3D& axis)
 	w = cosf( a * 0.5f);
 }
 
-void Quaternion::operator += (const Quaternion &v)
-{
-	x += v.x;
-	y += v.y;
-	z += v.z;
-	w += v.w;
-}
-
-void Quaternion::operator -= (const Quaternion &v)
-{
-	x -= v.x;
-	y -= v.y;
-	z -= v.z;
-	w -= v.w;
-}
-
-void Quaternion::operator *= (const float s)
-{
-	x *= s;
-	y *= s;
-	z *= s;
-	w *= s;
-}
-
-void Quaternion::operator /= (const float d)
-{
-	x /= d;
-	y /= d;
-	z /= d;
-	w /= d;
-}
-
 void Quaternion::normalize()
 {
 	const float slen = w * w + x * x + y * y + z * z;
@@ -224,7 +192,7 @@ void Quaternion::normalize()
 		return;
 	}
 
-	const float invLen = 1.0f / sqrtf(slen);
+	const float invLen = 1.0f / fsqrt(slen);
 
 	x *= invLen;
 	y *= invLen;
@@ -242,71 +210,9 @@ void Quaternion::fastNormalize()
 	w *= invLen;
 }
 
-Vector4D& Quaternion::asVector4D() const
-{
-    return *(Vector4D*)this;
-}
-
-Quaternion operator ! (const Quaternion &q)
-{
-	// conjugate
-	return Quaternion(q.w, -q.x, -q.y, -q.z);
-}
-
 bool Quaternion::isValid() const
 {
 	return vecIsValid(*(Vector4D*)this);
-}
-
-Quaternion operator + (const Quaternion &u, const Quaternion &v)
-{
-	return Quaternion(u.w + v.w, u.x + v.x, u.y + v.y, u.z + v.z);
-}
-
-Quaternion operator - (const Quaternion &u, const Quaternion &v)
-{
-	return Quaternion(u.w - v.w, u.x - v.x, u.y - v.y, u.z - v.z);
-}
-
-Quaternion operator - (const Quaternion &v)
-{
-	return Quaternion(-v.w, -v.x, -v.y, -v.z);
-}
-
-Quaternion operator * (const Quaternion& u, const Quaternion& v)
-{
-	const Vector4D& q1 = v.asVector4D();
-	const Vector4D& q2 = u.asVector4D();
-
-	const Vector3D im = q1.w * q2.xyz()
-					  + q2.w * q1.xyz()
-					  + cross(q1.xyz(), q2.xyz());
-
-	const float re = dot(q1 * q2, Vector4D(-1.0, -1.0, -1.0, 1.0));
-	return Quaternion(re, im.x, im.y, im.z);
-}
-
-Quaternion operator * (const float scalar, const Quaternion &v)
-{
-	return Quaternion(v.w * scalar, v.x * scalar, v.y * scalar, v.z * scalar);
-}
-
-Quaternion operator * (const Vector3D& v, const Quaternion &q)
-{
-	return Quaternion(- v.x * q.x - v.y * q.y - v.z * q.z,	// w
-						v.x * q.w + v.y * q.z - v.z * q.y,	// x
-						v.y * q.w + v.z * q.x - v.x * q.z,	// y
-						v.z * q.w + v.x * q.y - v.y * q.x);	// z
-}
-
-Quaternion operator * (const Quaternion &v, const float s)
-{
-	return Quaternion(v.w * s, v.x * s, v.y * s, v.z * s);
-}
-
-Quaternion operator / (const Quaternion &v, const float d)
-{
-	return Quaternion(v.w / d, v.x / d, v.y / d, v.z / d);
 }
 
 //-------------------------------------------------
@@ -479,8 +385,12 @@ Quaternion slerp(const Quaternion &x, const Quaternion &y, const float a)
 	}
 	else
 	{
-		double theta = acos(cosTheta);
-		return (x * sin((1.0 - a) * theta) + z * sin(a * theta)) / sin(theta);
+		const double theta = acos(cosTheta);
+
+		// sin(theta) from cos(theta) without a sin call, theta is in (0, pi/2] here;
+		// one division: its reciprocal scales both weights
+		const double invSinTheta = 1.0 / sqrt(1.0 - cosTheta * cosTheta);
+		return x * (sin((1.0 - a) * theta) * invSinTheta) + z * (sin(a * theta) * invSinTheta);
 	}
 }
 
@@ -499,11 +409,6 @@ Quaternion inverse(const Quaternion& q)
 	return Quaternion(cq.w * len, cq.x * len, cq.y * len, cq.z * len);
 }			
 // ------------------------------------------------------------------------------
-
-float length(const Quaternion &q)
-{
-	return sqrt(q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z);
-}
 
 static void threeAxisRot(float r11, float r12, float r21, float r31, float r32, float* res)
 {
@@ -674,16 +579,6 @@ void axisAngle(const Quaternion& q, Vector3D &axis, float &angle)
 		axis.y = q.y * invscale;
 		axis.z = q.z * invscale;
 	}
-}
-
-// vector rotation
-Vector3D rotateVector( const Vector3D& v, const Quaternion& q )
-{
-	const Vector3D& u = -q.asVector4D().xyz();
-	const float s = q.w;
-	return 2.0f * dot(u, v) * u
-		   + (sqr(s) - dot(u, u)) * v
-		   + 2.0f * s * cross(u, v);
 }
 
 #pragma warning(pop)

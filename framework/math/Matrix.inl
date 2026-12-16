@@ -939,6 +939,71 @@ inline TMat4<T> inverse(const TMat4<T> &m)
 	return !m;
 }
 
+//---------------------------------------------------------------------------------------------------------------
+// SSE2 versions of the float matrix operations. Each element is the sum of the same products in the same order
+// as rcDot4 and dot above, so the results are the same bits.
+
+#ifdef MATH_SIMD_SSE2
+
+inline TMat4<float> operator * (const TMat4<float>& m, const TMat4<float>& n)
+{
+	const __m128 n0 = _mm_loadu_ps(&n.rows[0].x);
+	const __m128 n1 = _mm_loadu_ps(&n.rows[1].x);
+	const __m128 n2 = _mm_loadu_ps(&n.rows[2].x);
+	const __m128 n3 = _mm_loadu_ps(&n.rows[3].x);
+
+	// row r of the result: m[r].x * n[0] + m[r].y * n[1] + m[r].z * n[2] + m[r].w * n[3]
+	TMat4<float> out;
+	for (int r = 0; r < 4; ++r)
+	{
+		const __m128 row = _mm_loadu_ps(&m.rows[r].x);
+		__m128 sum = _mm_mul_ps(_mm_shuffle_ps(row, row, _MM_SHUFFLE(0, 0, 0, 0)), n0);
+		sum = _mm_add_ps(sum, _mm_mul_ps(_mm_shuffle_ps(row, row, _MM_SHUFFLE(1, 1, 1, 1)), n1));
+		sum = _mm_add_ps(sum, _mm_mul_ps(_mm_shuffle_ps(row, row, _MM_SHUFFLE(2, 2, 2, 2)), n2));
+		sum = _mm_add_ps(sum, _mm_mul_ps(_mm_shuffle_ps(row, row, _MM_SHUFFLE(3, 3, 3, 3)), n3));
+		_mm_storeu_ps(&out.rows[r].x, sum);
+	}
+	return out;
+}
+
+inline TVec4D<float> operator * (const TMat4<float>& m, const TVec4D<float>& v)
+{
+	__m128 c0 = _mm_loadu_ps(&m.rows[0].x);
+	__m128 c1 = _mm_loadu_ps(&m.rows[1].x);
+	__m128 c2 = _mm_loadu_ps(&m.rows[2].x);
+	__m128 c3 = _mm_loadu_ps(&m.rows[3].x);
+	_MM_TRANSPOSE4_PS(c0, c1, c2, c3);
+
+	// the columns scaled by the components: element i is dot(m.rows[i], v)
+	const __m128 vec = _mm_loadu_ps(&v.x);
+	__m128 sum = _mm_mul_ps(c0, _mm_shuffle_ps(vec, vec, _MM_SHUFFLE(0, 0, 0, 0)));
+	sum = _mm_add_ps(sum, _mm_mul_ps(c1, _mm_shuffle_ps(vec, vec, _MM_SHUFFLE(1, 1, 1, 1))));
+	sum = _mm_add_ps(sum, _mm_mul_ps(c2, _mm_shuffle_ps(vec, vec, _MM_SHUFFLE(2, 2, 2, 2))));
+	sum = _mm_add_ps(sum, _mm_mul_ps(c3, _mm_shuffle_ps(vec, vec, _MM_SHUFFLE(3, 3, 3, 3))));
+
+	TVec4D<float> out;
+	_mm_storeu_ps(&out.x, sum);
+	return out;
+}
+
+inline TMat4<float> transpose(const TMat4<float>& m)
+{
+	__m128 r0 = _mm_loadu_ps(&m.rows[0].x);
+	__m128 r1 = _mm_loadu_ps(&m.rows[1].x);
+	__m128 r2 = _mm_loadu_ps(&m.rows[2].x);
+	__m128 r3 = _mm_loadu_ps(&m.rows[3].x);
+	_MM_TRANSPOSE4_PS(r0, r1, r2, r3);
+
+	TMat4<float> out;
+	_mm_storeu_ps(&out.rows[0].x, r0);
+	_mm_storeu_ps(&out.rows[1].x, r1);
+	_mm_storeu_ps(&out.rows[2].x, r2);
+	_mm_storeu_ps(&out.rows[3].x, r3);
+	return out;
+}
+
+#endif // MATH_SIMD_SSE2
+
 #undef rcDot2
 #undef rcDot3
 #undef rcDot4

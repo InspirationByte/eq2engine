@@ -65,9 +65,19 @@ template <class T>
 template <class T2>
 inline void TVec2D<T>::operator /= (const T2 s)
 {
-	// NOTE: we're not doing `x * (1.0 / s)` because of integers
-	x /= s;
-	y /= s;
+	// one division for floating point vectors; integers divide each component
+	if constexpr (std::is_floating_point_v<T>)
+	{
+		using R = decltype(x / s);
+		const R invS = R(1) / s;
+		x *= invS;
+		y *= invS;
+	}
+	else
+	{
+		x /= s;
+		y /= s;
+	}
 }
 
 template <class T>
@@ -147,7 +157,17 @@ inline TVec2D<T> operator / (const TVec2D<T> &u, const TVec2D<T2> &v)
 template <typename T, typename T2>
 inline TVec2D<T> operator / (const TVec2D<T> &v, const T2 s)
 {
-	return TVec2D<T>(v.x / s, v.y / s);
+	// one division for floating point vectors; integers divide each component
+	if constexpr (std::is_floating_point_v<T>)
+	{
+		using R = decltype(v.x / s);
+		const R invS = R(1) / s;
+		return TVec2D<T>(v.x * invS, v.y * invS);
+	}
+	else
+	{
+		return TVec2D<T>(v.x / s, v.y / s);
+	}
 }
 
 template <typename T, typename T2>
@@ -252,10 +272,21 @@ template <class T>
 template <class T2>
 inline void TVec3D<T>::operator /= (const T2 s)
 {
-	// NOTE: we're not doing `x * (1.0 / s)` because of integers
-	x /= s;
-	y /= s;
-	z /= s;
+	// one division for floating point vectors; integers divide each component
+	if constexpr (std::is_floating_point_v<T>)
+	{
+		using R = decltype(x / s);
+		const R invS = R(1) / s;
+		x *= invS;
+		y *= invS;
+		z *= invS;
+	}
+	else
+	{
+		x /= s;
+		y /= s;
+		z /= s;
+	}
 }
 
 template <class T>
@@ -334,9 +365,19 @@ inline TVec3D<T> operator / (const TVec3D<T> &u, const TVec3D<T2> &v)
 }
 
 template <typename T, typename T2>
-TVec3D<T> operator / (const TVec3D<T> &v, const T2 s)
+inline TVec3D<T> operator / (const TVec3D<T> &v, const T2 s)
 {
-	return TVec3D<T>(v.x / s, v.y / s, v.z / s);
+	// one division for floating point vectors; integers divide each component
+	if constexpr (std::is_floating_point_v<T>)
+	{
+		using R = decltype(v.x / s);
+		const R invS = R(1) / s;
+		return TVec3D<T>(v.x * invS, v.y * invS, v.z * invS);
+	}
+	else
+	{
+		return TVec3D<T>(v.x / s, v.y / s, v.z / s);
+	}
 }
 
 template <typename T, typename T2>
@@ -459,11 +500,23 @@ template <class T>
 template <class T2>
 inline void TVec4D<T>::operator /= (const T2 s)
 {
-	// NOTE: we're not doing `x * (1.0 / s)` because of integers
-	x /= s;
-	y /= s;
-	z /= s;
-	w /= s;
+	// one division for floating point vectors; integers divide each component
+	if constexpr (std::is_floating_point_v<T>)
+	{
+		using R = decltype(x / s);
+		const R invS = R(1) / s;
+		x *= invS;
+		y *= invS;
+		z *= invS;
+		w *= invS;
+	}
+	else
+	{
+		x /= s;
+		y /= s;
+		z /= s;
+		w /= s;
+	}
 }
 
 template <class T>
@@ -545,7 +598,17 @@ inline TVec4D<T> operator / (const TVec4D<T> &u, const TVec4D<T2> &v)
 template <typename T, typename T2>
 inline TVec4D<T> operator / (const TVec4D<T> &v, const T2 s)
 {
-	return TVec4D<T>(v.x / s, v.y / s, v.z / s, v.w / s);
+	// one division for floating point vectors; integers divide each component
+	if constexpr (std::is_floating_point_v<T>)
+	{
+		using R = decltype(v.x / s);
+		const R invS = R(1) / s;
+		return TVec4D<T>(v.x * invS, v.y * invS, v.z * invS, v.w * invS);
+	}
+	else
+	{
+		return TVec4D<T>(v.x / s, v.y / s, v.z / s, v.w / s);
+	}
 }
 
 template <typename T, typename T2>
@@ -854,14 +917,14 @@ inline TVec4D<T> clamp(const TVec4D<T> &v, const TVec4D<T> &c0, const TVec4D<T> 
 template <typename T>
 inline TVec2D<T> normalize(const TVec2D<T> &v)
 {
-	T invLen = T(1.0) / sqrtf(dot(v, v));
+	T invLen = T(1.0) / fsqrt(dot(v, v));
 	return v * invLen;
 }
 
 template <typename T>
 inline T normalizeSelf(TVec2D<T> &v)
 {
-	T len = sqrtf(dot(v, v));
+	T len = fsqrt(dot(v, v));
 	v *= T(1.0) / len;
 	return len;
 }
@@ -869,14 +932,14 @@ inline T normalizeSelf(TVec2D<T> &v)
 template <typename T>
 inline TVec3D<T> normalize(const TVec3D<T> &v)
 {
-	T invLen = T(1.0) / sqrtf(dot(v, v));
+	T invLen = T(1.0) / fsqrt(dot(v, v));
 	return v * invLen;
 }
 
 template <typename T>
 inline T normalizeSelf(TVec3D<T> &v)
 {
-	T len = sqrtf(dot(v, v));
+	T len = fsqrt(dot(v, v));
 	v *= T(1.0) / len;
 	return len;
 }
@@ -884,14 +947,14 @@ inline T normalizeSelf(TVec3D<T> &v)
 template <typename T>
 inline TVec4D<T> normalize(const TVec4D<T> &v)
 {
-	T invLen = T(1.0) / sqrtf(dot(v, v));
+	T invLen = T(1.0) / fsqrt(dot(v, v));
 	return v * invLen;
 }
 
 template <typename T>
 inline T normalizeSelf(TVec4D<T> &v)
 {
-	T len = sqrtf(dot(v, v));
+	T len = fsqrt(dot(v, v));
 	v *= T(1.0) / len;
 	return len;
 }
@@ -922,19 +985,19 @@ inline TVec4D<T> fastNormalize(const TVec4D<T> &v)
 template <typename T>
 inline T length(const TVec2D<T> &v)
 {
-	return sqrtf(dot(v, v));
+	return fsqrt(dot(v, v));
 }
 
 template <typename T>
 inline T length(const TVec3D<T> &v)
 {
-	return sqrtf(dot(v, v));
+	return fsqrt(dot(v, v));
 }
 
 template <typename T>
 inline T length(const TVec4D<T> &v)
 {
-	return sqrtf(dot(v, v));
+	return fsqrt(dot(v, v));
 }
 
 // computes squared length of vector2
@@ -978,21 +1041,21 @@ template <typename T>
 inline T distance(const TVec2D<T> &u, const TVec2D<T> &v)
 {
     TVec2D<T> d = u - v;
-	return sqrtf(dot(d, d));
+	return fsqrt(dot(d, d));
 }
 
 template <typename T>
 inline T distance(const TVec3D<T> &u, const TVec3D<T> &v)
 {
     TVec3D<T> d = u - v;
-	return sqrtf(dot(d, d));
+	return fsqrt(dot(d, d));
 }
 
 template <typename T>
 inline T distance(const TVec4D<T> &u, const TVec4D<T> &v)
 {
     TVec4D<T> d = u - v;
-	return sqrtf(dot(d, d));
+	return fsqrt(dot(d, d));
 }
 
 template <typename T>
@@ -1022,7 +1085,7 @@ inline TVec2D<T> balance(const TVec2D<T> &v)
 {
 	TVec2D<T> tmp(v);
 
-	T invLen = 1.0f / sqrtf(dot(v, v));
+	T invLen = 1.0f / fsqrt(dot(v, v));
 
 	tmp *= invLen;
 
@@ -1036,7 +1099,7 @@ inline TVec3D<T> balance(const TVec3D<T> &v)
 {
 	TVec3D<T> tmp(v);
 
-	T invLen = 1.0f / sqrtf(dot(v, v));
+	T invLen = 1.0f / fsqrt(dot(v, v));
 
 	tmp *= invLen;
 
@@ -1051,7 +1114,7 @@ inline TVec4D<T> balance(const TVec4D<T> &v)
 {
 	TVec4D<T> tmp(v);
 
-	T invLen = 1.0f / sqrtf(dot(v, v));
+	T invLen = 1.0f / fsqrt(dot(v, v));
 
 	tmp *= invLen;
 
@@ -1209,5 +1272,84 @@ inline MColor hexToColor4(CHAR_T* rgba)
 		strtol(b, &pend, 16) * _oneBy255,
 		strtol(a, &pend, 16) * _oneBy255);
 }
+
+//-------------------------------------------------------------------------------------------------
+// SSE2 versions of the float Vector4D operations, the same operation on each component
+
+#ifdef MATH_SIMD_SSE2
+
+inline TVec4D<float> operator + (const TVec4D<float>& u, const TVec4D<float>& v)
+{
+	TVec4D<float> out;
+	_mm_storeu_ps(&out.x, _mm_add_ps(_mm_loadu_ps(&u.x), _mm_loadu_ps(&v.x)));
+	return out;
+}
+
+inline TVec4D<float> operator - (const TVec4D<float>& u, const TVec4D<float>& v)
+{
+	TVec4D<float> out;
+	_mm_storeu_ps(&out.x, _mm_sub_ps(_mm_loadu_ps(&u.x), _mm_loadu_ps(&v.x)));
+	return out;
+}
+
+inline TVec4D<float> operator * (const TVec4D<float>& u, const TVec4D<float>& v)
+{
+	TVec4D<float> out;
+	_mm_storeu_ps(&out.x, _mm_mul_ps(_mm_loadu_ps(&u.x), _mm_loadu_ps(&v.x)));
+	return out;
+}
+
+inline TVec4D<float> operator * (const TVec4D<float>& v, const float s)
+{
+	TVec4D<float> out;
+	_mm_storeu_ps(&out.x, _mm_mul_ps(_mm_loadu_ps(&v.x), _mm_set1_ps(s)));
+	return out;
+}
+
+inline TVec4D<float> operator * (const float s, const TVec4D<float>& v)
+{
+	return v * s;
+}
+
+#endif // MATH_SIMD_SSE2
+
+//-------------------------------------------------------------------------------------------------
+// Fixed point vectors: 32768 is the largest 16.16 number, the squares overflow from about 181,
+// so the products and lengths are computed in float
+
+#ifndef FLOAT_AS_FREAL
+
+inline float dot(const FVector3D& u, const FVector3D& v)
+{
+	return dot(Vector3D(u), Vector3D(v));
+}
+
+inline float lengthSqr(const FVector3D& v)
+{
+	return lengthSqr(Vector3D(v));
+}
+
+inline float length(const FVector3D& v)
+{
+	return length(Vector3D(v));
+}
+
+// the difference is exact in fixed point
+inline float distanceSqr(const FVector3D& u, const FVector3D& v)
+{
+	return lengthSqr(Vector3D(u - v));
+}
+
+inline float distance(const FVector3D& u, const FVector3D& v)
+{
+	return length(Vector3D(u - v));
+}
+
+inline Vector3D normalize(const FVector3D& v)
+{
+	return normalize(Vector3D(v));
+}
+
+#endif // FLOAT_AS_FREAL
 
 #endif // VECTOR_INLINE_H

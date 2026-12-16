@@ -236,7 +236,7 @@ Tools are not built in `Profile` and `Retail` configurations.
 Workspace `auto_tests` (tools and material system off, single-file build), generated into
 `build/auto_tests/`. Projects: `testsCommonLib`, `ds_tests` (`tests/ds/`), `ppmem_tests`
 (`tests/ppmem/`), `scripting_tests` (`tests/scripting/`), `network_tests` (`tests/network/`), all on
-GoogleTest; the Python packages have unittest tests in `tools/python/eqrpc/tests/` and `tools/python/blink/tests/`. PPMem is enabled only in
+GoogleTest; `math_tests` (`tests/math/`) tests `framework/math` (see [framework_math.md](framework_math.md#exact-results-and-simd)); the Python packages have unittest tests in `tools/python/eqrpc/tests/` and `tools/python/blink/tests/`. PPMem is enabled only in
 `Debug`; other configurations define `PPMEM_DISABLED` and `ppmem_tests` skips there.
 
 ### Samples

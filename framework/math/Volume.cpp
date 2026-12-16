@@ -90,13 +90,12 @@ bool Volume::IsBoxInside(const BoundingBox& box, const float eps) const
 
 bool Volume::IsBoxInside(const Vector3D &mins, const Vector3D &maxs, const float eps) const
 {
-	return IsBoxInside(GetPlanes(), mins.x, maxs.x,mins.y, maxs.y, mins.z, maxs.z);
+	return IsBoxInside(GetPlanes(), mins.x, maxs.x, mins.y, maxs.y, mins.z, maxs.z, eps);
 }
 
 bool Volume::IsBoxInside(const float minX, const float maxX, const float minY, const float maxY, const float minZ, const float maxZ, const float eps) const
 {
-	return IsBoxInside(GetPlanes(), minX, maxX, minY, maxY, minZ, maxZ);
-
+	return IsBoxInside(GetPlanes(), minX, maxX, minY, maxY, minZ, maxZ, eps);
 }
 
 bool Volume::IsIntersectsRay(const Vector3D &start,const Vector3D &dir, Vector3D& intersectionPos, float eps, int* planeId) const
@@ -146,9 +145,10 @@ Vector3D Volume::GetFarRightDown() const
 
 bool Volume::IsPointInside(ArrayCRef<Plane> planes, const Vector3D& pos)
 {
-	for (int i = 0; i < planes.numElem(); i++)
+	// pointer access: operator[] of ArrayCRef checks the index with an assert on every plane
+	for (const Plane* pl = planes.ptr(), *plEnd = pl + planes.numElem(); pl != plEnd; ++pl)
 	{
-		if (planes[i].Distance(pos) <= 0)
+		if (pl->Distance(pos) <= 0)
 			return false;
 	}
 	return true;
@@ -156,9 +156,9 @@ bool Volume::IsPointInside(ArrayCRef<Plane> planes, const Vector3D& pos)
 
 bool Volume::IsSphereInside(ArrayCRef<Plane> planes, const Vector3D& pos, const float radius)
 {
-	for (int i = 0; i < planes.numElem(); i++)
+	for (const Plane* pl = planes.ptr(), *plEnd = pl + planes.numElem(); pl != plEnd; ++pl)
 	{
-		if (planes[i].Distance(pos) <= -radius)
+		if (pl->Distance(pos) <= -radius)
 			return false;
 	}
 	return true;
@@ -166,11 +166,11 @@ bool Volume::IsSphereInside(ArrayCRef<Plane> planes, const Vector3D& pos, const 
 
 bool Volume::IsTriangleInside(ArrayCRef<Plane> planes, const Vector3D& v0, const Vector3D& v1, const Vector3D& v2)
 {
-	for (int i = 0; i < planes.numElem(); i++)
+	for (const Plane* pl = planes.ptr(), *plEnd = pl + planes.numElem(); pl != plEnd; ++pl)
 	{
-		if (planes[i].Distance(v0) > 0) continue;
-		if (planes[i].Distance(v1) > 0) continue;
-		if (planes[i].Distance(v2) > 0) continue;
+		if (pl->Distance(v0) > 0) continue;
+		if (pl->Distance(v1) > 0) continue;
+		if (pl->Distance(v2) > 0) continue;
 		return false;
 	}
 
@@ -180,16 +180,15 @@ bool Volume::IsTriangleInside(ArrayCRef<Plane> planes, const Vector3D& v0, const
 
 bool Volume::IsBoxInside(ArrayCRef<Plane> planes, const float minX, const float maxX, const float minY, const float maxY, const float minZ, const float maxZ, const float eps)
 {
-	for (int i = 0; i < planes.numElem(); i++)
+	for (const Plane* pl = planes.ptr(), *plEnd = pl + planes.numElem(); pl != plEnd; ++pl)
 	{
-		if (planes[i].Distance(Vector3D(minX, minY, minZ)) > -eps) continue;
-		if (planes[i].Distance(Vector3D(minX, minY, maxZ)) > -eps) continue;
-		if (planes[i].Distance(Vector3D(minX, maxY, minZ)) > -eps) continue;
-		if (planes[i].Distance(Vector3D(minX, maxY, maxZ)) > -eps) continue;
-		if (planes[i].Distance(Vector3D(maxX, minY, minZ)) > -eps) continue;
-		if (planes[i].Distance(Vector3D(maxX, minY, maxZ)) > -eps) continue;
-		if (planes[i].Distance(Vector3D(maxX, maxY, minZ)) > -eps) continue;
-		if (planes[i].Distance(Vector3D(maxX, maxY, maxZ)) > -eps) continue;
+		// the box is outside the plane when its farthest corner along the normal is:
+		// the larger product of each axis gives the largest of the 8 corner distances,
+		// bit for bit, with the min and max corners in any order
+		const Vector3D& n = pl->normal;
+		const float farDist = max(n.x * minX, n.x * maxX) + max(n.y * minY, n.y * maxY) + max(n.z * minZ, n.z * maxZ) + pl->offset;
+		if (farDist > -eps)
+			continue;
 
 		return false;
 	}
@@ -198,7 +197,7 @@ bool Volume::IsBoxInside(ArrayCRef<Plane> planes, const float minX, const float 
 
 bool Volume::IsBoxInside(ArrayCRef<Plane> planes, const Vector3D& mins, const Vector3D& maxs, const float eps)
 {
-	return IsBoxInside(planes, mins.x, maxs.x, mins.y, maxs.y, mins.z, maxs.z);
+	return IsBoxInside(planes, mins.x, maxs.x, mins.y, maxs.y, mins.z, maxs.z, eps);
 }
 
 bool Volume::IsBoxInside(ArrayCRef<Plane> planes, const BoundingBox& box, const float eps)

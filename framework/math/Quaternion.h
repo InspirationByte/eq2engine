@@ -56,15 +56,15 @@ struct Quaternion
 	bool isValid() const;
 };
 
-Quaternion operator + (const Quaternion &u, const Quaternion &v);
-Quaternion operator - (const Quaternion &u, const Quaternion &v);
-Quaternion operator - (const Quaternion &v);
-Quaternion operator * (const Quaternion &u, const Quaternion &v);
-Quaternion operator * (float scalar, const Quaternion &v);
-Quaternion operator * (const Quaternion &v, const float scalar);
-Quaternion operator / (const Quaternion &v, const float dividend);
-Quaternion operator * (const Vector3D& v, const Quaternion& q);
-Quaternion operator ! (const Quaternion &q);
+inline Quaternion operator + (const Quaternion &u, const Quaternion &v);
+inline Quaternion operator - (const Quaternion &u, const Quaternion &v);
+inline Quaternion operator - (const Quaternion &v);
+inline Quaternion operator * (const Quaternion &u, const Quaternion &v);
+inline Quaternion operator * (float scalar, const Quaternion &v);
+inline Quaternion operator * (const Quaternion &v, const float scalar);
+inline Quaternion operator / (const Quaternion &v, const float dividend);
+inline Quaternion operator * (const Vector3D& v, const Quaternion& q);
+inline Quaternion operator ! (const Quaternion &q);
 
 // ------------------------------------------------------------------------------
 
@@ -97,7 +97,7 @@ Quaternion		inverse(const Quaternion& q);
 Quaternion		lookAt(const Vector3D& forward, const Vector3D& up);
 
 // length of quaternion
-float			length(const Quaternion &q);
+inline float	length(const Quaternion &q);
 
 // returns euler angles of quaternion
 Vector3D		eulersXYZ(const Quaternion &q);
@@ -115,6 +115,6 @@ void			axisAngle(const Quaternion& q, Vector3D& axis, float& angle);
 bool			quaternionSimilar(const Quaternion& u, const Quaternion& v, const float eps);
 
 // vector rotation
-Vector3D		rotateVector( const Vector3D& p, const Quaternion& q );
+inline Vector3D	rotateVector( const Vector3D& p, const Quaternion& q );
 
 static const Quaternion qidentity = Quaternion(1.0f, 0.0f, 0.0f, 0.0f);

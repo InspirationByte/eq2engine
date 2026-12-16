@@ -15,23 +15,16 @@ namespace FPmath
 const static FReal PI = 3.141592654f;
 
 inline FReal abs(const FReal& f)	{return ::fabs(f);}
+inline FReal sign(const FReal& f)	{return (f > 0.0f) ? 1.0f : (f < 0.0f) ? -1.0f : 0.0f;}
 
 inline FReal floor(const FReal& f) {return ::floor(f);}
 inline FReal ceil(const FReal& f)	{return ::ceil(f);}
 
 inline FReal sqrt(const FReal& f)	{return ::sqrtf(f);}
-inline FReal sqrt2(const FReal& f)	{return ::rsqrtf(f);}
-
-inline FReal exp(const FReal& base, const FReal& pow) {return ::exp(base*pow);}
 
 inline FReal cos(const FReal& rad) {return ::cos(rad);}
 inline FReal sin(const FReal& rad) {return ::sin(rad);}
 inline FReal tan(const FReal& rad) {return ::tan(rad);}
-
-inline FReal acos(const FReal& f) {return ::acosf(f);}
-inline FReal asin(const FReal& f) {return ::asinf(f);}
-inline FReal atan(const FReal& f) {return ::atanf(f);}
-inline FReal atan2(const FReal& f1, const FReal& f2) {return ::atan2f(f1,f2);}
 };
 
 #else
@@ -51,11 +44,11 @@ struct FReal
 	int raw; // actual number
 
 	//for directly setting value, use with caution
-	FReal(int x, char null)					: raw(x) { (void)null; }
+	constexpr FReal(int x, char)			: raw(x) {}
 
 	//Constructors
-	FReal() {}
-	FReal(const FReal& x)					: raw(x.raw) {}
+	FReal() = default;
+	FReal(const FReal& x) = default;
 	FReal(int x)							: raw(x << FPMATH_DECIMAL_BITS) {}
 	FReal(short x)							: raw(((signed long)x) << FPMATH_DECIMAL_BITS) {}
 	FReal(float x)							: raw((int)(x * FPMATH_ONE)) {}
@@ -67,7 +60,7 @@ struct FReal
 	operator bool()	const					{ return raw!=0; }
 
 	//Setters
-	FReal& operator =(const FReal& x)		{ raw=x.raw; return *this; }
+	FReal& operator =(const FReal& x) = default;
 	FReal& operator =(int x)				{ raw=FReal(x).raw; return *this; }
 	FReal& operator =(short x)				{ raw=FReal(x).raw; return *this; }
 	FReal& operator =(float x)				{ raw=FReal(x).raw; return *this; }
@@ -125,11 +118,11 @@ struct FReal
 	FReal operator &(int x) const			{ return FReal(raw & x,0); }
 	FReal operator |(const FReal& x) const	{ return FReal(raw | x.raw,0); }
 	FReal operator |(int x) const			{ return FReal(raw | x,0); }
-	FReal operator ^(const FReal& x) const	{ return FReal(raw ^ x.raw); }
+	FReal operator ^(const FReal& x) const	{ return FReal(raw ^ x.raw, 0); }
 	FReal operator ^(int x) const			{ return FReal(raw ^ x,0); }
 	FReal operator <<(int x) const			{ return FReal(raw<<x,0); }
 	FReal operator >>(int x) const			{ return FReal(raw>>x,0); }
-	FReal operator !() const				{ return FReal(!raw,0); }
+	bool operator !() const					{ return raw == 0; }
 
 	//Comparitors
 	//TODO: It may rawe good to add a level of error to the float checks in the future
@@ -225,9 +218,10 @@ inline FReal min(FReal x, FReal y) {return (x < y)? x : y;}
 inline FReal max(FReal x, FReal y) {return (x > y)? x : y;}
 #endif // _MSC_VER
 
+// integer functions: the same results on every platform
 namespace FPmath
 {
-static const FReal PI = 3.141592654f;
+static constexpr FReal PI{ 205887, 0 }; // pi * 65536, rounded
 
 FReal abs(const FReal& f);
 FReal sign(const FReal& f);
@@ -235,19 +229,13 @@ FReal sign(const FReal& f);
 FReal floor(const FReal& f);
 FReal ceil(const FReal& f);
 
+// rounded to the nearest 16.16 number, 0 for negative numbers
 FReal sqrt(const FReal& f);
-FReal sqrt2(const FReal& f);
 
-FReal exp(const FReal& base, const FReal& pow);
-
+// within one 16.16 step of the exact value for any angle
 FReal cos(const FReal& rad);
 FReal sin(const FReal& rad);
 FReal tan(const FReal& rad);
-
-FReal acos(const FReal& f);
-FReal asin(const FReal& f);
-FReal atan(const FReal& f);
-FReal atan2(const FReal& f1, const FReal& f2);
 };
 
 #endif

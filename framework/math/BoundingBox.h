@@ -99,8 +99,11 @@ void TAABBox3D<T>::AddVertex(const TVec3D<T>& v)
 template <class T>
 void TAABBox3D<T>::AddVertices(const TVec3D<T>* v, int numVertices)
 {
+	// a local box stays in registers: the vertices may alias this box, so the members would be stored for each vertex
+	TAABBox3D<T> box = *this;
 	for (int i = 0; i < numVertices; i++)
-		AddVertex(v[i]);
+		box.AddVertex(v[i]);
+	*this = box;
 }
 
 template <class T>
@@ -108,17 +111,19 @@ void TAABBox3D<T>::AddVertices(const void* v, int numVertices, int posDataOffset
 {
 	char* pData = (char*)v;
 
+	TAABBox3D<T> box = *this;
 	for (int i = 0; i < numVertices; i++)
 	{
 		TVec3D<T> pos = *((TVec3D<T>*)(pData + stride * i + posDataOffset));
-		AddVertex(pos);
+		box.AddVertex(pos);
 	}
+	*this = box;
 }
 
 template <class T>
 bool TAABBox3D<T>::IsValid() const
 {
-	return minPoint.x <= maxPoint.x || minPoint.y <= maxPoint.y || minPoint.z <= maxPoint.z;
+	return minPoint.x <= maxPoint.x && minPoint.y <= maxPoint.y && minPoint.z <= maxPoint.z;
 }
 
 template <class T>

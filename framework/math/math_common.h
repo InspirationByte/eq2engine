@@ -11,6 +11,13 @@
 #include <float.h>
 #include <type_traits>
 
+// SSE2 paths of the hot operations; they give the same bits as the scalar code:
+// the same operations in the same order for each component, and SSE2 has no FMA
+#if defined(_M_X64) || defined(__SSE2__)
+#include <emmintrin.h>
+#define MATH_SIMD_SSE2
+#endif
+
 enum ECubeSide : int
 {
 	POSITIVE_X = 0,
@@ -79,6 +86,29 @@ inline float rsqrtf( float v )
     i = 0x5f3759df - (i >> 1);
     v = *(float *) &i;
     return v * (1.5f - v_half * v * v);
+}
+
+// square root of float and double, the same bits as sqrtf and sqrt;
+// without their errno check of negative values, and float stays float
+inline float fsqrt(const float x)
+{
+#ifdef MATH_SIMD_SSE2
+	return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(x)));
+#else
+	return sqrtf(x);
+#endif
+}
+
+inline double fsqrt(const double x)
+{
+	return sqrt(x);
+}
+
+// other types (integer and fixed point vectors): the float square root, as sqrtf took them
+template<typename T>
+inline float fsqrt(const T x)
+{
+	return fsqrt(static_cast<float>(x));
 }
 
 inline float sincf( const float x )
@@ -185,7 +215,8 @@ template<typename T>
 inline bool fisFinite(const T x)
 {
 	static_assert(std::is_same_v<float, T> || std::is_same_v<double, T>, "fisFinite accepts only float and double types");
-	return fpclassify(x) != FP_INFINITE;
+	// false for infinity and NaN
+	return isfinite(x);
 }
 
 #include "Vector.h"
@@ -200,3 +231,4 @@ inline bool fisFinite(const T x)
 
 #include "Vector.inl"
 #include "Matrix.inl"
+#include "Quaternion.inl"

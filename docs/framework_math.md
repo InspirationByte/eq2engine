@@ -18,7 +18,10 @@ Unlike most engine code, math free functions and vector/matrix methods use lower
   `M_PI_D`, `M_PI_HALF_F`, `M_PI_2_F`, `M_RAD2DEG`, `M_DEG2RAD`.
 - Conversion: `DEG2RAD(x)`, `RAD2DEG(x)`.
 - `SinCos(angle, &s, &c)`, `rsqrtf` (fast inverse square root), `sqr`, `clamp`, `saturate`,
-  `fsimilar(a, b, eps)`, `fisNan`, `fisFinite`.
+  `fsimilar(a, b, eps)`, `fisNan`, `fisFinite` (false for infinity and NaN).
+- `fsqrt(x)` — square root with the bits of `sqrtf` / `sqrt`, without their `errno` check of
+  negative values; `float` stays `float`, `double` stays `double`, other types (integers,
+  fixed point `FReal`) take the `float` root. Vector `length`, `normalize` and `distance` use it.
 - `RemapVal` / `RemapValClamp` — map a value from range [A,B] to [C,D].
 - Powers of two: `isPowerOf2`, `nextPowerOf2`, `getUpperPowerOfTwo`, `getLowerPowerOfTwo`,
   `getClosestPowerOfTwo`.
@@ -30,7 +33,7 @@ Unlike most engine code, math free functions and vector/matrix methods use lower
 |---|---|
 | `Vector2D`, `Vector3D`, `Vector4D` | `TVec2D<float>`, `TVec3D<float>`, `TVec4D<float>` |
 | `IVector2D`, `IVector3D`, `IVector4D` | `TVec2D<int>`, ... |
-| `FVector2D`, `FVector3D`, `FVector4D` | `TVec*<FReal>` (`FVector.h`; `FReal` is `float` by default) |
+| `FVector2D`, `FVector3D`, `FVector4D` | `TVec*<FReal>` (`FVector.h`; `FReal` is 16.16 fixed point, `float` only with `FLOAT_AS_FREAL`); physics keeps positions in them |
 | `MColor` | RGBA float color (`r`, `g`, `b`, `a`, or `v` as `Vector4D`) |
 | `half` | 16-bit float |
 
@@ -46,6 +49,13 @@ Unlike most engine code, math free functions and vector/matrix methods use lower
   - `clamp`, `sign`, `vecSimilar(u, v, eps)`, `vecIsValid`, `vecIsFinite`;
   - `reflect`, `lineProjection`, `planeDistance`;
   - `rotateVectorAroundAxis`, `rotateVectorXY/XZ/YZ`.
+- Fixed point vectors (`FVector3D`) hold 16.16 numbers: the range is ±32768 in 1/65536 steps, a
+  float converted to `FReal` is truncated towards zero. `+`, `-` and the conversions are exact
+  integer operations; `dot`, `lengthSqr`, `length`, `distance`, `distanceSqr` (returning `float`)
+  and `normalize` (returning `Vector3D`) are computed in float, because the 16.16 squares overflow
+  from about 181. `FPmath` has integer `abs`, `sign`, `floor`, `ceil`, `sqrt` (rounded to the
+  nearest), `sin`, `cos` (within one 16.16 step for any angle) and `tan` with the same results on
+  every platform. `FReal` division by zero raises the integer division exception.
 - Constants: `vec2_zero`, `vec3_zero`, `vec4_zero`, `vec*_unit`, `vec3_undef`, `vec3_infinity`,
   axis vectors `vec3_right` (+X), `vec3_up` (+Y), `vec3_forward` (+Z).
 - Euler angles: `AngleVectors(angles, forward, right, up)`, `VectorAngles(forward)`,
@@ -118,7 +128,11 @@ const Matrix4x4 worldToLocal = !world;
 | `Volume` | `Volume.h` | Set of 6 planes: `LoadAsFrustum(viewProj)`, `LoadBoundingBox`, `IsPointInside`, `IsSphereInside`, `IsBoxInside`, `IsTriangleInside`, `IsIntersectsRay`; static versions take `ArrayCRef<Plane>` |
 
 A default-constructed `BoundingBox` / `AARectangle` is reset to an invalid (inverted) state; check
-`IsValid()` after adding vertices.
+`IsValid()` after adding vertices: it is true when the minimum is not above the maximum on every axis.
+
+`Volume::IsBoxInside` takes the farthest box corner along each plane normal (the larger product of
+each axis); the box is outside when that corner is `eps` or more behind a plane. Every overload
+passes `eps` on.
 
 ```cpp
 BoundingBox bbox;
@@ -130,6 +144,26 @@ frustum.LoadAsFrustum(proj * view);
 if (!frustum.IsBoxInside(bbox))
 	return;
 ```
+
+## Exact results and SIMD
+
+Game physics and replays depend on the exact bits these functions return: a change that alters
+the result of an operation, even by one ulp, changes the simulation and breaks old replays.
+
+- With SSE2 (`MATH_SIMD_SSE2`: x64 or `__SSE2__`) `Matrix4x4 * Matrix4x4`, `Matrix4x4 * Vector4D`,
+  `transpose(Matrix4x4)` and `Vector4D` `+ - *` have SSE2 versions. Each component is computed
+  with the same operations in the same order as in the scalar code, and SSE2 has no fused
+  multiply-add, so the results are the same bits; other platforms use the scalar code.
+- Division of a float vector or a quaternion by a scalar multiplies by the reciprocal: one
+  division instead of one per component. Integer vectors divide each component.
+- The small quaternion operations (`+ - * /`, `!q`, `length`, `rotateVector`) are inline in
+  `Quaternion.inl`.
+- `math_tests` (`tests/math/`, see [building.md](building.md)) compares the operations with
+  reference formulas and checks golden hashes of their results on fixed random inputs: a hash
+  changes when any bit of a result changes. Update an expected hash only for an intended change.
+  The disabled `MATH_BENCH` test measures the hot operations
+  (`--gtest_also_run_disabled_tests --gtest_filter=*BENCH*`); measure in `Profile` or `Retail`,
+  `Release` keeps the asserts.
 
 ## Utilities — `math/Utility.h`
 
@@ -166,5 +200,5 @@ Implemented in `Utility.cpp`:
 |---|---|
 | `Random.h` | `RandomFloat`, `RandomInt`, `RandomSeed` (global); `CUniformRandomStream` and `CPseudoRandomGenerator` for independent, seedable sequences |
 | `Spline.h` | `CSpline3D` — timed 3D spline with tangents: position/tangent at time or distance, length; `BezierCubicPoint`, `BezierCubicTangent`, `spline<DIM>` key interpolation |
-| `FixedMath.h` | `FReal` scalar type and `FPmath` functions (float by default, `FLOAT_AS_FREAL`) |
+| `FixedMath.h` | `FReal` 16.16 fixed point scalar type and `FPmath` functions (`float` with `FLOAT_AS_FREAL`) |
 | `QuadTree.h` | Barnes-Hut style quad tree over float point data |

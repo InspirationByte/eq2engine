@@ -34,6 +34,20 @@ project "ds_tests"
 		"ds/*.h"
 	}
 
+project "math_tests"
+    kind "ConsoleApp"
+	properties { "unitybuild" }
+    uses {
+		"corelib", "frameworkLib",
+		"e2Core",
+		"testsCommonLib",
+		"gtest"
+	}
+    files {
+		"math/*.cpp",
+		"math/*.h"
+	}
+
 project "ppmem_tests"
     kind "ConsoleApp"
 	properties { "unitybuild" }
