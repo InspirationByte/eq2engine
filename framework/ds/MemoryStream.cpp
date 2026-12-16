@@ -106,10 +106,8 @@ VSSize CMemoryStream::Write(const void *src, VSSize count, VSSize size)
 
 	if(currentPos + numBytesToWrite > m_allocatedSize)
 	{
-		const int64 memDiff = (currentPos + numBytesToWrite) - m_allocatedSize;
-		ASSERT(memDiff >= 0);
-
-		VSSize newSize = m_allocatedSize + memDiff + VSTREAM_GRANULARITY - 1;
+		// grows by a half at least: a long stream written in small parts is not copied whole every few kilobytes
+		VSSize newSize = max(currentPos + numBytesToWrite, m_allocatedSize + m_allocatedSize / 2) + VSTREAM_GRANULARITY - 1;
 		newSize -= newSize % VSTREAM_GRANULARITY;
 
 		ReAllocate( newSize );
