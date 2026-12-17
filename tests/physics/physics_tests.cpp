@@ -1540,6 +1540,74 @@ TEST(PHYSICS_SOLVER, CompoundBodiesStack)
 	}
 }
 
+// counts the collisions of an object with one other object
+class CPairCollideCallback : public CPhysicsTestCallback
+{
+public:
+	CPairCollideCallback(CEqCollisionObject* object, CEqCollisionObject* other)
+		: CPhysicsTestCallback(object), m_other(other) {}
+
+	void	OnCollide(const eqCollisionPairData& pair) override
+	{
+		if (pair.GetOppositeTo(m_object) == m_other)
+			++m_numPairCollide;
+	}
+
+	CEqCollisionObject*	m_other{ nullptr };
+	int					m_numPairCollide{ 0 };
+};
+
+// Two jointed props (a body with a lid sunk into its top, like the dumpster ragdoll) stand on each other.
+// The joints skip the collision of their bodies: the lid stays sunk into its own body, while the parts of
+// different props collide. The game filtered the parts of a ragdoll by the collide mask, which
+// excluded all objects, so dumpsters passed through each other.
+TEST(PHYSICS_SOLVER, JointedBodiesSkipIntercollision)
+{
+	CPhysicsTestScene scene;
+	scene.AddFloorMesh();
+
+	const maVec3 bodyHalf(1.0f, 0.5f, 0.5f);
+	const maVec3 lidHalf(1.0f, 0.05f, 0.5f);
+	const float lidOffsetY = bodyHalf.y;			// the lid center at the body top, half of it inside
+	const float propHeight = bodyHalf.y * 2.0f + lidHalf.y;
+
+	CEqRigidBody* bodies[2];
+	CEqRigidBody* lids[2];
+	CEqPointConstraint joints[2];
+	for (int i = 0; i < 2; ++i)
+	{
+		const maVec3 bodyPos(0.0f, bodyHalf.y + i * (propHeight + 0.5f), 0.0f);
+		bodies[i] = scene.AddHull(bodyHalf, bodyPos, 500.0f);
+		lids[i] = scene.AddHull(lidHalf, bodyPos + maVec3(0.0f, lidOffsetY, 0.0f), 45.0f);
+
+		// the joint at the lid center: the lid has no weight torque on it
+		joints[i].Init(bodies[i], maVec3(0.0f, lidOffsetY, 0.0f), lids[i], vec3_zero, 0.0f, 0.0f, CONSTRAINT_FLAG_SKIP_INTERCOLLISION);
+		joints[i].SetEnabled(true);
+		scene.GetWorld().AddConstraint(&joints[i]);
+	}
+
+	CPairCollideCallback lidCallback(lids[0], bodies[0]);
+	CPairCollideCallback upperCallback(bodies[1], lids[0]);
+
+	scene.Run(3.0f);
+
+	EXPECT_EQ(lidCallback.m_numPairCollide, 0) << "the lid collided with its own body";
+	EXPECT_GT(upperCallback.m_numPairCollide, 0) << "the upper prop did not hit the lower lid";
+
+	for (int i = 0; i < 2; ++i)
+	{
+		const maVec3 lidOffset = maVec3(lids[i]->GetPosition() - bodies[i]->GetPosition());
+		EXPECT_NEAR(lidOffset.y, lidOffsetY, 0.01f) << "prop " << i;
+	}
+
+	// the upper prop stands on the lower lid
+	EXPECT_NEAR(maVec3(bodies[0]->GetPosition()).y, bodyHalf.y, 0.03f);
+	EXPECT_NEAR(maVec3(bodies[1]->GetPosition()).y, propHeight + bodyHalf.y, 0.03f);
+
+	for (int i = 0; i < 2; ++i)
+		scene.GetWorld().RemoveConstraint(&joints[i]);
+}
+
 // A compound body lands on the second subpart of a level mesh, far from the mesh origin. The compound
 // algorithm tests its child shapes against the bounds of the other shape: a shape of a single subpart
 // had the bounds of a point at the origin, the body fell through.

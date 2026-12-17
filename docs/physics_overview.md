@@ -416,7 +416,9 @@ the bind pose). Constraints are added with `AddConstraint` and enabled with `Set
 the joints of the model (`CEqStudioGeom::GetJoints`), used by egfMan2 and the game:
 
 - the bodies are created in the bind pose with contents `COLLISION_GROUP_DEBRIS` and mask
-  `COLLISION_GROUP_WORLD`; the owner changes them with `ForEachBodyPart` before `AddToWorld`;
+  `COLLISION_GROUP_WORLD`; the owner changes them with `ForEachBodyPart` before `AddToWorld`. The
+  joints have `CONSTRAINT_FLAG_SKIP_INTERCOLLISION`: the parts of a joint overlap at it and don't
+  collide, other parts of the ragdoll and other ragdolls collide by the masks;
 - `SetBoneTransform(bones, transform)` places the bodies by the bone matrices (translation in the
   last row, as the bone matrices keep it; `maTransform::toMatrix` keeps it in the last column, transpose it);
 - `GetVisualBonesTransforms(bones, interpRatio)` returns the bone matrices relative to `GetPosition()`,
@@ -430,7 +432,9 @@ angularConstraint->Init(childBody, boneRotation, parentBody, boneRotation, joint
 ```
 
 `CONSTRAINT_FLAG_BODYA_NOIMPULSE` / `CONSTRAINT_FLAG_BODYB_NOIMPULSE` make that body immovable for
-the constraint. `IEqPhysController` is any object with `Update(dt)` called at the start of each step while
+the constraint. The bodies of an enabled constraint with `CONSTRAINT_FLAG_SKIP_INTERCOLLISION` don't
+collide with each other (`CEqRigidBody::SkipsCollisionWith`, checked with the masks of a body pair).
+`IEqPhysController` is any object with `Update(dt)` called at the start of each step while
 enabled.
 
 ## Threading

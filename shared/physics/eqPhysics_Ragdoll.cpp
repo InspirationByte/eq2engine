@@ -126,12 +126,13 @@ CEqRagdoll::CEqRagdoll(CEqPhysicsWorld& physWorld, const StudioPhysData& physMod
 		const maVec3 linkPosA = boneAbsTrs.rows[3].xyz() - physModel.objects[joint.objA].desc.offset;
 		const maVec3 linkPosB = boneAbsTrs.rows[3].xyz() - physModel.objects[joint.objB].desc.offset;
 
+		// the parts of a joint don't collide, they overlap at the joint
 		Part& part = m_parts[i];
 		part.pointConstraint = PPNew CEqPointConstraint();
-		part.pointConstraint->Init(bodyA, linkPosA, bodyB, linkPosB, RAGDOLL_DEFAULT_LINEAR_LIMIT, RAGDOLL_JOINT_TIMESCALE);
+		part.pointConstraint->Init(bodyA, linkPosA, bodyB, linkPosB, RAGDOLL_DEFAULT_LINEAR_LIMIT, RAGDOLL_JOINT_TIMESCALE, CONSTRAINT_FLAG_SKIP_INTERCOLLISION);
 
 		part.angularConstraint = PPNew CEqAngularLimitConstraint();
-		part.angularConstraint->Init(bodyA, jointFrame, bodyB, jointFrame, joint.minLimit, joint.maxLimit, RAGDOLL_JOINT_TIMESCALE);
+		part.angularConstraint->Init(bodyA, jointFrame, bodyB, jointFrame, joint.minLimit, joint.maxLimit, RAGDOLL_JOINT_TIMESCALE, CONSTRAINT_FLAG_SKIP_INTERCOLLISION);
 	}
 }
 

@@ -144,6 +144,7 @@ public:
 	void				RemoveAllConstraints();
 
 	void				SetConstraintsUnsatisfied();
+	bool				SkipsCollisionWith(const CEqRigidBody* body) const;						///< linked to the body by an enabled constraint with CONSTRAINT_FLAG_SKIP_INTERCOLLISION
 
 	float				ComputeImpulseDenominator(const maFixVec3& pos, const maVec3& normal) const;
 

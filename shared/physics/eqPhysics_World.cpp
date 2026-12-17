@@ -1288,8 +1288,8 @@ void CEqPhysicsWorld::DetectBodyCollisions(CEqRigidBody* bodyA, CEqRigidBody* bo
 {
 	using namespace EqBulletUtils;
 
-	// apply filters
-	if(!collObjCheckCollisionMask(bodyA, bodyB))
+	// apply filters; bodies of a joint with CONSTRAINT_FLAG_SKIP_INTERCOLLISION (ragdoll parts) don't collide
+	if(!collObjCheckCollisionMask(bodyA, bodyB) || bodyA->SkipsCollisionWith(bodyB))
 		return;
 
 	// Each pair is processed once and only written to bodyA, which keeps jobs independent.

@@ -77,6 +77,22 @@ void CEqRigidBody::SetConstraintsUnsatisfied()
 		m_constraints[i]->m_satisfied = false;
 }
 
+bool CEqRigidBody::SkipsCollisionWith(const CEqRigidBody* body) const
+{
+	for (const IEqPhysicsConstraint* constraint : m_constraints)
+	{
+		if (!constraint->m_enabled || !(constraint->m_flags & CONSTRAINT_FLAG_SKIP_INTERCOLLISION))
+			continue;
+
+		CEqRigidBody* bodyA = nullptr;
+		CEqRigidBody* bodyB = nullptr;
+		constraint->GetBodies(bodyA, bodyB);
+		if (bodyA == body || bodyB == body)
+			return true;
+	}
+	return false;
+}
+
 void CEqRigidBody::ComputeInertia(float scale)
 {
 	using namespace EqBulletUtils;

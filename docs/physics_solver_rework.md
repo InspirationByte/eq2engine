@@ -390,6 +390,10 @@ Found while implementing:
   support vertex of a car hull in that direction (Bullet searches hulls of 10 points and more with SSE)
   read outside the hull and crashed the game. Contacts of degenerate triangles are dropped, the neighbor
   triangles have them (`HullSlidesOverDegenerateTriangle`).
+- Dumpsters (ragdolls of a body and two lids) on `test/phys_test` passed through each other: the game
+  kept the parts of a ragdoll apart with the collide mask, which excluded all objects.
+  `CONSTRAINT_FLAG_SKIP_INTERCOLLISION` is implemented now: the bodies of such a constraint don't collide,
+  `CEqRagdoll` sets it on its joints and the parts keep the object mask (`JointedBodiesSkipIntercollision`).
 
 Not done yet: retuning in the game, a car vs car softness override, `ignoreMotion = false` of
 `SetMinFrameTime` (treated as `true`), parallel solving of islands, `ph_debugRigidBody` drawing in
