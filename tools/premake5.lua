@@ -101,9 +101,7 @@ project "egfMan2"
 	}
 	files {
 		"egfMan2/*.cpp",
-		"egfMan2/*.h",
-		"egfMan2/ragdoll/*.cpp",
-		"egfMan2/ragdoll/*.h"
+		"egfMan2/*.h"
 	}
 
 	filter "system:Windows"

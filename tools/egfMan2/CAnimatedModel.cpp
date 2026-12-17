@@ -14,7 +14,7 @@
 #include "physics/eqPhysics_World.h"
 #include "physics/eqPhysics_Body.h"
 #include "physics/PhysicsCollisionGroup.h"
-#include "ragdoll/physics_ragdoll.h"
+#include "physics/eqPhysics_Ragdoll.h"
 #include "egfman2_physics.h"
 
 #include "materialsystem1/IMaterialSystem.h"
@@ -63,7 +63,7 @@ void CAnimatedModel::SetModel(CEqStudioGeom* pModel)
 	const StudioPhysData& physData = m_model->GetPhysData();
 	if(physData.usageType == PHYSMODEL_USAGE_RAGDOLL)
 	{
-		m_ragdoll = PPNew CPhysicsRagdoll(PhysicsGetWorld(), m_model);
+		m_ragdoll = PPNew CEqRagdoll(PhysicsGetWorld(), physData, m_model->GetJoints());
 	}
 	else if(physData.objects.numElem())
 	{

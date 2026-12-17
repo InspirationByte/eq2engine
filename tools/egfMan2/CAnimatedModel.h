@@ -10,7 +10,7 @@
 
 struct AnimSequence;
 struct AnimPoseController;
-class CPhysicsRagdoll;
+class CEqRagdoll;
 class CEqRigidBody;
 class IGPURenderPassRecorder;
 
@@ -76,7 +76,7 @@ public:
 
 	CEqStudioGeomPtr			m_model;
 	CEqRigidBody*				m_physObj;
-	CPhysicsRagdoll*			m_ragdoll;
+	CEqRagdoll*				m_ragdoll;
 	bool						m_physicsEnable;
 
 	Array<AnimSequence*>		m_sequencesList{ PP_SL };

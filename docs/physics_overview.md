@@ -25,6 +25,7 @@ Design points:
 | `eqPhysics_Broadphase.h/.cpp` | `CEqPhysicsBroadphase` — two `btDbvt` trees (dynamic and fixed) |
 | `eqPhysics_Contstraint.h`, `eqPhysics_PointConstraint.*`, `eqPhysics_MaxDistConstraint.*`, `eqPhysics_AngularLimitConstraint.*` | `IEqPhysicsConstraint` and point / max distance / angular limit constraints |
 | `eqPhysics_Controller.h`, `eqPhysics_HingeJoint.*` | `IEqPhysController` and the hinge joint built from constraints |
+| `eqPhysics_Ragdoll.*` | `CEqRagdoll`: a body per bone of a ragdoll physics model with point and angular limit joints |
 | `eqBulletIndexedMesh.h/.cpp` | `CEqBulletIndexedMesh` — triangle mesh with per-subpart material, for static world geometry |
 | `BulletShapeCache.h/.cpp` | `CBulletStudioShapeCache` — builds Bullet shapes for EGF physics models |
 | `BulletConvert.h` | `EqBulletUtils` vector / matrix / quaternion conversion |
@@ -287,8 +288,16 @@ hinge->SetEnabled(true);
 
 A ragdoll joint is a `CEqPointConstraint` at the bone position plus a `CEqAngularLimitConstraint`
 with the bone orientation as both joint frames (bodies are created with identity orientation in
-the bind pose). Constraints are added with `AddConstraint` and enabled with `SetEnabled(true)`;
-see `tools/egfMan2/ragdoll/physics_ragdoll.cpp`.
+the bind pose). Constraints are added with `AddConstraint` and enabled with `SetEnabled(true)`.
+`CEqRagdoll` (`eqPhysics_Ragdoll.*`) builds them from a `PHYSMODEL_USAGE_RAGDOLL` physics model and
+the joints of the model (`CEqStudioGeom::GetJoints`), used by egfMan2 and the game:
+
+- the bodies are created in the bind pose with contents `COLLISION_GROUP_DEBRIS` and mask
+  `COLLISION_GROUP_WORLD`; the owner changes them with `ForEachBodyPart` before `AddToWorld`;
+- `SetBoneTransform(bones, transform)` places the bodies by the bone matrices (translation in the
+  last row, as the bone matrices keep it; `maTransform::toMatrix` keeps it in the last column, transpose it);
+- `GetVisualBonesTransforms` returns the bone matrices relative to `GetPosition()`, the center of the
+  bodies, with identity rotation: the model is drawn at that position.
 
 ```cpp
 pointConstraint->Init(childBody, bonePos - childOffset, parentBody, bonePos - parentOffset, 0.0025f, 1.0f / 20.0f);

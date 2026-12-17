@@ -2,7 +2,8 @@
 // Copyright (C) Inspiration Byte
 // 2009-2025
 //////////////////////////////////////////////////////////////////////////////////
-// Description: Physics ragdoll on eqPhysics
+// Description: Physics ragdoll: a body per bone of the physics model, joints from point and
+//              angular limit constraints
 //////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
@@ -11,14 +12,15 @@ class CEqPhysicsWorld;
 class CEqRigidBody;
 class CEqPointConstraint;
 class CEqAngularLimitConstraint;
-class CEqStudioGeom;
 struct StudioJoint;
+struct StudioPhysData;
 
-class CPhysicsRagdoll
+class CEqRagdoll
 {
 public:
-	CPhysicsRagdoll(CEqPhysicsWorld& physWorld, CEqStudioGeom* model);
-	~CPhysicsRagdoll();
+	// bodies are created in the bind pose of the joints, the physics model must be a ragdoll
+	CEqRagdoll(CEqPhysicsWorld& physWorld, const StudioPhysData& physModel, ArrayCRef<StudioJoint> joints);
+	~CEqRagdoll();
 
 	// adds bodies and joints to the world (starts simulation)
 	void				AddToWorld();
@@ -75,7 +77,7 @@ protected:
 };
 
 template<typename F>
-void CPhysicsRagdoll::ForEachBodyPart(F func)
+void CEqRagdoll::ForEachBodyPart(F func)
 {
 	for (Part& part : m_parts)
 	{

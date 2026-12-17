@@ -415,7 +415,7 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   physics simulation runs.
 - Physics preview runs eqPhysics with a fixed 1/60 s step on a floor box at zero height. All
   surface params of the model fall back to one built-in `default` param. Ragdolls
-  (`ragdoll/physics_ragdoll.*`) use point and angular limit constraints with the joint limits
+  (`CEqRagdoll`, `shared/physics/eqPhysics_Ragdoll.*`) use point and angular limit constraints with the joint limits
   from the `.pod`; ragdoll parts collide only with the floor.
 - Tools → Impostor baker... (`egfman2_impostor.cpp`) bakes octahedral impostors
   ([rendering_egf_overview.md](rendering_egf_overview.md#impostor-lod)) of the models listed in
