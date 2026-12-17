@@ -70,7 +70,7 @@ DECLARE_CVAR(r_wireframe, "0", "Enables wireframe rendering", CV_CHEAT);
 
 DECLARE_CVAR(vid_bpp, "32", "Screen bits per pixel", CV_ARCHIVE);
 
-DECLARE_CVAR_CLAMP(sys_maxfps, "0", 0.0f, 300.0f, "Frame rate limit", CV_ARCHIVE);
+DECLARE_CVAR_CLAMP(sys_maxfps, "60", 0.0f, 300.0f, "Frame rate limit", CV_ARCHIVE);
 DECLARE_CVAR(sys_timescale, "1.0", "Frame time scale factor", CV_CHEAT);
 DECLARE_CVAR(sys_renderThread, "1", "Present the frame on the render thread while the next frame updates, when the state allows it", CV_ARCHIVE);
 

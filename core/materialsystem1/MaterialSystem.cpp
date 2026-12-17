@@ -65,13 +65,13 @@ static VertexLayoutDesc& GetDynamicMeshLayout()
 	return s_levModelDrawVertLayout;
 }
 
-DECLARE_CVAR(r_vSync, "0", "Vertical syncronization", CV_ARCHIVE);
+DECLARE_CVAR(r_vSync, "1", "Vertical syncronization", CV_ARCHIVE);
 DECLARE_CVAR(r_pipelineCacheDisable, "0", "Disable pipeline cache and reusing compatible pipelines", CV_CHEAT);
 DECLARE_CVAR(r_showPipelineCacheMisses, "0", "Show warning messages about shader pipeline cache misses", CV_ARCHIVE);
 DECLARE_CVAR(mat_debugDedupTransient, "1", nullptr, CV_CHEAT);
 
 DECLARE_CVAR_CLAMP(r_loadmiplevel, "0", 0, 3, "Mipmap level to load, needs texture reloading", CV_ARCHIVE);
-DECLARE_CVAR_CLAMP(r_anisotropic, "4", 1, 16, "Maximum anisotropic filtering level of texture samplers, applies to samplers bound after the change", CV_ARCHIVE);
+DECLARE_CVAR_CLAMP(r_anisotropic, "16", 1, 16, "Maximum anisotropic filtering level of texture samplers, applies to samplers bound after the change", CV_ARCHIVE);
 DECLARE_CVAR_CLAMP(r_renderScale, "1", 0.25, 2.0, "Render framebuffer scale", CV_ARCHIVE);
 
 DECLARE_CVAR(r_depthBias, "-0.000001", nullptr, CV_CHEAT);
