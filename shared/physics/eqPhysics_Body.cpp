@@ -108,6 +108,17 @@ void CEqRigidBody::SetMass(float mass, float inertiaScale /*= 1.0f*/)
 	ComputeInertia(inertiaScale);
 }
 
+void CEqRigidBody::SetInertia(const maVec3& inertia)
+{
+	ASSERT(maIsValid(inertia));
+	m_inertia = inertia;
+	m_invInertia = maVec3(inertia.x != 0.0f ? 1.0f / inertia.x : 0.0f,
+							inertia.y != 0.0f ? 1.0f / inertia.y : 0.0f,
+							inertia.z != 0.0f ? 1.0f / inertia.z : 0.0f);
+
+	UpdateInertiaTensor();
+}
+
 float CEqRigidBody::GetMass() const
 {
 	return m_mass;

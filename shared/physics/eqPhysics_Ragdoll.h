@@ -27,8 +27,9 @@ public:
 	void				RemoveFromWorld();
 	bool				IsInWorld() const { return m_inWorld; }
 
-	// get bones transformation for rendering, relative to GetPosition() (NOTE: before this operation, reset input bone transform to identity)
-	void				GetVisualBonesTransforms(maMat4* bones) const;
+	// get bones transformation for rendering, relative to GetPosition() (NOTE: before this operation, reset input bone transform to identity);
+	// interpRatio places the bodies between the start (0) and the end (1) of the last step
+	void				GetVisualBonesTransforms(maMat4* bones, float interpRatio = 1.0f) const;
 
 	maBox			GetBoundingBox() const;
 	maVec3			GetPosition() const;

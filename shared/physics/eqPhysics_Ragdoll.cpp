@@ -20,16 +20,24 @@ static constexpr const float RAGDOLL_JOINT_TIMESCALE = 1.0f / 20.0f;
 static constexpr const float RAGDOLL_DEFAULT_FRICTION = 0.8f;
 static constexpr const float RAGDOLL_DEFAULT_RESTITUTION = 0.0f;
 
-// body transform in the same convention as bone matrices
-static maMat4 physGetRagdollBodyMatrix(const CEqRigidBody* body)
+// body transform in the same convention as bone matrices, between the start (interpRatio 0) and the
+// end (1) of the last step; a sleeping body is taken as is
+static maMat4 physGetRagdollBodyMatrix(const CEqRigidBody* body, float interpRatio)
 {
-	const maQuat& orientation = body->GetOrientation();
+	maQuat orientation = body->GetOrientation();
+	maVec3 position = body->GetPosition();
+	if (interpRatio < 1.0f && !body->IsFrozen())
+	{
+		orientation = maSlerp(body->GetPrevOrientation(), orientation, interpRatio);
+		orientation.normalize();
+		position = maLerp(maVec3(body->GetPrevPosition()), position, interpRatio);
+	}
 
 	maMat4 bodyMatrix = identity4;
 	bodyMatrix.rows[0] = maVec4(maRotateVector(vec3_right, orientation), 0.0f);
 	bodyMatrix.rows[1] = maVec4(maRotateVector(vec3_up, orientation), 0.0f);
 	bodyMatrix.rows[2] = maVec4(maRotateVector(vec3_forward, orientation), 0.0f);
-	bodyMatrix.rows[3] = maVec4(maVec3(body->GetPosition()), 1.0f);
+	bodyMatrix.rows[3] = maVec4(position, 1.0f);
 	return bodyMatrix;
 }
 
@@ -235,7 +243,7 @@ maVec3 CEqRagdoll::GetPosition() const
 	return GetBoundingBox().GetCenter();
 }
 
-void CEqRagdoll::GetVisualBonesTransforms(maMat4* bones) const
+void CEqRagdoll::GetVisualBonesTransforms(maMat4* bones, float interpRatio) const
 {
 	maMat4 offsetTranslate = identity4;
 	offsetTranslate.setTranslation(-GetPosition());
@@ -246,7 +254,7 @@ void CEqRagdoll::GetVisualBonesTransforms(maMat4* bones) const
 		if (partIdx != -1 && m_parts[partIdx].body)
 		{
 			const Part& part = m_parts[partIdx];
-			bones[boneIdx] = part.boneFrame * physGetRagdollBodyMatrix(part.body) * offsetTranslate;
+			bones[boneIdx] = part.boneFrame * physGetRagdollBodyMatrix(part.body, interpRatio) * offsetTranslate;
 		}
 		else
 		{

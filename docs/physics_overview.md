@@ -169,6 +169,12 @@ delete body;
   `ApplyWorldForce`, `ApplyWorldImpulse`.
 - **Velocities:** `GetLinearVelocity`, `GetAngularVelocity`, `GetVelocityAtWorldPoint`,
   `SetLinearVelocity`, `SetAngularVelocity`. `SetLinearFactor` / `SetAngularFactor` lock axes.
+  The angular velocity has the opposite sign of the physical one: the point velocity, the impulses
+  and the solver take the lever arm `r = center - point`, and the orientation integration matches
+  it. A wheel rolling forward turns around `cross(forward, up)`.
+- **Inertia:** `SetMass` computes the local principal moments from the shape (`GetInertia`);
+  `SetInertia` replaces them. The integration has no gyroscopic term: a spinning body is not
+  stabilized by its spin, a larger inertia around the other axes keeps a rolling disc on its edge longer.
 - **Gravity:** `SetGravity(value)` per body, along -Y.
 - **Interpolation:** `GetPrevPosition` / `GetPrevOrientation` return the transform before the
   last step.
@@ -296,8 +302,10 @@ the joints of the model (`CEqStudioGeom::GetJoints`), used by egfMan2 and the ga
   `COLLISION_GROUP_WORLD`; the owner changes them with `ForEachBodyPart` before `AddToWorld`;
 - `SetBoneTransform(bones, transform)` places the bodies by the bone matrices (translation in the
   last row, as the bone matrices keep it; `maTransform::toMatrix` keeps it in the last column, transpose it);
-- `GetVisualBonesTransforms` returns the bone matrices relative to `GetPosition()`, the center of the
-  bodies, with identity rotation: the model is drawn at that position.
+- `GetVisualBonesTransforms(bones, interpRatio)` returns the bone matrices relative to `GetPosition()`,
+  the center of the bodies, with identity rotation: the model is drawn at that position. `interpRatio`
+  places the awake bodies between their previous (`GetPrevPosition`, `GetPrevOrientation`, the start of
+  the last step) and current transforms; 1 by default.
 
 ```cpp
 pointConstraint->Init(childBody, bonePos - childOffset, parentBody, bonePos - parentOffset, 0.0025f, 1.0f / 20.0f);

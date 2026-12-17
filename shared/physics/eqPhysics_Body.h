@@ -78,6 +78,9 @@ public:
 	float				GetMass() const;
 	float				GetInvMass() const;
 
+	const maVec3&		GetInertia() const { return m_inertia; }										///< local principal moments of inertia
+	void				SetInertia(const maVec3& inertia);										///< replaces the moments computed by SetMass from the shape
+
 	void				ApplyImpulse(const maFixVec3& rel_pos, const maVec3& impulse);			///< apply impulse at relative position
 	void				ApplyForce(const maFixVec3& rel_pos, const maVec3& force);				///< apply force at relative position
 
