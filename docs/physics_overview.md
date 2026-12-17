@@ -70,6 +70,7 @@ asphalt
 	restitution		0.1;
 	tireFriction	0.2;
 	tireTraction	1.0;
+	density			0.5;	// relative to water, for the game buoyancy: above 1 sinks
 	contents		1;		// bits this surface has
 	collideMask		-1;		// contents it collides with
 	word			"A";	// game-defined surface letter (sounds, effects)

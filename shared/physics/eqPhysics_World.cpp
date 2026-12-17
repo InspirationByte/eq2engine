@@ -935,6 +935,7 @@ void CEqPhysicsWorld::AddSurfaceParamFromKV(const char* name, const KVSection& k
 	kvSection.Get("restitution").GetValues(surfParam.restitution);
 	kvSection.Get("tireFriction").GetValues(surfParam.tireFriction);
 	kvSection.Get("tireTraction").GetValues(surfParam.tireTraction);
+	kvSection.Get("density").GetValues(surfParam.density);
 	surfParam.word = *KV_GetValueString(kvSection.FindSection("word"), 0, "C");
 }
 
