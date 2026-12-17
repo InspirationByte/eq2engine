@@ -121,8 +121,9 @@ public:
 		return obj;
 	}
 
-	// static triangle mesh, triangle front faces are wound as in AddFloorMesh
-	CEqCollisionObject* AddStaticMesh(ArrayCRef<maVec3> verts, ArrayCRef<uint16> indices)
+	// static triangle mesh, triangle front faces are wound as in AddFloorMesh;
+	// internalEdges builds the internal edge info, the mesh collides on the front side then, like level models
+	CEqCollisionObject* AddStaticMesh(ArrayCRef<maVec3> verts, ArrayCRef<uint16> indices, bool internalEdges = false)
 	{
 		CStaticMesh* mesh = PPNew CStaticMesh();
 		mesh->verts.append(verts.ptr(), verts.numElem());
@@ -133,11 +134,42 @@ public:
 		m_meshes.append(mesh);
 
 		CEqCollisionObject* obj = PPNew CEqCollisionObject();
-		obj->Initialize(mesh->mesh, false);
+		obj->Initialize(mesh->mesh, internalEdges);
 		obj->SetTransform(maTransform(vec3_zero, qidentity));
 		m_world.AddStaticObject(obj);
 		m_statics.append(obj);
 		return obj;
+	}
+
+	// closed box mesh with internal edge info, front faces look out
+	CEqCollisionObject* AddStaticBoxMesh(const maVec3& mins, const maVec3& maxs)
+	{
+		maVec3 verts[8];
+		for (int i = 0; i < 8; ++i)
+			verts[i] = maVec3((i & 1) ? maxs.x : mins.x, (i & 2) ? maxs.y : mins.y, (i & 4) ? maxs.z : mins.z);
+
+		// faces as corner quads, each is turned to look out of the box
+		static constexpr const int QUADS[6][4] = {
+			{ 0, 2, 6, 4 }, { 1, 3, 7, 5 },		// -X, +X
+			{ 0, 1, 5, 4 }, { 2, 3, 7, 6 },		// -Y, +Y
+			{ 0, 1, 3, 2 }, { 4, 5, 7, 6 },		// -Z, +Z
+		};
+
+		const maVec3 center = (mins + maxs) * 0.5f;
+		Array<uint16> indices(PP_SL);
+		for (const int (&quad)[4] : QUADS)
+		{
+			const maVec3& a = verts[quad[0]];
+			const maVec3 faceNormal = maCross(verts[quad[2]] - a, verts[quad[1]] - a);
+			const bool flip = maDot(faceNormal, a - center) < 0.0f;
+			const uint16 tris[6] = {
+				static_cast<uint16>(quad[0]), static_cast<uint16>(quad[flip ? 1 : 2]), static_cast<uint16>(quad[flip ? 2 : 1]),
+				static_cast<uint16>(quad[0]), static_cast<uint16>(quad[flip ? 2 : 3]), static_cast<uint16>(quad[flip ? 3 : 2]),
+			};
+			indices.append(tris, 6);
+		}
+
+		return AddStaticMesh(ArrayCRef<maVec3>(verts, 8), indices, true);
 	}
 
 	// plane made of quads of cellSize, front faces look along the rotated +Y
@@ -207,8 +239,13 @@ public:
 		maVec3 pts[8];
 		for (int i = 0; i < 8; ++i)
 			pts[i] = maVec3((i & 1) ? halfSize.x : -halfSize.x, (i & 2) ? halfSize.y : -halfSize.y, (i & 4) ? halfSize.z : -halfSize.z);
+		return AddHull(ArrayCRef<maVec3>(pts, 8), position, mass, flags, setFlags);
+	}
+
+	CEqRigidBody* AddHull(ArrayCRef<maVec3> pts, const maVec3& position, float mass, int flags = 0, bool setFlags = false)
+	{
 		CEqRigidBody* body = PPNew CEqRigidBody();
-		body->Initialize(ArrayCRef<maVec3>(pts, 8));
+		body->Initialize(pts);
 		body->SetMass(mass);
 		body->SetFriction(0.5f);
 		body->SetRestitution(0.0f);
@@ -1215,6 +1252,134 @@ TEST(PHYSICS_FRICTION, SlidesDownSlopeByGravity)
 			EXPECT_NEAR(maDot(velocity, downhill), expectedSpeed, 0.03f) << floorName << " slope, " << shapeName << ", friction " << friction;
 			EXPECT_NEAR(maDot(velocity, normal), 0.0f, 0.02f) << floorName << " slope, " << shapeName << ", friction " << friction;
 			EXPECT_LT(maLength(bodies[lane]->GetAngularVelocity()), 0.02f) << floorName << " slope, " << shapeName << ", friction " << friction;
+		}
+	}
+}
+
+// A fast vehicle body passes over a closed box mesh and beside a pole mesh (both with internal edge info,
+// like level models) within the speculative distance. Speculative contacts at the edges keep the closest
+// direction and are used only when the body reaches the mesh: the face planes of the box and the pole do
+// not stop the body. The body that overlaps the pole corner still hits it.
+TEST(PHYSICS_FRICTION, FastBodyPassesMeshEdges)
+{
+	static constexpr const float SPEED = 35.0f;
+	static constexpr const float MASS = 1500.0f;
+	static constexpr const char* CASE_NAMES[] = { "over a box", "beside a pole", "into a pole corner" };
+
+	const maVec3 halfSize(2.2f, 0.4f, 1.0f);
+	for (int caseIdx = 0; caseIdx < elementsOf(CASE_NAMES); ++caseIdx)
+	{
+		CPhysicsTestScene scene;
+
+		// the body bottom is at 0.55, its side at z = 1
+		CEqCollisionObject* obstacle;
+		if (caseIdx == 0)
+			obstacle = scene.AddStaticBoxMesh(maVec3(10.0f, -1.0f, -2.0f), maVec3(14.0f, 0.4f, 2.0f));
+		else if (caseIdx == 1)
+			obstacle = scene.AddStaticBoxMesh(maVec3(10.0f, -1.0f, 1.08f), maVec3(10.3f, 3.0f, 1.38f));
+		else
+			obstacle = scene.AddStaticBoxMesh(maVec3(10.0f, -1.0f, 0.9f), maVec3(10.3f, 3.0f, 1.2f));
+		obstacle->SetFriction(0.0f);
+		obstacle->SetRestitution(0.0f);
+
+		CEqRigidBody* body = scene.AddHull(halfSize, maVec3(0.0f, 0.95f, 0.0f), MASS);
+		body->SetFriction(0.0f);
+		body->SetGravity(0.0f);
+		body->AddFlags(BODY_NO_AUTO_FREEZE);
+		body->SetLinearVelocity(maVec3(SPEED, 0.0f, 0.0f));
+		CStaticImpulseCallback callback(body);
+
+		scene.Run(1.0f);
+
+		if (caseIdx == 2)
+		{
+			EXPECT_GT(callback.m_staticImpulse, 0.0f) << CASE_NAMES[caseIdx];
+			EXPECT_LT(body->GetLinearVelocity().x, SPEED * 0.9f) << CASE_NAMES[caseIdx];
+			continue;
+		}
+
+		EXPECT_EQ(callback.m_staticImpulse, 0.0f) << CASE_NAMES[caseIdx];
+		EXPECT_NEAR(body->GetLinearVelocity().x, SPEED, 0.01f) << CASE_NAMES[caseIdx];
+		EXPECT_GT(maVec3(body->GetPosition()).x, 30.0f) << CASE_NAMES[caseIdx];
+	}
+}
+
+// A degenerate triangle (two equal vertices) in a mesh with and without internal edge info, a hull slides
+// over it. Its normal is a NaN: the support vertex of the hull in that direction read outside the hull
+// (Bullet searches hulls of 10 points and more with SSE, a NaN direction ran it out of the points).
+TEST(PHYSICS_FRICTION, HullSlidesOverDegenerateTriangle)
+{
+	const maVec3 verts[] = {
+		maVec3(-20.0f, 0.0f, -20.0f), maVec3(20.0f, 0.0f, -20.0f), maVec3(20.0f, 0.0f, 20.0f), maVec3(-20.0f, 0.0f, 20.0f),
+		maVec3(0.0f, 0.0f, -2.0f), maVec3(0.0f, 0.0f, 2.0f),
+	};
+	const uint16 indices[] = { 0, 2, 1, 0, 3, 2, 4, 5, 4 };
+
+	for (int internalEdges = 0; internalEdges < 2; ++internalEdges)
+	{
+		CPhysicsTestScene scene;
+		CEqCollisionObject* floor = scene.AddStaticMesh(ArrayCRef<maVec3>(verts, elementsOf(verts)), ArrayCRef<uint16>(indices, elementsOf(indices)), internalEdges != 0);
+		floor->SetFriction(0.0f);
+
+		// box corners and the middles of its bottom and top edges along X
+		maVec3 pts[16];
+		for (int i = 0; i < 16; ++i)
+			pts[i] = maVec3((i & 8) ? 0.0f : ((i & 1) ? 1.0f : -1.0f), (i & 2) ? 0.5f : -0.5f, (i & 4) ? 1.0f : -1.0f);
+
+		CEqRigidBody* body = scene.AddHull(ArrayCRef<maVec3>(pts, elementsOf(pts)), maVec3(-5.0f, 0.5f, 0.0f), 100.0f);
+		body->SetFriction(0.0f);
+		body->AddFlags(BODY_NO_AUTO_FREEZE);
+		body->SetLinearVelocity(maVec3(5.0f, 0.0f, 0.0f));
+
+		scene.Run(2.0f);
+
+		const maVec3 position = body->GetPosition();
+		EXPECT_NEAR(position.x, 5.0f, 0.1f) << "internal edges " << internalEdges;
+		EXPECT_NEAR(position.y, 0.5f, 0.02f) << "internal edges " << internalEdges;
+		EXPECT_NEAR(position.z, 0.0f, 0.01f) << "internal edges " << internalEdges;
+	}
+}
+
+// A vehicle body launched from rest close beside a pole passes it: the gap does not grow with the speed.
+// The pole is a mesh with internal edge info (level models) and a convex static box. Speculative contacts
+// of the corners have tilted normals: they are kept only when the shapes reach each other in the step,
+// and the contact cache does not bring them back.
+TEST(PHYSICS_FRICTION, FastBodyPassesCloseToPole)
+{
+	static constexpr const float MASS = 1500.0f;
+	static constexpr const float SPEEDS[] = { 2.0f, 10.0f, 35.0f, 70.0f };
+	static constexpr const float GAPS[] = { 0.0005f, 0.001f, 0.005f, 0.03f };
+	static constexpr const char* POLE_NAMES[] = { "mesh pole", "convex pole" };
+
+	const maVec3 halfSize(2.2f, 0.4f, 1.0f);
+	for (int poleType = 0; poleType < elementsOf(POLE_NAMES); ++poleType)
+	{
+		for (float gap : GAPS)
+		{
+			for (float speed : SPEEDS)
+			{
+				CPhysicsTestScene scene;
+
+				// the body side is at z = 1
+				const maVec3 poleMins(10.0f, -1.0f, 1.0f + gap);
+				const maVec3 poleMaxs(10.3f, 3.0f, 1.3f + gap);
+				CEqCollisionObject* pole = poleType == 0 ? scene.AddStaticBoxMesh(poleMins, poleMaxs) : scene.AddStaticBox(poleMins, poleMaxs);
+				pole->SetFriction(0.5f);
+				pole->SetRestitution(0.0f);
+
+				CEqRigidBody* body = scene.AddHull(halfSize, maVec3(0.0f, 0.95f, 0.0f), MASS);
+				body->SetGravity(0.0f);
+				body->AddFlags(BODY_NO_AUTO_FREEZE);
+				CStaticImpulseCallback callback(body);
+
+				scene.Run(0.25f);
+				body->SetLinearVelocity(maVec3(speed, 0.0f, 0.0f));
+				scene.Run(30.0f / speed);
+
+				EXPECT_EQ(callback.m_staticImpulse, 0.0f) << POLE_NAMES[poleType] << ", gap " << gap << ", speed " << speed;
+				EXPECT_NEAR(body->GetLinearVelocity().x, speed, 0.01f) << POLE_NAMES[poleType] << ", gap " << gap << ", speed " << speed;
+				EXPECT_NEAR(body->GetLinearVelocity().z, 0.0f, 0.01f) << POLE_NAMES[poleType] << ", gap " << gap << ", speed " << speed;
+			}
 		}
 	}
 }

@@ -106,6 +106,7 @@ void CEqAngularLimitConstraint::PrepareSolver(const eqPhysSolverContext& ctx)
 	// numeric derivatives of joint angles by angular velocity of each body
 	// keep the solver independent of quaternion and rotation vector conventions
 	const float eps = 1e-3f;
+	const float invEps = 1.0f / eps;
 	maVec3 derivative0[3];
 	maVec3 derivative1[3];
 	for (int k = 0; k < 3; ++k)
@@ -113,8 +114,8 @@ void CEqAngularLimitConstraint::PrepareSolver(const eqPhysSolverContext& ctx)
 		maVec3 step = vec3_zero;
 		step[k] = eps;
 
-		derivative0[k] = (GetJointAngles(physPerturbOrientation(orientation0, step), orientation1) - angles) / eps;
-		derivative1[k] = (GetJointAngles(orientation0, physPerturbOrientation(orientation1, step)) - angles) / eps;
+		derivative0[k] = (GetJointAngles(physPerturbOrientation(orientation0, step), orientation1) - angles) * invEps;
+		derivative1[k] = (GetJointAngles(orientation0, physPerturbOrientation(orientation1, step)) - angles) * invEps;
 	}
 
 	for (int i = 0; i < 3; ++i)

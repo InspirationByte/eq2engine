@@ -277,10 +277,11 @@ void CEqRigidBody::Update(float time)
 {
 	maVec3 angularVelocity;
 
-	// re-calculate velocity
-	m_linearVelocity = (m_position - m_prevPosition) / time;
-
 	const float r_time = 1.0f / time;
+
+	// re-calculate velocity
+	m_linearVelocity = (m_position - m_prevPosition) * r_time;
+
 	const maQuat dq  = m_orientation * !m_prevOrientation;
 
 	angularVelocity = maVec3(dq.x * 2.0 * r_time, dq.y * 2.0 * r_time, dq.z * 2.0 * r_time);

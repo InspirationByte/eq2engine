@@ -121,10 +121,15 @@ physics->AddStaticObject(obj);
 - **Triangle meshes:** `CEqBulletIndexedMesh` wraps existing vertex and index buffers (they are not
   copied and must stay alive). `AddSubpart(firstIndex, numIndices, firstVertex, numVerts, materialId)`
   adds a batch with a surface param ID. `internalEdges = true` builds the Bullet internal edge
-  info and all contacts of a triangle use its face normal, which is slow to build. Without it,
-  an edge contact of a triangle becomes a face contact when the body is in front of the face
-  (`physAdjustTriangleEdgeContact`), so bodies slide over the edges between triangles; the edge
-  normal is kept when the body is beside or below the face, like at the side of a curb.
+  info, which is slow to build; such meshes (level models) collide on the front side, penetrating
+  contacts of a triangle use its face normal, speculative contacts keep the closest direction and
+  distance. An edge contact of a triangle becomes a face contact (the face normal and the distance
+  to the face plane) when the body is in front of the face (`physAdjustTriangleEdgeContact`), so
+  bodies slide over the edges between triangles. The edge normal is kept when the body is beside or
+  below the face, like at the side of a curb, or when the contact point is outside a convex edge of
+  the internal edge info bent more than 20 degrees: above a box, beside a pole. A contact outside a
+  flat edge of the internal edge info is dropped, the neighbor triangle has its own. A triangle with
+  about zero area has no normal, its contacts are dropped.
   Meshes without the internal edge info (walls) collide on both sides, the face normal is turned
   to the side of the contact. An edge contact that is kept is dropped when another triangle of
   the mesh lies under the contact point of the body in about the same plane (`FinishEdgeContacts`
@@ -132,6 +137,14 @@ physics->AddStaticObject(obj);
   T-junctions, or under a body sunk into the surface, don't push the body. Narrow-phase points
   closer than 5 cm are grouped only when their normals are close (cosine 0.85), the grouped
   normal is unit length.
+- **Speculative contacts:** the solver holds a speculative contact at the plane through the closest
+  points. Near a corner or an edge this plane is tilted to the motion and stopped a body that passes
+  beside a pole or over a box. A speculative point that the solver would push (its approach along the
+  normal over the step and one substep is larger than its distance) is kept only when the shapes, moved
+  by the motion of the contact points in that time, reach each other within 0.1 mm
+  (`physSpeculativeContactReached`, conservative advancement with GJK, for all convex pairs). The
+  contact cache brings back only points that had an impulse in the last step; a speculative point
+  without one is up to the narrow-phase.
 - **Shared shapes:** `Initialize(mesh, internalEdges)` builds the BVH of the mesh (and the internal
   edge info) for the object. For many objects with the same mesh, initialize one object as the
   shape source and the others with `Initialize(shapeSource)`: they use its shapes, mesh, bounds and

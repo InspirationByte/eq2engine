@@ -182,6 +182,7 @@ protected:
 	void							WakeBody(CEqRigidBody* body);
 	void							WakeJointPartners();
 	void							WakeTouchedBodies(int firstDetected);
+	void							GetStepEndVelocity(const CEqRigidBody* body, maVec3& linearVelocity, maVec3& angularVelocity) const;
 	void							BuildContactRecords();
 	void							BuildContactConstraints();
 	void							AddPersistentContacts(int groupStart, const eqPhysContactCacheEntry* cacheEntry, uint usedMask);

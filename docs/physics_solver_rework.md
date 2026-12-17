@@ -343,6 +343,24 @@ Found while implementing:
 - Moving bodies woke frozen bodies only within the motion of one step, while the solver pushes
   speculative contacts up to one substep after the step: a frozen body in that range stopped the
   hitter as a wall. The wake distance now matches the solver (see `physics_overview.md`).
+- Fast cars hit ghost walls at level mesh edges (rolling demo `demo02`, a car passing over a box of
+  the level 15 cm under its bottom; poles and buildings passed closely). Triangles with internal
+  edge info replaced the normal of every contact with the face normal and kept the distance to the
+  closest edge, and an edge contact in front of the face became a face contact: a body above or
+  beside the edge was held at the face plane. Only penetrating contacts use the face normal now,
+  contacts outside convex mesh edges keep the closest direction, contacts outside flat edges are left
+  to the neighbor triangle (`FastBodyPassesMeshEdges`).
+- Bodies passing close beside a pole or a wall corner hit it, at any speed and also with a 3 cm gap at
+  a convex static box: speculative corner contacts have tilted normals, the solver held the body at
+  their plane. Speculative points the solver would push are kept only when a cast of the shapes over
+  the step and one substep reaches the other shape (with 0.1 mm tolerance, the Bullet cast has a fixed
+  1 mm), and the contact cache no longer brings back points without impulse: with the old normal
+  and anchors they pushed slow bodies after the narrow-phase dropped them
+  (`FastBodyPassesCloseToPole`).
+- A degenerate triangle of a mesh (two equal vertices, found on `test/phys_test`) has a NaN normal; the
+  support vertex of a car hull in that direction (Bullet searches hulls of 10 points and more with SSE)
+  read outside the hull and crashed the game. Contacts of degenerate triangles are dropped, the neighbor
+  triangles have them (`HullSlidesOverDegenerateTriangle`).
 
 Not done yet: retuning in the game, a car vs car softness override, `ignoreMotion = false` of
 `SetMinFrameTime` (treated as `true`), parallel solving of islands, `ph_debugRigidBody` drawing in
