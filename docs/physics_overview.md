@@ -271,8 +271,12 @@ the primary state; contacts and constraints are solved together inside the step:
    for points that touch or are about to touch: separation minus the approach speed times
    `dt + h` (the relax pass of the last substep looks one substep ahead) is below the slop. The
    approach speed is the larger one of the step start and the step end with forces and gravity,
-   so every point the solver can push is reported.
-7. Contact constraints are built for points with a response. Points are matched to the contact
+   so every point the solver can push at these velocities is reported.
+7. Contact constraints are built for points with a response. A point that was not reported is
+   skipped when both objects are bodies and one of them has callbacks: the game decides their
+   response in `OnPreCollide` (debris do not push vehicles, a prop is woken by the hit), and the
+   velocities can still change in the step (a body thrown by another one hits the point).
+   Unreported points against static objects are kept. Points are matched to the contact
    cache of the previous step for warm starting; cached points of the pair that still hold
    (within 2 cm) are added, like Bullet persistent manifolds do.
 8. Solver: for each of `ph_subSteps` substeps — integrate velocities (gravity, forces, damping),
@@ -303,7 +307,7 @@ called by the game object that owns both):
 | `PreSimulate(dt)` | Before the solver. Apply forces here (engine, wheels, buoyancy); forces act over the whole step |
 | `PostSimulate(dt)` | After the contacts of the step are reported |
 | `OnPreCollide(eqContactPair& pair)` | Before solving, for each contact point that touches or is about to touch. The normal, friction, restitution and flags can be changed; `COLLPAIRFLAG_OBJECTA_NO_RESPONSE` / `COLLPAIRFLAG_OBJECTB_NO_RESPONSE` make that side immovable for the contact |
-| `OnCollide(const eqCollisionPairData& pair)` | After the step, for the same points, with `appliedImpulse` (impulse transferred in the step, doubled for body vs body), `impactVelocity` (before the step), position and normal. `bodyA` is always the object the callback is attached to |
+| `OnCollide(const eqCollisionPairData& pair)` | After the step, for the same points, with `appliedImpulse` (impulse transferred in the step, doubled for body vs body), `impactVelocity` (normal approach speed before the step, also for speculative points: the first point of a hit is usually one), position and normal. `bodyA` is always the object the callback is attached to; a body that took the response of a static pair gets the normal and the depth negated, for every point of the pair |
 
 `eqContactPair` conventions: for a static pair (`COLLPAIRFLAG_OBJECTA_STATIC`, `bodyA` is the
 static object) the normal points from the static object to the body; for a body pair it points

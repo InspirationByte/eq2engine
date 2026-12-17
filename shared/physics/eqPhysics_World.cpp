@@ -1888,6 +1888,18 @@ void CEqPhysicsWorld::BuildContactConstraints()
 			continue;
 
 		const eqContactPair& pair = record.pair;
+
+		// The game decides the response of two bodies in OnPreCollide (debris do not push vehicles,
+		// props are woken by a hit), a point it did not see is not solved: without the decision the
+		// debris pushes the vehicle and a sleeping prop is a wall. The bodies still reach the point
+		// when their velocities change in the step (a body thrown by another one), the next step
+		// reports it. Speculative points on static objects are kept, they stop fast bodies.
+		if (!record.reported && pair.bodyA->IsDynamic() && pair.bodyB->IsDynamic() &&
+			(pair.bodyA->m_callbacks || pair.bodyB->m_callbacks))
+		{
+			continue;
+		}
+
 		const bool staticPair = (pair.flags & COLLPAIRFLAG_OBJECTA_STATIC);
 
 		CEqCollisionObject* objA = pair.bodyA;
@@ -1899,10 +1911,10 @@ void CEqPhysicsWorld::BuildContactConstraints()
 		CEqRigidBody* rigidA = objA->IsDynamic() ? static_cast<CEqRigidBody*>(objA) : nullptr;
 		CEqRigidBody* rigidB = objB->IsDynamic() ? static_cast<CEqRigidBody*>(objB) : nullptr;
 
-		// impact velocity at contact begin, as reported to the game before
+		// impact velocity at contact begin; the first point of a hit is usually speculative (depth < 0)
 		if (staticPair)
 		{
-			if (responseB && pair.depth > 0.0f)
+			if (responseB)
 				record.impactVelocity = maAbs(maDot(pair.normal, rigidB->GetVelocityAtWorldPoint(pair.position)));
 		}
 		else
@@ -2425,12 +2437,13 @@ void CEqPhysicsWorld::ReportContacts()
 #endif
 		}
 
-		// static pairs that took the response report the normal and depth from the body side
+		// static pairs that took the response report the normal and depth from the body side, for
+		// touching and speculative points alike
 		maVec3 reportNormal = pair.normal;
 		float reportDepth = pair.depth;
 		if (staticPair)
 		{
-			if (!(pair.flags & COLLPAIRFLAG_OBJECTB_NO_RESPONSE) && !(bodyAFlags & COLLOBJ_DISABLE_RESPONSE) && pair.depth > 0.0f)
+			if (!(pair.flags & COLLPAIRFLAG_OBJECTB_NO_RESPONSE) && !(bodyAFlags & COLLOBJ_DISABLE_RESPONSE))
 			{
 				reportNormal = -reportNormal;
 				reportDepth = -reportDepth;

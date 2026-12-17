@@ -121,7 +121,7 @@ one starts.
 
 - EGFMan2 already runs eqPhysics with a mesh floor and the game's fixed timestep
   (`tools/egfMan2/egfman2_physics.cpp`) and has ragdolls
-  (`tools/egfMan2/ragdoll/physics_ragdoll.cpp`). Add test scenes there:
+  (`CEqRagdoll`, `shared/physics/eqPhysics_Ragdoll.cpp`). Add test scenes there:
   - box stack (5–10 boxes), box pyramid;
   - a body resting on the mesh floor, on a slope, on a triangle edge;
   - ragdoll drop;
@@ -330,6 +330,16 @@ Found while implementing:
   not reported to the game but the solver pushed it with the normalized normal (a hit without
   `OnCollide`, the car thrown from a wall with a small `appliedImpulse`). Points are grouped only
   with close normals now, the grouped normal is normalized; degenerate normals are skipped.
+- Speculative points of two bodies that were not reported to the game were solved without its
+  response flags: debris thrown by another debris into a vehicle within the step pushed the
+  vehicle (the debris sets `COLLPAIRFLAG_*_NO_RESPONSE` only in `OnPreCollide`), and a sleeping
+  prop woken by `OnPreCollide` stayed a wall. Unreported points of two bodies with callbacks are
+  not solved now; unreported points against static objects are kept (`VehicleHitsTriangleWallAtAngle`
+  needs them). Reproduced with the `_testing/debris_test` mission on `test/phys_test`.
+- Static pairs computed `impactVelocity` and negated the reported normal only for overlapping
+  points (`depth > 0`), as the old solver reported only those. The first point of a hit is
+  speculative now: a prop dropped on the ground reported a zero impact velocity (no hit sound) and
+  the normal flipped between the points of one contact. Both depend only on the response now.
 - Moving bodies woke frozen bodies only within the motion of one step, while the solver pushes
   speculative contacts up to one substep after the step: a frozen body in that range stopped the
   hitter as a wall. The wake distance now matches the solver (see `physics_overview.md`).
