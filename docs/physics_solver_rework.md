@@ -394,6 +394,14 @@ Found while implementing:
   kept the parts of a ragdoll apart with the collide mask, which excluded all objects.
   `CONSTRAINT_FLAG_SKIP_INTERCOLLISION` is implemented now: the bodies of such a constraint don't collide,
   `CEqRagdoll` sets it on its joints and the parts keep the object mask (`JointedBodiesSkipIntercollision`).
+- Pedestrians slid on the ground. Their capsule body (an upright cylinder) has the angular factor
+  zero, which only the integration applied: the solver put most of the friction impulse at the bottom
+  point (0.875 m below the center) into the angular velocity, the contact point stopped and the body
+  slid on, the angular velocity was never integrated and never damped. The old solver divided the
+  friction by the normal effective mass, which has no lever arm under the body. The world inverse
+  inertia tensor includes the angular factor now, the locked axes take no angular impulse from the
+  solver, torques or game impulses (`LockedRotationBodyStopsByFriction`: 1.38 m instead of 0.11 m
+  from 2 m/s before).
 
 Not done yet: retuning in the game, a car vs car softness override, `ignoreMotion = false` of
 `SetMinFrameTime` (treated as `true`), parallel solving of islands, `ph_debugRigidBody` drawing in

@@ -1753,3 +1753,48 @@ TEST(PHYSICS_SOLVER, FreeMotionDoesNotDependOnSubsteps)
 		maVec4(orientations[1].x, orientations[1].y, orientations[1].z, orientations[1].w))), 0.9999999f);
 }
 
+
+// Upright character cylinder (angular factor zero, like the game pedestrian capsule) slides on the floor and
+// stops by friction. The friction at its bottom point has a long lever arm: the solver must not put the
+// impulse into a rotation the body never integrates, the body slid on with the contact point at rest.
+TEST(PHYSICS_FRICTION, LockedRotationBodyStopsByFriction)
+{
+	static constexpr const float START_SPEED = 2.0f;
+	static constexpr const float GRAVITY = 18.0f;
+
+	CPhysicsTestScene scene;
+	CEqCollisionObject* floor = scene.AddFloorBox();
+	floor->SetFriction(1.0f);
+	floor->SetRestitution(0.0f);
+
+	const float radius = 0.45f;
+	const float halfHeight = 0.875f;
+
+	CEqRigidBody* body = PPNew CEqRigidBody();
+	body->Initialize(radius, halfHeight);
+	body->SetMass(85.0f);
+	body->SetFriction(1.0f);
+	body->SetRestitution(0.0f);
+	body->SetAngularFactor(vec3_zero);
+	body->SetGravity(GRAVITY);
+	body->AddFlags(BODY_DISABLE_DAMPING | BODY_NO_AUTO_FREEZE);
+	body->SetTransform(maTransform(maVec3(0.0f, halfHeight + 0.002f, 0.0f), qidentity));
+	scene.GetWorld().AddBody(body);
+
+	// settle on the floor
+	scene.Run(0.25f);
+	body->SetLinearVelocity(maVec3(START_SPEED, 0.0f, 0.0f));
+	const float startX = static_cast<float>(body->GetPosition().x);
+
+	scene.Run(1.0f);
+
+	// friction 1 (floor and body) decelerates by gravity: v^2 / (2 * g)
+	const float expectedDistance = maSqr(START_SPEED) / (2.0f * GRAVITY);
+	const float distance = static_cast<float>(body->GetPosition().x) - startX;
+	EXPECT_NEAR(distance, expectedDistance, 0.03f);
+	EXPECT_LT(maLength(body->GetLinearVelocity()), 0.01f);
+	EXPECT_LT(maLength(body->GetAngularVelocity()), 0.0001f);
+
+	scene.GetWorld().RemoveBody(body);
+	delete body;
+}

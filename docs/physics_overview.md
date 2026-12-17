@@ -210,7 +210,10 @@ delete body;
   `ApplyForce(relPos, force)`, `ApplyImpulse(relPos, impulse)`, and world-position variants
   `ApplyWorldForce`, `ApplyWorldImpulse`.
 - **Velocities:** `GetLinearVelocity`, `GetAngularVelocity`, `GetVelocityAtWorldPoint`,
-  `SetLinearVelocity`, `SetAngularVelocity`. `SetLinearFactor` / `SetAngularFactor` lock axes.
+  `SetLinearVelocity`, `SetAngularVelocity`. `SetLinearFactor` / `SetAngularFactor` lock world axes.
+  The angular factor is a part of the world inverse inertia tensor (`GetWorldInvInertiaTensor`): the
+  locked axes take no angular impulse from the solver, torques or impulses. The linear factor scales
+  only the integrated motion.
   The angular velocity has the opposite sign of the physical one: the point velocity, the impulses
   and the solver take the lever arm `r = center - point`, and the orientation integration matches
   it. A wheel rolling forward turns around `cross(forward, up)`.

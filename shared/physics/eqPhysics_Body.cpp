@@ -436,7 +436,11 @@ void CEqRigidBody::UpdateInertiaTensor()
 
 	maMat3 orientMat(m_orientation);
 	m_centerOfMassTrans = maRotateVector(m_centerOfMass, m_orientation);// orientMat*Vector3D(m_centerOfMass);
-	m_invInertiaTensor = orientMat*maScale3(inertia.x, inertia.y, inertia.z)*maTranspose(orientMat);
+
+	// the locked world axes take no angular impulse (solver, torque, game impulses), as the integration
+	// does not turn the body around them: friction under a locked body spun it instead of stopping it
+	const maMat3 angularFactor = maScale3(m_angularFactor.x, m_angularFactor.y, m_angularFactor.z);
+	m_invInertiaTensor = angularFactor * orientMat*maScale3(inertia.x, inertia.y, inertia.z)*maTranspose(orientMat) * angularFactor;
 }
 
 void CEqRigidBody::SetCenterOfMass(const maFixVec3& center)
@@ -630,6 +634,7 @@ void CEqRigidBody::SetAngularFactor(const maVec3& fac)
 {
 	ASSERT(maIsValid(fac));
 	m_angularFactor = fac;
+	UpdateInertiaTensor();
 }
 
 
