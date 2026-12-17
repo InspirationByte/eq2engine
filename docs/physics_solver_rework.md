@@ -96,8 +96,8 @@ SimulateStep(dt):
 	OnPreCollide for begin / updated contacts (main thread)
 	build islands (union-find over touching contacts and joints)
 	prepare contact and joint constraints
+	integrate velocities (gravity, forces, damping) once for dt
 	for each substep h = dt / subStepCount:
-		integrate velocities (gravity, forces, damping)
 		warm start
 		solve contacts and joints (soft, with bias)
 		integrate positions
@@ -379,6 +379,13 @@ Found while implementing:
   held the car like a wall. Before the rework the car entered the face and the penetrating contact
   with the face normal lifted it onto the tile. Single-sided faces drop such speculative contacts now,
   two-sided walls keep them (`StepWithoutWallLiftsBody`).
+- Gravity, wheel forces, torque and damping were integrated every substep (Box2D style), so a body
+  moved x0 + v0·dt + a·dt²·(n+1)/(2n) instead of x0 + (v0 + a·dt)·dt of one integration per step,
+  and the orientation took n small steps: the car handling changed, old replays went apart and the
+  world no longer matched `CEqRigidBody::Integrate` of the path prediction. Forces change the
+  velocities once per step now, and substeps move bodies from the step start pose by the accumulated
+  translation and rotation vector (`FreeMotionDoesNotDependOnSubsteps`: 1.8 cm and 2.8 degrees apart
+  after 1 s with 1 and 4 substeps before).
 - A degenerate triangle of a mesh (two equal vertices, found on `test/phys_test`) has a NaN normal; the
   support vertex of a car hull in that direction (Bullet searches hulls of 10 points and more with SSE)
   read outside the hull and crashed the game. Contacts of degenerate triangles are dropped, the neighbor

@@ -225,8 +225,9 @@ delete body;
   the same way.
 - **Simulation outside the world:** `CEqRigidBody::CopyValues(dest, src)` copies the simulation
   state, `Integrate(dt)` integrates a body without the world (car path prediction, AI). It uses the
-  same `IntegrateVelocity(dt)` and `IntegratePosition(dt)` as the world step, so the result matches
-  the world except for contacts and constraints. `Update(dt)` recomputes velocities from the
+  same `IntegrateVelocity(dt)` as the world step and `IntegratePosition(dt)`, which gives the pose
+  of the world substeps for unchanged velocities, so the result matches the world except for
+  contacts and constraints. `Update(dt)` recomputes velocities from the
   position change and is only used by this manual simulation.
 
 ### Moveable list and freezing
@@ -303,9 +304,12 @@ the primary state; contacts and constraints are solved together inside the step:
    Unreported points against static objects are kept. Points are matched to the contact
    cache of the previous step for warm starting; cached points of the pair that still hold
    (within 2 cm) are added, like Bullet persistent manifolds do.
-8. Solver: for each of `ph_subSteps` substeps — integrate velocities (gravity, forces, damping),
-   warm start, solve constraints and contacts with soft position correction, integrate positions,
-   relax without correction. The points of one pair are solved together: the normals forward and
+8. Solver: integrate velocities once for the step (gravity, forces, damping), then for each of
+   `ph_subSteps` substeps — warm start, solve constraints and contacts with soft position
+   correction, integrate positions, relax without correction. Substeps move a body from its step
+   start pose by the translation and the rotation vector accumulated so far
+   (`IntegrateStepPosition`): a body the constraints did not change ends at the pose of one
+   integration over the step, so car handling and replays do not depend on the substep count. The points of one pair are solved together: the normals forward and
    backward, then the friction (`SolveContacts`), so a body that lands on several points doesn't
    get a sideways impulse from the friction of a partial solution. Then restitution (4 passes)
    for contacts that approached faster than `ph_restitutionThreshold`, and the contact cache is

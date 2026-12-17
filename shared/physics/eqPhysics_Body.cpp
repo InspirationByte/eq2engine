@@ -387,6 +387,25 @@ void CEqRigidBody::IntegratePosition(float time)
 	UpdateInertiaTensor();
 }
 
+// The solver substeps move the body from the step start pose. With the velocities unchanged by the
+// constraints the pose at the step end is the one of IntegratePosition over the whole step: the motion
+// of the game objects (wheel forces, replays) does not depend on the substep count
+void CEqRigidBody::IntegrateStepPosition(float time)
+{
+	m_stepTranslation += m_linearVelocity * m_linearFactor * time;
+	m_stepRotation += m_angularVelocity * m_angularFactor * time;
+
+	maQuat orientation = m_prevOrientation + AngularVelocityToSpin(m_prevOrientation, m_stepRotation);
+	orientation.normalize();
+	m_orientation = orientation;
+
+	m_position = m_prevPosition + m_stepTranslation;
+
+	m_flags |= COLLOBJ_BOUNDBOX_DIRTY;
+
+	UpdateInertiaTensor();
+}
+
 void CEqRigidBody::ClearForces()
 {
 	m_totalTorque = vec3_zero;

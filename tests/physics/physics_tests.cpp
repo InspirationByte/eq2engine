@@ -1650,3 +1650,38 @@ TEST(PHYSICS_FRICTION, StepWithoutWallLiftsBody)
 	}
 }
 
+// Gravity, forces and torque change the velocities once per step and the substeps move the body from the
+// step start pose: a body without contacts moves the same with any substep count, the game tuned the
+// car handling and recorded the replays with one integration per step
+TEST(PHYSICS_SOLVER, FreeMotionDoesNotDependOnSubsteps)
+{
+	static constexpr const char* SUBSTEP_COUNTS[] = { "1", "4" };
+
+	maFixVec3 positions[elementsOf(SUBSTEP_COUNTS)];
+	maQuat orientations[elementsOf(SUBSTEP_COUNTS)];
+	for (int i = 0; i < elementsOf(SUBSTEP_COUNTS); ++i)
+	{
+		physTestSetPhysicsCvar("ph_subSteps", SUBSTEP_COUNTS[i]);
+
+		CPhysicsTestScene scene;
+		CEqRigidBody* box = scene.AddBox(maVec3(0.5f, 0.3f, 1.0f), maVec3(0.0f, 50.0f, 0.0f), 10.0f);
+		box->AddFlags(BODY_NO_AUTO_FREEZE);
+		box->SetLinearVelocity(maVec3(5.0f, 2.0f, 0.0f));
+		box->SetAngularVelocity(maVec3(0.0f, 1.0f, 0.5f));
+
+		for (int step = 0; step < 120; ++step)
+		{
+			box->ApplyForce(maFixVec3(0.3f, 0.2f, 0.4f), maVec3(40.0f, 60.0f, -20.0f));
+			scene.Run(PHYS_TEST_TIMESTEP);
+		}
+
+		positions[i] = box->GetPosition();
+		orientations[i] = box->GetOrientation();
+	}
+	physTestSetPhysicsCvar("ph_subSteps", "4");
+
+	EXPECT_LT(maLength(maVec3(positions[1] - positions[0])), 0.0001f);
+	EXPECT_GT(maAbs(maDot(maVec4(orientations[0].x, orientations[0].y, orientations[0].z, orientations[0].w),
+		maVec4(orientations[1].x, orientations[1].y, orientations[1].z, orientations[1].w))), 0.9999999f);
+}
+

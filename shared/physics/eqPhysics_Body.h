@@ -135,6 +135,7 @@ public:
 
 	void				IntegrateVelocity( float time );											///< applies gravity, forces and damping to velocities
 	void				IntegratePosition( float time );											///< moves the body with its velocities
+	void				IntegrateStepPosition( float time );										///< moves the body from the step start pose by the motion of the step so far
 	void				ClearForces();																///< clears accumulated force and torque
 	
 	// constraints
@@ -160,6 +161,9 @@ protected:
 
 	maQuat			m_prevOrientation{ qidentity };
 	maFixVec3			m_prevPosition{ 0.0f };
+
+	maVec3			m_stepTranslation{ vec3_zero };	// motion since the step start pose (m_prevPosition, m_prevOrientation)
+	maVec3			m_stepRotation{ vec3_zero };		// rotation vector
 
 	maFixVec3			m_centerOfMassTrans{ 0.0f };
 

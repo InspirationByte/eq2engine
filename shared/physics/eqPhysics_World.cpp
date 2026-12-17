@@ -2320,11 +2320,14 @@ void CEqPhysicsWorld::SolveConstraints()
 	}
 	m_stepStats.jointConstraints = m_activeConstraints.numElem();
 
+	// gravity, forces and damping change the velocities once for the whole step, like the game computes
+	// them (wheel forces at the step start); per substep they moved the bodies by a different amount
+	// than one step does, the car handling and the replays depended on the substep count
+	for (CEqRigidBody* body : m_solverBodies)
+		body->IntegrateVelocity(ctx.dt);
+
 	for (int subStep = 0; subStep < ctx.subStepCount; ++subStep)
 	{
-		for (CEqRigidBody* body : m_solverBodies)
-			body->IntegrateVelocity(ctx.h);
-
 		if (ctx.enableWarmStarting)
 		{
 			for (IEqPhysicsConstraint* constr : m_activeConstraints)
@@ -2341,7 +2344,7 @@ void CEqPhysicsWorld::SolveConstraints()
 		SolveContacts(true);
 
 		for (CEqRigidBody* body : m_solverBodies)
-			body->IntegratePosition(ctx.h);
+			body->IntegrateStepPosition(ctx.h);
 
 		// relax
 		for (IEqPhysicsConstraint* constr : m_activeConstraints)
@@ -2828,6 +2831,8 @@ void CEqPhysicsWorld::SimulateStep(float deltaTime, int iteration)
 			body->m_solverIdx = m_solverBodies.append(body);
 			body->m_prevPosition = body->m_position;
 			body->m_prevOrientation = body->m_orientation;
+			body->m_stepTranslation = vec3_zero;
+			body->m_stepRotation = vec3_zero;
 			body->UpdateInertiaTensor();
 		}
 		m_stepStats.solverBodies = m_solverBodies.numElem();
