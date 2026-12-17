@@ -34,19 +34,8 @@ void CEqCollisionObject::Destroy()
 	{
 		SAFE_DELETE(m_shape);
 	}
-		
-	if (m_shapeOwning & OWNS_SHAPE_LIST)
-	{
-		if (m_shapeList)
-		{
-			for (int i = 0; i < m_numShapes; ++i)
-				delete m_shapeList[i];
-		}
-		SAFE_DELETE_ARRAY(m_shapeList);
-	}
 
 	m_shape = nullptr;
-	m_numShapes = 0;
 
 	m_mesh = nullptr;
 	m_broadphaseUnit = nullptr;
@@ -84,20 +73,17 @@ bool CEqCollisionObject::Initialize(const StudioPhyObjData& physObject)
 {
 	ASSERT(!m_shape);
 
-	// as this an actual array of shapes, handle it as array of shapes xD
-	m_numShapes = physObject.desc.numShapes;
-	m_shapeList = (btCollisionShape**)physObject.shapeCacheRefs;
+	const int numShapes = physObject.desc.numShapes;
+	btCollisionShape** shapes = (btCollisionShape**)physObject.shapeCacheRefs;
 
 	ASSERT_MSG(GetSurfaceParamId != nullptr, "Must set up CEqCollisionObject::GetSurfaceParamId callback for your physics engine");
 	m_surfParamId = GetSurfaceParamId(physObject.desc.surfaceprops);
 
-	// setup default shape
-	if (m_numShapes > 1)
+	// several shapes are tested as a compound
+	if (numShapes > 1)
 	{
-		btCollisionShape** shapes = (btCollisionShape**)physObject.shapeCacheRefs;
-
-		btCompoundShape* compound = new btCompoundShape(false, m_numShapes);
-		for (int i = 0; i < m_numShapes; i++)
+		btCompoundShape* compound = new btCompoundShape(false, numShapes);
+		for (int i = 0; i < numShapes; i++)
 			compound->addChildShape(btTransform::getIdentity(), shapes[i]);
 
 		m_shape = compound;
@@ -105,7 +91,7 @@ bool CEqCollisionObject::Initialize(const StudioPhyObjData& physObject)
 	}
 	else
 	{
-		m_shape = m_shapeList[0];
+		m_shape = shapes[0];
 	}
 	
 	ASSERT_MSG(m_shape, "No valid shape!");
@@ -131,10 +117,7 @@ bool CEqCollisionObject::Initialize( CEqBulletIndexedMesh* mesh, bool internalEd
 
 	m_mesh = mesh;
 
-	m_numShapes = m_mesh->getNumSubParts();
-	m_shapeList = nullptr;
-
-	ASSERT(m_numShapes > 0);
+	ASSERT(m_mesh->getNumSubParts() > 0);
 
 	const bool buildBVH = true; // always 'true' because 'false' has not been fucking implemented...
 
@@ -149,24 +132,7 @@ bool CEqCollisionObject::Initialize( CEqBulletIndexedMesh* mesh, bool internalEd
 		m_trimap = PPNew btTriangleInfoMap();
 		btGenerateInternalEdgeInfo(meshShape, m_trimap);
 	}
-	
-	if (m_numShapes > 1)
-	{
-		const int numShapes = m_numShapes;
-		m_shapeList = PPNew btCollisionShape*[numShapes];
 
-		// create shape for every subpart
-		for (int i = 0; i < m_mesh->getNumSubParts(); ++i)
-		{
-			btBvhTriangleMeshShape* subMeshShape = new btBvhTriangleMeshShape(m_mesh->GetSubpart(i), false, false);
-			subMeshShape->setTriangleInfoMap(m_trimap);
-			subMeshShape->setOptimizedBvh(meshShape->getOptimizedBvh());
-			m_shapeList[i] = subMeshShape;
-		}
-
-		m_shapeOwning = OWNS_SHAPE | OWNS_SHAPE_LIST;
-	}
-	
 	InitAABB();
 
 	m_collObject = new btCollisionObject();
@@ -190,8 +156,6 @@ bool CEqCollisionObject::Initialize(const CEqCollisionObject& shapeSource)
 	// they are only read during collision tests
 	m_mesh = shapeSource.m_mesh;
 	m_shape = shapeSource.m_shape;
-	m_shapeList = shapeSource.m_shapeList;
-	m_numShapes = shapeSource.m_numShapes;
 	m_surfParamId = shapeSource.m_surfParamId;
 	m_center = shapeSource.m_center;
 	m_shapeOwning = 0;
@@ -222,8 +186,6 @@ bool CEqCollisionObject::Initialize(const maVec3& boxMins, const maVec3& boxMaxs
 	btBoxShape* box = new btBoxShape( vecHalfExtents );
 	box->initializePolyhedralFeatures();
 
-	m_numShapes = 1;
-	m_shapeList = nullptr;
 
 	m_shape = box;
 	m_shapeOwning = OWNS_SHAPE;
@@ -245,8 +207,6 @@ bool CEqCollisionObject::Initialize(float radius)
 {
 	ASSERT(!m_shape);
 
-	m_numShapes = 1;
-	m_shapeList = nullptr;
 
 
 	m_shape = new btSphereShape(radius);
@@ -268,8 +228,6 @@ bool CEqCollisionObject::Initialize(float radius, float height)
 {
 	ASSERT(!m_shape);
 
-	m_numShapes = 1;
-	m_shapeList = nullptr;
 
 	m_shape = new btCylinderShape(btVector3(radius, height, radius));
 	m_shapeOwning = OWNS_SHAPE;
@@ -290,8 +248,6 @@ bool CEqCollisionObject::Initialize(ArrayCRef<maVec3> points, float margin)
 {
 	ASSERT(!m_shape);
 
-	m_numShapes = 1;
-	m_shapeList = nullptr;
 
 	btConvexHullShape* hullShape = new btConvexHullShape(reinterpret_cast<const float*>(points.ptr()), points.numElem(), sizeof(points[0]));
 	hullShape->setMargin(margin == 0.0f ? ph_margin.GetFloat() : margin);
@@ -309,11 +265,6 @@ bool CEqCollisionObject::Initialize(ArrayCRef<maVec3> points, float margin)
 	m_collObject->setUserPointer(this);
 
 	return true;
-}
-
-ArrayCRef<btCollisionShape*> CEqCollisionObject::GetBulletCollisionShapes() const
-{
-	return ArrayCRef<btCollisionShape*>(m_numShapes > 1 ? m_shapeList : &m_shape, m_numShapes);
 }
 
 const maTransform CEqCollisionObject::GetTransform() const

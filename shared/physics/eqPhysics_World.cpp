@@ -204,16 +204,17 @@ enum EPhysTriangleContact
 {
 	PHYS_TRI_CONTACT_FACE = 0,	// face contact, or not a triangle contact
 	PHYS_TRI_CONTACT_EDGE,		// real edge contact, checked by FinishEdgeContacts
-	PHYS_TRI_CONTACT_NEIGHBOR,	// the contact of the neighbor face is used, this one is dropped
+	PHYS_TRI_CONTACT_DROP,		// dropped: the neighbor face has the contact, or the face does not stop the body
 };
 
 // Triangle edge contacts are turned into triangle face contacts when the convex is in front of the face.
 // Without this a body that slides over the mesh hits the edges of the next triangles: their
 // speculative contacts point along the surface and stop the body at every triangle border.
-// Real edges (the body is beside or below the face, like at the side of a curb, or the contact is
-// outside a convex edge of the mesh, like above a box or beside a pole) are kept: the face plane would
-// stop the body that passes over or beside the edge. Contacts outside a flat edge of the mesh are dropped,
-// the neighbor face has them (see physFindOutsideEdge).
+// Real edges (the contact is outside a convex edge of the mesh, like above a box or beside a pole, or the
+// body is beside or below a face of a two-sided wall) are kept: the face plane would stop the body that
+// passes over or beside the edge. Contacts outside a flat edge of the mesh are dropped, the neighbor face
+// has them (see physFindOutsideEdge). A speculative contact of a single-sided face the body is below is
+// dropped, the face lifts the body when it enters the face.
 // faceNormalOut is the face normal turned to the contact side.
 static EPhysTriangleContact physAdjustTriangleEdgeContact(btManifoldPoint& cp, const btCollisionObjectWrapper* convexWrap, const btCollisionObjectWrapper* triWrap, btVector3& faceNormalOut)
 {
@@ -230,7 +231,7 @@ static EPhysTriangleContact physAdjustTriangleEdgeContact(btManifoldPoint& cp, c
 	// Its normal is a NaN and the support vertex of a convex hull in a NaN direction reads outside the hull
 	btVector3 faceNormal = (triangle->m_vertices1[1] - triangle->m_vertices1[0]).cross(triangle->m_vertices1[2] - triangle->m_vertices1[0]);
 	if (faceNormal.length2() < CONTACT_DEGENERATE_TRIANGLE_AREA2)
-		return PHYS_TRI_CONTACT_NEIGHBOR;
+		return PHYS_TRI_CONTACT_DROP;
 
 	faceNormal = triTrans.getBasis() * faceNormal.normalized();
 
@@ -256,7 +257,7 @@ static EPhysTriangleContact physAdjustTriangleEdgeContact(btManifoldPoint& cp, c
 		const btVector3 vertices[3] = { triTrans * triangle->m_vertices1[0], triTrans * triangle->m_vertices1[1], triTrans * triangle->m_vertices1[2] };
 		const EPhysOutsideEdge outsideEdge = physFindOutsideEdge(*triInfo, vertices, faceNormal, pointOnConvex);
 		if (outsideEdge == PHYS_OUTSIDE_FLAT)
-			return PHYS_TRI_CONTACT_NEIGHBOR;
+			return PHYS_TRI_CONTACT_DROP;
 
 		if (outsideEdge == PHYS_OUTSIDE_CONVEX)
 			return PHYS_TRI_CONTACT_EDGE;
@@ -269,7 +270,17 @@ static EPhysTriangleContact physAdjustTriangleEdgeContact(btManifoldPoint& cp, c
 	const btScalar deepestDistance = (deepestPoint - facePoint).dot(faceNormal);
 
 	if (deepestDistance < -CONTACT_FACE_PLANE_TOLERANCE)
+	{
+		// A single-sided face (height field tiles without walls, an open edge of a level model) stops
+		// nothing below its plane: the body that enters it is pushed out along the face normal by the
+		// penetrating contact (AdjustSingleSidedContact), onto the upper tile. The speculative edge
+		// contact held the body like a wall. Walls without the internal edge info collide on both sides,
+		// their edges are real
+		if (triInfo)
+			return PHYS_TRI_CONTACT_DROP;
+
 		return PHYS_TRI_CONTACT_EDGE;
+	}
 
 	// the convex point of the contact is kept, its distance is measured to the face plane
 	const btScalar distance = (pointOnConvex - facePoint).dot(faceNormal);
@@ -340,10 +351,6 @@ static constexpr const float CONTACT_NEIGHBOR_EDGE_TOLERANCE	= 0.001f;	// distan
 
 //----------------------------------------------------------------------------------------------
 
-// eqCollisionInfo::pad values of narrow-phase results
-static constexpr const int CONTACT_CONVEX_NORMAL	= 1;
-static constexpr const int CONTACT_TRIANGLE_NORMAL	= 2;
-
 const float CONTACT_GROUPING_POSITION_TOLERANCE		= 0.05f;		// distance
 const float CONTACT_GROUPING_NORMAL_TOLERANCE		= 0.85f;		// cosine
 
@@ -396,6 +403,9 @@ struct CEqManifoldResult : public btManifoldResult
 			newPt.m_index1 = m_index1;
 		}
 
+		// the point and the normal are in the order of the manifold, AddCollision turns them to the pair order
+		m_swapped = isSwapped;
+
 		//experimental feature info, for per-triangle material etc.
 		const btCollisionObjectWrapper* obj0Wrap = isSwapped ? m_body1Wrap : m_body0Wrap;
 		const btCollisionObjectWrapper* obj1Wrap = isSwapped ? m_body0Wrap : m_body1Wrap;
@@ -406,6 +416,24 @@ struct CEqManifoldResult : public btManifoldResult
 	void addSingleResult(btManifoldPoint& cp, const btCollisionObjectWrapper* colObj0Wrap, int partId0, int index0, const btCollisionObjectWrapper* colObj1Wrap)
 	{
 		using namespace EqBulletUtils;
+
+		const bool triangleContact = (colObj1Wrap->getCollisionShape()->getShapeType() == TRIANGLE_SHAPE_PROXYTYPE);
+
+		int materialIndex = -1;
+		if (triangleContact)
+		{
+			const CEqCollisionObject* obj = reinterpret_cast<const CEqCollisionObject*>(colObj1Wrap->getCollisionObject()->getUserPointer());
+			if (obj && obj->GetMesh())
+				materialIndex = obj->GetMesh()->GetSubpartMaterialIdx(cp.m_partId1);
+
+			// the triangles of the materials the body does not collide with
+			if (m_surfaceFilter)
+			{
+				const eqPhysSurfParam* surfParam = m_surfaceFilter->GetSurfaceParamByID(materialIndex);
+				if (surfParam && !(m_filterContents & surfParam->collideMask) && !(m_filterCollideMask & surfParam->contents))
+					return;
+			}
+		}
 
 		// the triangle normal replaces the normal of penetrating contacts only. A speculative contact keeps
 		// the closest direction and distance: with the face normal and the distance to the closest edge it
@@ -423,8 +451,8 @@ struct CEqManifoldResult : public btManifoldResult
 		const EPhysTriangleContact triContact = physAdjustTriangleEdgeContact(cp, colObj0Wrap, colObj1Wrap, faceNormal);
 		const bool edgeContact = (triContact == PHYS_TRI_CONTACT_EDGE);
 
-		// the neighbor face has this contact
-		if (triContact == PHYS_TRI_CONTACT_NEIGHBOR)
+		// the neighbor face has this contact, or the face does not stop the body
+		if (triContact == PHYS_TRI_CONTACT_DROP)
 			return;
 
 		// a speculative contact the shapes don't reach in this step
@@ -444,23 +472,9 @@ struct CEqManifoldResult : public btManifoldResult
 		maVec3 normal;
 		ConvertBulletToDKVectors(normal, cp.m_normalWorldOnB);
 
-		const btCollisionShape* shape1 = colObj1Wrap->getCollisionShape();
-
-		int materialIndex = -1;
-		if (shape1->getShapeType() == TRIANGLE_SHAPE_PROXYTYPE)
-		{
-			CEqCollisionObject* obj = reinterpret_cast<CEqCollisionObject*>(colObj1Wrap->getCollisionObject()->getUserPointer());
-			if (obj && obj->GetMesh())
-			{
-				CEqBulletIndexedMesh* mesh = obj->GetMesh();
-				materialIndex = mesh->GetSubpartMaterialIdx(cp.m_partId1);
-			}
-		}
-
 		const float distance = cp.getDistance();
-		const int pad = (shape1->getShapeType() == TRIANGLE_SHAPE_PROXYTYPE) ? CONTACT_TRIANGLE_NORMAL : CONTACT_CONVEX_NORMAL;
 
-		if (shape1->getShapeType() == TRIANGLE_SHAPE_PROXYTYPE && colObj0Wrap->getCollisionShape()->isConvex())
+		if (triangleContact && colObj0Wrap->getCollisionShape()->isConvex())
 		{
 			const int triangleIdx = AddTriangle(colObj1Wrap, cp.m_partId1, cp.m_index1, faceNormal);
 
@@ -473,11 +487,12 @@ struct CEqManifoldResult : public btManifoldResult
 				pending.distance = distance;
 				pending.materialIndex = materialIndex;
 				pending.triangleIdx = triangleIdx;
+				pending.swapped = m_swapped;
 				return;
 			}
 		}
 
-		AddCollision(position, normal, distance, materialIndex, pad);
+		AddCollision(position, normal, distance, materialIndex, m_swapped);
 	}
 
 	// motion of a body in the time the solver pushes speculative contacts, checks them (see physSpeculativeContactReached)
@@ -544,7 +559,7 @@ struct CEqManifoldResult : public btManifoldResult
 			maVec3 normal;
 			ConvertBulletToDKVectors(position, pending.pointOnConvex);
 			ConvertBulletToDKVectors(normal, pending.normal);
-			AddCollision(position - m_center, normal, pending.distance, pending.materialIndex, CONTACT_TRIANGLE_NORMAL);
+			AddCollision(position - m_center, normal, pending.distance, pending.materialIndex, pending.swapped);
 		}
 
 		m_pendingEdges.clear();
@@ -553,6 +568,12 @@ struct CEqManifoldResult : public btManifoldResult
 	FixedArray<eqCollisionInfo, 256>	m_collisions;
 	maVec3						m_center;
 	bool							m_singleSided;
+	bool							m_swapped{ false };	// the manifold order of the current point is not the pair order
+
+	// skips the mesh triangles of the surfaces that do not collide with the contents and the mask
+	const CEqPhysicsWorld*			m_surfaceFilter{ nullptr };
+	int								m_filterContents{ 0 };
+	int								m_filterCollideMask{ 0 };
 
 private:
 	struct BodyMotion
@@ -580,6 +601,7 @@ private:
 		float		distance;
 		int			materialIndex;
 		int			triangleIdx;
+		bool		swapped;
 	};
 
 	int AddTriangle(const btCollisionObjectWrapper* triWrap, int partId, int index, const btVector3& faceNormal)
@@ -631,8 +653,17 @@ private:
 		return true;
 	}
 
-	void AddCollision(const maVec3& position, const maVec3& normal, float distance, int materialIndex, int pad)
+	// The narrow-phase gives the point on the first object of the manifold and the normal from the second
+	// one to it. Bullet algorithms order the manifold their own way: a convex is the first against a mesh,
+	// a child shape of a compound is the first against the other object. The contact is stored in the
+	// order of the pair (the objects given to the result): the point on the first object, the normal from
+	// the second to the first. Mixing the orders turned normals into the first object, it pushed the other
+	// object inside (a moving platform of a mesh, compound shapes)
+	void AddCollision(const maVec3& manifoldPosition, const maVec3& manifoldNormal, float distance, int materialIndex, bool swapped)
 	{
+		const maVec3 position = swapped ? manifoldPosition - manifoldNormal * distance : manifoldPosition;
+		const maVec3 normal = swapped ? -manifoldNormal : manifoldNormal;
+
 #ifdef ENABLE_CONTACT_GROUPING		
 		for(eqCollisionInfo& coll : m_collisions)
 		{
@@ -665,10 +696,6 @@ private:
 		data.position = position;
 		data.materialIndex = materialIndex;
 		data.fract = distance;
-
-		// triangle contacts use the triangle normal (see AdjustSingleSidedContact),
-		// other contacts point from the second object to the first one
-		data.pad = pad;
 	}
 
 	FixedArray<ContactTriangle, 512>	m_triangles;
@@ -1323,29 +1350,13 @@ void CEqPhysicsWorld::DetectBodyCollisions(CEqRigidBody* bodyA, CEqRigidBody* bo
 	}
 
 	{
-		btCollisionAlgorithm* algorithm = nullptr;
+		// objects of several shapes are btCompoundShape, its algorithm tests only the child shapes
+		// whose bounds overlap
+		btCollisionAlgorithm* algorithm = m_collDispatcher->findAlgorithm(&obA, &obB, nullptr, BT_CONTACT_POINT_ALGORITHMS);
+		algorithm->processCollision(&obA, &obB, *m_dispatchInfo, &cbResult);
 
-		// FIXME:
-		// Due to btCompoundShape producing unreliable results, there is a really slow checks appear...
-		for (const btCollisionShape* shapeB : bodyB->GetBulletCollisionShapes())
-		{
-			for (const btCollisionShape* shapeA : bodyA->GetBulletCollisionShapes())
-			{
-				btCollisionObjectWrapper obA(nullptr, shapeA, objA, transA, -1, -1);
-				btCollisionObjectWrapper obB(nullptr, shapeB, objB, transB, -1, -1);
-
-				if(!algorithm)
-					algorithm = m_collDispatcher->findAlgorithm(&obA, &obB, nullptr, BT_CONTACT_POINT_ALGORITHMS);
-
-				algorithm->processCollision(&obA, &obB, *m_dispatchInfo, &cbResult);
-			}
-		}
-
-		if (algorithm)
-		{
-			algorithm->~btCollisionAlgorithm();
-			m_collDispatcher->freeCollisionAlgorithm(algorithm);
-		}
+		algorithm->~btCollisionAlgorithm();
+		m_collDispatcher->freeCollisionAlgorithm(algorithm);
 	}
 
 	// so collision test were performed, get our results to contact pairs
@@ -1454,46 +1465,19 @@ void CEqPhysicsWorld::DetectStaticVsBodyCollision(CEqCollisionObject* staticObj,
 		cbResult.SetBodyMotion(0, objB, linearVelocity, angularVelocity, maVec3(bodyB->GetPosition() + center + bodyB->m_centerOfMassTrans), fDt + m_solverCtx.h);
 	}
 
+	// mesh triangles of the materials the body does not collide with are skipped by the result
+	cbResult.m_surfaceFilter = this;
+	cbResult.m_filterContents = bodyB->GetContents();
+	cbResult.m_filterCollideMask = bodyB->GetCollideMask();
+
 	{
-		btCollisionAlgorithm* algorithm = nullptr;
+		// objects of several shapes are btCompoundShape, its algorithm tests only the child shapes
+		// whose bounds overlap
+		btCollisionAlgorithm* algorithm = m_collDispatcher->findAlgorithm(&obA, &obB, nullptr, BT_CONTACT_POINT_ALGORITHMS);
+		algorithm->processCollision(&obA, &obB, *m_dispatchInfo, &cbResult);
 
-		const int bodyContents = bodyB->GetContents();
-		const int bodyCollMask = bodyB->GetCollideMask();
-
-		const CEqBulletIndexedMesh* staticIndexedMesh = staticObj->GetMesh();
-		ArrayCRef<btCollisionShape*> staticShapes = staticObj->GetBulletCollisionShapes();
-
-		// FIXME:
-		// Due to btCompoundShape producing unreliable results, there is a really slow checks appear...
-		for (const btCollisionShape* shapeB : bodyB->GetBulletCollisionShapes())
-		{
-			for (auto const [i, shapeA] : arrayEnumerate(staticShapes))
-			{
-				if (staticIndexedMesh)
-				{
-					const int surfMaterialIdx = staticIndexedMesh->GetSubpartMaterialIdx(i);
-					const eqPhysSurfParam* surfParam = GetSurfaceParamByID(surfMaterialIdx);
-
-					// skip the shape if collide mask not meeting expectation
-					if (surfParam && !(bodyContents & surfParam->collideMask) && !(bodyCollMask & surfParam->contents))
-						continue;
-				}
-
-				btCollisionObjectWrapper obA(nullptr, shapeA, objA, transA, -1, -1);
-				btCollisionObjectWrapper obB(nullptr, shapeB, objB, transB, -1, -1);
-
-				if (!algorithm)
-					algorithm = m_collDispatcher->findAlgorithm(&obA, &obB, nullptr, BT_CONTACT_POINT_ALGORITHMS);
-
-				algorithm->processCollision(&obA, &obB, *m_dispatchInfo, &cbResult);
-			}
-		}
-
-		if (algorithm)
-		{
-			algorithm->~btCollisionAlgorithm();
-			m_collDispatcher->freeCollisionAlgorithm(algorithm);
-		}
+		algorithm->~btCollisionAlgorithm();
+		m_collDispatcher->freeCollisionAlgorithm(algorithm);
 	}
 
 	cbResult.FinishEdgeContacts();
@@ -1514,10 +1498,9 @@ void CEqPhysicsWorld::DetectStaticVsBodyCollision(CEqCollisionObject* staticObj,
 		if(hitDepth > 1.0f)
 			hitDepth = 1.0f;
 
-		// static pair normal points from the static object to the body,
-		// triangle normals already do
-		if (coll.pad != CONTACT_TRIANGLE_NORMAL)
-			hitNormal = -hitNormal;
+		// the pair normal points from the body to the static object, the static pair normal from the
+		// static object to the body
+		hitNormal = -hitNormal;
 
 		eqContactPair& newPair = bodyB->m_contactPairs.append();
 
@@ -3085,11 +3068,30 @@ bool CEqPhysicsWorld::TestConvexSweepCollision(
 
 //-------------------------------------------------------------------------------------------------
 
+// The material of a mesh subpart that was hit, -1 when the object is not a mesh
+static int physGetHitSubpartMaterial(const btCollisionObject* collObj, const btCollisionWorld::LocalShapeInfo* shapeInfo)
+{
+	const CEqCollisionObject* obj = reinterpret_cast<const CEqCollisionObject*>(collObj->getUserPointer());
+	if (!obj || !obj->GetMesh() || !shapeInfo)
+		return -1;
+
+	return obj->GetMesh()->GetSubpartMaterialIdx(shapeInfo->m_shapePart);
+}
+
+// Ray and sweep tests skip the mesh triangles of the surfaces that do not collide with the ray mask
+static bool physRayMaskSkipsMaterial(const CEqPhysicsWorld& world, int materialIdx, int rayMask)
+{
+	const eqPhysSurfParam* surfParam = world.GetSurfaceParamByID(materialIdx);
+	return surfParam && (surfParam->collideMask & rayMask) == 0;
+}
+
 class CEqRayTestCallback : public btCollisionWorld::ClosestRayResultCallback
 {
 public:
-	CEqRayTestCallback(const btVector3&	rayFromWorld,const btVector3&	rayToWorld)
+	CEqRayTestCallback(const btVector3&	rayFromWorld,const btVector3&	rayToWorld, const CEqPhysicsWorld& world, int rayMask)
 		: ClosestRayResultCallback(rayFromWorld, rayToWorld)
+		, m_world(world)
+		, m_rayMask(rayMask)
 	{
 		m_flags |= btTriangleRaycastCallback::kF_FilterBackfaces;
 	}
@@ -3097,6 +3099,10 @@ public:
 	btScalar addSingleResult(btCollisionWorld::LocalRayResult& rayResult,bool normalInWorldSpace)
 	{
 		if (rayResult.m_hitFraction > m_closestHitFraction)
+			return 1.0f;
+
+		const int subpartMaterialId = physGetHitSubpartMaterial(rayResult.m_collisionObject, rayResult.m_localShapeInfo);
+		if (physRayMaskSkipsMaterial(m_world, subpartMaterialId, m_rayMask))
 			return 1.0f;
 
 		// do default result
@@ -3108,24 +3114,20 @@ public:
 		if (rayResult.m_hitNormalLocal != rayResult.m_hitNormalLocal || rayResult.m_hitFraction != rayResult.m_hitFraction)
 			return 1.0f;
 
-		// check our object is triangle mesh
-		CEqCollisionObject* obj = reinterpret_cast<CEqCollisionObject*>(m_collisionObject->getUserPointer());
-		if(obj)
+		m_surfMaterialId = subpartMaterialId;
+		if (m_surfMaterialId == -1)
 		{
-			if(obj->GetMesh() && rayResult.m_localShapeInfo)
-			{
-				CEqBulletIndexedMesh* mesh = obj->GetMesh();
-				m_surfMaterialId = mesh->GetSubpartMaterialIdx( rayResult.m_localShapeInfo->m_shapePart );
-			}
-
-			if(m_surfMaterialId == -1)
+			const CEqCollisionObject* obj = reinterpret_cast<const CEqCollisionObject*>(m_collisionObject->getUserPointer());
+			if (obj)
 				m_surfMaterialId = obj->GetSurfParamId();
 		}
 
 		return hitFraction;
 	}
 
-	int m_surfMaterialId{ -1 };
+	const CEqPhysicsWorld&	m_world;
+	int						m_rayMask{ 0 };
+	int						m_surfMaterialId{ -1 };
 };
 
 bool CEqPhysicsWorld::CheckAllowContactTest(const eqPhysCollisionFilter* filterParams, const CEqCollisionObject* object)
@@ -3195,25 +3197,10 @@ bool CEqPhysicsWorld::TestLineSingleObject(
 	const btTransform startTrans(btMatrix3x3::getIdentity(), strt);
 	const btTransform endTrans(btMatrix3x3::getIdentity(), endt);
 
-	CEqRayTestCallback hitResultCallback(strt, endt);
+	CEqRayTestCallback hitResultCallback(strt, endt, *this, rayMask);
 
-	const CEqBulletIndexedMesh* indexedMesh = object->GetMesh();
-	ArrayCRef<btCollisionShape*> objectShapes = object->GetBulletCollisionShapes();
-	for (auto const [i, shape] : arrayEnumerate(objectShapes))
-	{
-		if (indexedMesh)
-		{
-			const int surfMaterialIdx = indexedMesh->GetSubpartMaterialIdx(i);
-			const eqPhysSurfParam* surfParam = GetSurfaceParamByID(surfMaterialIdx);
-
-			// skip the shape if collide mask not meeting expectation
-			if (surfParam && (surfParam->collideMask & rayMask) == 0)
-				continue;
-		}
-
-		btCollisionObjectWrapper objWrap(nullptr, shape, object->m_collObject, objTransform, -1, -1);
-		m_collisionWorld->rayTestSingleInternal(startTrans, endTrans, &objWrap, hitResultCallback);
-	}
+	btCollisionObjectWrapper objWrap(nullptr, object->m_shape, object->m_collObject, objTransform, -1, -1);
+	m_collisionWorld->rayTestSingleInternal(startTrans, endTrans, &objWrap, hitResultCallback);
 
 	m_numRayQueries++;
 
@@ -3240,8 +3227,10 @@ bool CEqPhysicsWorld::TestLineSingleObject(
 class CEqConvexTestCallback : public btCollisionWorld::ClosestConvexResultCallback
 {
 public:
-	CEqConvexTestCallback(const btVector3& rayFromWorld,const btVector3& rayToWorld) 
+	CEqConvexTestCallback(const btVector3& rayFromWorld,const btVector3& rayToWorld, const CEqPhysicsWorld& world, int rayMask)
 		: ClosestConvexResultCallback(rayFromWorld, rayToWorld)
+		, m_world(world)
+		, m_rayMask(rayMask)
 	{
 		m_closestHitFraction = PHYSICS_WORLD_MAX_UNITS;
 	}
@@ -3249,6 +3238,10 @@ public:
 	btScalar addSingleResult(btCollisionWorld::LocalConvexResult& rayResult, bool normalInWorldSpace)
 	{
 		if (rayResult.m_hitFraction > m_closestHitFraction)
+			return 1.0f;
+
+		const int subpartMaterialId = physGetHitSubpartMaterial(rayResult.m_hitCollisionObject, rayResult.m_localShapeInfo);
+		if (physRayMaskSkipsMaterial(m_world, subpartMaterialId, m_rayMask))
 			return 1.0f;
 
 		// do default result
@@ -3263,25 +3256,20 @@ public:
 			return 1.0f;
 		}
 
-		// check our object is triangle mesh
-		const CEqCollisionObject* obj = (CEqCollisionObject*)m_hitCollisionObject->getUserPointer();
-
-		if(obj)
+		m_surfMaterialId = subpartMaterialId;
+		if (m_surfMaterialId == -1)
 		{
-			if(obj->GetMesh() && rayResult.m_localShapeInfo)
-			{
-				CEqBulletIndexedMesh* mesh = obj->GetMesh();
-				m_surfMaterialId = mesh->GetSubpartMaterialIdx( rayResult.m_localShapeInfo->m_shapePart );
-			}
-
-			if(m_surfMaterialId == -1)
+			const CEqCollisionObject* obj = reinterpret_cast<const CEqCollisionObject*>(m_hitCollisionObject->getUserPointer());
+			if (obj)
 				m_surfMaterialId = obj->GetSurfParamId();
 		}
 
 		return hitFraction;
 	}
 
-	int m_surfMaterialId{ -1 };
+	const CEqPhysicsWorld&	m_world;
+	int						m_rayMask{ 0 };
+	int						m_surfMaterialId{ -1 };
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -3323,25 +3311,10 @@ bool CEqPhysicsWorld::TestConvexSweepSingleObject(CEqCollisionObject* object,
 		return false;
 	}
 
-	CEqConvexTestCallback hitResultCallback(strt, endt);
+	CEqConvexTestCallback hitResultCallback(strt, endt, *this, rayMask);
 
-	const CEqBulletIndexedMesh* indexedMesh = object->GetMesh();
-	ArrayCRef<btCollisionShape*> objectShapes = object->GetBulletCollisionShapes();
-	for (auto const [i, shape] : arrayEnumerate(objectShapes))
-	{
-		if (indexedMesh)
-		{
-			const int surfMaterialIdx = indexedMesh->GetSubpartMaterialIdx(i);
-			const eqPhysSurfParam* surfParam = GetSurfaceParamByID(surfMaterialIdx);
-
-			// skip the shape if collide mask not meeting expectation
-			if (surfParam && (surfParam->collideMask & rayMask) == 0)
-				continue;
-		}
-
-		btCollisionObjectWrapper objWrap(nullptr, shape, object->m_collObject, objTransform, -1, -1);
-		m_collisionWorld->objectQuerySingleInternal((btConvexShape*)params.shape, startTrans, endTrans, &objWrap, hitResultCallback, 0.01f);
-	}
+	btCollisionObjectWrapper objWrap(nullptr, object->m_shape, object->m_collObject, objTransform, -1, -1);
+	m_collisionWorld->objectQuerySingleInternal((btConvexShape*)params.shape, startTrans, endTrans, &objWrap, hitResultCallback, 0.01f);
 
 	// put our result
 	if (!hitResultCallback.hasHit())

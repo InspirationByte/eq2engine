@@ -231,8 +231,8 @@ Files: `eqPhysics_Contstraint.h`, `eqPhysics_PointConstraint.*`, `eqPhysics_MaxD
 
 - Contact recycling: skip the narrow-phase for a pair if the relative transform changed less than
   a tolerance since the last update, and only refresh the manifold points.
-- Test children of multi-shape bodies against the other body's AABB before running algorithms;
-  later replace the N×M loop with a small BVH or a fixed `btCompoundShape` path.
+- Test children of multi-shape bodies against the other body's AABB before running algorithms:
+  done by the `btCompoundShape` algorithm.
 - Skip pairs where both bodies sleep or one is asleep and the other is static.
 - Keep `btCollisionObjectWrapper` and transforms per body per step instead of rebuilding
   matrices for every shape pair.
@@ -301,7 +301,7 @@ against a ground plane, and call `Integrate(dt)` + `Update(dt)`. This must keep 
   `subStepCount = 1`.
 - **Friction / restitution mixing:** keep the current formulas or switch to the Box2D defaults
   (`sqrt(fA·fB)`, `max(rA, rB)`) as part of the retune.
-- **Compound shapes:** fix the `btCompoundShape` path or keep per-shape testing with AABB culling.
+- **Compound shapes:** done, the `btCompoundShape` path is fixed (contacts in the pair order).
 - **Units:** solver constants (slop, speculative distance, sleep velocity) assume metres; check
   them against game scale.
 
@@ -357,6 +357,28 @@ Found while implementing:
   1 mm), and the contact cache no longer brings back points without impulse: with the old normal
   and anchors they pushed slow bodies after the narrow-phase dropped them
   (`FastBodyPassesCloseToPole`).
+- A moving platform of a level model (a dynamic triangle mesh body) pushed pedestrians and debris
+  inside. The narrow-phase result kept the points in the order of the Bullet manifold, which puts the
+  convex first against a mesh and the child shape first against the other object of a compound; the
+  body pair read them in its own order, so the normals were inverted when the platform was bodyA (the
+  order depends on the detection pass and the body index). Static pairs compensated it for triangles
+  only. The same swap made compound shapes implode into each other, the detection passed the shapes
+  of the objects one by one since then. Every point is stored in the pair order now, and objects of
+  several shapes are tested as their `btCompoundShape` again (`MovingMeshBodyPushesBox`,
+  `CompoundBodiesStack`).
+- A compound body (the ducksr250 truck) fell through level models at some angles: the compound
+  algorithm tests its child shapes against the bounds of the other shape, and the shape of a mesh
+  subpart had the bounds of a point at the origin (Bullet computes them from the subpart 0, a
+  subpart answered for its own index only). The subpart shapes shared the BVH of the whole mesh: a
+  mesh of N materials was traversed N times, and the triangles of the other subparts came as
+  degenerate triangles at the vertex 0. Contacts, line and sweep tests use the whole mesh shape in one
+  pass now and drop the triangles of the filtered surfaces by the part id
+  (`CompoundBodyRestsOnMeshSubpart`, `MeshMaterialFilter`).
+- Height field tiles of different heights without walls stopped a car at the open edge of the upper
+  tile: the body was below the face plane, so the speculative edge contact was kept as a real edge and
+  held the car like a wall. Before the rework the car entered the face and the penetrating contact
+  with the face normal lifted it onto the tile. Single-sided faces drop such speculative contacts now,
+  two-sided walls keep them (`StepWithoutWallLiftsBody`).
 - A degenerate triangle of a mesh (two equal vertices, found on `test/phys_test`) has a NaN normal; the
   support vertex of a car hull in that direction (Bullet searches hulls of 10 points and more with SSE)
   read outside the hull and crashed the game. Contacts of degenerate triangles are dropped, the neighbor

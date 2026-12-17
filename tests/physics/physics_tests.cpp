@@ -13,12 +13,14 @@
 #include "core/ConVar.h"
 #include "core/IConsoleCommands.h"
 #include "core/platform/eqjobmanager.h"
+#include "egf/model.h"
 #include "physics/eqBulletIndexedMesh.h"
 #include "physics/eqCollision_Callback.h"
 #include "physics/eqCollision_Object.h"
 #include "physics/eqPhysics_Body.h"
 #include "physics/eqPhysics_PointConstraint.h"
 #include "physics/eqPhysics_World.h"
+#include "utils/KeyValues.h"
 
 static constexpr const float PHYS_TEST_TIMESTEP = 1.0f / 120.0f;
 static constexpr const float PHYS_TEST_FLOOR_SIZE = 50.0f;
@@ -59,6 +61,13 @@ public:
 		}
 
 		delete m_floorMesh;
+
+		for (StudioPhyObjData* physObject : m_physObjects)
+		{
+			for (int i = 0; i < physObject->desc.numShapes; ++i)
+				delete reinterpret_cast<btCollisionShape*>(physObject->shapeCacheRefs[i]);
+			delete physObject;
+		}
 
 		for (CStaticMesh* mesh : m_meshes)
 		{
@@ -121,20 +130,29 @@ public:
 		return obj;
 	}
 
-	// static triangle mesh, triangle front faces are wound as in AddFloorMesh;
-	// internalEdges builds the internal edge info, the mesh collides on the front side then, like level models
-	CEqCollisionObject* AddStaticMesh(ArrayCRef<maVec3> verts, ArrayCRef<uint16> indices, bool internalEdges = false)
+	// triangle mesh kept by the scene, triangle front faces are wound as in AddFloorMesh;
+	// the triangles are split evenly into subparts, like the material batches of level models,
+	// subpartMaterials gives their surface param ids
+	CEqBulletIndexedMesh* CreateMesh(ArrayCRef<maVec3> verts, ArrayCRef<uint16> indices, int numSubparts = 1, const int* subpartMaterials = nullptr)
 	{
 		CStaticMesh* mesh = PPNew CStaticMesh();
 		mesh->verts.append(verts.ptr(), verts.numElem());
 		mesh->indices.append(indices.ptr(), indices.numElem());
 		mesh->mesh = new CEqBulletIndexedMesh(reinterpret_cast<ubyte*>(mesh->verts.ptr()), sizeof(maVec3),
 			reinterpret_cast<ubyte*>(mesh->indices.ptr()), sizeof(uint16), mesh->verts.numElem(), mesh->indices.numElem());
-		mesh->mesh->AddSubpart(0, mesh->indices.numElem(), 0, mesh->verts.numElem(), -1);
+		const int numPartIndices = mesh->indices.numElem() / numSubparts;
+		for (int i = 0; i < numSubparts; ++i)
+			mesh->mesh->AddSubpart(i * numPartIndices, numPartIndices, 0, mesh->verts.numElem(), subpartMaterials ? subpartMaterials[i] : -1);
 		m_meshes.append(mesh);
+		return mesh->mesh;
+	}
 
+	// static triangle mesh; internalEdges builds the internal edge info, the mesh collides on the front
+	// side then, like level models
+	CEqCollisionObject* AddStaticMesh(ArrayCRef<maVec3> verts, ArrayCRef<uint16> indices, bool internalEdges = false, int numSubparts = 1, const int* subpartMaterials = nullptr)
+	{
 		CEqCollisionObject* obj = PPNew CEqCollisionObject();
-		obj->Initialize(mesh->mesh, internalEdges);
+		obj->Initialize(CreateMesh(verts, indices, numSubparts, subpartMaterials), internalEdges);
 		obj->SetTransform(maTransform(vec3_zero, qidentity));
 		m_world.AddStaticObject(obj);
 		m_statics.append(obj);
@@ -143,6 +161,67 @@ public:
 
 	// closed box mesh with internal edge info, front faces look out
 	CEqCollisionObject* AddStaticBoxMesh(const maVec3& mins, const maVec3& maxs)
+	{
+		CEqCollisionObject* obj = PPNew CEqCollisionObject();
+		obj->Initialize(CreateBoxMesh(mins, maxs), true);
+		obj->SetTransform(maTransform(vec3_zero, qidentity));
+		m_world.AddStaticObject(obj);
+		m_statics.append(obj);
+		return obj;
+	}
+
+	// dynamic body of a triangle mesh with internal edge info, like a physics object of a level model
+	CEqRigidBody* AddMeshBody(CEqBulletIndexedMesh* mesh, const maVec3& position, float mass)
+	{
+		CEqRigidBody* body = PPNew CEqRigidBody();
+		body->Initialize(mesh, true);
+		body->SetMass(mass);
+		body->SetFriction(0.5f);
+		body->SetRestitution(0.0f);
+		body->SetTransform(maTransform(position, qidentity));
+		m_world.AddBody(body);
+		m_bodies.append(body);
+		return body;
+	}
+
+	// body of box hulls in a btCompoundShape, like a studio physics object of several shapes
+	CEqRigidBody* AddCompoundBody(ArrayCRef<maBox> boxes, const maVec3& position, float mass)
+	{
+		if (!CEqCollisionObject::GetSurfaceParamId)
+			CEqCollisionObject::GetSurfaceParamId = [](const char*) { return -1; };
+
+		StudioPhyObjData* physObject = PPNew StudioPhyObjData();
+		physObject->desc.numShapes = boxes.numElem();
+		for (int i = 0; i < boxes.numElem(); ++i)
+		{
+			const maBox& box = boxes[i];
+			btConvexHullShape* shape = new btConvexHullShape();
+			for (int c = 0; c < 8; ++c)
+			{
+				shape->addPoint(btVector3((c & 1) ? box.maxPoint.x : box.minPoint.x,
+					(c & 2) ? box.maxPoint.y : box.minPoint.y,
+					(c & 4) ? box.maxPoint.z : box.minPoint.z), false);
+			}
+			shape->setMargin(0.0001f);
+			shape->recalcLocalAabb();
+			shape->initializePolyhedralFeatures();
+			physObject->shapeCacheRefs[i] = shape;
+		}
+		m_physObjects.append(physObject);
+
+		CEqRigidBody* body = PPNew CEqRigidBody();
+		body->Initialize(*physObject);
+		body->SetMass(mass);
+		body->SetFriction(0.5f);
+		body->SetRestitution(0.0f);
+		body->SetTransform(maTransform(position, qidentity));
+		m_world.AddBody(body);
+		m_bodies.append(body);
+		return body;
+	}
+
+	// closed box mesh, front faces look out
+	CEqBulletIndexedMesh* CreateBoxMesh(const maVec3& mins, const maVec3& maxs)
 	{
 		maVec3 verts[8];
 		for (int i = 0; i < 8; ++i)
@@ -169,7 +248,7 @@ public:
 			indices.append(tris, 6);
 		}
 
-		return AddStaticMesh(ArrayCRef<maVec3>(verts, 8), indices, true);
+		return CreateMesh(ArrayCRef<maVec3>(verts, 8), indices);
 	}
 
 	// plane made of quads of cellSize, front faces look along the rotated +Y
@@ -316,6 +395,7 @@ private:
 
 	CEqBulletIndexedMesh*			m_floorMesh{ nullptr };
 	Array<CStaticMesh*>				m_meshes{ PP_SL };
+	Array<StudioPhyObjData*>		m_physObjects{ PP_SL };
 	maVec3						m_floorVerts[4];
 	uint16							m_floorIndices[6];
 };
@@ -1383,3 +1463,190 @@ TEST(PHYSICS_FRICTION, FastBodyPassesCloseToPole)
 		}
 	}
 }
+
+// A moving platform (a dynamic triangle mesh body of infinite mass, like a physics object of a level
+// model) pushes a box. Triangle contact normals point from the mesh to the convex: the box was pushed
+// into the platform when the platform was bodyA of the pair. Both body orders are tested.
+TEST(PHYSICS_RESPONSE, MovingMeshBodyPushesBox)
+{
+	static constexpr const float SPEED = 3.0f;
+	static constexpr const char* ORDER_NAMES[] = { "platform first", "box first" };
+
+	const maVec3 boxHalfSize(0.2f);
+	for (int order = 0; order < elementsOf(ORDER_NAMES); ++order)
+	{
+		CPhysicsTestScene scene;
+
+		CEqRigidBody* box = nullptr;
+		if (order == 1)
+			box = scene.AddBox(boxHalfSize, maVec3(3.0f, 0.0f, 0.0f), 20.0f);
+
+		CEqBulletIndexedMesh* platformMesh = scene.CreateBoxMesh(maVec3(-1.0f, -0.5f, -1.0f), maVec3(1.0f, 0.5f, 1.0f));
+		CEqRigidBody* platform = scene.AddMeshBody(platformMesh, vec3_zero, 1000.0f);
+		platform->SetGravity(0.0f);
+		platform->AddFlags(BODY_INFINITEMASS | BODY_NO_AUTO_FREEZE);
+
+		if (order == 0)
+			box = scene.AddBox(boxHalfSize, maVec3(3.0f, 0.0f, 0.0f), 20.0f);
+		box->SetGravity(0.0f);
+		box->SetFriction(0.0f);
+		box->AddFlags(BODY_NO_AUTO_FREEZE);
+
+		for (int i = 0; i < 240; ++i)
+		{
+			platform->SetLinearVelocity(maVec3(SPEED, 0.0f, 0.0f));
+			platform->SetAngularVelocity(vec3_zero);
+			scene.Run(PHYS_TEST_TIMESTEP);
+		}
+
+		const float platformFront = maVec3(platform->GetPosition()).x + 1.0f;
+		const float boxBack = maVec3(box->GetPosition()).x - boxHalfSize.x;
+		EXPECT_GT(boxBack, platformFront - 0.02f) << ORDER_NAMES[order];
+		EXPECT_GT(box->GetLinearVelocity().x, SPEED - 0.1f) << ORDER_NAMES[order];
+	}
+}
+
+// Compound bodies (studio physics objects of several shapes) stacked on a mesh floor and on each other.
+// Bullet puts the child shape first in the manifold: when the compound was the second object of the
+// pair the normals were inverted and the compounds imploded into each other. Both body orders are tested.
+TEST(PHYSICS_SOLVER, CompoundBodiesStack)
+{
+	static constexpr const char* ORDER_NAMES[] = { "bottom first", "top first" };
+
+	// a slab of two boxes side by side, 0.5 m high
+	const maBox slab[] = {
+		maBox(maVec3(-1.0f, -0.25f, -0.5f), maVec3(0.0f, 0.25f, 0.5f)),
+		maBox(maVec3(0.0f, -0.25f, -0.5f), maVec3(1.0f, 0.25f, 0.5f)),
+	};
+
+	for (int order = 0; order < elementsOf(ORDER_NAMES); ++order)
+	{
+		CPhysicsTestScene scene;
+		scene.AddFloorMesh();
+
+		CEqRigidBody* bottom = nullptr;
+		CEqRigidBody* top = nullptr;
+		if (order == 0)
+			bottom = scene.AddCompoundBody(ArrayCRef<maBox>(slab, elementsOf(slab)), maVec3(0.0f, 0.3f, 0.0f), 50.0f);
+		top = scene.AddCompoundBody(ArrayCRef<maBox>(slab, elementsOf(slab)), maVec3(0.3f, 1.0f, 0.0f), 50.0f);
+		if (order == 1)
+			bottom = scene.AddCompoundBody(ArrayCRef<maBox>(slab, elementsOf(slab)), maVec3(0.0f, 0.3f, 0.0f), 50.0f);
+
+		scene.Run(3.0f);
+
+		EXPECT_NEAR(maVec3(bottom->GetPosition()).y, 0.25f, 0.03f) << ORDER_NAMES[order];
+		EXPECT_NEAR(maVec3(top->GetPosition()).y, 0.75f, 0.03f) << ORDER_NAMES[order];
+		EXPECT_NEAR(maVec3(top->GetPosition()).x, 0.3f, 0.05f) << ORDER_NAMES[order];
+	}
+}
+
+// A compound body lands on the second subpart of a level mesh, far from the mesh origin. The compound
+// algorithm tests its child shapes against the bounds of the other shape: a shape of a single subpart
+// had the bounds of a point at the origin, the body fell through.
+TEST(PHYSICS_SOLVER, CompoundBodyRestsOnMeshSubpart)
+{
+	const maBox slab[] = {
+		maBox(maVec3(-1.0f, -0.25f, -0.5f), maVec3(0.0f, 0.25f, 0.5f)),
+		maBox(maVec3(0.0f, -0.25f, -0.5f), maVec3(1.0f, 0.25f, 0.5f)),
+	};
+
+	// two quads at y = 0, front faces look up: the first subpart far on -x, the second one under the body
+	const maVec3 verts[] = {
+		maVec3(-40.0f, 0.0f, -5.0f), maVec3(-30.0f, 0.0f, -5.0f), maVec3(-30.0f, 0.0f, 5.0f), maVec3(-40.0f, 0.0f, 5.0f),
+		maVec3(10.0f, 0.0f, -5.0f), maVec3(30.0f, 0.0f, -5.0f), maVec3(30.0f, 0.0f, 5.0f), maVec3(10.0f, 0.0f, 5.0f),
+	};
+	const uint16 indices[] = { 0, 2, 1, 0, 3, 2, 4, 6, 5, 4, 7, 6 };
+
+	for (int internalEdges = 0; internalEdges < 2; ++internalEdges)
+	{
+		CPhysicsTestScene scene;
+		scene.AddStaticMesh(ArrayCRef<maVec3>(verts, elementsOf(verts)), ArrayCRef<uint16>(indices, elementsOf(indices)), internalEdges != 0, 2);
+
+		CEqRigidBody* body = scene.AddCompoundBody(ArrayCRef<maBox>(slab, elementsOf(slab)), maVec3(20.0f, 0.5f, 0.0f), 50.0f);
+		scene.Run(2.0f);
+
+		EXPECT_NEAR(maVec3(body->GetPosition()).y, 0.25f, 0.03f) << "internal edges " << internalEdges;
+	}
+}
+
+// Mesh subparts of a surface that does not collide with a body or a ray are skipped by the contacts and
+// the hits, the other subparts of the same mesh are not. The upper floor is of such a surface.
+TEST(PHYSICS_SOLVER, MeshMaterialFilter)
+{
+	CPhysicsTestScene scene;
+
+	KVSection groundKV;
+	scene.GetWorld().AddSurfaceParamFromKV("ground", groundKV);
+	const int groundSurface = scene.GetWorld().FindSurfaceParamID("ground");
+
+	KVSection filteredKV;
+	filteredKV.SetKey("collideMask", 1).SetKey("contents", 1);
+	scene.GetWorld().AddSurfaceParamFromKV("filtered", filteredKV);
+	const int filteredSurface = scene.GetWorld().FindSurfaceParamID("filtered");
+	ASSERT_NE(groundSurface, -1);
+	ASSERT_NE(filteredSurface, -1);
+
+	// the lower floor at y = -2, the upper one at y = 0, front faces look up
+	const maVec3 verts[] = {
+		maVec3(10.0f, -2.0f, -5.0f), maVec3(30.0f, -2.0f, -5.0f), maVec3(30.0f, -2.0f, 5.0f), maVec3(10.0f, -2.0f, 5.0f),
+		maVec3(10.0f, 0.0f, -5.0f), maVec3(30.0f, 0.0f, -5.0f), maVec3(30.0f, 0.0f, 5.0f), maVec3(10.0f, 0.0f, 5.0f),
+	};
+	const uint16 indices[] = { 0, 2, 1, 0, 3, 2, 4, 6, 5, 4, 7, 6 };
+	const int subpartMaterials[] = { groundSurface, filteredSurface };
+	scene.AddStaticMesh(ArrayCRef<maVec3>(verts, elementsOf(verts)), ArrayCRef<uint16>(indices, elementsOf(indices)), true, 2, subpartMaterials);
+
+	// a body of other contents and mask passes the upper floor
+	CEqRigidBody* box = scene.AddBox(maVec3(0.25f), maVec3(20.0f, 0.5f, 0.0f), 10.0f);
+	box->SetContents(2);
+	box->SetCollideMask(2);
+	scene.Run(2.0f);
+	EXPECT_NEAR(maVec3(box->GetPosition()).y, -1.75f, 0.03f);
+
+	// a ray of the surface mask hits the upper floor, another one the lower floor
+	eqCollisionInfo coll;
+	ASSERT_TRUE(scene.GetWorld().TestLineCollision(maFixVec3(15.0f, 5.0f, 0.0f), maFixVec3(15.0f, -5.0f, 0.0f), coll, 1));
+	EXPECT_NEAR(coll.position.y, 0.0f, 0.01f);
+	EXPECT_EQ(coll.materialIndex, filteredSurface);
+
+	ASSERT_TRUE(scene.GetWorld().TestLineCollision(maFixVec3(15.0f, 5.0f, 0.0f), maFixVec3(15.0f, -5.0f, 0.0f), coll, 2));
+	EXPECT_NEAR(coll.position.y, -2.0f, 0.01f);
+	EXPECT_EQ(coll.materialIndex, groundSurface);
+}
+
+// Height field tiles of different heights without walls: the upper tile is a single-sided face with an
+// open edge. A body driven into the edge from below is lifted onto the upper tile at every step height
+// it reaches, the edge does not stop it like a wall.
+TEST(PHYSICS_FRICTION, StepWithoutWallLiftsBody)
+{
+	static constexpr const float SPEED = 4.0f;
+	static constexpr const float STEP_HEIGHTS[] = { 0.1f, 0.3f, 0.6f };
+	const maVec3 boxHalfSize(0.4f);
+
+	for (const float stepHeight : STEP_HEIGHTS)
+	{
+		CPhysicsTestScene scene;
+
+		// the lower tile ends at x = 10 where the upper one starts, the vertices are not shared
+		const maVec3 verts[] = {
+			maVec3(-10.0f, 0.0f, -5.0f), maVec3(10.0f, 0.0f, -5.0f), maVec3(10.0f, 0.0f, 5.0f), maVec3(-10.0f, 0.0f, 5.0f),
+			maVec3(10.0f, stepHeight, -5.0f), maVec3(30.0f, stepHeight, -5.0f), maVec3(30.0f, stepHeight, 5.0f), maVec3(10.0f, stepHeight, 5.0f),
+		};
+		const uint16 indices[] = { 0, 2, 1, 0, 3, 2, 4, 6, 5, 4, 7, 6 };
+		scene.AddStaticMesh(ArrayCRef<maVec3>(verts, elementsOf(verts)), ArrayCRef<uint16>(indices, elementsOf(indices)), true);
+
+		CEqRigidBody* box = scene.AddBox(boxHalfSize, maVec3(7.0f, boxHalfSize.y, 0.0f), 100.0f);
+		box->AddFlags(BODY_NO_AUTO_FREEZE);
+
+		for (int i = 0; i < 240; ++i)
+		{
+			const maVec3 velocity = box->GetLinearVelocity();
+			box->SetLinearVelocity(maVec3(SPEED, velocity.y, velocity.z));
+			scene.Run(PHYS_TEST_TIMESTEP);
+		}
+
+		const maVec3 position = box->GetPosition();
+		EXPECT_GT(position.x, 12.0f) << "step " << stepHeight;
+		EXPECT_GT(position.y, stepHeight + boxHalfSize.y - 0.1f) << "step " << stepHeight;
+	}
+}
+

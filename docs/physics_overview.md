@@ -103,8 +103,9 @@ physics->AddStaticObject(obj);
 ```
 
 - **Contents and collide mask:** two objects collide if `A.contents & B.collideMask` or
-  `A.collideMask & B.contents` is non-zero. Bit meanings are defined by the game. Triangle mesh
-  subparts are also filtered by their surface param's `contents` / `collideMask`.
+  `A.collideMask & B.contents` is non-zero. Bit meanings are defined by the game. Triangles of static
+  mesh subparts are also filtered by their surface param's `contents` / `collideMask`: the mesh is
+  tested in one pass and the contacts of the filtered triangles are dropped.
 - **Friction, restitution:** `SetFriction`, `SetRestitution`. For static objects they multiply the
   surface param values. A contact uses the average friction of both sides and restitution
   `restitutionA + restitutionB` (clamped to 1). `SetErp` / `GetErp` are kept for compatibility
@@ -125,9 +126,12 @@ physics->AddStaticObject(obj);
   contacts of a triangle use its face normal, speculative contacts keep the closest direction and
   distance. An edge contact of a triangle becomes a face contact (the face normal and the distance
   to the face plane) when the body is in front of the face (`physAdjustTriangleEdgeContact`), so
-  bodies slide over the edges between triangles. The edge normal is kept when the body is beside or
-  below the face, like at the side of a curb, or when the contact point is outside a convex edge of
-  the internal edge info bent more than 20 degrees: above a box, beside a pole. A contact outside a
+  bodies slide over the edges between triangles. The edge normal is kept when the contact point is
+  outside a convex edge of the internal edge info bent more than 20 degrees (above a box, beside a
+  pole), or when the body is beside or below a face of a mesh without the internal edge info (a
+  two-sided wall). A single-sided face stops nothing below its plane: its speculative contacts are
+  dropped there, and the penetrating contact pushes the body out along the face normal, so height
+  field tiles without walls lift a car onto the upper tile. A contact outside a
   flat edge of the internal edge info is dropped, the neighbor triangle has its own. A triangle with
   about zero area has no normal, its contacts are dropped.
   Meshes without the internal edge info (walls) collide on both sides, the face normal is turned
@@ -137,6 +141,13 @@ physics->AddStaticObject(obj);
   T-junctions, or under a body sunk into the surface, don't push the body. Narrow-phase points
   closer than 5 cm are grouped only when their normals are close (cosine 0.85), the grouped
   normal is unit length.
+- **Pair order of contacts:** Bullet algorithms order the manifold their own way: a convex is the
+  first object against a mesh, a child shape of a compound is the first against the other object.
+  `CEqManifoldResult` stores every point in the order of the pair given to it: the point on the
+  first object and the normal from the second object to the first (`AddCollision`). Static pairs
+  turn the normal to point from the static object to the body, body pairs keep it. Objects of
+  several shapes are tested as their `btCompoundShape`, its algorithm tests the child shapes whose
+  bounds overlap. A triangle mesh is one shape, its BVH gives the subpart of every triangle.
 - **Speculative contacts:** the solver holds a speculative contact at the plane through the closest
   points. Near a corner or an edge this plane is tilted to the motion and stopped a body that passes
   beside a pole or over a box. A speculative point that the solver would push (its approach along the
@@ -361,8 +372,8 @@ if (physics->TestLineCollision(start, end, coll, COLLIDEMASK_RAYCAST, &filter))
 physics->TestConvexSweepCollision(shape, rotation, start, end, coll, mask, &filter);
 ```
 
-- Only objects whose contents match `rayMask` are tested. Triangle mesh subparts are tested if
-  their surface param's `collideMask` matches `rayMask`.
+- Only objects whose contents match `rayMask` are tested. Hits of triangle mesh subparts are kept
+  if their surface param's `collideMask` matches `rayMask`.
 - Back faces of triangle meshes are ignored by line tests.
 - **Filter** (`eqPhysCollisionFilter`): up to 8 objects (`AddObject`), `type`
   `EQPHYS_FILTER_TYPE_EXCLUDE` (default) or `EQPHYS_FILTER_TYPE_INCLUDE_ONLY`, `flags` to choose

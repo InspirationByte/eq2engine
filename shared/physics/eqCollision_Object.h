@@ -60,7 +60,6 @@ public:
 	using GetSurfaceParamIdFunc = int(*)(const char*);
 	using CollisionPairList = FixedArray<eqCollisionPairData, PHYSICS_COLLISION_LIST_MAX>;
 	using CollisionPairListRef = ArrayCRef<eqCollisionPairData>;
-	using CollisionShapeCRefs = ArrayCRef<btCollisionShape*>;
 
 	static GetSurfaceParamIdFunc GetSurfaceParamId;
 
@@ -80,7 +79,6 @@ public:
 	void					Destroy();															///< destroys the collision model
 
 	btCollisionShape*		GetCompoundBulletShape() const { return m_shape; }					///< returns bullet physics shape (compound variant if multiple)
-	CollisionShapeCRefs		GetBulletCollisionShapes() const;								///< returns bullet physics shape
 	CEqBulletIndexedMesh*	GetMesh() const { return m_mesh; }									///< returns indexed shape
 
 	const maVec3&			GetShapeCenter() const { return m_center; }
@@ -160,8 +158,6 @@ protected:
 	btTriangleInfoMap*		m_trimap{ nullptr };
 
 	btCollisionShape*		m_shape{ nullptr };
-	btCollisionShape**		m_shapeList{ nullptr };
-	int						m_numShapes{ 0 };			// > 1 indicates it's a compound
 	int						m_surfParamId{ 0 };		///< surface parameters if no CEqBulletIndexedMesh defined
 
 	int						m_flags{ 0 };			///< collision object flags, ECollisionObjectFlags and EBodyFlags
@@ -177,7 +173,6 @@ protected:
 	enum EShapeOwning : uint8
 	{
 		OWNS_SHAPE = (1 << 0),
-		OWNS_SHAPE_LIST = (1 << 1),
 	};
 
 	uint8					m_shapeOwning{ 0 };
