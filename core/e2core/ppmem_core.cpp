@@ -349,12 +349,12 @@ IEXPORTS size_t	PPMemGetUsage()
 #define PPInternalReAlloc(p, s)	realloc(p, s)
 
 void* PPInternalAlignedMalloc(size_t size, size_t alignment)
-{ 
-	void* _block = malloc(size);
-	if(!_block)
+{
+	// posix_memalign needs a multiple of the pointer size, _aligned_malloc takes any power of two
+	void* block = nullptr;
+	if (posix_memalign(&block, maMax(alignment, sizeof(void*)), size) != 0)
 		return nullptr;
-	posix_memalign(&_block, alignment, size); 
-	return _block; 
+	return block;
 }
 
 #define PPInternalFree			free
