@@ -71,7 +71,7 @@ DECLARE_CVAR(r_showPipelineCacheMisses, "0", "Show warning messages about shader
 DECLARE_CVAR(mat_debugDedupTransient, "1", nullptr, CV_CHEAT);
 
 DECLARE_CVAR_CLAMP(r_loadmiplevel, "0", 0, 3, "Mipmap level to load, needs texture reloading", CV_ARCHIVE);
-DECLARE_CVAR_CLAMP(r_anisotropic, "4", 1, 16, "Mipmap anisotropic filtering quality, needs texture reloading", CV_ARCHIVE);
+DECLARE_CVAR_CLAMP(r_anisotropic, "4", 1, 16, "Maximum anisotropic filtering level of texture samplers, applies to samplers bound after the change", CV_ARCHIVE);
 DECLARE_CVAR_CLAMP(r_renderScale, "1", 0.25, 2.0, "Render framebuffer scale", CV_ARCHIVE);
 
 DECLARE_CVAR(r_depthBias, "-0.000001", nullptr, CV_CHEAT);

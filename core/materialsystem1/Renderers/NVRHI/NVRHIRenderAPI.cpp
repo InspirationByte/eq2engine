@@ -823,13 +823,19 @@ void CNVRHIRenderAPI::LoadShaderModules(const char* shaderName, ArrayCRef<EqStri
 
 nvrhi::SamplerHandle CNVRHIRenderAPI::GetRHISampler(const SamplerStateParams& samplerStateParams)
 {
-	const uint samplerId = *reinterpret_cast<const uint*>(&samplerStateParams);
+	HOOK_TO_CVAR(r_anisotropic);
+
+	// anisotropy is limited by the user setting, the limited value is a part of the cache key
+	SamplerStateParams params = samplerStateParams;
+	params.maxAnisotropy = maMin<int>(params.maxAnisotropy, r_anisotropic->GetInt());
+
+	const uint samplerId = *reinterpret_cast<const uint*>(&params);
 	auto it = m_rhiSamplers.find(samplerId);
 	if (it)
 		return *it;
 
 	auto rhiSamplerDesc = nvrhi::SamplerDesc();
-	nvrhiFillSamplerDesc(samplerStateParams, rhiSamplerDesc);
+	nvrhiFillSamplerDesc(params, rhiSamplerDesc);
 
 	nvrhi::SamplerHandle rhiSampler = m_rhiDevice->createSampler(rhiSamplerDesc);
 	m_rhiSamplers.insert(samplerId, rhiSampler);
