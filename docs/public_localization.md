@@ -10,13 +10,14 @@ strings.
 ## Language and files
 
 - The current language is taken from the `language` ConVar (archived); if it is empty,
-  `RegionalSettings.DefaultLanguage` from `E2.CONFIG` is used (fallback `english`). The name is
-  lower-cased.
+  `RegionalSettings.DefaultLanguage` from `E2.CONFIG` is used (fallback `english`) and stored in
+  the ConVar. The name is lower-cased.
 - The language also adds a `$LOCALIZE$` search path `<game dir>_<language>` to the file system, so
   localized assets can override regular ones.
 - Token files are `resources/text_<language>/<prefix>.txt`, loaded with `AddTokensFile(prefix)`
   and unloaded with `RemoveTokensFile(prefix)`. `core` is loaded at initialization; subsystems
-  and games add their own prefixes.
+  and games add their own prefixes. Files added before the initialization (the game scripts do it)
+  have no language yet, they are loaded when `Init` sets it.
 - Changing `language` at runtime reloads all loaded token files (`ReloadLanguageFiles()`).
 
 ## File format

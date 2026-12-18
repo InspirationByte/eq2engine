@@ -138,7 +138,7 @@ Lua scripts control states through `EqStateMgr` (`ChangeStateType`, `SetCurrentS
 `sysHostGameLoop` polls SDL events and calls `g_pHost->Frame()` until quit (`exit` / `quit`
 commands, window close, `HostQuitToDesktop()`). While the window is out of focus and
 `IsPauseAllowed()` returns `true`, frames are skipped and `SignalPause()` is called. After every
-frame the loop sleeps `sys_sleep` ms (default 1).
+frame the loop sleeps `sys_sleep` ms (default 0, no sleep).
 
 `CGameHost::Frame()`:
 
