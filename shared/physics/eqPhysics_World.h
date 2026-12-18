@@ -43,6 +43,7 @@ class btBroadphaseInterface;
 
 struct eqCollisionInfo;
 struct eqContactPair;
+struct PhysMeshContacts;
 struct KVSection;
 class CEqCollisionObject;
 class CEqRigidBody;
@@ -174,7 +175,9 @@ protected:
 	void							DetectCollisionsSingle(CEqRigidBody* body);
 
 	void							DetectBodyCollisions(CEqRigidBody* bodyA, CEqRigidBody* bodyB, float fDt);
-	void							DetectStaticVsBodyCollision(CEqCollisionObject* staticObj, CEqRigidBody* bodyB, const maBox& bodyBox, float fDt);
+	void							DetectStaticVsBodyCollision(CEqCollisionObject* staticObj, CEqRigidBody* bodyB, const maBox& bodyBox, PhysMeshContacts& meshContacts, float fDt);
+	void							FinishStaticMeshContacts(CEqRigidBody* bodyB, PhysMeshContacts& meshContacts);
+	void							AddStaticContactPair(CEqCollisionObject* staticObj, CEqRigidBody* bodyB, const eqCollisionInfo& coll, float iterDelta);
 
 	// step stages
 	void							SetupSolverContext(float deltaTime);

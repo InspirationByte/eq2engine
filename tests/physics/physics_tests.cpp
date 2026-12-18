@@ -220,12 +220,23 @@ public:
 		return body;
 	}
 
-	// closed box mesh, front faces look out
-	CEqBulletIndexedMesh* CreateBoxMesh(const maVec3& mins, const maVec3& maxs)
+	// closed ramp mesh with internal edge info: a box whose top goes down by topDrop to +X, like a level brush
+	CEqCollisionObject* AddStaticRampMesh(const maVec3& mins, const maVec3& maxs, float topDrop)
+	{
+		CEqCollisionObject* obj = PPNew CEqCollisionObject();
+		obj->Initialize(CreateBoxMesh(mins, maxs, topDrop), true);
+		obj->SetTransform(maTransform(vec3_zero, qidentity));
+		m_world.AddStaticObject(obj);
+		m_statics.append(obj);
+		return obj;
+	}
+
+	// closed box mesh, front faces look out; topDrop lowers the top corners at +X (a ramp)
+	CEqBulletIndexedMesh* CreateBoxMesh(const maVec3& mins, const maVec3& maxs, float topDrop = 0.0f)
 	{
 		maVec3 verts[8];
 		for (int i = 0; i < 8; ++i)
-			verts[i] = maVec3((i & 1) ? maxs.x : mins.x, (i & 2) ? maxs.y : mins.y, (i & 4) ? maxs.z : mins.z);
+			verts[i] = maVec3((i & 1) ? maxs.x : mins.x, (i & 2) ? maxs.y - ((i & 1) ? topDrop : 0.0f) : mins.y, (i & 4) ? maxs.z : mins.z);
 
 		// faces as corner quads, each is turned to look out of the box
 		static constexpr const int QUADS[6][4] = {
@@ -1715,6 +1726,105 @@ TEST(PHYSICS_FRICTION, StepWithoutWallLiftsBody)
 		const maVec3 position = box->GetPosition();
 		EXPECT_GT(position.x, 12.0f) << "step " << stepHeight;
 		EXPECT_GT(position.y, stepHeight + boxHalfSize.y - 0.1f) << "step " << stepHeight;
+	}
+}
+
+// Level brushes are separate closed meshes with internal edge info. A long body lies across the seam of two
+// brushes, slides along it and across it: the edges and the side faces of one brush hidden under the top
+// of the other one do not stop or throw the body (a car took that as a hit and was damaged). The seams
+// are two boxes with flush tops and a box with a ramp going down from its top edge (the box side under the
+// ramp top); one box is the reference. The static impulse of a step stays near the weight of the body: a
+// long hull on big triangles loses its contacts for a step now and then and lands back. The crest contact
+// has the ramp face normal (one mesh too): a frictionless body over the crest slides slowly to the ramp.
+TEST(PHYSICS_FRICTION, LongBodyOnBrushSeam)
+{
+	static constexpr const float MASS = 100.0f;
+	static constexpr const float SPEED = 5.0f;
+	static constexpr const float SETTLE_TIME = 0.25f;
+	static constexpr const float RUN_TIME = 1.0f;
+	static constexpr const float CREST_DRIFT = 0.2f;	// speed and distance
+	static constexpr const char* SEAM_NAMES[] = { "no seam", "flat seam", "ramp seam" };
+	static constexpr const char* MOTION_NAMES[] = { "lying", "sliding along", "sliding across" };
+
+	const maVec3 halfSize(3.0f, 0.15f, 0.15f);
+	for (int seamType = 0; seamType < elementsOf(SEAM_NAMES); ++seamType)
+	{
+		for (int motion = 0; motion < elementsOf(MOTION_NAMES); ++motion)
+		{
+			CPhysicsTestScene scene;
+
+			// the box top is at y = 0, the seam is at x = 0
+			Array<CEqCollisionObject*> brushes(PP_SL);
+			if (seamType == 0)
+			{
+				brushes.append(scene.AddStaticBoxMesh(maVec3(-10.0f, -3.0f, -10.0f), maVec3(10.0f, 0.0f, 10.0f)));
+			}
+			else
+			{
+				brushes.append(scene.AddStaticBoxMesh(maVec3(-10.0f, -3.0f, -10.0f), maVec3(0.0f, 0.0f, 10.0f)));
+				if (seamType == 1)
+					brushes.append(scene.AddStaticBoxMesh(maVec3(0.0f, -3.0f, -10.0f), maVec3(10.0f, 0.0f, 10.0f)));
+				else
+					brushes.append(scene.AddStaticRampMesh(maVec3(0.0f, -6.0f, -10.0f), maVec3(10.0f, 0.0f, 10.0f), 3.0f));
+			}
+
+			for (CEqCollisionObject* brush : brushes)
+			{
+				brush->SetFriction(0.0f);
+				brush->SetRestitution(0.0f);
+			}
+
+			// on the ramp seam the body lies on the box top and its end hangs over the ramp; the body sliding
+			// across passes the seam by 2 m, its center stays on the box
+			const float startX = (motion == 2) ? -6.0f : (seamType == 2 ? -1.0f : 0.0f);
+			const float startZ = (motion == 1) ? -6.0f : 0.0f;
+			CEqRigidBody* body = scene.AddHull(halfSize, maVec3(startX, halfSize.y + 0.002f, startZ), MASS);
+			body->SetFriction(0.0f);
+			body->SetRestitution(0.0f);
+			body->AddFlags(BODY_NO_AUTO_FREEZE);
+			CStaticImpulseCallback callback(body);
+
+			scene.Run(SETTLE_TIME);
+
+			maVec3 velocity(0.0f);
+			if (motion == 1)
+				velocity.z = SPEED;
+			else if (motion == 2)
+				velocity.x = SPEED;
+			body->SetLinearVelocity(velocity);
+
+			const maVec3 startPosition = body->GetPosition();
+			const float weightImpulse = MASS * body->GetGravity() * PHYS_TEST_TIMESTEP;
+
+			float maxStepImpulse = 0.0f;
+			float maxSpeedChange = 0.0f;
+			float maxSideSpeedChange = 0.0f;
+			float maxAngularVelocity = 0.0f;
+			const int numSteps = static_cast<int>(RUN_TIME / PHYS_TEST_TIMESTEP + 0.5f);
+			for (int step = 0; step < numSteps; ++step)
+			{
+				callback.m_staticImpulse = 0.0f;
+				scene.Run(PHYS_TEST_TIMESTEP);
+
+				const maVec3 speedChange = body->GetLinearVelocity() - velocity;
+				maxStepImpulse = maMax(maxStepImpulse, callback.m_staticImpulse);
+				maxSpeedChange = maMax(maxSpeedChange, maLength(speedChange));
+				maxSideSpeedChange = maMax(maxSideSpeedChange, maLength(maVec3(0.0f, speedChange.y, speedChange.z)));
+				maxAngularVelocity = maMax(maxAngularVelocity, maLength(body->GetAngularVelocity()));
+			}
+
+			const maVec3 positionError = maVec3(body->GetPosition()) - (maVec3(startPosition) + velocity * (numSteps * PHYS_TEST_TIMESTEP));
+
+			// the ramp crest pushes the body along X
+			const float speedTolerance = (seamType == 2) ? CREST_DRIFT : 0.1f;
+			const float positionTolerance = (seamType == 2) ? CREST_DRIFT : 0.02f;
+
+			EXPECT_LT(maxStepImpulse, weightImpulse * 2.0f) << SEAM_NAMES[seamType] << ", " << MOTION_NAMES[motion];
+			EXPECT_LT(maxSpeedChange, speedTolerance) << SEAM_NAMES[seamType] << ", " << MOTION_NAMES[motion];
+			EXPECT_LT(maxSideSpeedChange, 0.1f) << SEAM_NAMES[seamType] << ", " << MOTION_NAMES[motion];
+			EXPECT_LT(maxAngularVelocity, 0.05f) << SEAM_NAMES[seamType] << ", " << MOTION_NAMES[motion];
+			EXPECT_LT(maLength(positionError), positionTolerance) << SEAM_NAMES[seamType] << ", " << MOTION_NAMES[motion];
+		}
 	}
 }
 

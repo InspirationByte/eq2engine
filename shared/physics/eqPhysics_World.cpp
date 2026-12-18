@@ -203,7 +203,7 @@ static constexpr const float CONTACT_FACE_PLANE_TOLERANCE	= 0.04f;	// distance b
 enum EPhysTriangleContact
 {
 	PHYS_TRI_CONTACT_FACE = 0,	// face contact, or not a triangle contact
-	PHYS_TRI_CONTACT_EDGE,		// real edge contact, checked by FinishEdgeContacts
+	PHYS_TRI_CONTACT_EDGE,		// real edge contact, checked by PhysMeshContacts
 	PHYS_TRI_CONTACT_DROP,		// dropped: the neighbor face has the contact, or the face does not stop the body
 };
 
@@ -348,18 +348,228 @@ static bool physSpeculativeContactReached(const btManifoldPoint& cp, const btCol
 static constexpr const float CONTACT_NEIGHBOR_NORMAL_TOLERANCE	= 0.98f;	// cosine, neighbor faces closer to the edge face hide the edge
 static constexpr const float CONTACT_NEIGHBOR_PLANE_TOLERANCE	= 0.02f;	// distance between the edge face plane and the neighbor face plane
 static constexpr const float CONTACT_NEIGHBOR_EDGE_TOLERANCE	= 0.001f;	// distance outside the neighbor face edges
-
-//----------------------------------------------------------------------------------------------
+static constexpr const float CONTACT_SLIGHT_BEND_COS			= 0.9394f;	// cosine of CONTACT_CONVEX_EDGE_ANGLE
 
 const float CONTACT_GROUPING_POSITION_TOLERANCE		= 0.05f;		// distance
 const float CONTACT_GROUPING_NORMAL_TOLERANCE		= 0.85f;		// cosine
 
+// The mesh triangles near a convex and its contacts with them, in world space. The contacts wait until all
+// triangles are known, then the hidden ones are dropped:
+// - an edge contact when a neighbor face with a contact lies under the contact point of the convex in about
+//   the same plane: its face contact holds the convex there, the edge is inside the surface (meshes without
+//   shared edges, T-junctions, bodies sunk into the surface);
+// - an edge contact when the edge lies on a face with a contact at its border and the faces bend less than
+//   CONTACT_CONVEX_EDGE_ANGLE: the surface goes on into the next mesh, like slightly bent edges of one mesh;
+// - a face or edge contact of a face that lies back to back with a face of another closed mesh (both with
+//   internal edge info): level brushes are separate closed meshes, the side face of a brush under the top
+//   of the next one stopped the bodies that slide over the seam like a wall.
+// The static objects of a body share one set. Triangles of the dropped contacts are kept for the faces
+// back to back, the convex is behind them.
+struct PhysMeshContacts
+{
+	struct ContactTriangle
+	{
+		btVector3					vertices[3];
+		btVector3					normal;
+		const btCollisionObject*	object;
+		int							partId;
+		int							index;
+		bool						singleSided;	// the mesh has internal edge info
+		bool						touched;		// a contact of the triangle is kept
+	};
+
+	struct PendingContact
+	{
+		btVector3	pointOnConvex;
+		btVector3	pointOnMesh;
+		btVector3	normal;
+		float		distance;
+		int			materialIndex;
+		int			triangleIdx;
+		bool		edge;
+		bool		swapped;
+	};
+
+	int AddTriangle(const btCollisionObjectWrapper* triWrap, int partId, int index, const btVector3& faceNormal, const btVector3& center)
+	{
+		const btCollisionObject* object = triWrap->getCollisionObject();
+		for (int i = 0; i < triangles.numElem(); ++i)
+		{
+			const ContactTriangle& tri = triangles[i];
+			if (tri.object == object && tri.partId == partId && tri.index == index)
+				return i;
+		}
+
+		if (triangles.isFull())
+			return -1;
+
+		const btTriangleShape* triangle = static_cast<const btTriangleShape*>(triWrap->getCollisionShape());
+		const btTransform& triTrans = triWrap->getWorldTransform();
+
+		ContactTriangle& tri = triangles.append();
+		for (int i = 0; i < 3; ++i)
+			tri.vertices[i] = triTrans * triangle->m_vertices1[i] - center;
+		tri.normal = faceNormal;
+		tri.object = object;
+		tri.partId = partId;
+		tri.index = index;
+		tri.singleSided = (physFindTriangleInfo(triWrap, partId, index) != nullptr);
+		tri.touched = false;
+		return triangles.numElem() - 1;
+	}
+
+	bool IsContactHidden(const PendingContact& contact) const
+	{
+		const ContactTriangle& contactTriangle = triangles[contact.triangleIdx];
+		const btVector3& contactFaceNormal = contactTriangle.normal;
+		const btScalar contactFaceDistance = (contact.pointOnConvex - contactTriangle.vertices[0]).dot(contactFaceNormal);
+
+		for (int i = 0; i < triangles.numElem(); ++i)
+		{
+			if (i == contact.triangleIdx)
+				continue;
+
+			const ContactTriangle& tri = triangles[i];
+			const btScalar normalDot = tri.normal.dot(contactFaceNormal);
+
+			if (contact.edge && tri.touched && normalDot >= CONTACT_SLIGHT_BEND_COS)
+			{
+				const btScalar edgeDistance = (contact.pointOnMesh - tri.vertices[0]).dot(tri.normal);
+				if (btFabs(edgeDistance) <= CONTACT_NEIGHBOR_EDGE_TOLERANCE && IsPointInTriangle(tri, tri.normal, contact.pointOnMesh - tri.normal * edgeDistance))
+					return true;
+			}
+
+			if (btFabs(normalDot) < CONTACT_NEIGHBOR_NORMAL_TOLERANCE)
+				continue;
+
+			const bool neighborFace = contact.edge && tri.touched;
+			const bool faceBackToBack = normalDot < 0.0f && tri.object != contactTriangle.object && tri.singleSided && contactTriangle.singleSided;
+			if (!neighborFace && !faceBackToBack)
+				continue;
+
+			const btVector3 triNormal = (normalDot < 0.0f) ? -tri.normal : tri.normal;
+			const btScalar faceDistance = (contact.pointOnConvex - tri.vertices[0]).dot(triNormal);
+			if (btFabs(faceDistance - contactFaceDistance) > CONTACT_NEIGHBOR_PLANE_TOLERANCE)
+				continue;
+
+			const btVector3 projected = contact.pointOnConvex - triNormal * faceDistance;
+			if (IsPointInTriangle(tri, triNormal, projected))
+				return true;
+		}
+		return false;
+	}
+
+	// the contacts of the object (all with nullptr) that are not hidden, face contacts first
+	void Finish(const btCollisionObject* object, FixedArray<eqCollisionInfo, 256>& collisions) const;
+
+	static bool IsPointInTriangle(const ContactTriangle& tri, const btVector3& normal, const btVector3& point)
+	{
+		for (int i = 0; i < 3; ++i)
+		{
+			const btVector3& a = tri.vertices[i];
+			const btVector3& b = tri.vertices[(i + 1) % 3];
+			const btVector3& c = tri.vertices[(i + 2) % 3];
+
+			// edge plane looks out of the triangle, its normal is not normalized: the tolerance is scaled
+			btVector3 edgeNormal = (b - a).cross(normal);
+			const btScalar edgeLength = edgeNormal.length();
+			if (edgeLength < SIMD_EPSILON)
+				return false;
+
+			if (edgeNormal.dot(c - a) > 0.0f)
+				edgeNormal = -edgeNormal;
+
+			if (edgeNormal.dot(point - a) > CONTACT_NEIGHBOR_EDGE_TOLERANCE * edgeLength)
+				return false;
+		}
+		return true;
+	}
+
+	FixedArray<ContactTriangle, 512>	triangles;
+	FixedArray<PendingContact, 256>		pending;
+};
+
+// The narrow-phase gives the point on the first object of the manifold and the normal from the second
+// one to it. Bullet algorithms order the manifold their own way: a convex is the first against a mesh,
+// a child shape of a compound is the first against the other object. The contact is stored in the
+// order of the pair (the objects given to the result): the point on the first object, the normal from
+// the second to the first. Mixing the orders turned normals into the first object, it pushed the other
+// object inside (a moving platform of a mesh, compound shapes)
+static void physAddCollision(FixedArray<eqCollisionInfo, 256>& collisions, const maVec3& manifoldPosition, const maVec3& manifoldNormal, float distance, int materialIndex, bool swapped)
+{
+	const maVec3 position = swapped ? manifoldPosition - manifoldNormal * distance : manifoldPosition;
+	const maVec3 normal = swapped ? -manifoldNormal : manifoldNormal;
+
+#ifdef ENABLE_CONTACT_GROUPING		
+	for(eqCollisionInfo& coll : collisions)
+	{
+		if(	coll.materialIndex == materialIndex &&
+			maSimilar(coll.position.x, position.x, CONTACT_GROUPING_POSITION_TOLERANCE) &&
+			maSimilar(coll.position.y, position.y, CONTACT_GROUPING_POSITION_TOLERANCE) &&
+			maSimilar(coll.position.z, position.z, CONTACT_GROUPING_POSITION_TOLERANCE) &&
+			maDot(coll.normal, normal) > CONTACT_GROUPING_NORMAL_TOLERANCE)
+		{
+			// Points with different normals are kept apart: a face point merged with an edge point
+			// gets a tilted normal, and its separation and approach velocity no longer match.
+			// The averaged normal is unit length, separation and reporting use it as is.
+			coll.position += position;
+			coll.normal = maNormalize(coll.normal + normal);
+			coll.fract += distance;
+
+			coll.position *= 0.5f;
+			coll.fract *= 0.5f;
+
+			return;
+		}
+	}
+#endif // ENABLE_CONTACT_GROUPING
+
+	if (collisions.isFull())
+		return;
+
+	eqCollisionInfo& data = collisions.append();
+	data.normal = normal;
+	data.position = position;
+	data.materialIndex = materialIndex;
+	data.fract = distance;
+}
+
+void PhysMeshContacts::Finish(const btCollisionObject* object, FixedArray<eqCollisionInfo, 256>& collisions) const
+{
+	using namespace EqBulletUtils;
+
+	for (int edgePass = 0; edgePass < 2; ++edgePass)
+	{
+		for (const PendingContact& contact : pending)
+		{
+			if (contact.edge != (edgePass != 0))
+				continue;
+
+			if (object && triangles[contact.triangleIdx].object != object)
+				continue;
+
+			if (IsContactHidden(contact))
+				continue;
+
+			maVec3 position;
+			maVec3 normal;
+			ConvertBulletToDKVectors(position, contact.pointOnConvex);
+			ConvertBulletToDKVectors(normal, contact.normal);
+			physAddCollision(collisions, position, normal, contact.distance, contact.materialIndex, contact.swapped);
+		}
+	}
+}
+
+//----------------------------------------------------------------------------------------------
+
 struct CEqManifoldResult : public btManifoldResult
 {
-	CEqManifoldResult(const btCollisionObjectWrapper* obj0Wrap, const btCollisionObjectWrapper* obj1Wrap, bool singleSided, const maVec3& center)
+	// meshContacts collects the triangles and the triangle contacts, the static objects of a body share it
+	CEqManifoldResult(const btCollisionObjectWrapper* obj0Wrap, const btCollisionObjectWrapper* obj1Wrap, bool singleSided, const maVec3& center, PhysMeshContacts& meshContacts)
 		: btManifoldResult(obj0Wrap, obj1Wrap)
 		, m_center(center)
 		, m_singleSided(singleSided)
+		, m_meshContacts(&meshContacts)
 	{
 		m_closestPointDistanceThreshold = 0.0f;
 	}
@@ -449,7 +659,12 @@ struct CEqManifoldResult : public btManifoldResult
 
 		btVector3 faceNormal(0.0f, 0.0f, 0.0f);
 		const EPhysTriangleContact triContact = physAdjustTriangleEdgeContact(cp, colObj0Wrap, colObj1Wrap, faceNormal);
-		const bool edgeContact = (triContact == PHYS_TRI_CONTACT_EDGE);
+
+		// the triangles of the dropped contacts too, they find the faces back to back (see PhysMeshContacts)
+		const btVector3 center(m_center.x, m_center.y, m_center.z);
+		int triangleIdx = -1;
+		if (triangleContact && colObj0Wrap->getCollisionShape()->isConvex() && !faceNormal.fuzzyZero())
+			triangleIdx = m_meshContacts->AddTriangle(colObj1Wrap, cp.m_partId1, cp.m_index1, faceNormal, center);
 
 		// the neighbor face has this contact, or the face does not stop the body
 		if (triContact == PHYS_TRI_CONTACT_DROP)
@@ -465,32 +680,31 @@ struct CEqManifoldResult : public btManifoldResult
 			cp.m_normalWorldOnB != cp.m_normalWorldOnB)
 			return;
 
+		const float distance = cp.getDistance();
+
+		// triangle contacts are checked against the other triangles when all of them are known
+		if (triangleIdx >= 0 && !m_meshContacts->pending.isFull())
+		{
+			m_meshContacts->triangles[triangleIdx].touched = true;
+
+			PhysMeshContacts::PendingContact& contact = m_meshContacts->pending.append();
+			contact.pointOnConvex = cp.m_positionWorldOnA - center;
+			contact.pointOnMesh = cp.m_positionWorldOnB - center;
+			contact.normal = cp.m_normalWorldOnB;
+			contact.distance = distance;
+			contact.materialIndex = materialIndex;
+			contact.triangleIdx = triangleIdx;
+			contact.edge = (triContact == PHYS_TRI_CONTACT_EDGE);
+			contact.swapped = m_swapped;
+			return;
+		}
+
 		maVec3 position;
 		ConvertBulletToDKVectors(position, cp.m_positionWorldOnA);
 		position -= m_center;
 
 		maVec3 normal;
 		ConvertBulletToDKVectors(normal, cp.m_normalWorldOnB);
-
-		const float distance = cp.getDistance();
-
-		if (triangleContact && colObj0Wrap->getCollisionShape()->isConvex())
-		{
-			const int triangleIdx = AddTriangle(colObj1Wrap, cp.m_partId1, cp.m_index1, faceNormal);
-
-			// edge contacts are checked against the other triangles of the pair when all of them are known
-			if (edgeContact && triangleIdx >= 0 && !m_pendingEdges.isFull())
-			{
-				PendingEdgeContact& pending = m_pendingEdges.append();
-				pending.pointOnConvex = cp.m_positionWorldOnA;
-				pending.normal = cp.m_normalWorldOnB;
-				pending.distance = distance;
-				pending.materialIndex = materialIndex;
-				pending.triangleIdx = triangleIdx;
-				pending.swapped = m_swapped;
-				return;
-			}
-		}
 
 		AddCollision(position, normal, distance, materialIndex, m_swapped);
 	}
@@ -516,53 +730,12 @@ struct CEqManifoldResult : public btManifoldResult
 		return btVector3(0.0f, 0.0f, 0.0f);
 	}
 
-	// Edge contacts of a triangle mesh are dropped when a neighbor face of the mesh lies under the
-	// contact point of the convex in about the same plane. Its face contact holds the convex there, the
-	// edge is inside the surface (meshes without shared edges, T-junctions, bodies sunk into the surface).
-	void FinishEdgeContacts()
+	// the triangle contacts that are not hidden become collisions (see PhysMeshContacts),
+	// the static objects of a body finish their shared set in FinishStaticMeshContacts
+	void FinishMeshContacts()
 	{
-		using namespace EqBulletUtils;
-
-		for (const PendingEdgeContact& pending : m_pendingEdges)
-		{
-			const ContactTriangle& edgeTriangle = m_triangles[pending.triangleIdx];
-			const btVector3& edgeFaceNormal = edgeTriangle.normal;
-			const btScalar edgeFaceDistance = (pending.pointOnConvex - edgeTriangle.vertices[0]).dot(edgeFaceNormal);
-
-			bool hidden = false;
-			for (int i = 0; i < m_triangles.numElem() && !hidden; ++i)
-			{
-				if (i == pending.triangleIdx)
-					continue;
-
-				const ContactTriangle& tri = m_triangles[i];
-				if (tri.object != edgeTriangle.object)
-					continue;
-
-				const btScalar normalDot = tri.normal.dot(edgeFaceNormal);
-				if (btFabs(normalDot) < CONTACT_NEIGHBOR_NORMAL_TOLERANCE)
-					continue;
-
-				const btVector3 triNormal = (normalDot < 0.0f) ? -tri.normal : tri.normal;
-				const btScalar faceDistance = (pending.pointOnConvex - tri.vertices[0]).dot(triNormal);
-				if (btFabs(faceDistance - edgeFaceDistance) > CONTACT_NEIGHBOR_PLANE_TOLERANCE)
-					continue;
-
-				const btVector3 projected = pending.pointOnConvex - triNormal * faceDistance;
-				hidden = IsPointInTriangle(tri, triNormal, projected);
-			}
-
-			if (hidden)
-				continue;
-
-			maVec3 position;
-			maVec3 normal;
-			ConvertBulletToDKVectors(position, pending.pointOnConvex);
-			ConvertBulletToDKVectors(normal, pending.normal);
-			AddCollision(position - m_center, normal, pending.distance, pending.materialIndex, pending.swapped);
-		}
-
-		m_pendingEdges.clear();
+		m_meshContacts->Finish(nullptr, m_collisions);
+		m_meshContacts->pending.clear();
 	}
 
 	FixedArray<eqCollisionInfo, 256>	m_collisions;
@@ -585,121 +758,12 @@ private:
 	};
 	BodyMotion						m_bodyMotions[2];
 
-	struct ContactTriangle
-	{
-		btVector3	vertices[3];
-		btVector3	normal;
-		const void*	object;
-		int			partId;
-		int			index;
-	};
-
-	struct PendingEdgeContact
-	{
-		btVector3	pointOnConvex;
-		btVector3	normal;
-		float		distance;
-		int			materialIndex;
-		int			triangleIdx;
-		bool		swapped;
-	};
-
-	int AddTriangle(const btCollisionObjectWrapper* triWrap, int partId, int index, const btVector3& faceNormal)
-	{
-		const void* object = triWrap->getCollisionObject();
-		for (int i = 0; i < m_triangles.numElem(); ++i)
-		{
-			const ContactTriangle& tri = m_triangles[i];
-			if (tri.object == object && tri.partId == partId && tri.index == index)
-				return i;
-		}
-
-		if (m_triangles.isFull())
-			return -1;
-
-		const btTriangleShape* triangle = static_cast<const btTriangleShape*>(triWrap->getCollisionShape());
-		const btTransform& triTrans = triWrap->getWorldTransform();
-
-		ContactTriangle& tri = m_triangles.append();
-		for (int i = 0; i < 3; ++i)
-			tri.vertices[i] = triTrans * triangle->m_vertices1[i];
-		tri.normal = faceNormal;
-		tri.object = object;
-		tri.partId = partId;
-		tri.index = index;
-		return m_triangles.numElem() - 1;
-	}
-
-	static bool IsPointInTriangle(const ContactTriangle& tri, const btVector3& normal, const btVector3& point)
-	{
-		for (int i = 0; i < 3; ++i)
-		{
-			const btVector3& a = tri.vertices[i];
-			const btVector3& b = tri.vertices[(i + 1) % 3];
-			const btVector3& c = tri.vertices[(i + 2) % 3];
-
-			// edge plane looks out of the triangle, its normal is not normalized: the tolerance is scaled
-			btVector3 edgeNormal = (b - a).cross(normal);
-			const btScalar edgeLength = edgeNormal.length();
-			if (edgeLength < SIMD_EPSILON)
-				return false;
-
-			if (edgeNormal.dot(c - a) > 0.0f)
-				edgeNormal = -edgeNormal;
-
-			if (edgeNormal.dot(point - a) > CONTACT_NEIGHBOR_EDGE_TOLERANCE * edgeLength)
-				return false;
-		}
-		return true;
-	}
-
-	// The narrow-phase gives the point on the first object of the manifold and the normal from the second
-	// one to it. Bullet algorithms order the manifold their own way: a convex is the first against a mesh,
-	// a child shape of a compound is the first against the other object. The contact is stored in the
-	// order of the pair (the objects given to the result): the point on the first object, the normal from
-	// the second to the first. Mixing the orders turned normals into the first object, it pushed the other
-	// object inside (a moving platform of a mesh, compound shapes)
 	void AddCollision(const maVec3& manifoldPosition, const maVec3& manifoldNormal, float distance, int materialIndex, bool swapped)
 	{
-		const maVec3 position = swapped ? manifoldPosition - manifoldNormal * distance : manifoldPosition;
-		const maVec3 normal = swapped ? -manifoldNormal : manifoldNormal;
-
-#ifdef ENABLE_CONTACT_GROUPING		
-		for(eqCollisionInfo& coll : m_collisions)
-		{
-			if(	coll.materialIndex == materialIndex &&
-				maSimilar(coll.position.x, position.x, CONTACT_GROUPING_POSITION_TOLERANCE) &&
-				maSimilar(coll.position.y, position.y, CONTACT_GROUPING_POSITION_TOLERANCE) &&
-				maSimilar(coll.position.z, position.z, CONTACT_GROUPING_POSITION_TOLERANCE) &&
-				maDot(coll.normal, normal) > CONTACT_GROUPING_NORMAL_TOLERANCE)
-			{
-				// Points with different normals are kept apart: a face point merged with an edge point
-				// gets a tilted normal, and its separation and approach velocity no longer match.
-				// The averaged normal is unit length, separation and reporting use it as is.
-				coll.position += position;
-				coll.normal = maNormalize(coll.normal + normal);
-				coll.fract += distance;
-
-				coll.position *= 0.5f;
-				coll.fract *= 0.5f;
-
-				return;
-			}
-		}
-#endif // ENABLE_CONTACT_GROUPING
-
-		if (m_collisions.isFull())
-			return;
-
-		eqCollisionInfo& data = m_collisions.append();
-		data.normal = normal;
-		data.position = position;
-		data.materialIndex = materialIndex;
-		data.fract = distance;
+		physAddCollision(m_collisions, manifoldPosition, manifoldNormal, distance, materialIndex, swapped);
 	}
 
-	FixedArray<ContactTriangle, 512>	m_triangles;
-	FixedArray<PendingEdgeContact, 256>	m_pendingEdges;
+	PhysMeshContacts*				m_meshContacts;
 };
 
 template<typename F>
@@ -1340,7 +1404,8 @@ void CEqPhysicsWorld::DetectBodyCollisions(CEqRigidBody* bodyA, CEqRigidBody* bo
 	btCollisionObjectWrapper obA(nullptr, bodyA->m_shape, objA, transA, -1, -1);
 	btCollisionObjectWrapper obB(nullptr, bodyB->m_shape, objB, transB, -1, -1);
 
-	CEqManifoldResult cbResult(&obA, &obB, true, centerOffset);
+	PhysMeshContacts meshContacts;
+	CEqManifoldResult cbResult(&obA, &obB, true, centerOffset, meshContacts);
 	cbResult.m_closestPointDistanceThreshold = speculativeDistance;
 	{
 		maVec3 linearVelocity, angularVelocity;
@@ -1361,7 +1426,7 @@ void CEqPhysicsWorld::DetectBodyCollisions(CEqRigidBody* bodyA, CEqRigidBody* bo
 	}
 
 	// so collision test were performed, get our results to contact pairs
-	cbResult.FinishEdgeContacts();
+	cbResult.FinishMeshContacts();
 
 	const int numCollResults = cbResult.m_collisions.numElem();
 	const float iterDelta = 1.0f / numCollResults;
@@ -1402,7 +1467,7 @@ void CEqPhysicsWorld::DetectBodyCollisions(CEqRigidBody* bodyA, CEqRigidBody* bo
 	}
 }
 
-void CEqPhysicsWorld::DetectStaticVsBodyCollision(CEqCollisionObject* staticObj, CEqRigidBody* bodyB, const maBox& bodyBox, float fDt)
+void CEqPhysicsWorld::DetectStaticVsBodyCollision(CEqCollisionObject* staticObj, CEqRigidBody* bodyB, const maBox& bodyBox, PhysMeshContacts& meshContacts, float fDt)
 {
 	using namespace EqBulletUtils;
 
@@ -1458,7 +1523,7 @@ void CEqPhysicsWorld::DetectStaticVsBodyCollision(CEqCollisionObject* staticObj,
 	btCollisionObjectWrapper obA(nullptr, staticObj->m_shape, objA, transA, -1, -1);
 	btCollisionObjectWrapper obB(nullptr, bodyB->m_shape, objB, transB, -1, -1);
 
-	CEqManifoldResult cbResult(&obA, &obB, /*(bodyB->m_flags & BODY_ISCAR)*/true, center);
+	CEqManifoldResult cbResult(&obA, &obB, /*(bodyB->m_flags & BODY_ISCAR)*/true, center, meshContacts);
 	cbResult.m_closestPointDistanceThreshold = speculativeDistance;
 	{
 		maVec3 linearVelocity, angularVelocity;
@@ -1481,65 +1546,96 @@ void CEqPhysicsWorld::DetectStaticVsBodyCollision(CEqCollisionObject* staticObj,
 		m_collDispatcher->freeCollisionAlgorithm(algorithm);
 	}
 
-	cbResult.FinishEdgeContacts();
+	// triangle contacts wait for the triangles of the other static objects (FinishStaticMeshContacts)
+	const float iterDelta = 1.0f / maMax(cbResult.m_collisions.numElem(), 1);
+	for (const eqCollisionInfo& coll : cbResult.m_collisions)
+		AddStaticContactPair(staticObj, bodyB, coll, iterDelta);
+}
 
-	const int numCollResults = cbResult.m_collisions.numElem();
-	const float iterDelta = 1.0f / numCollResults;
-
-	for(eqCollisionInfo& coll : cbResult.m_collisions)
+// Triangle contacts of the static objects of the body that are not hidden by the triangles of any of them
+// become contact pairs of their objects
+void CEqPhysicsWorld::FinishStaticMeshContacts(CEqRigidBody* bodyB, PhysMeshContacts& meshContacts)
+{
+	for (int i = 0; i < meshContacts.pending.numElem(); ++i)
 	{
-		maVec3	hitNormal = coll.normal;
-		float		hitDepth = -coll.fract; // so hit depth is the time
-		maFixVec3	hitPos = coll.position;
+		const btCollisionObject* object = meshContacts.triangles[meshContacts.pending[i].triangleIdx].object;
 
-		// keep speculative points
-		if(!isGhostPair && coll.fract > speculativeDistance)
+		// the first contact of an object collects the contacts of the object
+		bool objectDone = false;
+		for (int j = 0; j < i && !objectDone; ++j)
+			objectDone = (meshContacts.triangles[meshContacts.pending[j].triangleIdx].object == object);
+		if (objectDone)
 			continue;
 
-		if(hitDepth > 1.0f)
-			hitDepth = 1.0f;
+		FixedArray<eqCollisionInfo, 256> collisions;
+		meshContacts.Finish(object, collisions);
 
-		// the pair normal points from the body to the static object, the static pair normal from the
-		// static object to the body
-		hitNormal = -hitNormal;
-
-		eqContactPair& newPair = bodyB->m_contactPairs.append();
-
-		newPair.normal = hitNormal;
-		newPair.flags = COLLPAIRFLAG_OBJECTA_STATIC;
-		newPair.depth = hitDepth;
-		newPair.position = hitPos;
-		newPair.bodyA = staticObj;
-		newPair.bodyB = bodyB;
-		newPair.dt = iterDelta;
-
-		const eqPhysSurfParam* sparam = GetSurfaceParamByID(coll.materialIndex);
-
-		if(sparam)
-		{
-			newPair.restitutionA = sparam->restitution;
-			newPair.frictionA = sparam->friction;
-		}
-		else
-		{
-			newPair.restitutionA = 1.0f;
-			newPair.frictionA = 1.0f;
-		}
-
-		newPair.restitutionA *= staticObj->m_restitution;
-		newPair.frictionA *= staticObj->m_friction;
-
-		newPair.restitutionB = bodyB->GetRestitution();
-		newPair.frictionB = bodyB->GetFriction();
-#ifdef ENABLE_DEBUG_DRAWING
-		if(ph_showContacts.GetBool())
-		{
-			debugoverlay->Box3D(hitPos-0.01f,hitPos+0.01f, ColorRGBA(1,1,0,0.15f), 1.0f);
-			debugoverlay->Line3D(hitPos, hitPos+hitNormal, ColorRGBA(0,0,1,1), ColorRGBA(0,0,1,1), 1.0f);
-			debugoverlay->Text3D(hitPos, 50.0f, ColorRGBA(1,1,0,1), EqString::Format("penetration depth: %f", hitDepth), 1.0f);
-		}
-#endif // ENABLE_DEBUG_DRAWING
+		CEqCollisionObject* staticObj = reinterpret_cast<CEqCollisionObject*>(object->getUserPointer());
+		const float iterDelta = 1.0f / maMax(collisions.numElem(), 1);
+		for (const eqCollisionInfo& coll : collisions)
+			AddStaticContactPair(staticObj, bodyB, coll, iterDelta);
 	}
+
+	meshContacts.pending.clear();
+}
+
+void CEqPhysicsWorld::AddStaticContactPair(CEqCollisionObject* staticObj, CEqRigidBody* bodyB, const eqCollisionInfo& coll, float iterDelta)
+{
+	const bool isGhostPair = ((staticObj->m_flags | bodyB->m_flags) & COLLOBJ_ISGHOST);
+	const float speculativeDistance = isGhostPair ? 0.0f :
+		maMin(PHYS_SPECULATIVE_DISTANCE + physGetBodyMotionDistance(bodyB, m_fDt), PHYS_MAX_SPECULATIVE_DISTANCE);
+
+	// keep speculative points
+	if(!isGhostPair && coll.fract > speculativeDistance)
+		return;
+
+	maVec3	hitNormal = coll.normal;
+	float		hitDepth = -coll.fract; // so hit depth is the time
+	maFixVec3	hitPos = coll.position;
+
+	if(hitDepth > 1.0f)
+		hitDepth = 1.0f;
+
+	// the pair normal points from the body to the static object, the static pair normal from the
+	// static object to the body
+	hitNormal = -hitNormal;
+
+	eqContactPair& newPair = bodyB->m_contactPairs.append();
+
+	newPair.normal = hitNormal;
+	newPair.flags = COLLPAIRFLAG_OBJECTA_STATIC;
+	newPair.depth = hitDepth;
+	newPair.position = hitPos;
+	newPair.bodyA = staticObj;
+	newPair.bodyB = bodyB;
+	newPair.dt = iterDelta;
+
+	const eqPhysSurfParam* sparam = GetSurfaceParamByID(coll.materialIndex);
+
+	if(sparam)
+	{
+		newPair.restitutionA = sparam->restitution;
+		newPair.frictionA = sparam->friction;
+	}
+	else
+	{
+		newPair.restitutionA = 1.0f;
+		newPair.frictionA = 1.0f;
+	}
+
+	newPair.restitutionA *= staticObj->m_restitution;
+	newPair.frictionA *= staticObj->m_friction;
+
+	newPair.restitutionB = bodyB->GetRestitution();
+	newPair.frictionB = bodyB->GetFriction();
+#ifdef ENABLE_DEBUG_DRAWING
+	if(ph_showContacts.GetBool())
+	{
+		debugoverlay->Box3D(hitPos-0.01f,hitPos+0.01f, ColorRGBA(1,1,0,0.15f), 1.0f);
+		debugoverlay->Line3D(hitPos, hitPos+hitNormal, ColorRGBA(0,0,1,1), ColorRGBA(0,0,1,1), 1.0f);
+		debugoverlay->Text3D(hitPos, 50.0f, ColorRGBA(1,1,0,1), EqString::Format("penetration depth: %f", hitDepth), 1.0f);
+	}
+#endif // ENABLE_DEBUG_DRAWING
 }
 
 void CEqPhysicsWorld::SetupCollisionObjectBroadphase( CEqCollisionObject* collObj )
@@ -1583,7 +1679,10 @@ void CEqPhysicsWorld::DetectCollisionsSingle(CEqRigidBody* body)
 
 	const maBox bodyBox = GetBodySweptAABB(body);
 
-	auto broadphaseCb = [this, body, &bodyBox](CEqCollisionObject* collObj) {
+	// the triangles and the triangle contacts of all static objects of the body
+	PhysMeshContacts staticMeshContacts;
+
+	auto broadphaseCb = [this, body, &bodyBox, &staticMeshContacts](CEqCollisionObject* collObj) {
 		if (collObj == body)
 			return;
 
@@ -1593,13 +1692,14 @@ void CEqPhysicsWorld::DetectCollisionsSingle(CEqRigidBody* body)
 		}
 		else // purpose for triggers
 		{
-			DetectStaticVsBodyCollision(collObj, body, bodyBox, m_fDt);
+			DetectStaticVsBodyCollision(collObj, body, bodyBox, staticMeshContacts, m_fDt);
 		}
 	};
 
 	{
 		Threading::CScopedReadLocker m(s_eqPhysDynamicRWLock);
 		m_broadphase->BoxTest(bodyBox, broadphaseCb, objectTypeTesting);
+		FinishStaticMeshContacts(body, staticMeshContacts);
 	}
 }
 

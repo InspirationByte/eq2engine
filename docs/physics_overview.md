@@ -136,10 +136,18 @@ physics->AddStaticObject(obj);
   flat edge of the internal edge info is dropped, the neighbor triangle has its own. A triangle with
   about zero area has no normal, its contacts are dropped.
   Meshes without the internal edge info (walls) collide on both sides, the face normal is turned
-  to the side of the contact. An edge contact that is kept is dropped when another triangle of
-  the mesh lies under the contact point of the body in about the same plane (`FinishEdgeContacts`
-  after the narrow-phase of the pair): edges inside a flat surface of separate quads, at
-  T-junctions, or under a body sunk into the surface, don't push the body. Narrow-phase points
+  to the side of the contact. Triangle contacts wait in `PhysMeshContacts` until the narrow-phase
+  has given all triangles near the body; the static objects of a body share one set
+  (`FinishStaticMeshContacts`), a body pair has its own (`FinishMeshContacts`). An edge contact
+  that is kept is dropped when another triangle with a contact lies under the contact point of the
+  body in about the same plane: edges inside a flat surface of separate quads, at T-junctions, or
+  under a body sunk into the surface, don't push the body. It is also dropped when the edge lies on
+  a face with a contact of another mesh, at its border, and the faces bend less than 20 degrees:
+  the surface goes on into the next mesh, like a slightly bent edge of one mesh. A face of a mesh
+  with the internal edge info that lies back to back with a face of another such mesh is inside the
+  level: its face and edge contacts are dropped (the triangles of dropped contacts are kept in the
+  set for this). Level brushes are separate closed meshes, the side faces where two brushes meet
+  stopped cars that drove over the seam. Narrow-phase points
   closer than 5 cm are grouped only when their normals are close (cosine 0.85), the grouped
   normal is unit length.
 - **Pair order of contacts:** Bullet algorithms order the manifold their own way: a convex is the

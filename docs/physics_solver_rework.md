@@ -402,6 +402,17 @@ Found while implementing:
   inertia tensor includes the angular factor now, the locked axes take no angular impulse from the
   solver, torques or game impulses (`LockedRotationBodyStopsByFriction`: 1.38 m instead of 0.11 m
   from 2 m/s before).
+- Cars took heavy damage at the seams of level brushes (a box and a ramp going down from its top).
+  Every brush is a separate closed mesh: the side face of one brush under the top of the next one
+  and the top edges at the seam are real faces and edges of their own mesh, and the edge contacts
+  were checked only against the triangles of the same mesh. A body sliding over the seam hit the
+  hidden side face (its top strip, the body sinks a little into the surface it rests on) or the
+  crest edge of the ramp, stopped like at a wall, and the game took the impulse as a hit. Triangle
+  contacts of all static objects of a body are checked together now: faces back to back with a face
+  of another closed mesh are dropped, and an edge that lies on the face of the next mesh with a slight
+  bend is not an edge (`LongBodyOnBrushSeam`: a 6 m body crossing a flat seam and a ramp crest at
+  5 m/s took about 480 N·s in one step and stopped before). The crest contact still has the ramp
+  face normal, as on one mesh: a frictionless body lying over the crest slides slowly to the ramp.
 
 Not done yet: retuning in the game, a car vs car softness override, `ignoreMotion = false` of
 `SetMinFrameTime` (treated as `true`), parallel solving of islands, `ph_debugRigidBody` drawing in
