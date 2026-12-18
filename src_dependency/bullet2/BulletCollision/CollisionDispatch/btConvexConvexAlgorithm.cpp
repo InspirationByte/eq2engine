@@ -74,6 +74,47 @@ struct eqCountingResult : public btDiscreteCollisionDetectorInterface::Result
 	}
 };
 
+// EQ2: separation of a hull and a triangle along the face normals of the hull from the support distances
+// of the faces, without the projection of the hull vertices. It differs from the projected separation
+// (eqSeparationTest) by less than m_tolerance
+struct eqTriangleFaceSeparation
+{
+	const btAlignedObjectArray<btVector3>& m_faceSupports;
+	btVector3 m_vertices[3];  // in the hull space
+	btScalar m_tolerance;
+
+	eqTriangleFaceSeparation(const btConvexPolyhedron& hull, const btTransform& trans, const btVertexArray& triangle)
+		: m_faceSupports(hull.m_faceSupports)
+	{
+		// rounding grows with the coordinates of the pair and of the triangle
+		btScalar verticesSize = btScalar(0);
+		for (int i = 0; i < 3; ++i)
+		{
+			m_vertices[i] = trans.invXform(triangle[i]);
+			verticesSize += m_vertices[i].length();
+		}
+		m_tolerance = btScalar(1e-3) + btScalar(2e-6) * (trans.getOrigin().length() + verticesSize);
+	}
+
+	btScalar operator()(int face) const
+	{
+		const btVector3& faceSupport = m_faceSupports[face];
+		const btVector3 dots = faceSupport.dot3(m_vertices[0], m_vertices[1], m_vertices[2]);
+		return btMin(dots.x(), btMin(dots.y(), dots.z())) - faceSupport.w();
+	}
+
+	// a face normal separates the shapes by more than the distance
+	bool isSeparated(btScalar distance) const
+	{
+		for (int i = 0; i < m_faceSupports.size(); ++i)
+		{
+			if ((*this)(i) > distance + m_tolerance)
+				return true;
+		}
+		return false;
+	}
+};
+
 // EQ2: separation of a hull (A) and a hull or a triangle (B) along the axis that points from B to A
 struct eqSeparationTest
 {
@@ -82,6 +123,7 @@ struct eqSeparationTest
 	const btConvexPolyhedron* hullB;
 	const btTransform* transB;
 	const btVertexArray* triangle;
+	const eqTriangleFaceSeparation* triangleFaces;	// set for a triangle
 
 	btScalar operator()(const btVector3& axis) const
 	{
@@ -143,6 +185,10 @@ static void eqRefineSeparatingAxis(const eqSeparationTest& test, const btVector3
 		const btMatrix3x3& basisA = test.transA.getBasis();
 		for (int i = 0; i < test.hullA.m_faces.size(); ++i)
 		{
+			// the projection is needed only for the axes that can be better than the best one
+			if (test.triangleFaces && (*test.triangleFaces)(i) + test.triangleFaces->m_tolerance <= separation)
+				continue;
+
 			const btScalar* plane = test.hullA.m_faces[i].m_plane;
 			eqTestFaceAxis(test, -(basisA * btVector3(plane[0], plane[1], plane[2])), gjkAxis, cosLimit, axis, separation);
 		}
@@ -634,7 +680,7 @@ void btConvexConvexAlgorithm ::processCollision(const btCollisionObjectWrapper* 
 						if (withoutMargin.m_hasResult)
 						{
 							const eqSeparationTest test = { *polyhedronA->getConvexPolyhedron(), body0Wrap->getWorldTransform(),
-								polyhedronB->getConvexPolyhedron(), &body1Wrap->getWorldTransform(), nullptr };
+								polyhedronB->getConvexPolyhedron(), &body1Wrap->getWorldTransform(), nullptr, nullptr };
 							eqRefineSeparatingAxis(test, nullptr, minDist, sepNormalWorldSpace, minDist);
 
 							foundSepAxis = minDist < threshold;
@@ -682,6 +728,12 @@ void btConvexConvexAlgorithm ::processCollision(const btCollisionObjectWrapper* 
 
 					const btScalar threshold = m_manifoldPtr->getContactBreakingThreshold() + resultOut->m_closestPointDistanceThreshold;
 
+					// a triangle farther than the largest distance GJK reports along a face normal of the hull
+					// has no contact: most triangles of a dense mesh inside the bounds of the hull
+					const eqTriangleFaceSeparation faceSeparation(*polyhedronA->getConvexPolyhedron(), body0Wrap->getWorldTransform(), worldSpaceVertices);
+					if (faceSeparation.isSeparated(btScalar(2) * (min0->getMargin() + min1->getMargin()) + threshold))
+						return;
+
 					withoutMargin.m_forward = false;
 					gjkPairDetector.getClosestPoints(input, withoutMargin, dispatchInfo.m_debugDraw);
 
@@ -694,7 +746,7 @@ void btConvexConvexAlgorithm ::processCollision(const btCollisionObjectWrapper* 
 						if (validTriangle)
 							triNormal.normalize();
 
-						const eqSeparationTest test = { *polyhedronA->getConvexPolyhedron(), body0Wrap->getWorldTransform(), nullptr, nullptr, &worldSpaceVertices };
+						const eqSeparationTest test = { *polyhedronA->getConvexPolyhedron(), body0Wrap->getWorldTransform(), nullptr, nullptr, &worldSpaceVertices, &faceSeparation };
 						eqRefineSeparatingAxis(test, validTriangle ? &triNormal : nullptr, withoutMargin.m_reportedDistance, sepNormalWorldSpace, minDist);
 
 						eqCountingResult countingResult(resultOut);

@@ -413,6 +413,13 @@ Found while implementing:
   bend is not an edge (`LongBodyOnBrushSeam`: a 6 m body crossing a flat seam and a ramp crest at
   5 m/s took about 480 N·s in one step and stopped before). The crest contact still has the ramp
   face normal, as on one mesh: a frictionless body lying over the crest slides slowly to the ramp.
+- Collision detection of a car on dense curb meshes (`racetrack1`, 1030-1499 triangles per model) took up
+  to 7 ms per step. 63 % of the time was the refinement of the GJK axis: for each triangle all vertices
+  of the hull were projected on about 70 of its 148 face normals; 24 % was GJK, mostly for triangles
+  beyond the contact threshold and over 540 points of the hull, 98 of them different. The check of hidden
+  contacts (`PhysMeshContacts`) was about 4 %. Support distances of the hull faces skip the far triangles
+  and the axes that can't win, and the hull keeps each point once: 3-5 times faster, the contacts are
+  bit-identical.
 
 Not done yet: retuning in the game, a car vs car softness override, `ignoreMotion = false` of
 `SetMinFrameTime` (treated as `true`), parallel solving of islands, `ph_debugRigidBody` drawing in

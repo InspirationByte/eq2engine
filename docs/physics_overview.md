@@ -172,7 +172,9 @@ physics->AddStaticObject(obj);
   not have to be added to the world.
 - **Convex hulls** (`Initialize(points)` and EGF convex shapes) have Bullet polyhedral features,
   so the narrow-phase clips their faces and gives the whole contact manifold instead of one GJK
-  point. The clipping uses the shape without its margin.
+  point. The clipping uses the shape without its margin. The vertices of EGF physics models repeat for
+  every triangle: `CBulletStudioShapeCache` keeps each point of the hull once, the support search of GJK
+  goes over all points.
 
 ### Object flags — `ECollisionObjectFlags`
 
@@ -371,6 +373,11 @@ and negative for speculative points. Points reused from the contact cache are no
   without `m_enableSatConvex`. The GJK axis is refined with the face normals of both shapes
   (`eqRefineSeparatingAxis`), the axis with the largest separation is used. The single GJK point
   is used only when clipping gives no points.
+- `btConvexPolyhedron::m_faceSupports` keeps the support distance of every hull face
+  (`eqTriangleFaceSeparation`). A triangle that a hull face separates by more than the contact
+  threshold is skipped before GJK (most triangles of a dense mesh inside the bounds of a car), and the
+  hull vertices are projected only on the face normals that can be better than the best axis. Both
+  tests are conservative: the contacts are the same as without them.
 
 ## Line and convex sweep tests
 
