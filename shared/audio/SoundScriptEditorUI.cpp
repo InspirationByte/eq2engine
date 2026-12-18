@@ -376,7 +376,7 @@ void CSoundScriptEditor::InitNodesFromScriptDesc(const SoundScriptDesc& script)
 			}
 
 			if (uiDesc.c.paramId >= SOUND_PARAM_SAMPLE_VOLUME)
-				uiDesc.c.inputCount = script.soundFileNames.numElem();
+				uiDesc.c.inputCount = maMin(script.soundFileNames.numElem(), MAX_SOUND_SAMPLES_SCRIPT);
 
 			for(int i = 0; i < uiDesc.c.inputCount; ++i)
 				uiDesc.lhsValue[i] = nodeDesc.inputConst[i];
@@ -403,7 +403,7 @@ void CSoundScriptEditor::InitNodesFromScriptDesc(const SoundScriptDesc& script)
 				}
 
 				if (uiDesc.c.paramId >= SOUND_PARAM_SAMPLE_VOLUME)
-					uiDesc.c.inputCount = script.soundFileNames.numElem();
+					uiDesc.c.inputCount = maMin(script.soundFileNames.numElem(), MAX_SOUND_SAMPLES_SCRIPT);
 
 				for (int i = 0; i < uiDesc.GetInputCount(false); ++i)
 				{

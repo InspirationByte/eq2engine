@@ -100,7 +100,7 @@ music.menu
 |---|---|
 | `wave "file"` | One sample, path relative to `sounds/` (`$` prefix: full path) |
 | `wave { wave ...; }` | Several samples played together as layers of one voice (up to 8, `MAX_SOUND_SAMPLES_SCRIPT`) — mixed with `svolume` / `spitch` |
-| `rndwave { wave ...; }` | Several samples; one is picked per emit (random without repeats until all were played, or `EmitParams::sampleId`) |
+| `rndwave { wave ...; }` | Several samples; one is picked per emit (random without repeats until all were played, or `EmitParams::sampleId`). The number of samples is not limited, `svolume` / `spitch` cover the first 8 |
 | `channel CHAN_NAME` | Channel type (default: channel `0`) |
 | `maxDistance` | Beyond this distance from the listener the sound is virtual (no voice); default from `Init` |
 | `is2d` | Listener-relative (no 3D positioning) |
