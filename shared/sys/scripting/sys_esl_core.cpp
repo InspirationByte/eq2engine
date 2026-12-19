@@ -282,6 +282,30 @@ static EqString S_IFileSystem_FindFullFilePath(IFileSystem& fileSystem, const ch
 	return fileSystem.GetAbsoluteFullPath(SP_DIRECT, existingPath);
 }
 
+IFileStreamPtr eslSysOpenFileForWrite(const char* fileName, int searchFlags)
+{
+	const EqString existingPath = g_fileSystem->FindFilePath(fileName, searchFlags);
+	if (!existingPath.Length())
+		return g_fileSystem->Open(fileName, FS_OPEN_WRITE, searchFlags);
+
+	// Open would write a file of an addon to the game directory.
+	// The path has the base path already, SP_ROOT adds it again
+	const EqString basePath = g_fileSystem->GetBasePath();
+	const bool hasBasePath = basePath.Length() && !strncmp(existingPath, basePath, basePath.Length());
+	return g_fileSystem->Open(existingPath.ToCString() + (hasBasePath ? basePath.Length() : 0), FS_OPEN_WRITE, SP_ROOT);
+}
+
+static bool S_IFileSystem_SaveTextFile(IFileSystem& fileSystem, const char* fileName, EqStringRef text, int searchFlags)
+{
+	IFileStreamPtr file = eslSysOpenFileForWrite(fileName, searchFlags);
+	if (!file)
+	{
+		MsgError("Cannot save text file '%s'!\n", fileName);
+		return false;
+	}
+	return file->Write(text.ToCString(), text.Length(), 1) == text.Length();
+}
+
 //---------------------------------------------------------------------------------------
 // Localizer
 //---------------------------------------------------------------------------------------
@@ -443,6 +467,7 @@ EQSCRIPT_TYPE_BEGIN(IFileSystem)
 	EQSCRIPT_BIND_FUNC(GetCurrentDataDirectory)
 	EQSCRIPT_BIND_FUNC(FileExist)
 	EQSCRIPT_BIND_STATIC_FUNC("FindFullFilePath", S_IFileSystem_FindFullFilePath)
+	EQSCRIPT_BIND_STATIC_FUNC("SaveTextFile", S_IFileSystem_SaveTextFile)
 	EQSCRIPT_BIND_FUNC(FileRemove)
 	EQSCRIPT_BIND_FUNC(FileCopy)
 	EQSCRIPT_BIND_FUNC(GetFileSize)

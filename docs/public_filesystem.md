@@ -232,6 +232,6 @@ first connection, then `SC_STATUS_CONNECTING`, `SC_STATUS_ONLINE` or `SC_STATUS_
 `fileSystem:FindFullFilePath(name, searchFlags)` returns the path of an existing file from the drive root, or an
 empty string when the file is not found or is in a package.
 
-`KeyValues:SaveFile(name, searchFlags)` writes an existing file where it is found, so a file of an addon stays
-in the addon. A new file goes to the search path as with `Open`. It returns `false` when the file cannot be
+`KeyValues:SaveFile(name, searchFlags)` and `fileSystem:SaveTextFile(name, text, searchFlags)` write an existing file
+where it is found, so a file of an addon stays in the addon. A new file goes to the search path as with `Open`. They return `false` when the file cannot be
 written, for example when it is read-only.

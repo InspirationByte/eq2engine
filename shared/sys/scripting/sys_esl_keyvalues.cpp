@@ -3,6 +3,7 @@
 #include "core/IFileSystem.h"
 #include "utils/KeyValues.h"
 #include "sys_esl.h"
+#include "sys_esl_core.h"
 #include "sys_esl_keyvalues.h"
 
 ESL_ENUM(EKVPairType);
@@ -104,19 +105,7 @@ public:
 
 	bool SaveFile(const char* pszFileName, int nSearchFlags)
 	{
-		IFileStreamPtr pStream;
-		const EqString existingPath = g_fileSystem->FindFilePath(pszFileName, nSearchFlags);
-		if (existingPath.Length())
-		{
-			// an existing file is written where it is found: Open would write a file of an addon to the game directory.
-			// The path has the base path already, SP_ROOT adds it again
-			const EqString basePath = g_fileSystem->GetBasePath();
-			const bool hasBasePath = basePath.Length() && !strncmp(existingPath, basePath, basePath.Length());
-			pStream = g_fileSystem->Open(existingPath.ToCString() + (hasBasePath ? basePath.Length() : 0), FS_OPEN_WRITE, SP_ROOT);
-		}
-		else
-			pStream = g_fileSystem->Open(pszFileName, FS_OPEN_WRITE, nSearchFlags);
-
+		IFileStreamPtr pStream = eslSysOpenFileForWrite(pszFileName, nSearchFlags);
 		if (pStream)
 		{
 			KeyValues::WriteText(pStream, m_root, 0, true);
