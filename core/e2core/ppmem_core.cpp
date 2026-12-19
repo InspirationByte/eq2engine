@@ -503,18 +503,24 @@ static PPAllocInfo* PPMemGetAllocInfo(void* ptr)
 
 	PPAllocInfo* allocInfo = reinterpret_cast<PPAllocInfo*>(ptr) - 1;
 
-	// last head mark lies right before user data and is always readable.
-	// If it's not there, block is untracked or damaged by underflow - then the rest of the header
-	// may start on a page untracked block doesn't own, check it before reading ident
-	if (allocInfo->checkMarks[PPMEM_HEAD_MARKS - 1] != PPMEM_CHECKMARK)
-	{
-		const uintptr_t headerPage = reinterpret_cast<uintptr_t>(allocInfo) & ~(PPMEM_PAGE_SIZE - 1);
-		const uintptr_t userPage = (reinterpret_cast<uintptr_t>(ptr) - 1) & ~(PPMEM_PAGE_SIZE - 1);
-		if (headerPage != userPage && !PPMemIsPageReadable(allocInfo))
-			return nullptr;
-	}
+	// only the header size is read before the block. It may start on the previous page which untracked
+	// block doesn't own, check the page before any reading
+	const uintptr_t headerPage = reinterpret_cast<uintptr_t>(allocInfo) & ~(PPMEM_PAGE_SIZE - 1);
+	const uintptr_t userPage = reinterpret_cast<uintptr_t>(ptr) & ~(PPMEM_PAGE_SIZE - 1);
+	if (headerPage != userPage && !PPMemIsPageReadable(allocInfo))
+		return nullptr;
 
-	return allocInfo->ident == PPMEM_IDENT ? allocInfo : nullptr;
+	if (allocInfo->ident != PPMEM_IDENT)
+		return nullptr;
+
+	// memory before an untracked block can match ident by accident (low half of a stale pointer), while
+	// the header of a damaged block still refers to an existing state. States are deleted at shutdown
+	const bool isMarkValid = allocInfo->checkMarks[PPMEM_HEAD_MARKS - 1] == PPMEM_CHECKMARK;
+	const PPMemStateList& stateList = PPGetStateList();
+	if (!isMarkValid && !stateList.isEmpty() && arrayFindIndex(stateList, allocInfo->state) == -1)
+		return nullptr;
+
+	return allocInfo;
 }
 
 static void PPBeforeFreeAllocInternal(PPAllocInfo* allocInfo)

@@ -428,16 +428,31 @@ TEST(PPMEM_TESTS, UntrackedNearRegionStart)
 {
 	// large heap blocks start close to the beginning of their own pages,
 	// header lookup must not read the page before them
-	ubyte* region = reinterpret_cast<ubyte*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+	ubyte* reserved = reinterpret_cast<ubyte*>(VirtualAlloc(nullptr, 4096 * 2, MEM_RESERVE, PAGE_READWRITE));
+	ASSERT_NE(reserved, nullptr);
+
+	// the first page stays not accessible
+	ubyte* region = reinterpret_cast<ubyte*>(VirtualAlloc(reserved + 4096, 4096, MEM_COMMIT, PAGE_READWRITE));
 	ASSERT_NE(region, nullptr);
 
-	const int offsets[] = { 4, 16, 48 };
+	const int offsets[] = { 0, 4, 16, 48, 64 };
 	for (const int offset : offsets)
 		PPDCheck(region + offset);
 
-	VirtualFree(region, 0, MEM_RELEASE);
+	VirtualFree(reserved, 0, MEM_RELEASE);
 }
 #endif // _WIN32
+
+// Memory before an untracked block can hold the header ident by accident, e.g. as the low half of a stale pointer
+TEST(PPMEM_TESTS, UntrackedWithAccidentalIdent)
+{
+	uint64 memory[32]{ 0 };
+	memory[0] = 0x0000025f44495050ull;	// MAKECHAR4('P','P','I','D')
+	memory[1] = 0x8f038721d2790942ull;
+
+	// the header is 64 bytes before the block
+	PPDCheck(&memory[8]);
+}
 
 TEST(PPMEM_TESTS, LargeUntrackedFree)
 {
