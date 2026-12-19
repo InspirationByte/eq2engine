@@ -261,7 +261,8 @@ ESL_ENUM(IEqAudioSource::State);
 EQSCRIPT_TYPE_BEGIN(CSoundEmitterSystem)
 	EQSCRIPT_BIND_FUNC_NAMED("Precache", PrecacheSound)
 	EQSCRIPT_BIND_FUNC_NAMED("Emit", EmitSound)
-	EQSCRIPT_BIND_FUNC_NAMED("LoadScript", LoadScriptBank)
+	EQSCRIPT_BIND_FUNC_NAMED_OVERLOAD("LoadScript", LoadScriptBank, void, (const char*))
+	EQSCRIPT_BIND_FUNC_NAMED_OVERLOAD("LoadScriptSection", LoadScriptBank, void, (const char*, const KVSection&))
 	EQSCRIPT_BIND_FUNC_NAMED("FreeScript", FreeScriptBank)
 EQSCRIPT_TYPE_END
 

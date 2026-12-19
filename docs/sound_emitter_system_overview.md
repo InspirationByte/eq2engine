@@ -117,6 +117,33 @@ WAV and OGG files are supported (PCM, 8/16 bit, mono or stereo). Files larger th
 streamed, smaller ones are cached in memory. Samples are loaded by `PrecacheSound`; a sound that
 was not precached does not play (`EMITSOUND_FLAG_FORCE_CACHED` loads it on emit, debug only).
 
+### Banks from memory
+
+`LoadScriptBank(bankName, section)` loads a bank of the same format from a `KVSection` that is already
+in memory: built in code or a part of another file. The data is copied, the section can be freed after
+the call. `bankName` takes the place of the file name: a bank with the name of a loaded one is skipped,
+and `FreeScriptBank(bankName)` unloads it. In Lua these are `sounds:LoadScript(fileName)`,
+`sounds:LoadScriptSection(bankName, section)` and `sounds:FreeScript(name)`:
+
+```lua
+sounds:LoadScriptSection("missionSounds", tosection {
+	["mission.beep"] = {
+		wave = "ui/click.wav",
+		is2d = true,
+	},
+	["mission.hits"] = {
+		rndwave = {
+			[kvunique "wave"] = "effects/hit1.wav",
+			[kvunique "wave"] = "effects/hit2.wav",
+		},
+	},
+})
+```
+
+The keys of a Lua table have no order, but `default` works only for the sounds after it and `input` /
+`mixer` must come before the keys that use them. Pass a sort function (`tosection(tbl, sort)`) for such
+banks or build the section key by key.
+
 ### Parameter graph: inputs and mixers
 
 Output parameters can be driven by values the game sets at run time:

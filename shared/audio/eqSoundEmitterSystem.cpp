@@ -665,8 +665,6 @@ void CSoundEmitterSystem::OnRemoveSoundingObject(CSoundingObject* obj)
 //
 void CSoundEmitterSystem::LoadScriptBank(const char* scriptFileName)
 {
-	const uint nameHash = StringId(scriptFileName, true);
-
 	KVSection kvs;
 	if(!KV_LoadFromFile(scriptFileName, -1, kvs))
 	{
@@ -674,16 +672,27 @@ void CSoundEmitterSystem::LoadScriptBank(const char* scriptFileName)
 		return;
 	}
 
+	LoadScriptBank(scriptFileName, kvs);
+}
+
+//
+// Loads sound scripts from the section, bankName is used to free the bank
+//
+void CSoundEmitterSystem::LoadScriptBank(const char* bankName, const KVSection& bankSection)
+{
+	const uint nameHash = StringId(bankName, true);
+
+	CScopedMutex m(s_soundEmitterSystemMutex);
 	if (!m_allSounds.find(nameHash).atEnd())
 		return;
 
 	ScriptBank& scriptBank = *m_allSounds.insert(nameHash);
-	scriptBank.name = scriptFileName;
+	scriptBank.name = bankName;
 
-	DevMsg(DEVMSG_SOUND, "Loading sound script bank file '%s'\n", scriptFileName);
+	DevMsg(DEVMSG_SOUND, "Loading sound script bank '%s'\n", bankName);
 
 	KVSection defaultsSec;
-	for(const KVSection& sec : kvs.Keys())
+	for(const KVSection& sec : bankSection.Keys())
 	{
 		if (sec.IsSection())
 		{
@@ -698,10 +707,10 @@ void CSoundEmitterSystem::LoadScriptBank(const char* scriptFileName)
 	}
 }
 
-void CSoundEmitterSystem::FreeScriptBank(const char* scriptFileName)
+void CSoundEmitterSystem::FreeScriptBank(const char* bankName)
 {
 	CScopedMutex m(s_soundEmitterSystemMutex);
-	const uint nameHash = StringId(scriptFileName, true);
+	const uint nameHash = StringId(bankName, true);
 	m_allSounds.remove(nameHash);
 }
 

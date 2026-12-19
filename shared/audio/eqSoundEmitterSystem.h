@@ -35,7 +35,8 @@ public:
 
 	void				FreeAllBanks();
 	void				LoadScriptBank(const char* scriptFileName);
-	void				FreeScriptBank(const char* scriptFileName);
+	void				LoadScriptBank(const char* bankName, const KVSection& bankSection);
+	void				FreeScriptBank(const char* bankName);
 
 	bool				IsValidSound(const char* pszName);
 	bool				PrecacheSound(const char* pszName);
