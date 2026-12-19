@@ -225,3 +225,13 @@ first connection, then `SC_STATUS_CONNECTING`, `SC_STATUS_ONLINE` or `SC_STATUS_
   provider went offline because of a failure and `nullptr` otherwise. It is called on the thread
   that ran the command with the provider locked, so it must only store the state (the level editor
   opens a prompt on the next frame).
+
+## Lua
+
+`fileSystem` has the search path and package functions of `IFileSystem`, streams are not available.
+`fileSystem:FindFullFilePath(name, searchFlags)` returns the path of an existing file from the drive root, or an
+empty string when the file is not found or is in a package.
+
+`KeyValues:SaveFile(name, searchFlags)` writes an existing file where it is found, so a file of an addon stays
+in the addon. A new file goes to the search path as with `Open`. It returns `false` when the file cannot be
+written, for example when it is read-only.

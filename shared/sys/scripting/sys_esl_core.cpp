@@ -273,6 +273,15 @@ static EqString S_IPackFileReader_GetFileData(IPackFileReader& pak, const char* 
 	return textData;
 }
 
+// path from the drive root, empty string when the file is not found or is in a package
+static EqString S_IFileSystem_FindFullFilePath(IFileSystem& fileSystem, const char* fileName, int searchFlags)
+{
+	const EqString existingPath = fileSystem.FindFilePath(fileName, searchFlags);
+	if (!existingPath.Length())
+		return EqString::EmptyStr;
+	return fileSystem.GetAbsoluteFullPath(SP_DIRECT, existingPath);
+}
+
 //---------------------------------------------------------------------------------------
 // Localizer
 //---------------------------------------------------------------------------------------
@@ -433,6 +442,7 @@ EQSCRIPT_TYPE_BEGIN(IFileSystem)
 	EQSCRIPT_BIND_FUNC(GetCurrentGameDirectory)
 	EQSCRIPT_BIND_FUNC(GetCurrentDataDirectory)
 	EQSCRIPT_BIND_FUNC(FileExist)
+	EQSCRIPT_BIND_STATIC_FUNC("FindFullFilePath", S_IFileSystem_FindFullFilePath)
 	EQSCRIPT_BIND_FUNC(FileRemove)
 	EQSCRIPT_BIND_FUNC(FileCopy)
 	EQSCRIPT_BIND_FUNC(GetFileSize)
