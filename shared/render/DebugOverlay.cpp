@@ -26,6 +26,8 @@ static constexpr const int DRAW_MAX_VERTS = 8192;
 static constexpr const int BOXES_DRAW_SUBDIV = 4096 / 16;
 static constexpr const int LINES_DRAW_SUBDIV = 2048;
 static constexpr const int THICK_LINES_DRAW_SUBDIV = DRAW_MAX_VERTS / 4;	// a thick line is a quad of 4 vertices
+static constexpr const int FILLED_SPHERE_SIDES = 12;
+static constexpr const int FILLED_SPHERES_DRAW_SUBDIV = DRAW_MAX_VERTS / (FILLED_SPHERE_SIDES * (FILLED_SPHERE_SIDES - 1) * 6 + FILLED_SPHERE_SIDES * 3);
 static constexpr const int POLYS_DRAW_SUBDIV = 256;
 static constexpr const int GRAPH_MAX_VALUES = 400;
 
@@ -1246,6 +1248,7 @@ static void DrawSphereArray(ArrayRef<DDSphere> spheres, const DbgDrawPass& pass)
 	meshBuilder.Init(g_matSystem->GetDynamicMesh(DRAW_MAX_VERTS));
 	meshBuilder.Begin(PRIM_TRIANGLES);
 
+	int numFilled = 0;
 	for (int i = 0; i < spheres.numElem(); i++)
 	{
 		DDSphere& sphere = spheres[i];
@@ -1257,10 +1260,22 @@ static void DrawSphereArray(ArrayRef<DDSphere> spheres, const DbgDrawPass& pass)
 		if (!pass.frustum.IsSphereInside(sphere.origin, sphere.radius))
 			continue;
 
+		if (numFilled == FILLED_SPHERES_DRAW_SUBDIV)
+		{
+			if (meshBuilder.End(drawCmd))
+				g_matSystem->SetupDrawCommand(drawCmd, defaultPassContext);
+
+			// start with new mesh
+			meshBuilder.Init(g_matSystem->GetDynamicMesh(DRAW_MAX_VERTS));
+			meshBuilder.Begin(PRIM_TRIANGLES);
+			numFilled = 0;
+		}
+
 		if (!DbgSetupEffect(meshBuilder, pass, sphere.effect, sphere.lit))
 			continue;
 
-		DrawSphereFilled(meshBuilder, sphere, 20);
+		DrawSphereFilled(meshBuilder, sphere, FILLED_SPHERE_SIDES);
+		++numFilled;
 	}
 
 	if (meshBuilder.End(drawCmd))
