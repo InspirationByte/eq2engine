@@ -182,9 +182,6 @@ public:
 			m_newMaterials.insert(pMaterial);
 		}
 
-		if (!IsRunning())
-			StartWorkerThread("matSystemLoader");
-
 		SignalWork();
 	}
 
@@ -395,6 +392,9 @@ bool CMaterialSystem::Init(const MaterialsInitSettings& config)
 
 	m_renderLibrary->SetBackbufferSize(m_backbufferSize.x, m_backbufferSize.y);
 	g_renderAPI = m_shaderAPI;
+
+	// not started on demand: materials are queued from several threads and starting is not thread safe
+	s_threadedMaterialLoader.StartWorkerThread("matSystemLoader");
 
 	// initialize some resources
 	LoadShaderPackages();

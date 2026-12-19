@@ -84,6 +84,9 @@ thread.WaitForThread();		// wait until Run() finished
 
 - `StartThread(name, priority, stackSize)` — `Run()` executes once; `StartWorkerThread(...)` —
   `Run()` executes on every `SignalWork()`.
+- Starting is not thread safe: `if (!IsRunning()) StartWorkerThread(...)` reached by two threads at once
+  starts two workers, `StopThread` stops one of them and the destructor waits for the other forever. Start
+  the thread once in the initialization of its owner (`CMaterialSystem::Init`) instead of on first use.
 - `StopThread(wait = true)`, `IsRunning()`, `IsTerminating()` (check it in long loops inside
   `Run()`), `IsWorkDone()`, `GetName()`, `GetThreadID()`.
 - Priorities: `TP_LOWEST` … `TP_HIGHEST`; default stack size `DEFAULT_THREAD_STACK_SIZE` (3 MB).
