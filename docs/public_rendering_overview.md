@@ -96,7 +96,9 @@ Main responsibilities:
   view into a ring of eight 512 KB buffers. The data is written by a command buffer that is queued
   before the next submitted command buffers, so the view is valid in any command buffer submitted
   later; the ring moves to the next buffer only when the current one is full, so a view stays
-  valid until about 4 MB more transient data is written.
+  valid until about 4 MB more transient data is written. Equal data shares one slice.
+  `TakeQueuedCommands` ends the sharing: the taken commands write their slices when they are queued
+  again, later than the commands queued meanwhile (the frame of the render thread).
 - **Persistent uniform data:** `CreatePooledUniformBuffer(data, size)` is thread safe and returns a
   `PooledBufferView`, a slice of one of the shared 64 KB uniform buffers; new ones are added when the
   others are full. The slice is freed with the last copy of the view. Use it for small constants of

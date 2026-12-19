@@ -1506,6 +1506,11 @@ void CMaterialSystem::TakeQueuedCommands(Array<IGPUCommandBufferPtr>& outCmdBuff
 	QueueCommitInternalBuffers();
 	outCmdBuffers.append(m_pendingCmdBuffers);
 	m_pendingCmdBuffers.clear();
+
+	// the taken commands write their transient slices after the commands queued from now on,
+	// which must not share these slices
+	CScopedMutex bufferLock(s_matSystemBufferMutex);
+	m_transientSliceDedup.clear();
 }
 
 ITexturePtr CMaterialSystem::GetCurrentBackbuffer() const

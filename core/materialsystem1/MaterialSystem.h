@@ -257,7 +257,7 @@ private:
 	TransientBufferCollection	m_transientUniformBuffers;
 
 	// deduplicates transient uniform slice allocations by their content hash, cleared when
-	// the transient ring switches buffers
+	// the transient ring switches buffers and by TakeQueuedCommands
 	Map<uint64, int64>			m_transientSliceDedup{ PP_SL };
 
 	// persistent uniform data of materials
