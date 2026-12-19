@@ -187,10 +187,14 @@ SourceControlScope scScope("+export %s", levelName.ToCString());
 SaveLevelFiles(levelName);	// files go to the '+export <level>' changelist
 ```
 
-New files written inside a scope are added by one `p4 -x - add` per file type when the scope ends; outside a
-scope each file is added at once. Files removed inside a scope are removed from the disk at once
-(made writable first) and deleted by one `p4 -x - revert -k` of the opened ones and one
-`p4 -x - delete` when the scope ends; a removed file written again in the scope stays in the depot.
+Files created inside a scope are handled when the scope ends: their states are asked by one
+`p4 -x - fstat`, the ones that are in the depot are opened by one `p4 -x - edit` and the new ones are
+added by one `p4 -x - add` per file type, so a batch of new files runs no per-file queries. Outside a
+scope each file is asked and added at once, inside a scope without `AddNewFiles` each file is asked.
+
+Files removed inside a scope are removed from the disk at once (made writable first) and deleted by
+one `p4 -x - revert -k` of the opened ones and one `p4 -x - delete` when the scope ends; a removed
+file written again in the scope stays in the depot.
 Checked out files written inside a scope are passed to one `p4 -x - revert -a` when the scope ends,
 so files written without changes leave the changelist; outside a scope they stay opened. A
 changelist left without files is not deleted. Work split across frames or jobs opens the scope again

@@ -3,6 +3,7 @@
 
 #include "core/core_common.h"
 #include "utils/CRC32.h"
+#include "ds/MemoryStream.h"
 
 
 constexpr EqStringRef s_StringTestStr1 = "Testing String";
@@ -1422,3 +1423,51 @@ TEST(STRING_UTILS, FilenameUtils)
 	EXPECT_TRUE(fnmPathExtractExt("../dir.v2/filename.TeSt", true) == "test");
 }
 
+// lengths do not fit 16 bits
+static EqString MakeLongTestString()
+{
+	EqString testString;
+	for (int i = 0; i < 20000; ++i)
+		testString.AppendFmt("%d\n", i);
+	return testString;
+}
+
+TEST(EQSTRING_TESTS, LengthOver64K)
+{
+	const EqString testString = MakeLongTestString();
+	ASSERT_TRUE(testString.IsValid());
+	ASSERT_GT(testString.Length(), 65536);
+	EXPECT_GT(testString.GetSize(), testString.Length());
+	EXPECT_EQ(testString.Length(), static_cast<int>(strlen(testString.ToCString())));
+	EXPECT_EQ(testString.Ref().Length(), testString.Length());
+
+	EqString copy("> ");
+	copy.Append(testString);
+	EXPECT_EQ(copy.Length(), testString.Length() + 2);
+	EXPECT_EQ(copy.Find("19999", true), testString.Length() + 2 - 6);
+}
+
+TEST(EQSTRING_TESTS, StreamReadWrite)
+{
+	const EqString testStrings[] = { EqString(), EqString(s_StringTestStr1), MakeLongTestString(), EqString(s_StringTestStr2) };
+
+	CMemoryStream stream(PP_SL);
+	stream.Open(FS_OPEN_WRITE | FS_OPEN_READ);
+
+	VSSize expectedSize = 0;
+	for (const EqString& testString : testStrings)
+	{
+		stream.WriteObj(testString);
+		expectedSize += sizeof(int) + testString.Length();
+	}
+	EXPECT_EQ(stream.Tell(), expectedSize);
+
+	stream.Seek(0, FS_SEEK_SET);
+	for (const EqString& testString : testStrings)
+	{
+		EqString readString("previous contents");
+		stream.ReadObj(readString);
+		EXPECT_EQ(readString.Length(), testString.Length());
+		EXPECT_TRUE(readString == testString);
+	}
+}

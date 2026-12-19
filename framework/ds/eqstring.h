@@ -40,8 +40,8 @@ public:
 	const CH*	ToCString() const { return GetData(); }
 	StrRef		Ref() const { return StrRef(GetData(), Length()); }
 
-	ushort		Length() const { return m_length; }
-	ushort		GetSize() const { return m_size; }
+	int			Length() const { return m_length; }
+	int			GetSize() const { return m_size; }
 	
 	// comparison operations
 	int			Compare(StrRef strRef) const { return Ref().Compare(strRef); }
@@ -127,9 +127,9 @@ static VSSize VSRead(IFileStream* stream, EqTStr<CH>& str)
 template<typename CH>
 static VSSize VSWrite(IFileStream* stream, const EqTStr<CH>& str)
 {
-	const uint length = str.Length();
-	stream->Write(&length, 1, sizeof(uint));
-	stream->Write(str.GetData(), sizeof(CH), length);
+	const int length = str.Length();
+	stream->Write(&length, 1, sizeof(length));
+	stream->Write(str.GetData(), length, sizeof(CH));
 	return 1;
 }
 

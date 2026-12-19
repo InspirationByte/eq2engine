@@ -39,6 +39,54 @@ static EqString p4TypedCommand(const char* command, ESourceControlFileType fileT
 //-------------------------------------------------------------------------------------------------
 
 #ifdef _WIN32
+using P4Pipe = HANDLE;
+
+static void p4WriteAndClosePipe(P4Pipe pipe, EqStringRef data)
+{
+	DWORD bytesWritten = 0;
+	if (data.Length())
+		WriteFile(pipe, data.ToCString(), static_cast<DWORD>(data.Length()), &bytesWritten, nullptr);
+	CloseHandle(pipe);
+}
+#else
+using P4Pipe = int;
+
+static void p4WriteAndClosePipe(P4Pipe pipe, EqStringRef data)
+{
+	int position = 0;
+	while (position < data.Length())
+	{
+		const ssize_t written = write(pipe, data.ToCString() + position, data.Length() - position);
+		if (written <= 0)
+			break;
+		position += static_cast<int>(written);
+	}
+	close(pipe);
+}
+#endif // _WIN32
+
+// Writes the input of the process while its output is read: p4 prints results before it has read
+// a long file list, both sides would wait for a full pipe.
+class P4InputWriter : public CEqThread
+{
+public:
+	P4InputWriter(P4Pipe pipe, EqStringRef input)
+		: m_pipe(pipe), m_input(input)
+	{
+	}
+
+protected:
+	int Run() override
+	{
+		p4WriteAndClosePipe(m_pipe, m_input);
+		return 0;
+	}
+
+	P4Pipe		m_pipe;
+	EqStringRef	m_input;
+};
+
+#ifdef _WIN32
 
 // runs a command line, writes 'input' to its stdin and collects stdout and stderr
 static bool p4RunProcess(const char* cmdLine, const char* workDir, EqStringRef input, EqString& output, int& exitCode)
@@ -97,21 +145,19 @@ static bool p4RunProcess(const char* cmdLine, const char* workDir, EqStringRef i
 		return false;
 	}
 
-	// input is small (changelist spec), the child reads it before producing output
-	if (input.Length())
-	{
-		DWORD bytesWritten = 0;
-		WriteFile(inWrite, input.ToCString(), static_cast<DWORD>(input.Length()), &bytesWritten, nullptr);
-	}
-
 	// closed stdin also makes password prompts fail instead of waiting
-	CloseHandle(inWrite);
+	P4InputWriter inputWriter(inWrite, input);
+	if (input.Length())
+		inputWriter.StartThread("p4Input");
+	else
+		p4WriteAndClosePipe(inWrite, input);
 
 	char readBuffer[1024];
 	DWORD bytesRead = 0;
 	while (ReadFile(outRead, readBuffer, sizeof(readBuffer), &bytesRead, nullptr) && bytesRead > 0)
 		output.Append(readBuffer, static_cast<int>(bytesRead));
 
+	inputWriter.WaitForThread();
 	WaitForSingleObject(procInfo.hProcess, INFINITE);
 
 	DWORD processExitCode = 0;
@@ -230,18 +276,18 @@ static bool p4RunProcess(const char* cmdLine, const char* workDir, EqStringRef i
 		return false;
 	}
 
+	P4InputWriter inputWriter(inPipe[1], input);
 	if (input.Length())
-	{
-		const ssize_t written = write(inPipe[1], input.ToCString(), input.Length());
-		(void)written;
-	}
-	close(inPipe[1]);
+		inputWriter.StartThread("p4Input");
+	else
+		p4WriteAndClosePipe(inPipe[1], input);
 
 	char readBuffer[1024];
 	ssize_t bytesRead = 0;
 	while ((bytesRead = read(outPipe[0], readBuffer, sizeof(readBuffer))) > 0)
 		output.Append(readBuffer, static_cast<int>(bytesRead));
 	close(outPipe[0]);
+	inputWriter.WaitForThread();
 
 	int status = 0;
 	waitpid(pid, &status, 0);
@@ -1140,9 +1186,12 @@ void CSourceControlP4::PrepareFilesWrite(ArrayCRef<EqString> fullPaths, ESourceC
 	CScopedMutex m(m_mutex);
 
 	// offline writes are handled per file
-	if (!EnsureConnected())
-		return;
+	if (EnsureConnected())
+		PrepareConnectedFilesWrite(fullPaths, fileType);
+}
 
+void CSourceControlP4::PrepareConnectedFilesWrite(ArrayCRef<EqString> fullPaths, ESourceControlFileType fileType)
+{
 	Array<EqString> clientPaths(PP_SL);
 	EqString fileList;
 	for (const EqString& fullPath : fullPaths)
@@ -1202,6 +1251,9 @@ void CSourceControlP4::PrepareFilesWrite(ArrayCRef<EqString> fullPaths, ESourceC
 						reopenList.Append('\n');
 						reopenPaths.append(path);
 					}
+					break;
+				case P4_FILE_NOT_IN_DEPOT:
+					// deleted at head revision, stored above
 					break;
 				default:
 					// deleted files are handled when they are written
@@ -1269,6 +1321,37 @@ void CSourceControlP4::PrepareFilesWrite(ArrayCRef<EqString> fullPaths, ESourceC
 	DevMsg(DEVMSG_FS, "p4: prepared %d files, checked out %d\n", clientPaths.numElem(), numCheckedOut);
 }
 
+// asks the states of the queued files FinishConnectedFileWrite left unknown with one fstat and
+// checks out the ones that are in the depot
+void CSourceControlP4::ResolveCreatedFiles(ArrayCRef<EqString> fullPaths, ESourceControlFileType fileType)
+{
+	Array<EqString> unknownPaths(PP_SL);
+	for (const EqString& fullPath : fullPaths)
+	{
+		if (GetCachedFileInfo(fullPath).state == P4_FILE_UNKNOWN)
+			unknownPaths.append(fullPath);
+	}
+
+	if (!unknownPaths.numElem())
+		return;
+
+	PrepareConnectedFilesWrite(unknownPaths, fileType);
+
+	// files opened for delete stay unknown
+	for (const EqString& fullPath : unknownPaths)
+	{
+		if (m_offline)
+			return;
+
+		if (GetCachedFileInfo(fullPath).state != P4_FILE_UNKNOWN)
+			continue;
+
+		const P4FileInfo info = QueryFileInfo(fullPath);
+		if (info.state == P4_FILE_OPENED_DELETE && OpenForEdit(fullPath, info, fileType))
+			DeferScopeRevertUnchanged(fullPath);
+	}
+}
+
 // adds files queued by a changelist scope with one command
 void CSourceControlP4::AddFiles(ArrayCRef<EqString> fullPaths, ESourceControlFileType fileType)
 {
@@ -1276,16 +1359,25 @@ void CSourceControlP4::AddFiles(ArrayCRef<EqString> fullPaths, ESourceControlFil
 	if (!fullPaths.numElem())
 		return;
 
+	if (EnsureConnected())
+		ResolveCreatedFiles(fullPaths, fileType);
+
+	// files of the depot are opened for edit instead
+	Array<EqString> addPaths(PP_SL);
 	EqString fileList;
 	for (const EqString& fullPath : fullPaths)
 	{
+		if (GetCachedFileInfo(fullPath).state != P4_FILE_NOT_IN_DEPOT)
+			continue;
+
+		addPaths.append(fullPath);
 		fileList.Append(fullPath);
 		fileList.Append('\n');
 	}
 
 	// file names are read from stdin
 	P4Result result;
-	if (EnsureConnected())
+	if (!m_offline && addPaths.numElem())
 		RunChangelistCommand(p4TypedCommand("-x - add", fileType), "", result, fileList);
 
 	if (m_offline)
@@ -1295,10 +1387,13 @@ void CSourceControlP4::AddFiles(ArrayCRef<EqString> fullPaths, ESourceControlFil
 		return;
 	}
 
+	if (!addPaths.numElem())
+		return;
+
 	const int change = EnsureChangelist(GetCurrentChangelistDesc());
 
 	// files not reported are asked again when they are written
-	for (const EqString& fullPath : fullPaths)
+	for (const EqString& fullPath : addPaths)
 	{
 		auto it = m_fileInfos.find(p4PathHash(fullPath));
 		if (!it.atEnd())
@@ -1315,10 +1410,13 @@ void CSourceControlP4::AddFiles(ArrayCRef<EqString> fullPaths, ESourceControlFil
 		++numAdded;
 	}
 
-	// 'info: <path> - ignored file can't be added.'
+	// 'info: <path> - ignored file can't be added.', '<path> - file(s) not in client view.'
 	for (const EqString& message : result.messages)
 	{
-		const int ignoredPos = message.Find(" - ignored file", true);
+		int ignoredPos = message.Find(" - ignored file", true);
+		if (ignoredPos == -1)
+			ignoredPos = message.Find(" - file(s) not in client view", true);
+
 		const int pathStart = message.Find(": ", true);
 		if (ignoredPos != -1 && pathStart != -1 && pathStart < ignoredPos)
 		{
@@ -1330,7 +1428,7 @@ void CSourceControlP4::AddFiles(ArrayCRef<EqString> fullPaths, ESourceControlFil
 			MsgWarning("p4: %s\n", message.ToCString());
 	}
 
-	DevMsg(DEVMSG_FS, "p4: added %d of %d files\n", numAdded, fullPaths.numElem());
+	DevMsg(DEVMSG_FS, "p4: added %d of %d files\n", numAdded, addPaths.numElem());
 }
 
 // reverts files of a changelist scope that were checked out and written without changes
@@ -1521,6 +1619,14 @@ void CSourceControlP4::FinishConnectedFileWrite(EqStringRef fullPath, ESourceCon
 
 	// a file removed in this scope and written again stays in the depot
 	CancelScopeRemove(fullPath);
+
+	// a file created inside a scope is asked with its other files when the scope is popped
+	// (ResolveCreatedFiles), unless the state is known
+	if (m_addNewFiles && !GetCachedFileInfo(fullPath).prepared && !FindKnownDir(fullPath) && DeferScopeAdd(fullPath, fileType))
+	{
+		m_fileInfos.remove(p4PathHash(fullPath));
+		return;
+	}
 
 	// the file did not exist before, a cached state is outdated unless its directory is checked out
 	const P4FileInfo info = GetFileInfo(fullPath);

@@ -535,11 +535,18 @@ int EqTStr<CH>::ReplaceSubstr(StrRef find, StrRef replaceTo, bool caseSensivite 
 template<typename CH>
 VSSize EqTStr<CH>::ReadString(IFileStream* stream, int length, EqTStr& output)
 {
-	output.Resize(length, false);
-	stream->Read(output.m_data, sizeof(CH), length);
-	output.m_data[length] = 0;
-	output.m_length = length;
-	return 1;
+	output.Empty();
+	if (length <= 0)
+		return length == 0;
+
+	// a broken stream can have less characters
+	if (!output.Resize(length, false))
+		return 0;
+
+	const VSSize numRead = stream->Read(output.m_data, length, sizeof(CH));
+	output.m_length = static_cast<int>(maClamp(numRead, static_cast<VSSize>(0), static_cast<VSSize>(length)));
+	output.m_data[output.m_length] = 0;
+	return output.m_length == length;
 }
 
 template<typename CH>

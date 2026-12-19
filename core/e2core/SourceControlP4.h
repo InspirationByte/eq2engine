@@ -111,6 +111,7 @@ private:
 	void			AddNewFile(EqStringRef fullPath, ESourceControlFileType fileType);
 	bool			ReopenToCurrentChangelist(EqStringRef fullPath, const P4FileInfo& info, ESourceControlFileType fileType);
 	bool			RevertKeepFile(EqStringRef fullPath);
+	void			ResolveCreatedFiles(ArrayCRef<EqString> fullPaths, ESourceControlFileType fileType);
 
 	// stops running commands until SetOnline(true), reason is passed to the status callback
 	void			GoOffline(EqStringRef reason);
@@ -118,6 +119,7 @@ private:
 	void			PrepareOfflineFileWrite(EqStringRef fullPath);
 
 	// operations while connected, the public ones handle the offline state after them
+	void			PrepareConnectedFilesWrite(ArrayCRef<EqString> fullPaths, ESourceControlFileType fileType);
 	void			PrepareConnectedFileWrite(EqStringRef fullPath, ESourceControlFileType fileType);
 	void			FinishConnectedFileWrite(EqStringRef fullPath, ESourceControlFileType fileType);
 	bool			RemoveConnectedFile(EqStringRef fullPath);
