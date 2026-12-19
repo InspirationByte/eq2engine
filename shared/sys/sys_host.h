@@ -80,6 +80,7 @@ public:
 	void				Touch_Event( float x, float y, int finger, bool down );
 
 	void				SetCursorPosition(int x, int y);
+	bool				IsCursorVisible() const;	// false when it is kept at the center
 
 	//---------------------------------
 

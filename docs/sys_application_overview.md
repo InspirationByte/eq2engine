@@ -273,7 +273,8 @@ at the start of each draw list and on `ImDrawCallback_ResetRenderState`.
 - Text input for on-screen keyboards: `RequestTextInput()`, `ReleaseTextInput()`,
   `IsTextInputShown()`.
 - Cursor: controlled by the current state (`GetMouseCursorProperties`); it is always shown and
-  never centered while the console or EqUI windows are open. `SetCursorPosition(x, y)`.
+  never centered while the console or EqUI windows are open. `SetCursorPosition(x, y)`,
+  `IsCursorVisible()` (false when centered; `host.IsCursorVisible()` in Lua).
 
 ## Input routing
 

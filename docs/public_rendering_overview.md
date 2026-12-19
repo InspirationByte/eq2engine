@@ -293,6 +293,26 @@ The old-style functions `Text3D`, `Line3D`, `Box3D`, `Sphere3D`, `Cylinder3D`, `
 The application host calls `SetMatrices(proj, view)` and `Draw(width, height, timeScale)` once per
 frame; game code only submits primitives.
 
+### Move gizmo in scripts
+
+`EditGizmo` is the move mode of `CEditGizmo` (`shared/input/EditGizmo.h`) for Lua tools. It has no drag
+handlers: `HandleMouse` moves the gizmo and the script takes its position. The position and the ray are
+in the space of the object that is edited, the axes of this space are the axes of the gizmo.
+
+```lua
+gizmo:SetAxes(AXIS_ALL)					-- AXIS_X, AXIS_Y, AXIS_Z
+gizmo:SetPosition(point)				-- not while it is dragged
+gizmo:HandleMouse(event, rayStart, rayDir, distance)	-- GIZMO_MOUSE_MOVE, _DOWN, _UP, every frame
+if gizmo:IsDragging() then
+	point = gizmo:GetPosition()
+end
+gizmo:Draw(transform, distance)			-- transform of the object, distance to the camera
+```
+
+`HandleMouse` returns true when the gizmo takes the mouse, `GetHighlightAxes()` is not 0 when the cursor
+is over it. `Cancel()` stops the drag, the script restores the position. `Draw` is needed every frame and
+goes through `Draw3DFunc`, so there is no gizmo in `Retail`.
+
 ## Fonts — `public/font/IFont.h`, `IFontCache.h`
 
 `g_fontCache` (`extern IEqFontCache*`, implemented in `fontLib`) loads font families and returns

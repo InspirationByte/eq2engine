@@ -894,6 +894,11 @@ void CGameHost::UpdateCursorState()
 	SetCursorShow( cursorVisible );
 }
 
+bool CGameHost::IsCursorVisible() const
+{
+	return SDL_ShowCursor(SDL_QUERY) == SDL_ENABLE && !m_cursorCentered;
+}
+
 void CGameHost::SetCursorPosition(int x, int y)
 {
 	// state uses viewport coordinates
@@ -1199,9 +1204,7 @@ void CGameHost::BeginScene()
 
 	g_imGuiHost->BeginFrame(g_consoleInput->IsVisible());
 
-	const bool cursorVisible = SDL_ShowCursor(SDL_QUERY);
-	const bool cursorIsActive = cursorVisible && !m_cursorCentered;
-	g_consoleInput->SetHostCursorActive(cursorIsActive);
+	g_consoleInput->SetHostCursorActive(IsCursorVisible());
 }
 
 void CGameHost::EndScene()

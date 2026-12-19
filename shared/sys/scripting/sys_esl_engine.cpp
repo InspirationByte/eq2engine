@@ -12,6 +12,7 @@
 #include "audio/eqSoundEmitterSystem.h"
 #include "audio/eqSoundEmitterObject.h"
 #include "input/InputCommandBinder.h"
+#include "input/EditGizmo.h"
 #include "sys/sys_state.h"
 #include "sys/sys_host.h"
 #include "sys/sys_in_joystick.h"
@@ -212,6 +213,42 @@ EQSCRIPT_TYPE_BEGIN(DDPoly)
 	EQSCRIPT_BIND_DDSHAPE_FUNCS(DDPoly)
 EQSCRIPT_TYPE_END
 
+//---------------------------------------------------------------------------------------
+// Move gizmo
+//---------------------------------------------------------------------------------------
+
+static bool S_CEditGizmo_HandleMouse(CEditGizmo& self, int event, const maVec3& rayStart, const maVec3& rayDir, float camDist)
+{
+	return self.HandleMouse(static_cast<EGizmoMouseEvent>(event), rayStart, rayDir, camDist);
+}
+
+// the gizmo is in the space of the transform, for example of an object
+static void S_CEditGizmo_Draw(const CEditGizmo& self, const maTransform& transform, float camDist)
+{
+	// drawn later in this frame, the Lua object can be deleted before
+	CEditGizmo gizmo = self;
+	gizmo.SetProps(maTransform(maTransformPoint(self.m_transform.t, transform), transform.r));
+	debugoverlay->Draw3DFunc([gizmo, camDist](IGPURenderPassRecorder* rendPassRecorder) {
+		gizmo.Draw(camDist, rendPassRecorder);
+		return true;
+	});
+}
+
+// there are no drag handlers, scripts take the position after HandleMouse
+EQSCRIPT_TYPE_BEGIN(CEditGizmo)
+	EQSCRIPT_BIND_CONSTRUCTOR()
+
+	EQSCRIPT_BIND_FUNC(Cancel)
+	EQSCRIPT_BIND_FUNC(IsDragging)
+	EQSCRIPT_BIND_FUNC(GetHighlightAxes)
+
+	EQSCRIPT_BIND_STATIC_FUNC("SetAxes", +[](CEditGizmo& self, int axes) { self.SetMode(EGizmoMode::TRANSLATE, axes); })
+	EQSCRIPT_BIND_STATIC_FUNC("GetPosition", +[](const CEditGizmo& self) { return self.m_transform.t; })
+	EQSCRIPT_BIND_STATIC_FUNC("SetPosition", +[](CEditGizmo& self, const maVec3& position) { self.SetProps(maTransform(position, qidentity)); })
+	EQSCRIPT_BIND_STATIC_FUNC("HandleMouse", S_CEditGizmo_HandleMouse)
+	EQSCRIPT_BIND_STATIC_FUNC("Draw", S_CEditGizmo_Draw)
+EQSCRIPT_TYPE_END
+
 static DDPoly* S_DbgPoly() { return PPNew DDPoly(PP_SL); }
 
 //---------------------------------------------------------------------------------------
@@ -359,6 +396,11 @@ static esl::LuaTable S_Host_GetVideoModes(const esl::ScriptState& state)
 	}
 
 	return luaVideoModeTable;
+}
+
+static bool S_Host_IsCursorVisible()
+{
+	return g_pHost->IsCursorVisible();
 }
 
 static maIntVec2 S_Host_GetWindowSize()
@@ -762,6 +804,7 @@ bool eslSysHostInit(const esl::ScriptState& state)
 	hostTable.Set("IsTextInputShown", EQSCRIPT_CFUNC(S_Host_IsTextInputShown));
 	hostTable.Set("GetVideoModes", EQSCRIPT_CFUNC(S_Host_GetVideoModes));
 	hostTable.Set("GetWindowSize", EQSCRIPT_CFUNC(S_Host_GetWindowSize));
+	hostTable.Set("IsCursorVisible", EQSCRIPT_CFUNC(S_Host_IsCursorVisible));
 	hostTable.Set("ApplyVideoMode", EQSCRIPT_CFUNC(S_Host_ApplyVideoMode));
 	state.SetGlobal("host", hostTable);
 
@@ -794,6 +837,7 @@ bool eslSysDebugDrawingInit(const esl::ScriptState& state)
 	state.RegisterClass<DDCylinder>();
 	state.RegisterClass<DDLine>();
 	state.RegisterClass<DDPoly>();
+	state.RegisterClass<CEditGizmo>();
 
 	state.SetGlobal("DbgText3D", EQSCRIPT_CFUNC(S_DbgText3D, esl::ToLua<DDText3D>, void));
 	state.SetGlobal("DbgBox", EQSCRIPT_CFUNC(S_DbgBox, esl::ToLua<DDBox>, void));
@@ -807,6 +851,15 @@ bool eslSysDebugDrawingInit(const esl::ScriptState& state)
 	state.SetGlobal("DBG_PATTERN_CHECKER", static_cast<int>(DBG_PATTERN_CHECKER));
 	state.SetGlobal("DBG_PATTERN_HATCH", static_cast<int>(DBG_PATTERN_HATCH));
 	state.SetGlobal("DBG_PATTERN_DOTS", static_cast<int>(DBG_PATTERN_DOTS));
+
+	LUA_SET_GLOBAL_CONST(state, AXIS_X);
+	LUA_SET_GLOBAL_CONST(state, AXIS_Y);
+	LUA_SET_GLOBAL_CONST(state, AXIS_Z);
+	LUA_SET_GLOBAL_CONST(state, AXIS_ALL);
+
+	LUA_SET_GLOBAL_CONST(state, GIZMO_MOUSE_MOVE);
+	LUA_SET_GLOBAL_CONST(state, GIZMO_MOUSE_DOWN);
+	LUA_SET_GLOBAL_CONST(state, GIZMO_MOUSE_UP);
 
 #ifdef IMGUI_ENABLED
 	imGuilState = state;
