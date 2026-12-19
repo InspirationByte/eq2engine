@@ -217,14 +217,14 @@ IGPURenderPassRecorderPtr CWGPUCommandRecorder::BeginRenderPass(const RenderPass
 	if (!rhiRenderPassEncoder)
 		return nullptr;
 
-	IVector2D renderTargetDims = 0;
+	maIntVec2 renderTargetDims = 0;
 	CRefPtr<CWGPURenderPassRecorder> renderPass = CWGPURenderPassRecorder::Create();
 	for (int i = 0; i < renderPassDesc.colorTargets.numElem(); ++i)
 	{
 		const RenderPassDesc::ColorTargetDesc& colorTarget = renderPassDesc.colorTargets[i];
 		if (colorTarget.target.texture)
 		{
-			renderTargetDims = IVector2D(colorTarget.target.texture->GetWidth(), colorTarget.target.texture->GetHeight());
+			renderTargetDims = maIntVec2(colorTarget.target.texture->GetWidth(), colorTarget.target.texture->GetHeight());
 			renderPass->m_renderTargetsFormat[i] = colorTarget.target ? colorTarget.target.texture->GetFormat() : FORMAT_NONE;
 
 			if(colorTarget.target)
@@ -234,7 +234,7 @@ IGPURenderPassRecorderPtr CWGPUCommandRecorder::BeginRenderPass(const RenderPass
 
 	if (renderPassDesc.depthStencil)
 	{
-		renderTargetDims = IVector2D(renderPassDesc.depthStencil.texture->GetWidth(), renderPassDesc.depthStencil.texture->GetHeight());
+		renderTargetDims = maIntVec2(renderPassDesc.depthStencil.texture->GetWidth(), renderPassDesc.depthStencil.texture->GetHeight());
 		renderPass->m_depthTargetFormat = renderPassDesc.depthStencil.texture->GetFormat();
 	}
 	else

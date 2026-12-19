@@ -115,7 +115,7 @@ CEqJobManager::~CEqJobManager()
 CEqJobManager::CEqJobManager(const char* name, int numThreads, int queueSize, int stackSize)
 	: m_jobQueue(queueSize)
 {
-	numThreads = min(numThreads, MAX_JOB_MANAGER_THREADS);
+	numThreads = maMin(numThreads, MAX_JOB_MANAGER_THREADS);
 	
 	m_queueSize = queueSize;
 	m_workerThreads = PPAllocStructArrayRef(WorkerThread, numThreads);

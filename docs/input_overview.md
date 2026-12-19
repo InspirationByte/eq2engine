@@ -71,7 +71,7 @@ For code that does not need console commands, bind a callback directly. Named bi
 "custom": they are not saved to the config.
 
 ```cpp
-g_inputCommandBinder->AddNamedBinding("forward", "W", [](void* userData, const Vector3D& value) {
+g_inputCommandBinder->AddNamedBinding("forward", "W", [](void* userData, const maVec3& value) {
 	CMyState* self = static_cast<CMyState*>(userData);
 	bitsSet(self->m_buttons, CAM_FORWARD, value.x > 0);	// 1 on press, 0 on release
 }, this);
@@ -87,7 +87,7 @@ axes and mouse movement.
 Analog inputs (controller sticks and triggers, mouse movement) are bound to vector actions:
 
 ```cpp
-g_inputCommandBinder->CreateVectorAction("steering", [](void* userData, const Vector3D& value) {
+g_inputCommandBinder->CreateVectorAction("steering", [](void* userData, const maVec3& value) {
 	static_cast<CCarControls*>(userData)->steer = value.x;	// -1..1 for sticks
 }, 1, this);
 ```

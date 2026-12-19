@@ -45,12 +45,12 @@ public:
 	void						SetMasterVolume(float value);
 
 	// sets listener properties
-	void						SetListener(const Vector3D& position,
-											const Vector3D& velocity,
-											const Vector3D& forwardVec,
-											const Vector3D& upVec);
+	void						SetListener(const maVec3& position,
+											const maVec3& velocity,
+											const maVec3& forwardVec,
+											const maVec3& upVec);
 
-	const Vector3D&				GetListenerPosition() const;
+	const maVec3&				GetListenerPosition() const;
 
 	// loads sample source data
 	ISoundSourcePtr				GetSample(const char* filename);
@@ -109,10 +109,10 @@ private:
 
 	struct Listener
 	{
-		Vector3D position{ vec3_zero };
-		Vector3D velocity{ vec3_zero };
-		Vector3D orientF{ vec3_forward };
-		Vector3D orientU{ vec3_up };
+		maVec3 position{ vec3_zero };
+		maVec3 velocity{ vec3_zero };
+		maVec3 orientF{ vec3_forward };
+		maVec3 orientU{ vec3_up };
 	} m_listener;
 
 	ALCcontext*				m_ctx{ nullptr };

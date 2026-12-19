@@ -196,7 +196,7 @@ static void evalMin(EvalStack& stack, int argc, int nret)
 	ASSERT(nret == 1);
 	const float operandB = stack.Pop<float>();
 	const float operandA = stack.Pop<float>();
-	stack.Push(min(operandA, operandB));
+	stack.Push(maMin(operandA, operandB));
 }
 
 static void evalMax(EvalStack& stack, int argc, int nret)
@@ -205,7 +205,7 @@ static void evalMax(EvalStack& stack, int argc, int nret)
 	ASSERT(nret == 1);
 	const float operandB = stack.Pop<float>();
 	const float operandA = stack.Pop<float>();
-	stack.Push(max(operandA, operandB));
+	stack.Push(maMax(operandA, operandB));
 }
 
 static void evalAverage(EvalStack& stack, int argc, int nret)
@@ -225,7 +225,7 @@ static void evalAbs(EvalStack& stack, int argc, int nret)
 	float value[SoundNodeDesc::MAX_ARRAY_IDX];
 
 	for (int i = 0; i < argc; ++i)
-		value[argc - i - 1] = fabsf(stack.Pop<float>());
+		value[argc - i - 1] = maAbs(stack.Pop<float>());
 
 	for (int i = 0; i < nret; ++i)
 		stack.Push(value[i]);
@@ -256,7 +256,7 @@ static void evalFaderSpline(EvalStack& stack, int argc, int nret)
 	for (int i = 0; i < nret; ++i)
 	{
 		const float targetValue = (float)i;
-		const float fadeValue = clamp(1.0f - fabsf(targetValue - output), 0.0f, 1.0f);
+		const float fadeValue = maClamp(1.0f - maAbs(targetValue - output), 0.0f, 1.0f);
 		stack.Push(fadeValue);
 	}
 }
@@ -355,7 +355,7 @@ void SoundEmitterData::UpdateNodes()
 	{
 		const float volume = stack.Get<float>(nodeValueSp[paramMap[SOUND_PARAM_VOLUME]]);
 		if (memcmp(&nodeParams.volume.x, &volume, sizeof(float)))
-			nodeParams.set_volume(Vector3D(volume, nodeParams.volume.yz()));
+			nodeParams.set_volume(maVec3(volume, nodeParams.volume.yz()));
 	}
 
 	{
@@ -367,13 +367,13 @@ void SoundEmitterData::UpdateNodes()
 	{
 		const float hpf = stack.Get<float>(nodeValueSp[paramMap[SOUND_PARAM_HPF]]);
 		if (memcmp(&nodeParams.bandPass.y, &hpf, sizeof(float)))
-			nodeParams.set_bandPass(Vector2D(nodeParams.bandPass.x, hpf));
+			nodeParams.set_bandPass(maVec2(nodeParams.bandPass.x, hpf));
 	}
 
 	{
 		const float lpf = stack.Get<float>(nodeValueSp[paramMap[SOUND_PARAM_LPF]]);
 		if (memcmp(&nodeParams.bandPass.x, &lpf, sizeof(float)))
-			nodeParams.set_bandPass(Vector2D(lpf, nodeParams.bandPass.y));
+			nodeParams.set_bandPass(maVec2(lpf, nodeParams.bandPass.y));
 	}
 
 	{
@@ -438,15 +438,15 @@ void SoundEmitterData::CalcFinalParameters(float volumeScale, IEqAudioSource::Pa
 	// update pitch and volume individually
 	if (nodeParams.updateFlags & IEqAudioSource::UPDATE_VOLUME)
 	{
-		const Vector3D finalVolume(max(nodeParams.volume.x * epVolume, 0.0f), nodeParams.volume.yz());
+		const maVec3 finalVolume(maMax(nodeParams.volume.x * epVolume, 0.0f), nodeParams.volume.yz());
 		virtualParams.set_volume(finalVolume);
 
-		outParams.set_volume(Vector3D(finalVolume.x * volumeScale, finalVolume.yz()));
+		outParams.set_volume(maVec3(finalVolume.x * volumeScale, finalVolume.yz()));
 	}
 
 	if (nodeParams.updateFlags & IEqAudioSource::UPDATE_PITCH)
 	{
-		const float finalPitch = max(nodeParams.pitch * epPitch, 0.0f);
+		const float finalPitch = maMax(nodeParams.pitch * epPitch, 0.0f);
 		virtualParams.set_pitch(finalPitch);
 
 		outParams.set_pitch(finalPitch);
@@ -454,7 +454,7 @@ void SoundEmitterData::CalcFinalParameters(float volumeScale, IEqAudioSource::Pa
 
 	if (nodeParams.updateFlags & IEqAudioSource::UPDATE_REF_DIST)
 	{
-		const float finalRefDist = max(nodeParams.referenceDistance * epRadiusMultiplier, 0.0f);
+		const float finalRefDist = maMax(nodeParams.referenceDistance * epRadiusMultiplier, 0.0f);
 		virtualParams.set_referenceDistance(finalRefDist);
 
 		outParams.set_referenceDistance(finalRefDist);

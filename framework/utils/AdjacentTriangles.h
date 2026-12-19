@@ -10,7 +10,7 @@
 namespace AdjacentTriangles
 {
 
-using ITriangle = IVector3D;
+using ITriangle = maIntVec3;
 using Island = Array<ITriangle>;
 
 // edge

@@ -224,6 +224,6 @@ CWeakPtr<CMyResource> weak(res.Ptr());
 | `FLUENT_BEGIN_TYPE` / `FLUENT_SET` | `fluent.h` | Generates `Builder<T>` with chained setters |
 | `CStaticAutoPtr<T>`, `CSingletonAbstract<T>` | `singleton.h` | Lazily constructed static instances |
 | `RawItem<T, Align>` | `rawitem.h` | Uninitialized aligned storage for manual construction |
-| `IFileStream`, `CMemoryStream` | `IFileStream.h`, `MemoryStream.h` | Stream interface and in-memory stream; `VSRead`/`VSWrite` serialize objects, arrays and strings |
+| `IFileStream`, `CMemoryStream` | `IFileStream.h`, `MemoryStream.h` | Stream interface and in-memory stream (a written stream grows by a half of its size at least, so a long stream written in small parts is not copied on each write); `VSRead`/`VSWrite` serialize objects, arrays and strings |
 | `QuickSwap`, `min`, `max`, `MAKECHAR4` | `common_types.h` | Basic helpers and integer types (`int64`, `uint`, `ubyte`, ...) |
 | `ALIGN`, `ALIGNED_TYPE` | `align.h` | Alignment helpers |

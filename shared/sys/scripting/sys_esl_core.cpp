@@ -273,6 +273,15 @@ static EqString S_IPackFileReader_GetFileData(IPackFileReader& pak, const char* 
 	return textData;
 }
 
+// path from the drive root, empty string when the file is not found or is in a package
+static EqString S_IFileSystem_FindFullFilePath(IFileSystem& fileSystem, const char* fileName, int searchFlags)
+{
+	const EqString existingPath = fileSystem.FindFilePath(fileName, searchFlags);
+	if (!existingPath.Length())
+		return EqString::EmptyStr;
+	return fileSystem.GetAbsoluteFullPath(SP_DIRECT, existingPath);
+}
+
 //---------------------------------------------------------------------------------------
 // Localizer
 //---------------------------------------------------------------------------------------
@@ -426,20 +435,21 @@ EQSCRIPT_TYPE_BEGIN(IPackFileReader)
 EQSCRIPT_TYPE_END
 
 EQSCRIPT_TYPE_BEGIN(IFileSystem)
-	EQSCRIPT_BIND_FUNC(RemovePackage)
+	EQSCRIPT_BIND_FUNC_OVERLOAD(RemovePackage, void, (const char*))
 	EQSCRIPT_BIND_FUNC(AddSearchPath)
 	EQSCRIPT_BIND_FUNC(OpenPackage)
 	EQSCRIPT_BIND_FUNC(RemoveSearchPath)
 	EQSCRIPT_BIND_FUNC(GetCurrentGameDirectory)
 	EQSCRIPT_BIND_FUNC(GetCurrentDataDirectory)
 	EQSCRIPT_BIND_FUNC(FileExist)
+	EQSCRIPT_BIND_STATIC_FUNC("FindFullFilePath", S_IFileSystem_FindFullFilePath)
 	EQSCRIPT_BIND_FUNC(FileRemove)
 	EQSCRIPT_BIND_FUNC(FileCopy)
 	EQSCRIPT_BIND_FUNC(GetFileSize)
 	EQSCRIPT_BIND_FUNC(GetFileCRC32)
 	EQSCRIPT_BIND_FUNC(MakeDir)
 	EQSCRIPT_BIND_FUNC(RemoveDir)
-	EQSCRIPT_BIND_FUNC(AddPackage)
+	EQSCRIPT_BIND_FUNC_OVERLOAD(AddPackage, bool, (const char*, ESearchPath, const char*))
 EQSCRIPT_TYPE_END
 
 EQSCRIPT_TYPE_BEGIN(CFileSystemFind)

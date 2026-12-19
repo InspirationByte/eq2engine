@@ -386,12 +386,14 @@ struct PrimitiveDesc
 	ECullMode				cullMode{ CULL_NONE };
 	EPrimTopology			topology{ PRIM_TRIANGLES };
 	EStripIndexFormat		stripIndex{ STRIPINDEX_NONE };
+	bool					wireframe{ false };		// not supported by WebGPU
 };
 
 FLUENT_BEGIN_TYPE(PrimitiveDesc)
 	FLUENT_SET_VALUE(cullMode, Cull)
 	FLUENT_SET_VALUE(topology, Topology)
 	FLUENT_SET_VALUE(stripIndex, StripIndex)
+	FLUENT_SET_VALUE(wireframe, Wireframe)
 FLUENT_END_TYPE
 
 //-------------------------------------------
@@ -866,7 +868,7 @@ FLUENT_BEGIN_TYPE(TextureDesc)
 		ref.size = extent;
 		return *this;
 	}
-	ThisType& Size(const IVector2D& size, int arraySize = 1)
+	ThisType& Size(const maIntVec2& size, int arraySize = 1)
 	{
 		ref.size = { size.x, size.y, arraySize};
 		return *this;
@@ -894,7 +896,7 @@ struct RenderPassDesc
 	{
 		TextureView	target;
 		TextureView	resolveTarget;
-		MColor		clearColor{ color_black };
+		maColor		clearColor{ color_black };
 		ELoadFunc	loadOp{ LOADFUNC_LOAD };
 		EStoreFunc	storeOp{ STOREFUNC_STORE };	// DEPRECATED
 	};
@@ -925,7 +927,7 @@ FLUENT_BEGIN_TYPE(RenderPassDesc)
 		ref.nameHash = StringId24(str);
 		return *this; 
 	}
-	ThisType& ColorTarget(const TextureView& colorTarget, bool clear = false, const MColor& clearColor = color_black, bool discard = false, const TextureView& resolveTarget = nullptr)
+	ThisType& ColorTarget(const TextureView& colorTarget, bool clear = false, const maColor& clearColor = color_black, bool discard = false, const TextureView& resolveTarget = nullptr)
 	{
 		ColorTargetDesc& entry = ref.colorTargets.append();
 		entry.target = colorTarget;

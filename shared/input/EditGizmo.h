@@ -43,14 +43,14 @@ class CEditGizmo
 {
 public:
 	using DragBeginFunc = EqFunction<bool(int axes)>;
-	using DragTranslateFunc = EqFunction<void(const Vector3D& movementDelta)>;
-	using DragRotateFunc = EqFunction<void(const Matrix3x3& rotationDelta)>;
+	using DragTranslateFunc = EqFunction<void(const maVec3& movementDelta)>;
+	using DragRotateFunc = EqFunction<void(const maMat3& rotationDelta)>;
 	using DragCompleteFunc = EqFunction<void(bool cancel)>;
 
 	CEditGizmo() = default;
 
-	void		SetProps(const Matrix3x3& rotate, const Vector3D& pos);
-	void		SetProps(const Transform3D& transform);
+	void		SetProps(const maMat3& rotate, const maVec3& pos);
+	void		SetProps(const maTransform& transform);
 
 	// the mode and the axes (EAxisSelectionFlags) HandleMouse drags and Draw draws; rotation is around one
 	// axis, translation also along the planes of two available axes
@@ -65,7 +65,7 @@ public:
 
 	// the cursor ray in the world, camDist sets the gizmo size as in Draw; true when the gizmo takes the
 	// event (a drag started or runs), then the caller does not select or pick under it
-	bool		HandleMouse(EGizmoMouseEvent event, const Vector3D& rayStart, const Vector3D& rayDir, float camDist);
+	bool		HandleMouse(EGizmoMouseEvent event, const maVec3& rayStart, const maVec3& rayDir, float camDist);
 
 	// cancels the drag (Escape), onComplete gets cancel
 	void		Cancel();
@@ -80,16 +80,16 @@ public:
 	int			GetDraggedAxes() const;
 	void		EndDrag(bool cancel = false);
 
-	void		ProcessDrag(const Vector3D& rayStart, const Vector3D& rayDir);
+	void		ProcessDrag(const maVec3& rayStart, const maVec3& rayDir);
 
 	void		SetHighlightAxes(int axes) { m_highlightAxes = axes; }
 	int			GetHighlightAxes() const { return m_draggedAxes ? m_draggedAxes : m_highlightAxes; }
 
-	int			TestRay(const Vector3D& start, const Vector3D& dir, float camDist, bool testPlanes = true) const;
+	int			TestRay(const maVec3& start, const maVec3& dir, float camDist, bool testPlanes = true) const;
 	void		Draw(float camDist, int axes, EGizmoMode mode, IGPURenderPassRecorder* rendPassRecorder) const;
 
 	// DEPRECATED public
-	Transform3D	m_transform;
+	maTransform	m_transform;
 
 protected:
 	DragTranslateFunc	m_dragFuncTranslate;
@@ -100,13 +100,13 @@ protected:
 	DragTranslateFunc	m_onTranslate;
 	DragRotateFunc		m_onRotate;
 	DragCompleteFunc	m_onComplete;
-	Matrix3x3			m_dragInitRot{ identity3 };
+	maMat3			m_dragInitRot{ identity3 };
 	EGizmoMode			m_mode{ EGizmoMode::TRANSLATE };
 	int					m_axes{ AXIS_ALL };
 	bool				m_dragRotStarted{ false };
 
-	Vector3D	m_dragStart{ vec3_zero };
-	Vector3D	m_dragDirCur{ vec3_zero };
+	maVec3	m_dragStart{ vec3_zero };
+	maVec3	m_dragDirCur{ vec3_zero };
 	int			m_draggedAxes{ 0 };
 	int			m_highlightAxes{ 0 };
 	bool		m_dragMode{ false };

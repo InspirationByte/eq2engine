@@ -40,12 +40,12 @@ public:
 protected:
 	EEdgeAAMode		GetMode() const;
 
-	IVector2D		CopyBackbuffer(IGPUCommandRecorder* cmdRecorder);
+	maIntVec2		CopyBackbuffer(IGPUCommandRecorder* cmdRecorder);
 
 	void			PreRenderFXAA(IGPUCommandRecorder* cmdRecorder);
 	void			RenderFXAA(IGPURenderPassRecorder* rendPassRecorder);
 
-	bool			InitSMAA(const IVector2D& screenSize);
+	bool			InitSMAA(const maIntVec2& screenSize);
 	void			PreRenderSMAA(IGPUCommandRecorder* cmdRecorder);
 	void			RenderSMAA(IGPURenderPassRecorder* rendPassRecorder);
 

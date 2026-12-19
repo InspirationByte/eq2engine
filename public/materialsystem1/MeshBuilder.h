@@ -29,63 +29,63 @@ public:
 
 	// position setup
 	void		Position3f(float x, float y, float z);
-	void		Position3fv(const Vector3D& v);
+	void		Position3fv(const maVec3& v);
 	void		Position2f(float x, float y);
-	void		Position2fv(const Vector2D& v);
-	void		Position4fv(const Vector4D& v);		// w is a free value for the shader, 1 by the other setters
+	void		Position2fv(const maVec2& v);
+	void		Position4fv(const maVec4& v);		// w is a free value for the shader, 1 by the other setters
 
 	// normal setup
 	void		Normal3f(float nx, float ny, float nz);
-	void		Normal3fv(const Vector3D& v);
-	void		Normal4fv(const Vector4D& v);		// w is a free value for the shader, 0 by the other setters
+	void		Normal3fv(const maVec3& v);
+	void		Normal4fv(const maVec4& v);		// w is a free value for the shader, 0 by the other setters
 
 	// texcoord setup
 	void		TexCoord2f(float s, float t);
-	void		TexCoord2fv(const Vector2D& v);
+	void		TexCoord2fv(const maVec2& v);
 	void		TexCoord3f(float s, float t, float r);
-	void		TexCoord3fv(const Vector3D& v);
+	void		TexCoord3fv(const maVec3& v);
 
 	// color setup
 	void		Color3f( float r, float g, float b );
 	void		Color3fv( const ColorRGB& rgb );
 	void		Color4f( float r, float g, float b, float a );
 	void		Color4fv( const ColorRGBA& rgba );
-	void		Color3(const MColor& rgb);
-	void		Color4(const MColor& rgba);
+	void		Color3(const maColor& rgb);
+	void		Color4(const maColor& rgba);
 
 	//
 	// complex primitives (also using index buffer)
 	//
 
 	// lines
-	void		Line2fv(const Vector2D& v1, const Vector2D& v2);
-	void		Line3fv(const Vector3D& v1, const Vector3D& v2);
+	void		Line2fv(const maVec2& v1, const maVec2& v2);
+	void		Line3fv(const maVec3& v1, const maVec3& v2);
 
 	// Makes 2D triangle
 	// to set quad color use Color3*/Color4* operators
-	void		Triangle2(	const Vector2D& v1, const Vector2D& v2, const Vector2D& v3);
+	void		Triangle2(	const maVec2& v1, const maVec2& v2, const maVec2& v3);
 
 	// Makes 3D triangle
 	// to set quad color use Color3*/Color4* operators
-	void		Triangle3(	const Vector3D& v1, const Vector3D& v2, const Vector3D& v3);
+	void		Triangle3(	const maVec3& v1, const maVec3& v2, const maVec3& v3);
 
 	// Makes 2D quad
 	// to set quad color use Color3*/Color4* operators
-	void		Quad2(	const Vector2D& v_tl, const Vector2D& v_tr, const Vector2D& v_bl, const Vector2D& v_br);
+	void		Quad2(	const maVec2& v_tl, const maVec2& v_tr, const maVec2& v_bl, const maVec2& v_br);
 
 	// Makes 3D quad
 	// to set quad color use Color3*/Color4* operators
-	void		Quad3(const Vector3D& v1, const Vector3D& v2, const Vector3D& v3, const Vector3D& v4);
+	void		Quad3(const maVec3& v1, const maVec3& v2, const maVec3& v3, const maVec3& v4);
 
 	// Makes 2D textured quad
 	// to set quad color use Color3*/Color4* operators
-	void		TexturedQuad2(	const Vector2D& v_tl, const Vector2D& v_tr, const Vector2D& v_bl, const Vector2D& v_br,
-								const Vector2D& t_tl, const Vector2D& t_tr, const Vector2D& t_bl,const Vector2D& t_br);
+	void		TexturedQuad2(	const maVec2& v_tl, const maVec2& v_tr, const maVec2& v_bl, const maVec2& v_br,
+								const maVec2& t_tl, const maVec2& t_tr, const maVec2& t_bl,const maVec2& t_br);
 
 	// Makes 3D textured quad
 	// to set quad color use Color3*/Color4* operators
-	void		TexturedQuad3(	const Vector3D& v_tl, const Vector3D& v_tr, const Vector3D& v_bl, const Vector3D& v_br,
-								const Vector2D& t_tl, const Vector2D& t_tr, const Vector2D& t_bl,const Vector2D& t_br);
+	void		TexturedQuad3(	const maVec3& v_tl, const maVec3& v_tr, const maVec3& v_bl, const maVec3& v_br,
+								const maVec2& t_tl, const maVec2& t_tr, const maVec2& t_bl,const maVec2& t_br);
 
 	// advances vertex, no indexing issued
 	int			AdvanceVertex();
@@ -108,7 +108,7 @@ protected:
 		int8				offset{ -1 };
 		int8				count{ 0 };
 		EVertAttribFormat	format{ ATTRIBUTEFORMAT_NONE };
-		Vector4D			value{ 0 };
+		maVec4			value{ 0 };
 	};
 
 	void			AdvanceVertexPtr();
@@ -186,9 +186,9 @@ inline void CMeshBuilder::Begin(EPrimTopology type)
 
 	m_topology = type;
 
-	m_position.value = Vector4D(0,0,0,1.0f);
+	m_position.value = maVec4(0,0,0,1.0f);
 	m_texcoord.value = vec4_zero;
-	m_normal.value = Vector4D(0,1,0,0);
+	m_normal.value = maVec4(0,1,0,0);
 	m_color.value = color_white;
 
 	m_curVertex = nullptr;
@@ -222,7 +222,7 @@ inline void CMeshBuilder::Position3f(float x, float y, float z)
 	m_pushedVert =  true;
 }
 
-inline void CMeshBuilder::Position3fv(const Vector3D& v)
+inline void CMeshBuilder::Position3fv(const maVec3& v)
 {
 	Position3f(v[0], v[1], v[2]);
 }
@@ -236,12 +236,12 @@ inline void CMeshBuilder::Position2f(float x, float y)
 	m_pushedVert =  true;
 }
 
-inline void CMeshBuilder::Position2fv(const Vector2D& v)
+inline void CMeshBuilder::Position2fv(const maVec2& v)
 {
 	Position2f(v[0], v[1]);
 }
 
-inline void CMeshBuilder::Position4fv(const Vector4D& v)
+inline void CMeshBuilder::Position4fv(const maVec4& v)
 {
 	m_position.value = v;
 	m_pushedVert = true;
@@ -256,12 +256,12 @@ inline void CMeshBuilder::Normal3f(float nx, float ny, float nz)
 	m_normal.value.w = 0.0f;
 }
 
-inline void CMeshBuilder::Normal3fv(const Vector3D& v)
+inline void CMeshBuilder::Normal3fv(const maVec3& v)
 {
 	Normal3f(v[0], v[1], v[2]);
 }
 
-inline void CMeshBuilder::Normal4fv(const Vector4D& v)
+inline void CMeshBuilder::Normal4fv(const maVec4& v)
 {
 	m_normal.value = v;
 }
@@ -274,7 +274,7 @@ inline void CMeshBuilder::TexCoord2f(float s, float t)
 	m_texcoord.value.w = 0.0f;
 }
 
-inline void CMeshBuilder::TexCoord2fv(const Vector2D& v)
+inline void CMeshBuilder::TexCoord2fv(const maVec2& v)
 {
 	TexCoord2f(v[0],v[1]);
 }
@@ -287,7 +287,7 @@ inline void CMeshBuilder::TexCoord3f(float s, float t, float r)
 	m_texcoord.value.w = 0.0f;
 }
 
-inline void CMeshBuilder::TexCoord3fv(const Vector3D& v)
+inline void CMeshBuilder::TexCoord3fv(const maVec3& v)
 {
 	TexCoord3f(v[0], v[1], v[2]);
 }
@@ -319,12 +319,12 @@ inline void CMeshBuilder::Color4fv( const ColorRGBA& rgba )
 	Color4f(rgba.x, rgba.y, rgba.z, rgba.w);
 }
 
-inline void CMeshBuilder::Color3(const MColor& rgb)
+inline void CMeshBuilder::Color3(const maColor& rgb)
 {
 	Color3f(rgb.r, rgb.g, rgb.b);
 }
 
-inline void CMeshBuilder::Color4(const MColor& rgba)
+inline void CMeshBuilder::Color4(const maColor& rgba)
 {
 	Color4f(rgba.r, rgba.g, rgba.b, rgba.a);
 }
@@ -437,13 +437,13 @@ inline void CMeshBuilder::AdvanceVertexPtr()
 //-------------------------------------------------------------------------------
 
 // lines
-inline void CMeshBuilder::Line2fv(const Vector2D& v1, const Vector2D& v2)
+inline void CMeshBuilder::Line2fv(const maVec2& v1, const maVec2& v2)
 {
 	Position2fv(v1); AdvanceVertex();
 	Position2fv(v2); AdvanceVertex();
 }
 
-inline void CMeshBuilder::Line3fv(const Vector3D& v1, const Vector3D& v2)
+inline void CMeshBuilder::Line3fv(const maVec3& v1, const maVec3& v2)
 {
 	Position3fv(v1); AdvanceVertex();
 	Position3fv(v2); AdvanceVertex();
@@ -451,7 +451,7 @@ inline void CMeshBuilder::Line3fv(const Vector3D& v1, const Vector3D& v2)
 
 // Makes 2D triangle
 // to set quad color use Color3*/Color4* operators
-inline void CMeshBuilder::Triangle2( const Vector2D& v1, const Vector2D& v2, const Vector2D& v3 )
+inline void CMeshBuilder::Triangle2( const maVec2& v1, const maVec2& v2, const maVec2& v3 )
 {
 	//ER_PrimitiveType primType = m_mesh->GetPrimitiveType();
 	uint16* indices = nullptr;
@@ -477,7 +477,7 @@ inline void CMeshBuilder::Triangle2( const Vector2D& v1, const Vector2D& v2, con
 
 // Makes 3D triangle
 // to set quad color use Color3*/Color4* operators
-inline void CMeshBuilder::Triangle3(const Vector3D& v1, const Vector3D& v2, const Vector3D& v3)
+inline void CMeshBuilder::Triangle3(const maVec3& v1, const maVec3& v2, const maVec3& v3)
 {
 	//ER_PrimitiveType primType = m_mesh->GetPrimitiveType();
 	uint16* indices = nullptr;
@@ -503,7 +503,7 @@ inline void CMeshBuilder::Triangle3(const Vector3D& v1, const Vector3D& v2, cons
 
 // Makes 2D quad
 // to set quad color use Color3*/Color4* operators
-inline void CMeshBuilder::Quad2(const Vector2D& v_tl, const Vector2D& v_tr, const Vector2D& v_bl, const Vector2D& v_br)
+inline void CMeshBuilder::Quad2(const maVec2& v_tl, const maVec2& v_tr, const maVec2& v_bl, const maVec2& v_br)
 {
 	const EPrimTopology primType = m_mesh->GetPrimitiveType();
 	uint16* indices = nullptr;
@@ -551,8 +551,8 @@ inline void CMeshBuilder::Quad2(const Vector2D& v_tl, const Vector2D& v_tr, cons
 
 // Makes textured quad
 // to set quad color use Color3*/Color4* operators
-inline void CMeshBuilder::TexturedQuad2(const Vector2D& v_tl, const Vector2D& v_tr, const Vector2D& v_bl, const Vector2D& v_br,
-										const Vector2D& t_tl, const Vector2D& t_tr, const Vector2D& t_bl,const Vector2D& t_br)
+inline void CMeshBuilder::TexturedQuad2(const maVec2& v_tl, const maVec2& v_tr, const maVec2& v_bl, const maVec2& v_br,
+										const maVec2& t_tl, const maVec2& t_tr, const maVec2& t_bl,const maVec2& t_br)
 {
 	const EPrimTopology primType = m_mesh->GetPrimitiveType();
 	uint16* indices = nullptr;
@@ -605,7 +605,7 @@ inline void CMeshBuilder::TexturedQuad2(const Vector2D& v_tl, const Vector2D& v_
 
 // Makes textured quad
 // to set quad color use Color3*/Color4* operators
-inline void CMeshBuilder::Quad3(const Vector3D& v1, const Vector3D& v2, const Vector3D& v3, const Vector3D& v4)
+inline void CMeshBuilder::Quad3(const maVec3& v1, const maVec3& v2, const maVec3& v3, const maVec3& v4)
 {
 	const EPrimTopology primType = m_mesh->GetPrimitiveType();
 	uint16* indices = nullptr;
@@ -654,8 +654,8 @@ inline void CMeshBuilder::Quad3(const Vector3D& v1, const Vector3D& v2, const Ve
 
 // Makes textured quad
 // to set quad color use Color3*/Color4* operators
-inline void CMeshBuilder::TexturedQuad3(const Vector3D& v1, const Vector3D& v2, const Vector3D& v3, const Vector3D& v4,
-										const Vector2D& t1, const Vector2D& t2, const Vector2D& t3,const Vector2D& t4)
+inline void CMeshBuilder::TexturedQuad3(const maVec3& v1, const maVec3& v2, const maVec3& v3, const maVec3& v4,
+										const maVec2& t1, const maVec2& t2, const maVec2& t3,const maVec2& t4)
 {
 	EPrimTopology primType = m_mesh->GetPrimitiveType();
 	uint16* indices = nullptr;
@@ -723,7 +723,7 @@ inline void CMeshBuilder::CopyVertData(VertData& vert, bool isNormal)
 
 	ubyte* dest = (ubyte*)m_curVertex + vert.offset;
 
-	int size = min((int)vert.count, 4) * s_attributeSize[vert.format];
+	int size = maMin((int)vert.count, 4) * s_attributeSize[vert.format];
 
 	switch(vert.format)
 	{
@@ -740,8 +740,8 @@ inline void CMeshBuilder::CopyVertData(VertData& vert, bool isNormal)
 		}
 		case ATTRIBUTEFORMAT_UINT8:
 		{
-			Vector4D vnorm = (isNormal ? (vert.value * 0.5f + 0.5f) : vert.value);
-			TVec4D<ubyte> val(clamp(vnorm, Vector4D(0.0f), Vector4D(1.0f)) * 255);
+			maVec4 vnorm = (isNormal ? (vert.value * 0.5f + 0.5f) : vert.value);
+			TVec4D<ubyte> val(maClamp(vnorm, maVec4(0.0f), maVec4(1.0f)) * 255);
 			memcpy(dest, &val, size);
 
 			break;

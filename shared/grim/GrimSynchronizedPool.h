@@ -105,7 +105,7 @@ public:
 	bool					IsValid() const { return m_updatePipeline != nullptr; }
 
 	void					InitBuffer(int extraBufferFlags = 0, int initialSize = 3072, int gpuItemsGranularity = 1024);
-	void					InitTexture(ETextureFormat format, IVector2D textureSize, int extraTextureFlags = 0, int initialArraySize = 3072, int gpuItemsGranularity = 1024);
+	void					InitTexture(ETextureFormat format, maIntVec2 textureSize, int extraTextureFlags = 0, int initialArraySize = 3072, int gpuItemsGranularity = 1024);
 
 	void					SetPipeline(IGPUComputePipelinePtr updatePipeline);
 	virtual void			Clear(bool deallocate = false) = 0;
@@ -126,7 +126,7 @@ public:
 	static void				PrepareBuffers(IGPUCommandRecorder* cmdRecorder, const Set<int>& updated, Array<int>& elementIds, const ubyte* sourceData, int sourceStride, int elemSize, IGPUBufferPtr& destIdxsBuffer, IGPUBufferPtr& destDataBuffer);
 	static int				GetGranulatedCapacity(int capacity, int granularity);
 
-	static IVector2D		CalcWorkSize(int length);
+	static maIntVec2		CalcWorkSize(int length);
 
 protected:
 	bool					SyncImpl(IGPUCommandRecorder* cmdRecorder, const void* dataPtr, int stride, GRIMLock& lock, IGPUBufferPtr& updDataBuffer, IGPUBufferPtr& updIdxsBuffer);
@@ -138,7 +138,7 @@ protected:
 	EqString				m_name;
 
 	ETextureFormat			m_texFormat{ (ETextureFormat)0 };
-	IVector2D				m_texSize{ 0 };
+	maIntVec2				m_texSize{ 0 };
 
 	int						m_extraResourceFlags{ 0 };
 	int						m_initialSize{ 3072 };

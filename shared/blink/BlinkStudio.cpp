@@ -12,7 +12,7 @@
 
 void BlinkMakeStudioMesh(const studioHdr_t& studio, ArrayCRef<IMaterialPtr> materials, int bodyGroupFlags, int lod, BlinkMesh& mesh)
 {
-	lod = clamp(lod, 0, MAX_MODEL_LODS - 1);
+	lod = maClamp(lod, 0, MAX_MODEL_LODS - 1);
 	for (int i = 0; i < studio.numBodyGroups; ++i)
 	{
 		if (!(bodyGroupFlags & (1 << i)))

@@ -169,12 +169,12 @@ BEGIN_SHADER_CLASS(
 			const TextureView& baseTexture = rendPassInfo->texture ? rendPassInfo->texture : whiteTexView;
 
 			// can use either fixed array or CMemoryStream with on-stack storage
-			FixedArray<Vector4D, 8> bufferData;
+			FixedArray<maVec4, 8> bufferData;
 			bufferData.append(m_fontBaseColor.Get());
 			bufferData.append(m_fontParamsVar.Get());
 			bufferData.append(m_shadowColor.Get());
 			bufferData.append(m_shadowParamsVar.Get());
-			bufferData.append(Vector4D(m_shadowOffset.Get(), 0.0f));
+			bufferData.append(maVec4(m_shadowOffset.Get(), 0.0f));
 			bufferData.append(m_msdfParams.Get());
 
 			GPUBufferView cameraParamsBuffer;

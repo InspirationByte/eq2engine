@@ -9,6 +9,9 @@
 #include "sys/sys_state.h"
 #include "sys/sys_viewport.h"
 #include "input/EditGizmo.h"
+#include "animating/Animating.h"
+#include "egfman2_script.h"
+#include "egfman2_blink.h"
 
 class CEqRigidBody;
 class CAnimatedModel;
@@ -57,10 +60,26 @@ private:
 		int			sequenceId{ -1 };
 	};
 
+	// a sequence timer of the model: slot 0 plays with the weight 1, the others are blended over it
+	struct MotionTimer
+	{
+		int			selection{ -1 };		// m_motionItems
+		char		framerate[32]{};
+		int			frame{ 0 };
+		int			frameMax{ 0 };
+		float		weight{ 1.0f };
+	};
+
+	struct BrowserFile
+	{
+		EqString	name;
+		bool		impostor{ false };	// <model>.imp exists
+	};
+
 	struct BrowserDir
 	{
-		Array<EqString>	dirs{ PP_SL };
-		Array<EqString>	files{ PP_SL };
+		Array<EqString>		dirs{ PP_SL };
+		Array<BrowserFile>	files{ PP_SL };
 	};
 
 	void		LoadModel(const char* modelPath);
@@ -68,27 +87,76 @@ private:
 	void		OpenModelDialog();
 	void		CompileScriptsDialog();
 
+	// the open script: opening shows the compiled model (a preview when it is not compiled), the
+	// preview compiles the description edited in memory (CPreviewPackageReader), compiling to disk
+	// compiles the saved script and writes the files
+	void		OpenScriptDialog();
+
+	// the New script window: the type, the base script, the model; Create... asks for the file, the
+	// new script is written and opened
+	void		NewScriptDialog();
+	void		DrawNewScriptPopup();
+	bool		CreateNewScript();
+	void		OpenScript(const char* scriptFileName);
+
+	// opens the script (nullptr or empty: closes the open one), the unsaved edits of the open script
+	// are saved or discarded after asking
+	void		SwitchScript(const char* scriptFileName);
+	void		DrawSwitchScriptPopup();
+	// showErrors: a message box when the script fails to compile, the console otherwise
+	void		PreviewScript(bool showErrors = true);
+	void		CompileScriptToDisk();
+	void		SaveScript();
+	void		CloseScript();
+	void		ShowScriptModel(bool preview);
+
 	void		ResetView();
 	void		SetOptimalCameraDistance();
 	void		RefreshGUI();
 
-	void		ProcessMouse(int x, int y, const Vector2D& moveDelta, EGizmoMouseEvent gizmoEvent);
+	void		ProcessMouse(int x, int y, const maVec2& moveDelta, EGizmoMouseEvent gizmoEvent);
 
 	// the gizmo of the selected transform, active while physics does not run
 	void		InitTransformGizmo();
 	bool		UpdateTransformGizmo();
+
+	// a changed script description: modified, previewed after a delay with the auto preview
+	void		ScriptEdited();
+
+	// the shown model is the model of the open model script, from the game files or the preview
+	bool		IsScriptModelShown() const;
+
+	// the name of the selected transform of the shown model, empty if none
+	EqString	GetSelectedTransformName() const;
+
+	// puts the gizmo where the G / R buttons of the script editors put it
+	void		SetScriptGizmo(const EGFManScriptGizmo& gizmo);
 	void		WrapCursor(int x, int y);
 	void		RenderFloor(IGPURenderPassRecorder* rendPassRecorder);
 	void		ShowFPS(float frameTime);
 
 	void		DrawMenuBar();
-	void		DrawSceneViewport(const ImVec2& pos, const ImVec2& size);
+	void		DrawStatusBar();
+
+	// a source file is received from Blender: the script is previewed with it
+	void		SourceReceived(const char* fileName);
+	void		DrawSceneViewport(const ImVec2& pos, const ImVec2& size, float browserWidth, float inspectorWidth);
 	void		DrawInspector(const ImVec2& pos, const ImVec2& size);
-	void		DrawModelBrowser(float panelTop, float panelHeight);
+	void		DrawModelBrowser(float panelTop, float panelHeight, float panelWidth);
 	void		DrawBrowserDir(const EqString& dirPath);
 	void		DrawBrowserFiltered(const EqString& dirPath);
-	void		DrawBrowserFile(const EqString& dirPath, const EqString& name, const EqString& label);
+	void		DrawBrowserFile(const EqString& dirPath, const BrowserFile& file, const EqString& label);
+	void		DrawBrowserContextMenu();
+	void		DrawBrowserGroupCell(const EqString& path);
+	void		DrawBrowserGroupItems();
 	const BrowserDir&	GetBrowserDir(const EqString& dirPath);
+
+	// click on a model or directory: Ctrl adds or removes it, otherwise it is the only selected one
+	bool		IsBrowserSelected(const EqString& path) const;
+	void		SelectBrowserItem(const EqString& path);
+	void		OpenBrowserContextMenu(const EqString& path);
+	void		DrawScriptTab();
+	void		DrawScriptErrors();
 	void		DrawModelTab();
 	void		DrawMeshGroups();
 	void		DrawMaterials();
@@ -101,47 +169,51 @@ private:
 	// selection highlights and the vertex display, over the drawn model
 	void		RenderOverlays(IGPURenderPassRecorder* rendPassRecorder);
 
-	void		OnSequenceSelected();
-	void		OnPoseControllerSelected();
+	// slice quads of the drawn impostor LOD (View menu)
+	void		RenderImpostorSlices(IGPURenderPassRecorder* rendPassRecorder);
+
+	// sets the selected sequence of the timer and plays it
+	void		OnSequenceSelected(int slot);
 
 	CHostViewport	m_viewport{ "egfman2_scene" };
 
 	// camera
-	Vector3D	m_cameraRotation{ 25.0f, 225.0f, 0.0f };
-	Vector3D	m_cameraTarget{ 0.0f };
+	maVec3	m_cameraRotation{ 25.0f, 225.0f, 0.0f };
+	maVec3	m_cameraTarget{ 0.0f };
 	float		m_cameraDistance{ 10.0f };
-	Matrix4x4	m_projMat{ identity4 };
-	Matrix4x4	m_viewMat{ identity4 };
+	maMat4	m_projMat{ identity4 };
+	maMat4	m_viewMat{ identity4 };
 
 	// mouse
 	int			m_mouseButtons{ 0 };
-	IVector2D	m_cursorWrapPos{ 0 };
+	maIntVec2	m_cursorWrapPos{ 0 };
 	bool		m_cursorWrapPending{ false };
 
 	// physics object dragging
 	CEqRigidBody*	m_dragObj{ nullptr };
-	Vector3D	m_dragObjLocalPoint{ 0.0f };
-	Vector3D	m_dragStartPoint{ 0.0f };
-	Vector3D	m_dragTargetPoint{ 0.0f };
+	maVec3	m_dragObjLocalPoint{ 0.0f };
+	maVec3	m_dragStartPoint{ 0.0f };
+	maVec3	m_dragTargetPoint{ 0.0f };
 
 	// moves or rotates the selected transform, model space
 	CEditGizmo	m_transformGizmo;
-	Matrix4x4	m_gizmoDragStart{ identity4 };
+	maMat4	m_gizmoDragStart{ identity4 };
+	bool		m_gizmoGlobalOffset{ false };	// the gizmo moves global_offset of the open script
+	maVec3	m_gizmoOffsetStart{ vec3_zero };
 
-	// View menu
-	bool		m_drawPhysModel{ false };
-	bool		m_drawBones{ false };
-	bool		m_drawAttachments{ false };
-	bool		m_drawFloor{ false };
-	bool		m_drawGrid{ true };
-	bool		m_wireframe{ false };
-	bool		m_showBrowser{ true };
+	// View menu toggles are archived egfman_* ConVars (cfg/egfman2.cfg)
+	IMaterialPtr	m_impostorWireMaterial;	// the impostor material with Wireframe
 
 	// model browser, directories are scanned when opened
 	Map<uint, BrowserDir>	m_browserDirs{ PP_SL };
+	Array<EqString>	m_browserSelection{ PP_SL };	// models and directories for the impostor baker
+	bool		m_browserContextPending{ false };
 	char		m_browserFilter[64]{};
 
 	int			m_vertexDisplay{ VERTEX_DISPLAY_NONE };
+
+	EGFManScript	m_script;
+	CEGFManBlink	m_blink{ m_script };	// after m_script
 
 	// Model tab
 	int			m_lod{ 0 };
@@ -152,20 +224,29 @@ private:
 
 	// Motion tab
 	Array<MotionItem>	m_motionItems{ PP_SL };
-	int			m_motionSelection{ -1 };
-	char		m_animFramerate[32]{};
-	int			m_timelineFrame{ 0 };
-	int			m_timelineMax{ 25 };
+	MotionTimer	m_motionTimers[MAX_SEQUENCE_TIMERS];
+	int			m_motionSlot{ 0 };		// the timer the Motion tab edits
 	int			m_animMode{ 0 };
-	int			m_poseControllerSelection{ -1 };
-	float		m_poseValue{ 0.0f };
-	float		m_poseValueMin{ 0.0f };
-	float		m_poseValueMax{ 1.0f };
 
 	// Physics tab
 	float		m_simTimescale{ 1.0f };
 
 	bool		m_selectMotionTab{ true };
+	bool		m_selectScriptTab{ false };
+	bool		m_switchScriptAsk{ false };
+	EqString	m_switchScriptTo;			// the script opened after the unsaved edits are saved or discarded
+	struct NewScriptState
+	{
+		bool		ask{ false };
+		bool		motion{ false };
+		bool		addPackage{ true };		// a motion script: its package is added to the open model script
+		EqString	base;					// the absolute path of the base script, empty: none
+		EqString	model;					// the .egf the script writes or the motion script is made for
+		EqString	package;				// the .mop, empty: the model path with .mop
+		EqString	fileName;				// the created script
+	};
+	NewScriptState	m_newScript;
+	float		m_autoPreviewTimer{ -1.0f };	// time left until the edits are previewed, negative: none
 };
 
 extern CStaticAutoPtr<CState_EGFViewer> g_stateViewer;

@@ -32,6 +32,8 @@ using namespace Threading;
 static CEqMutex s_matSystemMutex;
 static CEqMutex s_matSystemPipelineMutex;
 static CEqMutex s_matSystemBufferMutex;
+static CEqMutex s_matSystemPendingMutex;	// m_pendingCmdBuffers, queued by the main and render threads
+static CEqMutex s_uniformPoolMutex;
 
 DECLARE_INTERNAL_SHADERS()
 
@@ -43,7 +45,7 @@ IMaterialSystem* g_matSystem = &s_matsystem;
 
 struct DynMeshVertexProto
 {
-	Vector4D		pos;
+	maVec4		pos;
 	TVec2D<half>	texCoord;
 	uint			color;
 	TVec4D<half>	normal;
@@ -63,31 +65,35 @@ static VertexLayoutDesc& GetDynamicMeshLayout()
 	return s_levModelDrawVertLayout;
 }
 
-DECLARE_CVAR(r_vSync, "0", "Vertical syncronization", CV_ARCHIVE);
+DECLARE_CVAR(r_vSync, "1", "Vertical syncronization", CV_ARCHIVE);
 DECLARE_CVAR(r_pipelineCacheDisable, "0", "Disable pipeline cache and reusing compatible pipelines", CV_CHEAT);
 DECLARE_CVAR(r_showPipelineCacheMisses, "0", "Show warning messages about shader pipeline cache misses", CV_ARCHIVE);
 DECLARE_CVAR(mat_debugDedupTransient, "1", nullptr, CV_CHEAT);
 
 DECLARE_CVAR_CLAMP(r_loadmiplevel, "0", 0, 3, "Mipmap level to load, needs texture reloading", CV_ARCHIVE);
-DECLARE_CVAR_CLAMP(r_anisotropic, "4", 1, 16, "Mipmap anisotropic filtering quality, needs texture reloading", CV_ARCHIVE);
+DECLARE_CVAR_CLAMP(r_anisotropic, "16", 1, 16, "Maximum anisotropic filtering level of texture samplers, applies to samplers bound after the change", CV_ARCHIVE);
 DECLARE_CVAR_CLAMP(r_renderScale, "1", 0.25, 2.0, "Render framebuffer scale", CV_ARCHIVE);
 
 DECLARE_CVAR(r_depthBias, "-0.000001", nullptr, CV_CHEAT);
 DECLARE_CVAR(r_slopeDepthBias, "-1.5", nullptr, CV_CHEAT);
 
-DECLARE_CMD(mat_reloadAll, "Reloads all materials", CV_CHEAT)
+// the commands run while render jobs may use the materials, the changes are applied by ApplyDeferredChanges
+DECLARE_CMD(mat_reload, "Reloads all materials and shaders, or only the materials given by name", CV_CHEAT)
 {
-	s_matsystem.ReloadAllMaterials();
-	s_matsystem.WaitAllMaterialsLoaded();
+	if (CMD_ARGC == 0)
+	{
+		s_matsystem.RequestDeferredChange(CMaterialSystem::RELOAD_ALL, nullptr);
+		return;
+	}
+
+	for (int i = 0; i < CMD_ARGC; ++i)
+		s_matsystem.RequestDeferredChange(CMaterialSystem::RELOAD_MATERIAL, EqString(CMD_ARGV(i)));
 }
 
 DECLARE_CMD(mat_reloadShader, "Reloads specific shader", CV_CHEAT)
 {
 	if(CMD_ARGC > 0)
-	{
-		s_matsystem.ReloadShader(CMD_ARGV(0));
-		s_matsystem.WaitAllMaterialsLoaded();
-	}
+		s_matsystem.RequestDeferredChange(CMaterialSystem::RELOAD_SHADER, EqString(CMD_ARGV(0)));
 }
 
 DECLARE_CMD(mat_print, "Print MatSystem info and loaded material list", 0)
@@ -97,7 +103,7 @@ DECLARE_CMD(mat_print, "Print MatSystem info and loaded material list", 0)
 
 DECLARE_CMD(mat_releaseUnused, "Releases unused materials", 0)
 {
-	s_matsystem.ReleaseUnusedMaterials();
+	s_matsystem.RequestDeferredChange(CMaterialSystem::RELEASE_UNUSED, nullptr);
 }
 
 //
@@ -175,9 +181,6 @@ public:
 			pMaterial->Ref_Grab();
 			m_newMaterials.insert(pMaterial);
 		}
-
-		if (!IsRunning())
-			StartWorkerThread("matSystemLoader");
 
 		SignalWork();
 	}
@@ -390,6 +393,9 @@ bool CMaterialSystem::Init(const MaterialsInitSettings& config)
 	m_renderLibrary->SetBackbufferSize(m_backbufferSize.x, m_backbufferSize.y);
 	g_renderAPI = m_shaderAPI;
 
+	// not started on demand: materials are queued from several threads and starting is not thread safe
+	s_threadedMaterialLoader.StartWorkerThread("matSystemLoader");
+
 	// initialize some resources
 	LoadShaderPackages();
 	REGISTER_INTERNAL_SHADERS();
@@ -460,6 +466,7 @@ void CMaterialSystem::Shutdown()
 		m_whiteTexture[i] = nullptr;
 
 	FreeMaterials();
+	m_uniformPoolBuffers.clear(true);
 
 	m_renderPipelineCache.clear(true);
 	m_shaderOverrideList.clear(true);
@@ -815,6 +822,118 @@ void CMaterialSystem::ReloadAllMaterials()
 	m_shaderAPI->SetProgressiveTextureFrequency(oldFreq);
 }
 
+void CMaterialSystem::RequestDeferredChange(EDeferredChange change, const char* name)
+{
+	CScopedMutex m(s_matSystemMutex);
+	switch (change)
+	{
+		case RELOAD_ALL:
+			m_reloadAllRequested = true;
+			break;
+		case RELOAD_SHADER:
+			m_reloadShaderRequests.addUnique(EqString(name));
+			break;
+		case RELOAD_MATERIAL:
+			m_reloadMaterialRequests.addUnique(EqString(name));
+			break;
+		case RELEASE_UNUSED:
+			m_releaseUnusedRequested = true;
+			break;
+	}
+}
+
+void CMaterialSystem::ApplyDeferredChanges(bool releaseUnused)
+{
+	// the application has a point without render jobs, BeginFrame no longer applies the changes
+	m_appAppliesChanges = true;
+	ApplyDeferredChangesInternal(releaseUnused);
+}
+
+void CMaterialSystem::ApplyDeferredChangesInternal(bool releaseUnused)
+{
+	bool reloadAll = false;
+	Array<EqString> shaderNames(PP_SL);
+	Array<EqString> materialNames(PP_SL);
+	{
+		CScopedMutex m(s_matSystemMutex);
+		releaseUnused = releaseUnused || m_releaseUnusedRequested;
+		m_releaseUnusedRequested = false;
+
+		reloadAll = m_reloadAllRequested;
+		m_reloadAllRequested = false;
+		shaderNames.swap(m_reloadShaderRequests);
+		materialNames.swap(m_reloadMaterialRequests);
+	}
+
+	if (reloadAll || shaderNames.numElem() || materialNames.numElem())
+	{
+		if (reloadAll)
+		{
+			ReloadAllMaterials();
+		}
+		else
+		{
+			for (const EqString& shaderName : shaderNames)
+				ReloadShader(shaderName);
+
+			for (const EqString& materialName : materialNames)
+				ReloadMaterial(materialName);
+		}
+
+		WaitAllMaterialsLoaded();
+	}
+
+	if (releaseUnused)
+		ReleaseUnusedMaterials();
+}
+
+void CMaterialSystem::ReloadMaterial(const char* name)
+{
+	EqString materialName(name);
+	fnmPathFixSeparators(materialName);
+	materialName.TrimChar(_CORRECT_PATH_SEPARATOR_STR, true, false);
+
+	const int nameHash = StringId24(materialName, true);
+
+	CScopedMutex m(s_matSystemMutex);
+
+	auto it = m_loadedMaterials.find(nameHash);
+	if (it.atEnd())
+	{
+		MsgWarning("[MatSys] Material '%s' is not loaded\n", materialName.ToCString());
+		return;
+	}
+
+	CMaterial* material = static_cast<CMaterial*>(*it);
+	MsgInfo("Reloading material %s\n", material->GetName());
+
+	const int oldFreq = m_shaderAPI->GetProgressiveTextureFrequency();
+	m_shaderAPI->SetProgressiveTextureFrequency(0);
+
+	// pipelines of the old shader may depend on the material flags, they are created again on use
+	const int shaderNameHash = material->m_shader ? StringId24(material->m_shader->GetName()) : 0;
+	material->Cleanup(material->m_loadFromDisk, true);
+
+	if (shaderNameHash)
+	{
+		CScopedMutex pm(s_matSystemPipelineMutex);
+		m_renderPipelineCache.remove(shaderNameHash);
+	}
+
+	// the material object stays, so renderers holding it (GRIM draw infos) get the new data
+	if (!material->m_loadFromDisk)
+		material->Init(m_shaderAPI, nullptr);
+	else
+		material->Init(m_shaderAPI);
+
+	material->m_needUpdateGPUProxies = true;
+
+	if (material->m_frameBound > 0)
+		QueueLoading(IMaterialPtr(material));
+
+	m_shaderAPI->SetProgressiveTextureFrequency(oldFreq);
+}
+
 void CMaterialSystem::ReloadShader(const char* name)
 {
 	CScopedMutex m(s_matSystemMutex);
@@ -1048,6 +1167,15 @@ const MatSysShaderFactory* CMaterialSystem::GetShaderFactory(const char* szShade
 
 //------------------------------------------------------------------------------------------------
 
+void CMaterialSystem::MarkMaterialUsed(IMaterial* material)
+{
+	if (!material)
+		return;
+	static_cast<CMaterial*>(material)->m_frameBound = m_frame;
+}
+
+//------------------------------------------------------------------------------------------------
+
 // loads material or sends it to loader thread
 void CMaterialSystem::QueueLoading(const IMaterialPtr& pMaterial)
 {
@@ -1058,7 +1186,7 @@ void CMaterialSystem::QueueLoading(const IMaterialPtr& pMaterial)
 	if(Atomic::CompareExchange(material->m_state, MATERIAL_LOAD_NEED_LOAD, MATERIAL_LOAD_INQUEUE) != MATERIAL_LOAD_NEED_LOAD)
 		return;
 
-	// loaded material is not flushed by ReleaseUnusedMaterials until it was unused for materialFlushThresh frames
+	// loaded material is not flushed by the release of unused materials until it was unused for materialFlushThresh frames
 	material->m_frameBound = m_frame;
 
 	if( m_config.threadedloader )
@@ -1127,7 +1255,7 @@ bool CMaterialSystem::WaitAllMaterialsLoaded(int timeout)
 
 // transform operations
 // sets up a matrix, projection, view, and world
-void CMaterialSystem::SetMatrix(EMatrixMode mode, const Matrix4x4 &matrix)
+void CMaterialSystem::SetMatrix(EMatrixMode mode, const maMat4 &matrix)
 {
 	m_matrices[(int)mode] = matrix;
 	m_matrixDirty |= (1 << mode);
@@ -1135,12 +1263,12 @@ void CMaterialSystem::SetMatrix(EMatrixMode mode, const Matrix4x4 &matrix)
 }
 
 // returns a typed matrix
-void CMaterialSystem::GetMatrix(EMatrixMode mode, Matrix4x4 &matrix) const
+void CMaterialSystem::GetMatrix(EMatrixMode mode, maMat4 &matrix) const
 {
 	matrix = m_matrices[(int)mode];
 }
 
-void CMaterialSystem::GetViewProjection(Matrix4x4& matrix) const
+void CMaterialSystem::GetViewProjection(maMat4& matrix) const
 {
 	const int viewProjBits = (1 << MATRIXMODE_PROJECTION) | (1 << MATRIXMODE_VIEW);
 
@@ -1152,13 +1280,13 @@ void CMaterialSystem::GetViewProjection(Matrix4x4& matrix) const
 }
 
 // retunrs multiplied matrix
-void CMaterialSystem::GetWorldViewProjection(Matrix4x4 &matrix) const
+void CMaterialSystem::GetWorldViewProjection(maMat4 &matrix) const
 {
 	const int viewProjBits = (1 << MATRIXMODE_PROJECTION) | (1 << MATRIXMODE_VIEW);
 
 	const int wvpBits = viewProjBits | (1 << MATRIXMODE_WORLD) | (1 << MATRIXMODE_WORLD2);
-	Matrix4x4 vproj = m_viewProjMatrix;
-	Matrix4x4 wvpMatrix = m_wvpMatrix;
+	maMat4 vproj = m_viewProjMatrix;
+	maMat4 wvpMatrix = m_wvpMatrix;
 
 	if (m_matrixDirty & viewProjBits)
 		GetViewProjection(vproj);
@@ -1171,7 +1299,7 @@ void CMaterialSystem::GetWorldViewProjection(Matrix4x4 &matrix) const
 	matrix = wvpMatrix;
 }
 
-void CMaterialSystem::GetCameraParams(MatSysCamera& cameraParams, const Matrix4x4& proj, const Matrix4x4& view, const Matrix4x4& world) const
+void CMaterialSystem::GetCameraParams(MatSysCamera& cameraParams, const maMat4& proj, const maMat4& view, const maMat4& world) const
 {
 	cameraParams.proj = proj;
 	cameraParams.view = view;
@@ -1241,6 +1369,10 @@ bool CMaterialSystem::BeginFrame(ISwapChain* swapChain)
 	if (m_frameBegun)
 		return false;
 
+	// applications without render jobs overlapping the next frame
+	if (!m_appAppliesChanges)
+		ApplyDeferredChangesInternal(false);
+
 	const bool prevDeviceState = m_shaderAPI->IsDeviceActive();
 	if(!prevDeviceState)
 	{
@@ -1257,7 +1389,7 @@ bool CMaterialSystem::BeginFrame(ISwapChain* swapChain)
 	// reset viewport and scissor
 	if (!swapChain)
 	{
-		IVector2D backbufferSize = GetScaledBackbufferSize();
+		maIntVec2 backbufferSize = GetScaledBackbufferSize();
 		m_shaderAPI->ResizeRenderTarget(m_defaultDepthTexture, { backbufferSize.x, backbufferSize.y, 1 });
 	}
 
@@ -1299,16 +1431,21 @@ void CMaterialSystem::FrameCompleteInternal()
 	for (CDynamicMesh& dynMesh : m_dynamicMeshes)
 		dynMesh.OnEndFrame();
 
-	for (int i = 0; i < m_proxyUpdateCmdRecorders.numElem(); ++i)
+	bool hasPending;
 	{
-		IGPUCommandRecorderPtr cmdRecorder = *m_proxyUpdateCmdRecorders[i];
-		*m_proxyUpdateCmdRecorders[i] = nullptr;
+		CScopedMutex m(s_matSystemPendingMutex);
+		for (int i = 0; i < m_proxyUpdateCmdRecorders.numElem(); ++i)
+		{
+			IGPUCommandRecorderPtr cmdRecorder = *m_proxyUpdateCmdRecorders[i];
+			*m_proxyUpdateCmdRecorders[i] = nullptr;
 
-		if (cmdRecorder)
-			m_pendingCmdBuffers.append(cmdRecorder->End());
+			if (cmdRecorder)
+				m_pendingCmdBuffers.append(cmdRecorder->End());
+		}
+		hasPending = m_pendingCmdBuffers.numElem() > 0;
 	}
 
-	if(m_pendingCmdBuffers.numElem())
+	if(hasPending)
 		SubmitQueuedCommandsAwaitable();
 }
 
@@ -1349,16 +1486,31 @@ bool CMaterialSystem::EndFrame()
 
 void CMaterialSystem::SubmitQueuedCommands()
 {
+	CScopedMutex m(s_matSystemPendingMutex);
 	m_shaderAPI->SubmitCommandBuffers(m_pendingCmdBuffers);
 	m_pendingCmdBuffers.clear();
 }
 
 Future<bool> CMaterialSystem::SubmitQueuedCommandsAwaitable()
 {
+	CScopedMutex m(s_matSystemPendingMutex);
 	Future<bool> future = m_shaderAPI->SubmitCommandBuffersAwaitable(m_pendingCmdBuffers);
 	m_pendingCmdBuffers.clear();
 
 	return future;
+}
+
+void CMaterialSystem::TakeQueuedCommands(Array<IGPUCommandBufferPtr>& outCmdBuffers)
+{
+	CScopedMutex m(s_matSystemPendingMutex);
+	QueueCommitInternalBuffers();
+	outCmdBuffers.append(m_pendingCmdBuffers);
+	m_pendingCmdBuffers.clear();
+
+	// the taken commands write their transient slices after the commands queued from now on,
+	// which must not share these slices
+	CScopedMutex bufferLock(s_matSystemBufferMutex);
+	m_transientSliceDedup.clear();
 }
 
 ITexturePtr CMaterialSystem::GetCurrentBackbuffer() const
@@ -1377,15 +1529,15 @@ bool CMaterialSystem::CaptureScreenshot(CImage &img)
 	return m_renderLibrary->CaptureScreenshot( img );
 }
 
-IVector2D CMaterialSystem::GetScaledBackbufferSize() const
+maIntVec2 CMaterialSystem::GetScaledBackbufferSize() const
 {
-	return IVector2D(float(m_backbufferSize.x) * r_renderScale.GetFloat(), float(m_backbufferSize.y) * r_renderScale.GetFloat());
+	return maIntVec2(float(m_backbufferSize.x) * r_renderScale.GetFloat(), float(m_backbufferSize.y) * r_renderScale.GetFloat());
 }
 
 // resizes device back buffer. Must be called if window resized
 void CMaterialSystem::SetDeviceBackbufferSize(int wide, int tall)
 {
-	m_backbufferSize = IVector2D(wide, tall);
+	m_backbufferSize = maIntVec2(wide, tall);
 	if (!m_renderLibrary)
 		return;
 
@@ -1488,7 +1640,7 @@ const ITexturePtr& CMaterialSystem::GetEnvironmentMapTexture() const
 // sets up a 2D mode
 void CMaterialSystem::Setup2D(float wide, float tall)
 {
-	SetMatrix(MATRIXMODE_PROJECTION, projection2DScreen(wide,tall));
+	SetMatrix(MATRIXMODE_PROJECTION, maProjection2DScreen(wide,tall));
 	SetMatrix(MATRIXMODE_VIEW, identity4);
 	SetMatrix(MATRIXMODE_WORLD, identity4);
 	SetMatrix(MATRIXMODE_WORLD2, identity4);
@@ -1497,14 +1649,14 @@ void CMaterialSystem::Setup2D(float wide, float tall)
 // sets up 3D mode, projection
 void CMaterialSystem::SetupProjection(float wide, float tall, float fFOV, float zNear, float zFar)
 {
-	SetMatrix(MATRIXMODE_PROJECTION, perspectiveMatrixY(DEG2RAD(fFOV), wide, tall, zNear, zFar));
+	SetMatrix(MATRIXMODE_PROJECTION, maPerspectiveMatrixY(maDeg2Rad(fFOV), wide, tall, zNear, zFar));
 }
 
 // sets up 3D mode, orthogonal
 void CMaterialSystem::SetupOrtho(float left, float right, float top, float bottom, float zNear, float zFar)
 {
 	// using orthoMatrixR, because renderer fucks with Z-far plane
-	SetMatrix(MATRIXMODE_PROJECTION, orthoMatrixR(left,right,top,bottom,zNear,zFar));
+	SetMatrix(MATRIXMODE_PROJECTION, maOrthoMatrixR(left,right,top,bottom,zNear,zFar));
 }
 
 //-----------------------------
@@ -1552,7 +1704,7 @@ GPUBufferView CMaterialSystem::GetTransientUniformBuffer(const void* data, int64
 	CScopedMutex m(s_matSystemBufferMutex);
 
 	const ShaderAPICapabilities& caps = m_shaderAPI->GetCaps();
-	const int bufferAlignment = max(caps.minUniformBufferOffsetAlignment, caps.minStorageBufferOffsetAlignment);
+	const int bufferAlignment = maMax(caps.minUniformBufferOffsetAlignment, caps.minStorageBufferOffsetAlignment);
 	constexpr int64 maxTransientBufferSize = 512 * 1024;
 
 	TransientBufferCollection& collection = m_transientUniformBuffers;
@@ -1608,8 +1760,109 @@ GPUBufferView CMaterialSystem::GetTransientUniformBuffer(const void* data, int64
 	return GPUBufferView(buffer, collection.bufferOffsets[bufferIndex]);
 }
 
+struct CMaterialSystem::UniformPoolBuffer : public RefCountedObject<UniformPoolBuffer>
+{
+	static constexpr int BUFFER_SIZE = 64 * 1024;
+
+	int Alloc(int numBlocks)
+	{
+		// continue from the last slice, so a freed one is not overwritten while it's still used by the recorded commands
+		const int totalBlocks = usedBlocks.numBits();
+		for (int i = 0, first = nextBlock, numFree = 0; i < totalBlocks + numBlocks; ++i)
+		{
+			const int block = (nextBlock + i) % totalBlocks;
+			if (block == 0)
+				numFree = 0;	// slice can't wrap around
+
+			if (usedBlocks[block])
+			{
+				numFree = 0;
+				continue;
+			}
+
+			if (numFree++ == 0)
+				first = block;
+
+			if (numFree == numBlocks)
+			{
+				SetUsed(first, numBlocks, true);
+				nextBlock = (first + numBlocks) % totalBlocks;
+				return first;
+			}
+		}
+		return -1;
+	}
+
+	void SetUsed(int firstBlock, int numBlocks, bool used)
+	{
+		for (int i = 0; i < numBlocks; ++i)
+			usedBlocks.set(firstBlock + i, used);
+	}
+
+	IGPUBufferPtr	buffer;
+	BitArray		usedBlocks{ PP_SL };
+	int				nextBlock{ 0 };
+};
+
+struct CMaterialSystem::UniformPoolSlice : public PooledBufferView::Slice
+{
+	~UniformPoolSlice()
+	{
+		CScopedMutex m(s_uniformPoolMutex);
+		poolBuffer->SetUsed(firstBlock, numBlocks, false);
+	}
+
+	CRefPtr<UniformPoolBuffer>	poolBuffer;
+	int							firstBlock{ 0 };
+	int							numBlocks{ 0 };
+};
+
+PooledBufferView CMaterialSystem::CreatePooledUniformBuffer(const void* data, int size)
+{
+	const int blockSize = m_shaderAPI->GetCaps().minUniformBufferOffsetAlignment;
+	const int alignedSize = AlignBufferSize(size);
+
+	CRefPtr<UniformPoolSlice> slice = CRefPtr_new(UniformPoolSlice);
+	slice->numBlocks = (alignedSize + blockSize - 1) / blockSize;
+	ASSERT_MSG(alignedSize <= UniformPoolBuffer::BUFFER_SIZE, "Uniform data size %d is too big", size);
+
+	{
+		CScopedMutex m(s_uniformPoolMutex);
+
+		slice->firstBlock = -1;
+		for (const CRefPtr<UniformPoolBuffer>& poolBuffer : m_uniformPoolBuffers)
+		{
+			slice->firstBlock = poolBuffer->Alloc(slice->numBlocks);
+			if (slice->firstBlock != -1)
+			{
+				slice->poolBuffer = poolBuffer;
+				break;
+			}
+		}
+
+		if (!slice->poolBuffer)
+		{
+			slice->poolBuffer = CRefPtr_new(UniformPoolBuffer);
+			slice->poolBuffer->buffer = m_shaderAPI->CreateBuffer(BufferInfo(1, UniformPoolBuffer::BUFFER_SIZE), BUFFERUSAGE_UNIFORM | BUFFERUSAGE_COPY_DST, "UniformPoolBuffer");
+			slice->poolBuffer->usedBlocks.resize(UniformPoolBuffer::BUFFER_SIZE / blockSize);
+			slice->firstBlock = slice->poolBuffer->Alloc(slice->numBlocks);
+			m_uniformPoolBuffers.append(slice->poolBuffer);
+		}
+	}
+
+	PooledBufferView view;
+	view.buffer = slice->poolBuffer->buffer;
+	view.offset = static_cast<int64>(slice->firstBlock) * blockSize;
+	view.size = alignedSize;
+	view.slice.Assign(slice);
+
+	view.buffer->Update(data, alignedSize, view.offset);
+	return view;
+}
+
 void CMaterialSystem::QueueCommandBuffers(ArrayCRef<IGPUCommandBufferPtr> cmdBuffers)
 {
+	CScopedMutex m(s_matSystemPendingMutex);
 	QueueCommitInternalBuffers();
 	for (const IGPUCommandBufferPtr& buffer : cmdBuffers)
 		m_pendingCmdBuffers.append(buffer);
@@ -1617,6 +1870,7 @@ void CMaterialSystem::QueueCommandBuffers(ArrayCRef<IGPUCommandBufferPtr> cmdBuf
 
 void CMaterialSystem::QueueCommandBuffer(const IGPUCommandBuffer* cmdBuffer)
 {
+	CScopedMutex m(s_matSystemPendingMutex);
 	QueueCommitInternalBuffers();
 	m_pendingCmdBuffers.append(IGPUCommandBufferPtr(const_cast<IGPUCommandBuffer*>(cmdBuffer)));
 }
@@ -1723,9 +1977,11 @@ void CMaterialSystem::UpdateMaterialProxies(IMaterial* material, IGPUCommandReco
 
 	// step material proxies
 	const uint proxyFrame = m_frame;
-	if (m_proxyDeltaTime > 0.0f && matSysMaterial->m_frameBound != proxyFrame)
+	if (matSysMaterial->m_frameBound != proxyFrame)
 	{
-		matSysMaterial->UpdateProxy(m_proxyDeltaTime);
+		// the bound frame is stamped on pause too, it keeps the material from being flushed as unused
+		if (m_proxyDeltaTime > 0.0f)
+			matSysMaterial->UpdateProxy(m_proxyDeltaTime);
 		matSysMaterial->m_frameBound = proxyFrame;
 	}
 
@@ -1740,7 +1996,7 @@ bool CMaterialSystem::SetupMaterialPipeline(IMaterial* material, ArrayCRef<Rende
 	const EMaterialLoadingState matState = material->GetState();
 	if (matState != MATERIAL_LOAD_OK && matState != MATERIAL_LOAD_ERROR)
 	{
-		// material was flushed by ReleaseUnusedMaterials (or never queued), load it again
+		// material was flushed by the release of unused materials (or never queued), load it again
 		if (matState == MATERIAL_LOAD_NEED_LOAD)
 			QueueLoading(IMaterialPtr(material));
 		return false;
@@ -1779,9 +2035,11 @@ bool CMaterialSystem::SetupMaterialPipeline(IMaterial* material, ArrayCRef<Rende
 
 	// step material proxies
 	const uint proxyFrame = m_frame;
-	if (m_proxyDeltaTime > 0.0f && matSysMaterial->m_frameBound != proxyFrame)
+	if (matSysMaterial->m_frameBound != proxyFrame)
 	{
-		matSysMaterial->UpdateProxy(m_proxyDeltaTime);
+		// the bound frame is stamped on pause too, it keeps the material from being flushed as unused
+		if (m_proxyDeltaTime > 0.0f)
+			matSysMaterial->UpdateProxy(m_proxyDeltaTime);
 		matSysMaterial->m_frameBound = proxyFrame;
 	}
 
@@ -1828,18 +2086,18 @@ bool CMaterialSystem::SetupDrawDefaultUP(EPrimTopology primTopology, int vertFVF
 	{
 		if (vertFVF & VERTEX_FVF_XYZ)
 		{
-			meshBuilder.Position3fv(*reinterpret_cast<const Vector3D*>(vertPtr));
-			vertPtr += sizeof(Vector3D);
+			meshBuilder.Position3fv(*reinterpret_cast<const maVec3*>(vertPtr));
+			vertPtr += sizeof(maVec3);
 		}
 		if (vertFVF & VERTEX_FVF_UVS)
 		{
-			meshBuilder.TexCoord2fv(*reinterpret_cast<const Vector2D*>(vertPtr));
-			vertPtr += sizeof(Vector2D);
+			meshBuilder.TexCoord2fv(*reinterpret_cast<const maVec2*>(vertPtr));
+			vertPtr += sizeof(maVec2);
 		}
 		if (vertFVF & VERTEX_FVF_NORMAL)
 		{
-			meshBuilder.Normal3fv(*reinterpret_cast<const Vector3D*>(vertPtr));
-			vertPtr += sizeof(Vector3D);
+			meshBuilder.Normal3fv(*reinterpret_cast<const maVec3*>(vertPtr));
+			vertPtr += sizeof(maVec3);
 		}
 		if (vertFVF & VERTEX_FVF_COLOR_DW)
 		{
@@ -1848,8 +2106,8 @@ bool CMaterialSystem::SetupDrawDefaultUP(EPrimTopology primTopology, int vertFVF
 		}
 		if (vertFVF & VERTEX_FVF_COLOR_VEC)
 		{
-			meshBuilder.Color4(*reinterpret_cast<const Vector4D*>(vertPtr));
-			vertPtr += sizeof(Vector4D);
+			meshBuilder.Color4(*reinterpret_cast<const maVec4*>(vertPtr));
+			vertPtr += sizeof(maVec4);
 		}
 		meshBuilder.AdvanceVertex();
 	}
@@ -1908,7 +2166,7 @@ bool CMaterialSystem::SetupDrawDefaultUP(EPrimTopology primTopology, int vertFVF
 
 	const MatSysDefaultRenderPass& rendPassInfo = *reinterpret_cast<const MatSysDefaultRenderPass*>(passContext.data);
 
-	if (rendPassInfo.scissorRectangle.leftTop != IVector2D(-1, -1) && rendPassInfo.scissorRectangle.rightBottom != IVector2D(-1, -1))
+	if (rendPassInfo.scissorRectangle.leftTop != maIntVec2(-1, -1) && rendPassInfo.scissorRectangle.rightBottom != maIntVec2(-1, -1))
 		passContext.recorder->SetScissorRectangle(rendPassInfo.scissorRectangle);
 
 	if (meshInfo.firstIndex < 0 && meshInfo.numIndices == 0)

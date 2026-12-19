@@ -162,7 +162,7 @@ uint CDPKFileWriter::WriteDataToPackFile(IFileStream* fileData, dpkfileinfo_t& p
 		while (true)
 		{
 			const int srcOffset = numBlocks * DPK_BLOCK_MAXSIZE;
-			const int srcSize = min(DPK_BLOCK_MAXSIZE, ((int)pakInfo.size - srcOffset));
+			const int srcSize = maMin(DPK_BLOCK_MAXSIZE, ((int)pakInfo.size - srcOffset));
 
 			if (srcSize <= 0)
 				break; // EOF
@@ -193,7 +193,7 @@ uint CDPKFileWriter::WriteDataToPackFile(IFileStream* fileData, dpkfileinfo_t& p
 
 		// get block offset
 		const int srcOffset = (int)pakInfo.numBlocks * DPK_BLOCK_MAXSIZE;
-		const int srcSize = min(DPK_BLOCK_MAXSIZE, ((int)pakInfo.size - srcOffset));
+		const int srcSize = maMin(DPK_BLOCK_MAXSIZE, ((int)pakInfo.size - srcOffset));
 
 		if (srcSize <= 0)
 			break; // EOF

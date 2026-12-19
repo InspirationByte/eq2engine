@@ -309,7 +309,7 @@ void CEqAudioSystemAL::InitEffects()
 
 bool CEqAudioSystemAL::CreateALEffect(const char* pszName, const KVSection& section, EffectInfo& effect)
 {
-#define PARAM_VALUE(type, name, str_name)  AL_##type##_##name, clamp(KV_GetValueFloat(section.FindSection(str_name), 0, AL_##type##_DEFAULT_##name), AL_##type##_MIN_##name, AL_##type##_MAX_##name)
+#define PARAM_VALUE(type, name, str_name)  AL_##type##_##name, maClamp(KV_GetValueFloat(section.FindSection(str_name), 0, AL_##type##_DEFAULT_##name), AL_##type##_MIN_##name, AL_##type##_MAX_##name)
 
 
 	if (!CString::CompareCaseIns(pszName, "reverb"))
@@ -659,10 +659,10 @@ void CEqAudioSystemAL::SetMasterVolume(float value)
 }
 
 // sets listener properties
-void CEqAudioSystemAL::SetListener(const Vector3D& position,
-	const Vector3D& velocity,
-	const Vector3D& forwardVec,
-	const Vector3D& upVec)
+void CEqAudioSystemAL::SetListener(const maVec3& position,
+	const maVec3& velocity,
+	const maVec3& forwardVec,
+	const maVec3& upVec)
 {
 	m_listener.position = position;
 	m_listener.velocity = velocity;
@@ -671,7 +671,7 @@ void CEqAudioSystemAL::SetListener(const Vector3D& position,
 }
 
 // gets listener properties
-const Vector3D& CEqAudioSystemAL::GetListenerPosition() const
+const maVec3& CEqAudioSystemAL::GetListenerPosition() const
 {
 	return m_listener.position;
 }

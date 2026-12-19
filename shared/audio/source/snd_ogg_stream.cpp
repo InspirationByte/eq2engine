@@ -64,7 +64,7 @@ int CSoundSource_OggStream::GetSamples(void* out, int samplesToRead, int startOf
 	int remainingSamples = samplesToRead;
 	while (remainingSamples > 0)
 	{
-		const int numToRead = min(remainingSamples, maxSample - currentOffset);
+		const int numToRead = maMin(remainingSamples, maxSample - currentOffset);
 		ReadData((ubyte*)out + numSamplesRead * sampleSize, currentOffset * sampleSize, numToRead * sampleSize);
 		numSamplesRead += numToRead;
 

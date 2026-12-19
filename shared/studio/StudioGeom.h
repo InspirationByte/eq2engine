@@ -20,8 +20,6 @@ class IVertexFormat;
 class CBaseEqGeomInstancer;
 struct MeshInstanceData;
 struct RenderDrawCmd;
-struct DecalMakeInfo;
-struct DecalData;
 struct RenderBoneTransform;
 struct RenderPassContext;
 
@@ -42,6 +40,17 @@ class CEqStudioGeom : public RefCountedObject<CEqStudioGeom>
 public:
 	struct DrawProps;
 	struct HWGeomRef;
+
+	// octahedral impostor from <model>.imp, see GetImpostorLod. Drawn without vertices:
+	// the shader builds the quads from the index values (4 per slice) of the range in the index buffer
+	struct Impostor
+	{
+		IMaterialPtr	material;
+		float			distance{ 0.0f };
+		int				slices{ 1 };
+		int				firstIndex{ 0 };
+		int				indexCount{ 0 };	// 0 when the model has no impostor
+	};
 
 	static void				SetInstanceFormatId(int instanceFormatId);
 
@@ -68,6 +77,7 @@ public:
 
 	int						GetSkinCount() const;
 	int						GetSkinIdx(const char* name) const;
+	const char*				GetSkinName(int skinIdx) const;		// the name from the .skin file, nullptr for other skins
 
 	void					QueueMaterialsLoading() const;
 
@@ -75,27 +85,29 @@ public:
 	int						SelectLod(float distance) const;
 	int						FindManualLod(float value) const;
 
-	IGPUBufferPtr			GetVertexBuffer(EGFHwVertex::VertexStreamId vertStream) const;
-	IGPUBufferPtr			GetIndexBuffer() const { return m_indexBuffer; }
+	// impostor is drawn as the LOD after the last EGF LOD, -1 if the model has no impostor
+	int						GetImpostorLod() const;
+	const Impostor&			GetImpostor() const { return m_impostor; }
+
+	const GPUBufferView&	GetVertexBuffer(EGFHwVertex::VertexStreamId vertStream) const;
+	const GPUBufferView&	GetIndexBuffer() const { return m_indexBuffer; }
 	int						GetIndexFormat() const { return m_indexFmt; }
-	int						ConvertBoneMatricesToQuaternions(const Matrix4x4* boneMatrices, RenderBoneTransform* bquats) const;
+	int						ConvertBoneMatricesToQuaternions(const maMat4* boneMatrices, RenderBoneTransform* bquats) const;
 
 	void					Draw(const DrawProps& drawProperties, const MeshInstanceData& instData, const RenderPassContext& passContext) const;
 
-	const BoundingBox&		GetBoundingBox() const;
-	CRefPtr<DecalData>		MakeDecal(const DecalMakeInfo& info, Matrix4x4* jointMatrices, int bodyGroupFlags, int lod = 0) const;
-	float					CheckIntersectionWithRay(const Vector3D& rayStart, const Vector3D& rayDir, int bodyGroupFlags, int lod = 0) const;
+	const maBox&		GetBoundingBox() const;
+	float					CheckIntersectionWithRay(const maVec3& rayStart, const maVec3& rayDir, int bodyGroupFlags, int lod = 0) const;
 private:
-	void					Ref_DeleteObject() override;
-
 	bool					LoadModel(const char* pszPath, bool useJob = true);
 	void					DestroyModel();
 
 	bool					LoadSkinDescFile();
 	bool					LoadFromFile();
+	void					LoadImpostorDesc();
 	void					LoadMaterials();
 	void					LoadPhysicsData(); // loads physics object data
-	bool					LoadGenerateVertexBuffer();
+	void					LoadGenerateVertexBuffer();
 	void					LoadMotionPackages();
 	void					LoadSetupBones();
 
@@ -108,13 +120,13 @@ private:
 	Future<bool>			m_loadingFuture;
 
 	Array<IMaterialPtr>		m_materials{ PP_SL };	
-	Map<int, int>			m_skinNameIds{ PP_SL };		// map of names to skin IDs
+	Array<EqString>			m_skinNames{ PP_SL };		// per skin index, empty for the skins without a name
 	int						m_materialCount{ 0 };
 
 	MotionDataList			m_motionData;
 
 	Array<EqString>			m_additionalMotionPackages{ PP_SL };
-	BoundingBox				m_boundingBox; // FIXME: bounding boxes for each groups?
+	maBox				m_boundingBox; // FIXME: bounding boxes for each groups?
 	EqString				m_name;
 	int						m_nameHash{ 0 };
 	int						m_cacheIdx{ 0 };
@@ -124,9 +136,10 @@ private:
 
 	studioHdr_t*			m_studio{ nullptr };
 	StudioPhysData			m_physModel;
+	Impostor				m_impostor;
 
-	IGPUBufferPtr			m_vertexBuffers[EGFHwVertex::VERT_COUNT];
-	IGPUBufferPtr			m_indexBuffer;
+	GPUBufferView			m_vertexBuffers[EGFHwVertex::VERT_COUNT];	// parts of one buffer
+	GPUBufferView			m_indexBuffer;
 	int						m_indexFmt{ -1 };
 
 	volatile int			m_readyState{ 0 };

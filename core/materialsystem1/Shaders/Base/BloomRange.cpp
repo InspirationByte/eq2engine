@@ -18,7 +18,7 @@ BEGIN_SHADER_CLASS(BloomRange)
 
 	SHADER_INIT_RESOURCES()
 	{
-		m_proxyBuffer = MakeParameterUniformBuffer("bloomProxyBuffer", BUFFERUSAGE_UNIFORM | BUFFERUSAGE_COPY_DST,
+		m_proxyBuffer = MakeParameterUniformBuffer(
 			m_rangeProps.Get()
 		);
 		m_bloomSource = GetMaterialVar("BloomSource", "");
@@ -35,9 +35,9 @@ BEGIN_SHADER_CLASS(BloomRange)
 
 	void UpdateProxy(IGPUCommandRecorder* cmdRecorder) const override
 	{
-		FixedArray<Vector4D, 4> bufferData;
+		FixedArray<maVec4, 4> bufferData;
 		bufferData.append(m_rangeProps.Get());
-		cmdRecorder->WriteBuffer(m_proxyBuffer, bufferData.ptr(), bufferData.numElem() * sizeof(bufferData[0]), 0);
+		cmdRecorder->WriteBufferView(m_proxyBuffer, bufferData.ptr(), bufferData.numElem() * sizeof(bufferData[0]), 0);
 	}
 
 	IGPUBindGroupPtr GetBindGroup(IShaderAPI* renderAPI, EBindGroupId bindGroupId, const BindGroupSetupParams& setupParams) const override
@@ -56,7 +56,7 @@ BEGIN_SHADER_CLASS(BloomRange)
 		return setupParams.pipelineInfo.bindGroup[bindGroupId];
 	}
 
-	IGPUBufferPtr				m_proxyBuffer;
+	PooledBufferView			m_proxyBuffer;
 
 	MatVec4Proxy				m_rangeProps;
 	MatTextureProxy				m_bloomSource;

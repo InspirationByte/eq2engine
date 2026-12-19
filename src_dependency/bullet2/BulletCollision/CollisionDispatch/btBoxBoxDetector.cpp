@@ -26,7 +26,8 @@ subject to the following restrictions:
 
 btBoxBoxDetector::btBoxBoxDetector(const btBoxShape* box1, const btBoxShape* box2)
 	: m_box1(box1),
-	  m_box2(box2)
+	  m_box2(box2),
+	  m_maxDistance(0)
 {
 }
 
@@ -268,13 +269,14 @@ int dBoxBox2(const btVector3& p1, const dMatrix3 R1,
 			 const btVector3& side1, const btVector3& p2,
 			 const dMatrix3 R2, const btVector3& side2,
 			 btVector3& normal, btScalar* depth, int* return_code,
-			 int maxc, dContactGeom* /*contact*/, int /*skip*/, btDiscreteCollisionDetectorInterface::Result& output);
+			 int maxc, dContactGeom* /*contact*/, int /*skip*/, btDiscreteCollisionDetectorInterface::Result& output, btScalar maxDistance);
 int dBoxBox2(const btVector3& p1, const dMatrix3 R1,
 			 const btVector3& side1, const btVector3& p2,
 			 const dMatrix3 R2, const btVector3& side2,
 			 btVector3& normal, btScalar* depth, int* return_code,
-			 int maxc, dContactGeom* /*contact*/, int /*skip*/, btDiscreteCollisionDetectorInterface::Result& output)
+			 int maxc, dContactGeom* /*contact*/, int /*skip*/, btDiscreteCollisionDetectorInterface::Result& output, btScalar maxDistance)
 {
+	// EQ2: boxes and points separated by up to maxDistance give contacts too (speculative contacts)
 	const btScalar fudge_factor = btScalar(1.05);
 	btVector3 p, pp, normalC(0.f, 0.f, 0.f);
 	const btScalar* normalR = 0;
@@ -327,7 +329,7 @@ int dBoxBox2(const btVector3& p1, const dMatrix3 R1,
 
 #define TST(expr1, expr2, norm, cc)    \
 	s2 = btFabs(expr1) - (expr2);      \
-	if (s2 > 0) return 0;              \
+	if (s2 > maxDistance) return 0;    \
 	if (s2 > s)                        \
 	{                                  \
 		s = s2;                        \
@@ -355,12 +357,14 @@ int dBoxBox2(const btVector3& p1, const dMatrix3 R1,
 #undef TST
 #define TST(expr1, expr2, n1, n2, n3, cc)                \
 	s2 = btFabs(expr1) - (expr2);                        \
-	if (s2 > SIMD_EPSILON) return 0;                     \
 	l = btSqrt((n1) * (n1) + (n2) * (n2) + (n3) * (n3)); \
+	if (s2 > SIMD_EPSILON && s2 > maxDistance * l)       \
+		return 0;                                        \
 	if (l > SIMD_EPSILON)                                \
 	{                                                    \
 		s2 /= l;                                         \
-		if (s2 * fudge_factor > s)                       \
+		if (s2 > 0 ? s2 > s * fudge_factor               \
+				   : s2 * fudge_factor > s)              \
 		{                                                \
 			s = s2;                                      \
 			normalR = 0;                                 \
@@ -457,6 +461,10 @@ int dBoxBox2(const btVector3& p1, const dMatrix3 R1,
 		dLineClosestApproach(pa, ua, pb, ub, &alpha, &beta);
 		for (i = 0; i < 3; i++) pa[i] += ua[i] * alpha;
 		for (i = 0; i < 3; i++) pb[i] += ub[i] * beta;
+
+		// EQ2: the closest points of the lines of separated edges can be outside the edges
+		if (s > 0 && (btFabs((pa - p1).dot(ua)) > A[(code - 7) / 3] || btFabs((pb - p2).dot(ub)) > B[(code - 7) % 3]))
+			return 0;
 
 		{
 			//contact[0].pos[i] = btScalar(0.5)*(pa[i]+pb[i]);
@@ -628,16 +636,16 @@ int dBoxBox2(const btVector3& p1, const dMatrix3 R1,
 
 	// convert the intersection points into reference-face coordinates,
 	// and compute the contact position and depth for each point. only keep
-	// those points that have a positive (penetrating) depth. delete points in
+	// those points that are not separated by more than maxDistance. delete points in
 	// the 'ret' array as necessary so that 'point' and 'ret' correspond.
-	btScalar point[3 * 8];  // penetrating contact points
+	btScalar point[3 * 8];  // contact points
 	btScalar dep[8];        // depths for those points
 	btScalar det1 = 1.f / (m11 * m22 - m12 * m21);
 	m11 *= det1;
 	m12 *= det1;
 	m21 *= det1;
 	m22 *= det1;
-	int cnum = 0;  // number of penetrating contact points found
+	int cnum = 0;  // number of contact points found
 	for (j = 0; j < n; j++)
 	{
 		btScalar k1 = m22 * (ret[j * 2] - c1) - m12 * (ret[j * 2 + 1] - c2);
@@ -645,7 +653,7 @@ int dBoxBox2(const btVector3& p1, const dMatrix3 R1,
 		for (i = 0; i < 3; i++) point[cnum * 3 + i] =
 									center[i] + k1 * Rb[i * 4 + a1] + k2 * Rb[i * 4 + a2];
 		dep[cnum] = Sa[codeN] - dDOT(normal2, point + cnum * 3);
-		if (dep[cnum] >= 0)
+		if (dep[cnum] >= -maxDistance)
 		{
 			ret[cnum * 2] = ret[j * 2];
 			ret[cnum * 2 + 1] = ret[j * 2 + 1];
@@ -763,5 +771,5 @@ void btBoxBoxDetector::getClosestPoints(const ClosestPointInput& input, Result& 
 			 2.f * m_box2->getHalfExtentsWithMargin(),
 			 normal, &depth, &return_code,
 			 maxc, contact, skip,
-			 output);
+			 output, m_maxDistance);
 }

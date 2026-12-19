@@ -146,16 +146,22 @@ public:
 	virtual uint					GenerateRenderPassVersion() = 0;
 
 	virtual void					QueueLoading(const IMaterialPtr& pMaterial) = 0;
+	// counts the material as drawn in this frame, so the release of unused materials keeps it loaded
+	// (for example materials of objects near the view that are not drawn at the moment)
+	virtual void					MarkMaterialUsed(IMaterial* material) = 0;
 	virtual void					PreloadNewMaterials() = 0;
 	virtual bool					WaitAllMaterialsLoaded(int timeout = -1) = 0;
 	virtual int						GetLoadingQueue() const = 0;
 
 	virtual void					ReloadAllMaterials() = 0;
 	virtual void					ReloadShader(const char* name) = 0;
-	// unloads shaders and textures of materials not drawn for MaterialsInitSettings::materialFlushThresh frames
-	// (they are loaded again on next use) and drops pipeline caches of shader classes nobody uses.
-	// Call it only when no rendering job uses materials.
-	virtual void					ReleaseUnusedMaterials() = 0;
+	// Applies the changes that free shaders and textures, so they wait for a point where no rendering
+	// job uses materials: the reloads requested by mat_reload and mat_reloadShader and, with releaseUnused
+	// or after mat_releaseUnused, the release of unused materials (shaders and textures of materials not
+	// drawn for MaterialsInitSettings::materialFlushThresh frames are unloaded and loaded again on next
+	// use, pipeline caches of shader classes nobody uses are dropped).
+	// Until an application calls it, BeginFrame applies the requested changes.
+	virtual void					ApplyDeferredChanges(bool releaseUnused) = 0;
 	virtual void					FreeMaterial(IMaterial* pMaterial) = 0;
 
 	virtual void					PrintLoadedMaterials() const = 0;
@@ -184,15 +190,15 @@ public:
 	virtual void					SetupProjection(float wide, float tall, float fFOV, float zNear, float zFar) = 0;
 	virtual void					SetupOrtho(float left, float right, float top, float bottom, float zNear, float zFar) = 0;
 
-	virtual void					SetMatrix(EMatrixMode mode, const Matrix4x4& matrix) = 0;
-	virtual void					GetMatrix(EMatrixMode mode, Matrix4x4& matrix) const = 0;
+	virtual void					SetMatrix(EMatrixMode mode, const maMat4& matrix) = 0;
+	virtual void					GetMatrix(EMatrixMode mode, maMat4& matrix) const = 0;
 
-	virtual void					GetViewProjection(Matrix4x4& matrix) const = 0;
-	virtual void					GetWorldViewProjection(Matrix4x4& matrix) const = 0;
+	virtual void					GetViewProjection(maMat4& matrix) const = 0;
+	virtual void					GetWorldViewProjection(maMat4& matrix) const = 0;
 
 	virtual int						GetCameraChangeId() const = 0;
 
-	virtual void					GetCameraParams(MatSysCamera& cameraParams, const Matrix4x4& proj, const Matrix4x4& view, const Matrix4x4& world = identity4) const = 0;
+	virtual void					GetCameraParams(MatSysCamera& cameraParams, const maMat4& proj, const maMat4& view, const maMat4& world = identity4) const = 0;
 	int								GetCameraParams(MatSysCamera& cameraParams);
 
 	//-----------------------------
@@ -203,6 +209,9 @@ public:
 	// returns temp buffer with data written. SubmitCommandBuffers uploads it to GPU
 	virtual GPUBufferView			GetTransientUniformBuffer(const void* data, int64 size) = 0;
 
+	// returns persistent uniform data placed in a buffer shared with others. Can be updated with WriteBufferView
+	virtual PooledBufferView		CreatePooledUniformBuffer(const void* data, int size) = 0;
+
 	// queues command buffer. Execution order is guaranteed
 	virtual void					QueueCommandBuffers(ArrayCRef<IGPUCommandBufferPtr> cmdBuffers) = 0;
 	virtual void					QueueCommandBuffer(const IGPUCommandBuffer* cmdBuffer) = 0;
@@ -210,6 +219,9 @@ public:
 	// submits all queued command buffers to RHI.
 	virtual void					SubmitQueuedCommands() = 0;
 	virtual Future<bool>			SubmitQueuedCommandsAwaitable() = 0;
+
+	// moves the queued command buffers out, to be queued again after the ones of another thread
+	virtual void					TakeQueuedCommands(Array<IGPUCommandBufferPtr>& outCmdBuffers) = 0;
 	virtual void					UpdateMaterialProxies(IMaterial* material, IGPUCommandRecorder* commandRecorder, bool force = false) const = 0;
 
 	virtual bool					SetupMaterialPipeline(IMaterial* material, ArrayCRef<RenderBufferInfo> uniformBuffers, EPrimTopology primTopology, const MeshInstanceFormatRef& meshInstFormat, const RenderPassContext& passContext, IShaderMeshInstanceProvider* meshInstProvider = nullptr) = 0;
@@ -231,7 +243,7 @@ public:
 
 inline int IMaterialSystem::GetCameraParams(MatSysCamera& cameraParams)
 {
-	Matrix4x4 world, world2;
+	maMat4 world, world2;
 	GetMatrix(MATRIXMODE_PROJECTION, cameraParams.proj);
 	GetMatrix(MATRIXMODE_VIEW, cameraParams.view);
 	GetMatrix(MATRIXMODE_WORLD, world);

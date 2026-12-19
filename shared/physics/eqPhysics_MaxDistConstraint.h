@@ -16,29 +16,28 @@ public:
 	CEqMaxDistConstraint();
 	~CEqMaxDistConstraint();
 
-	// @allowedDistance indicated how much the points are allowed to deviate.
-	// @timescale indicates the timescale over which deviation is eliminated
-	// (suggest a few times dt - be careful if there's a variable timestep!)
-	// if @timescale < 0 then the value indicates the number of dts
-	void			Init(	CEqRigidBody* body0, const FVector3D& body0Pos,
-							CEqRigidBody* body1, const FVector3D& body1Pos,
+	// keeps the distance between the points not greater than @maxDistance
+	void			Init(	CEqRigidBody* body0, const maFixVec3& body0Pos,
+							CEqRigidBody* body1, const maFixVec3& body1Pos,
 							float maxDistance,
 							int flags = 0);
 
-	void			PreApply(float dt);
-	bool			Apply(float dt);
-	void			Destroy();
+	void			GetBodies(CEqRigidBody*& bodyA, CEqRigidBody*& bodyB) const override;
+	void			PrepareSolver(const eqPhysSolverContext& ctx) override;
+	void			WarmStart(const eqPhysSolverContext& ctx) override;
+	void			Solve(const eqPhysSolverContext& ctx, bool useBias) override;
+	void			Destroy() override;
 
 protected:
 	// configuration
 	CEqRigidBody*	m_body0;
 	CEqRigidBody*	m_body1;
-	FVector3D		m_body0Pos;
-	FVector3D		m_body1Pos;
+	maFixVec3		m_body0Pos;
+	maFixVec3		m_body1Pos;
 	float			m_maxDistance;
-	// stuff that gets updated
-	Vector3D		m_R0;
-	Vector3D		m_R1;
-	FVector3D		m_worldPos;
-	Vector3D		m_currentRelPos0;
+
+	void			GetAxis(maVec3& rA, maVec3& rB, maVec3& axis, float& distance) const;
+
+	eqPhysSoftness	m_softness;
+	float			m_impulse{ 0.0f };		///< accumulated impulse along the axis applied to body1 (<= 0)
 };

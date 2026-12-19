@@ -6,6 +6,7 @@ require ".premake_modules/properties"
 require ".premake_modules/androidndk"
 require ".premake_modules/unitybuild"
 require ".premake_modules/vscode"
+require ".premake_modules/gmake_none"
 
 IS_ANDROID = (_ACTION == "androidndk")
 

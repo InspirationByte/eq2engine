@@ -101,8 +101,6 @@ static Threading::CEqMutex& PPGetStateMutex()
 
 struct PPMemState
 {
-	PPMemState();
-
 	void	OnAlloc(int64 size, PPSourceLine sl);
 	void	OnFree(int64 size, PPSourceLine sl);
 
@@ -113,13 +111,8 @@ struct PPMemState
 	uint64					numAllocs{ 0 };
 	uint64					allocMemCounter = 0;
 	uint					allocIdCounter = 0;
+	bool					threadAlive{ true };
 };
-
-PPMemState::PPMemState()
-{
-	Threading::CScopedMutex m(PPGetStateMutex());
-	PPGetStateList().append(this);
-}
 
 void PPMemState::OnAlloc(int64 size, PPSourceLine sl)
 {
@@ -146,10 +139,49 @@ void PPMemState::OnFree(int64 size, PPSourceLine sl)
 	cnt.allocatedMem -= size;
 }
 
+// State of the current thread. Blocks refer to the state after their thread has finished, so it is
+// not deleted with the thread but given to the next new one: the list is limited by the number of
+// threads running at the same time.
+struct PPMemThreadState
+{
+	PPMemThreadState();
+	~PPMemThreadState();
+
+	PPMemState*	state{ nullptr };
+};
+
+PPMemThreadState::PPMemThreadState()
+{
+	Threading::CScopedMutex m(PPGetStateMutex());
+	for (PPMemState* st : PPGetStateList())
+	{
+		if (st->threadAlive)
+			continue;
+
+		st->threadAlive = true;
+		state = st;
+		return;
+	}
+
+	state = new PPMemState();
+	PPGetStateList().append(state);
+}
+
+PPMemThreadState::~PPMemThreadState()
+{
+	// the state is already deleted if the thread finishes after PPMemShutdown
+	Threading::CScopedMutex m(PPGetStateMutex());
+	for (PPMemState* st : PPGetStateList())
+	{
+		if (st == state)
+			st->threadAlive = false;
+	}
+}
+
 static PPMemState& PPGetState()
 {
-	static thread_local PPMemState* st = new PPMemState();
-	return *st;
+	static thread_local PPMemThreadState s_threadState;
+	return *s_threadState.state;
 }
 
 #ifndef PPMEM_DISABLED
@@ -349,12 +381,12 @@ IEXPORTS size_t	PPMemGetUsage()
 #define PPInternalReAlloc(p, s)	realloc(p, s)
 
 void* PPInternalAlignedMalloc(size_t size, size_t alignment)
-{ 
-	void* _block = malloc(size);
-	if(!_block)
+{
+	// posix_memalign needs a multiple of the pointer size, _aligned_malloc takes any power of two
+	void* block = nullptr;
+	if (posix_memalign(&block, maMax(alignment, sizeof(void*)), size) != 0)
 		return nullptr;
-	posix_memalign(&_block, alignment, size); 
-	return _block; 
+	return block;
 }
 
 #define PPInternalFree			free
@@ -471,18 +503,24 @@ static PPAllocInfo* PPMemGetAllocInfo(void* ptr)
 
 	PPAllocInfo* allocInfo = reinterpret_cast<PPAllocInfo*>(ptr) - 1;
 
-	// last head mark lies right before user data and is always readable.
-	// If it's not there, block is untracked or damaged by underflow - then the rest of the header
-	// may start on a page untracked block doesn't own, check it before reading ident
-	if (allocInfo->checkMarks[PPMEM_HEAD_MARKS - 1] != PPMEM_CHECKMARK)
-	{
-		const uintptr_t headerPage = reinterpret_cast<uintptr_t>(allocInfo) & ~(PPMEM_PAGE_SIZE - 1);
-		const uintptr_t userPage = (reinterpret_cast<uintptr_t>(ptr) - 1) & ~(PPMEM_PAGE_SIZE - 1);
-		if (headerPage != userPage && !PPMemIsPageReadable(allocInfo))
-			return nullptr;
-	}
+	// only the header size is read before the block. It may start on the previous page which untracked
+	// block doesn't own, check the page before any reading
+	const uintptr_t headerPage = reinterpret_cast<uintptr_t>(allocInfo) & ~(PPMEM_PAGE_SIZE - 1);
+	const uintptr_t userPage = reinterpret_cast<uintptr_t>(ptr) & ~(PPMEM_PAGE_SIZE - 1);
+	if (headerPage != userPage && !PPMemIsPageReadable(allocInfo))
+		return nullptr;
 
-	return allocInfo->ident == PPMEM_IDENT ? allocInfo : nullptr;
+	if (allocInfo->ident != PPMEM_IDENT)
+		return nullptr;
+
+	// memory before an untracked block can match ident by accident (low half of a stale pointer), while
+	// the header of a damaged block still refers to an existing state. States are deleted at shutdown
+	const bool isMarkValid = allocInfo->checkMarks[PPMEM_HEAD_MARKS - 1] == PPMEM_CHECKMARK;
+	const PPMemStateList& stateList = PPGetStateList();
+	if (!isMarkValid && !stateList.isEmpty() && arrayFindIndex(stateList, allocInfo->state) == -1)
+		return nullptr;
+
+	return allocInfo;
 }
 
 static void PPBeforeFreeAllocInternal(PPAllocInfo* allocInfo)
@@ -530,7 +568,7 @@ static void* PPInitAllocInternal(void* alloc, size_t size, size_t alignment, con
 		return nullptr;
 	}
 
-	void* userPtr = reinterpret_cast<ubyte*>(alloc) + max(sizeof(PPAllocInfo), alignment);
+	void* userPtr = reinterpret_cast<ubyte*>(alloc) + maMax(sizeof(PPAllocInfo), alignment);
 	PPAllocInfo* allocInfo = reinterpret_cast<PPAllocInfo*>(userPtr) - 1;
 
 	PPMemState& st = PPGetState();
@@ -598,7 +636,7 @@ void* PPDAlignedAlloc(size_t size, size_t alignment, const PPSourceLine& sl)
 		return mem;	
 	}
 
-	const size_t alignedAllocInfoSize = max(sizeof(PPAllocInfo), alignment);
+	const size_t alignedAllocInfoSize = maMax(sizeof(PPAllocInfo), alignment);
 
 	void* alloc = PPInternalAlignedMalloc(alignedAllocInfoSize + size + sizeof(uint) * PPMEM_TAIL_MARKS, alignment);
 	return PPInitAllocInternal(alloc, size, alignment, sl);
@@ -718,7 +756,7 @@ void PPAlignedFree(void* ptr)
 
 	ASSERT_MSG(allocInfo->alignment != 0, "Misuse of Free on unaligned allocation");
 
-	void* alignedAlloc = reinterpret_cast<ubyte*>(ptr) - max(sizeof(PPAllocInfo), size_t(allocInfo->alignment));
+	void* alignedAlloc = reinterpret_cast<ubyte*>(ptr) - maMax(sizeof(PPAllocInfo), size_t(allocInfo->alignment));
 	PPBeforeFreeAllocInternal(allocInfo);
 
 	PPInternalAlignedFree(alignedAlloc);

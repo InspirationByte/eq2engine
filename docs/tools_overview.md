@@ -11,7 +11,7 @@ commands and ConVars can be passed with `+name value` on the command line.
 
 | Tool | Kind | Input | Output |
 |---|---|---|---|
-| `egfca` | console | `.esc` model compile scripts + source models | `.egf` models, `.pod` physics object data |
+| `egfca` | console | `.esc` model compile scripts + source models | `.egf` models, `.pod` physics object data, `.skin` skins |
 | `animca` | console | `.asc` animation compile scripts + source animations | `.mop` motion packages |
 | `egfMan2` | GUI (sysLib + ImGui, Windows) | `.egf`, `.mop`, `.pod` | — (viewer) |
 | `fcompress` | console | `PackageCooker.CONFIG` | `.epk` packages |
@@ -26,26 +26,185 @@ Compiles models into EGF (Entity Geometry Format, see [public_egf_overview.md](p
 and POD (Physics Object Data).
 
 ```
-egfca <script1.esc> [<script2.esc> ...]
+egfca <script.esc | directory> [<...>] [-outputDir <dir>]
 ```
 
 - Each `.esc` script (KeyValues) describes the model: source geometry (ESM, FBX, OBJ), LODs,
   body groups, materials and skins, bones, attachments, IK chains, motion packages and physics
   objects.
-- Built on `egfLib` (`shared/egf`: `CEGFGenerator`, `CEGFPhysicsGenerator`, source loaders).
-- On error the tool waits for a key press before exiting.
+- `-outputDir <dir>` writes the models under `dir` (the `modelfilename` path appended) instead of
+  the game directory; the model name stored in the EGF stays the game path.
+- Built on `egfLib` (`shared/egf`: `CEGFGenerator`, `CEGFPhysicsGenerator`, source loaders). The
+  script is read into `ModelScriptDesc` (`shared/egf/EGFGenerator.h`) with `KeyValues::ParseDesc`,
+  see [keyvalues.md](keyvalues.md); `CEGFGenerator::InitFromDesc` loads the sources from the
+  description (FBX sources before the `model` references, `global_scale` / `global_offset` apply to
+  all of them), so a tool can make or edit the description and write it back with
+  `KeyValues::WriteDesc`. Each `physics` section is a `PhysObjectDesc`
+  (`shared/egf/EGFPhysicsGenerator.h`); the keys the generator defaults from the model
+  (`massCenter`, `groupdivision`, `compound`, the bone masses) are `KVOptional`.
+- The written EGF has zeroed padding and unused fields, so the same script and sources give the
+  same bytes.
+- Scripts can override a base script, see [Base scripts](#base-scripts-egfca-and-animca).
+- Batch, source control, errors: see [Script batches](#script-batches-egfca-and-animca).
 
 ## animCA — motion package compiler (`tools/animca`)
 
 Compiles animations into motion packages (`.mop`).
 
 ```
-animca <script1.asc> [<script2.asc> ...]
+animca <script.asc | directory> [<...>] [-outputDir <dir>]
 ```
 
 - Each `.asc` script (KeyValues) lists source animations (ESA, FBX), sequences, events and pose
   controllers for a model.
-- Built on `egfLib` (`CMotionPackageGenerator`) and `studioLib`.
+- `-outputDir <dir>` writes the packages under `dir` (the `Package` path of the script appended)
+  instead of the game directory.
+- Built on `egfLib` (`CMotionPackageGenerator`) and `studioLib`. The script is read into
+  `MotionScriptDesc` (`shared/egf/MotionPackageGenerator.h`) with `KeyValues::ParseDesc`, see
+  [keyvalues.md](keyvalues.md); `CMotionPackageGenerator::Generate` builds the package from the
+  description, so a tool can make or edit the description and write it back with
+  `KeyValues::WriteDesc`.
+- Animations are loaded in this order. The FBX source (looked up in the `anims` directory of the
+  script first) gives its animation stacks, only when the mesh filter mesh has bones: the curves
+  are sampled at the scene frame rate (30 when the file has none) by the key times, linearly between
+  the keys (exporters simplify the baked keys, so they are not evenly spaced). A bone or skeleton
+  without curves keeps its static transform in every frame (Blender drops the curves of a value that
+  does not change); a stack without curves of the skeleton is skipped. Then the `animation` keys in the file order:
+  the path names an animation loaded before (case insensitive), else an ESA file
+  `anims/<path>.esa`, then `<path>.esa` (`SharedModel::FindESAFile`; `.esa` is appended, so a name
+  may have dots like `Armature.000Action`). The ESA is read by `SharedModel::LoadESA`
+  (`shared/egf/dsm_esm_loader.h`, next to the ESM and ESX loaders) into `DSAnimData` like the FBX
+  animations; its bone count must match the model.
+- `crop <first> <last>` keeps the frames from first to last (-1: to the last frame; a single frame
+  becomes two), `customLength <frames>` then resamples the animation to that many frames.
+- A sequence with `weights` blends them by its pose parameter instead of its animation; the
+  weights are spread evenly over the pose parameter range in their order.
+- `events { <frame> { command <name or number>; options <text>; } }` of a sequence are raised when
+  the sequence time passes the frame (`anim_events.h`); options can be omitted, an event without a
+  command is skipped.
+- Scripts can override a base script, see [Base scripts](#base-scripts-egfca-and-animca).
+
+## Source formats ESM, ESX, ESA (`shared/egf/dsm_esm_loader.h`)
+
+ESM (model: bones, meshes with weights), ESX (shape keys) and ESA (bone frames of an animation)
+are read into `SharedModel::DSModel`, `DSShapeData` and `DSAnimData`, the structures the FBX and
+OBJ loaders fill too.
+
+- Two formats per file, told by the first bytes: the old text format (`ESM1` / text, read with
+  `Tokenizer`; read only, nothing writes it) and the binary `ESM2` / `ESX2` / `ESA2`.
+  `LoadSharedModel` (`.esm`), `LoadESXShapes` and `LoadESA` read both.
+- A shape key vertex holds the differences of the position and normal from the mesh vertex (the FBX
+  loader and the binary ESX give them so; the generator adds them to the vertex and scales them by
+  `global_scale`, `global_offset` does not move them). The text ESX holds the shape positions and
+  normals with the mesh ones in its first key (basis): `LoadESXShapes` makes the other keys
+  differences from it and keeps the basis, by which the generator finds the mesh vertex of a shape
+  vertex (`AssignShapeKeyVertexIndexes`).
+- The binary format is the transfer format of the Blender link and the format the tools save:
+  `WriteESM` / `ReadESM` (and ESX, ESA) on an `IFileStream` (a file, the link payload),
+  `SaveSharedModel` (`.esm`), `SaveSharedShapes`, `SaveSharedAnimation` to files.
+- Layout: `lumpfilehdr_t` (`egf/model.h`; identifier, version 1, lump count), then each lump as
+  `lumpfilelump_t` (type, size) and its data. A reader skips the lump types it doesn't know, so a
+  new data stream is a new lump type. ESM: `BONES` (names, parent, indices, position, angles), then
+  per mesh `MESH` (material, vertex count) followed by its streams `POSITIONS`, `NORMALS`,
+  `TEXCOORDS`, `COLORS`, `WEIGHTS`, `VERTEX_IDS`, `INDICES`; a missing stream leaves the
+  `DSVertex` defaults. ESX: `REFERENCE`, a `SHAPE_KEY` per key. ESA: `BONES`, `FRAMES` (frames per
+  bone). Lump data is written with `IFileStream::WriteObj`: a string is its length and chars, an
+  array (a stream, indices, shape vertices, bone frames) is an `int` count and the elements.
+- The data may come from another process, so the reader checks every count and size against the
+  rest of the lump and fails on a broken file.
+- Python: `tools/python/blink/esm.py` writes and reads the same bytes (`write_esm` / `read_esm` and
+  the ESX, ESA pairs, numpy), for the Blender side of the link.
+
+## Base scripts (egfCA and animCA)
+
+A script can be a set of overrides of another script, so model variants (a damaged model, a model
+with other LODs) share one description:
+
+```
+// corvette_base.esc: no modelfilename, compiled only through the scripts based on it
+global_scale	"1 1 1";
+materialpath	"models/vehicles";
+FBXSource "corvette.fbx" { body1 "car_model_clean_hi"; headlights "headlights"; }
+bodygroup "body" "body1";
+
+// corvette_dam.esc
+base "corvette_base.esc";
+modelfilename "models/vehicles/vette_dam.egf";
+FBXSource "corvette.fbx" { body1 "car_model_clean_hi" shapeby "damage"; headlights "headlights" shapeby "damage"; }
+```
+
+- `EGFScriptChain` (`shared/egf/ScriptBatch.h`) loads the script and follows its `base <file>` keys;
+  `EGFLoadScriptDesc` parses the chain from the root base to the script over one description with
+  the KVDesc overlay (see [keyvalues.md](keyvalues.md#overlay-and-difference-writing)). Both
+  compilers and the batch output list load scripts this way.
+- A base is a script file name in the directory of the script: all scripts of a chain share the
+  source directory (`source_path` and source files are relative to it). A base in another
+  directory, a missing base and a cycle are errors.
+- Single keys of the script replace those of the base. Repeated keys with a name are merged by it:
+  `model`, `bodygroup`, `attachment`, `ikchain`, `physics`; `FBXSource` by the file, and its models
+  by their names; `animation`, `poseParameter` and `sequence` of animation scripts (a sequence
+  override can change one key, such as `framerate`). A `model` key or an FBX model replaces the
+  base one whole. Other repeated keys (`lod`, `materialPath`, `skin` and `materialGroup`,
+  `addMotionPackage`) replace the base list when the script has any of them.
+- Skins: `skin <name> <material1> ... <materialN>;` or `materialGroup <material1> ... <materialN>;`
+  (named `skin<index>`, the skin index of the model) in the file order (`EGFSkinDesc`); a skin named
+  by its index is written back as `materialGroup`. The compiler writes them into the `.skin` file of
+  the model, the `.egf` has the default skin only.
+- Attachments: `attachment <name> <bone or none> <rotation x y z> <position x y z>;`
+  (`EGFAttachmentDesc`, rotation in degrees as `maMat4::setRotation` takes it). With `none` the
+  transform is in the model space (scaled by `global_scale`, moved by `global_offset`); on a bone
+  it is in the bone space (scaled only) and follows the bone (`studioTransform_t::attachBoneIdx`).
+  An unknown bone is an error, the attachment is skipped.
+- A script cannot remove what its base defines, so variants that differ by removed parts share a
+  common base without those parts.
+- A script without outputs (no `modelfilename`; no `Package`) is a base script: the batch skips it.
+
+## Script batches (egfCA and animCA)
+
+Both compilers and the egfMan2 command line collect the scripts with `EGFCollectScriptBatch` and
+compile them with `EGFCompileScriptBatch` (`shared/egf/ScriptBatch.h`), which calls
+`EGFCompileScripts`. `EGFCompileScripts` takes a list of model and animation scripts (told apart by
+the extension, compiled in the given order by `EGFCompileScript`; `EGFScriptOutputs` lists the files
+a script writes, `EGFModelScriptOutputs` / `EGFMotionScriptOutputs` those of a parsed description),
+so a tool can compile scripts in its own process. Compiling and writing are
+separate steps: `EGFCompileScriptFiles` (or `EGFCompileModelScript` / `EGFCompileMotionScript` for
+a parsed description) compiles into memory, a list of `EGFScriptOutputFile` (the game path and a
+`CMemoryStream`), and `EGFWriteScriptFiles` writes them; a failed script writes nothing. A model
+compiled without physics objects or skins removes its `.pod` or `.skin` left from an earlier compile
+(`FileRemove`, with source control).
+
+- Arguments are script files with the tool extension and directories, searched with their
+  subdirectories for such scripts. A directory right after an option (`-devAddon <dir>`) is the
+  option value.
+- Base scripts (scripts without outputs) are skipped.
+- A failed script does not stop the batch. At the end the tool prints the number of compiled scripts
+  and the failed ones and exits with code 1 if any failed (egfCA and animCA wait for a key press
+  first).
+- Source control (`egfCa`, `animCa`, `egfMan2` in `Applications`, see
+  [public_filesystem.md](public_filesystem.md#source-control)): the batch is one `+auto $APP_NAME$`
+  changelist scope. Before compiling, the outputs of all scripts (`modelfilename`, its `.pod` when
+  the script has `physics` and its `.skin` when it has skins; the `Package` of an animation script)
+  are prepared with
+  `PrepareSourceControlFiles`: one `p4 fstat` and one `p4 edit`. New files are added and files
+  written without changes reverted by one command each when the batch ends; compiling unchanged
+  sources leaves nothing in the changelist, since the output bytes are the same.
+- `-outputDir <dir>` writes the outputs under `dir` with the game paths appended, without source
+  control; used to compare the outputs of two compiler builds.
+
+### Script errors (`shared/egf/EGFScriptErrors.h`)
+
+The generators report the errors of the script data with their place in the script:
+`EGFScriptErrorMsg` / `EGFScriptWarningMsg` (key, element, field, message) write the message to the
+console as `MsgError` / `MsgWarning` and add an `EGFScriptError` to the innermost
+`EGFScriptErrorScope` of the thread, if any; an editor opens a scope around a compile and shows the
+errors at their fields. The place is the script key of the value or the list element
+(`modelfilename`, `bodygroup`, `FBXSource`, `animation`, `sequence`), the id of the element (its
+name; the index of a `lod`) and the key of its field (`model` of a `bodygroup`, `shapeBy`, `files`,
+`subtract`, `sequenceLayer`; a model of an `FBXSource` is the field named by the model). Code that
+does not know the element (a source model loaded for a model ref, a LOD replacement or a physics
+object, an ESA file loaded for an animation or a sequence) reports with a null key, and the
+innermost `EGFScriptErrorPlace` of the caller gives the place. An error repeated for every bone or
+frame is collected once. The command line tools open no scope, their output is the console as before.
 
 ## EGFMan2 — model viewer (`tools/egfMan2`)
 
@@ -53,30 +212,53 @@ Application for inspecting EGF models: geometry, LODs and body groups, materials
 skeleton, animations and sequences, physics objects. Built on `sysLib` with an ImGui interface
 (registered as an always-shown ImGui debug handler), `physicsLib` (eqPhysics, see
 [physics_overview.md](physics_overview.md)), `renderUtilLib`, `animatingLib`; native file dialogs
-come from `nfd` (`src_dependency/nfd`).
+come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
 
-- `-model <path>` opens a model on start.
+- `-model <path>` opens a model on start. The window starts maximized (`vid_maximized 1` before the
+  egfMan2 configuration `cfg/egfman2.cfg`, which keeps the last state).
+- `egfMan2 <script.esc | script.asc | directory> [<...>] [-outputDir <dir>]` compiles the scripts
+  like egfCA and animCA (see [Script batches](#script-batches-egfca-and-animca); directories give
+  their `.asc` scripts, then their `.esc` scripts) and exits without opening the viewer; the exit
+  code is 1 if a script failed. It runs from `eqAppStateMng::AppStartup` (see
+  [sys_application_overview.md](sys_application_overview.md#start-up-and-shutdown)). The output goes
+  to the redirected stdout or the console egfMan2 was started from; a windowed application does not
+  make the console wait for it, so use `start /wait` in batch files.
 - The scene is rendered into a `CHostViewport` (see
   [sys_application_overview.md](sys_application_overview.md)) shown in the ImGui window between the
   model browser and the inspector; camera and drag input and hotkeys work while the mouse is over
   the scene or the scene window is focused.
 - The inspector on the right (`egfman2_inspector.cpp`) shows what the EGF holds, in tabs:
+  - Script (while a script is open, `*` with unsaved edits): the script file, its base scripts, the
+    files it writes; Preview, Compile to disk, Save, Reload and Close script; then the editors of
+    the description.
   - Model: the summary (bounds, counts, what the drawn LOD draws), the body groups (on / off) with
     the mesh group of each LOD (distance, manual flag; the drawn one highlighted), the LOD override,
-    the skin, the mesh groups and their meshes (material, vertices, triangles, strip or list, vertex
-    streams), the materials of the skin (EGF name, the loaded material or not found) and their search
-    paths. A selected mesh group or mesh is outlined in the scene, whatever the LOD. A mesh group
-    placed by a transform (`studioMeshGroupDesc_t::transformIdx`, not written by egfCA yet) names it.
+    the skin (a list of the skins with their `.skin` names; showing the script model again keeps
+    it, opening a script shows the default one), the mesh groups and their meshes (material,
+    vertices, triangles, strip or list, vertex streams), the materials of the skin (EGF name, the
+    loaded material or not found) and their search paths. A selected mesh group or mesh is outlined
+    in the scene, whatever the LOD. A mesh group placed by a transform
+    (`studioMeshGroupDesc_t::transformIdx`, not written by egfCA yet) names it.
   - Skeleton: the bone tree (position, rotation, IK link of the selected bone), the transforms and
     the IK chains with their links. A transform on a bone is an attachment, the others are in the
     model space. The selected bone (yellow) and transform are drawn also when View > Show bones /
     Show attachments is off. The selected transform gets a move / rotate gizmo (`CEditGizmo`,
     `shared/input/EditGizmo.h`) while physics does not run: it edits a copy of the EGF transforms
-    (`CAnimatedModel::SetModelSpaceTransform`, the edited ones marked `*`, Reset restores one), a
-    preview that is not saved; Esc cancels the drag.
-  - Motion: the sequence, the frame, the playback rate, the pose controllers; the selected sequence
+    (`CAnimatedModel::SetModelSpaceTransform`, the edited ones marked `*`, Reset restores one); Esc
+    cancels the drag. When the shown model is the model of the open script (from the game files or
+    the preview), the end of a drag sets the attachment of the same name in the script
+    (`EGFManModelScript::SetAttachmentTransform`, the inverse of the compiler); otherwise the edit is
+    a preview that is not saved. The rotation is shown as the script writes it
+    (`EGFManRotationAngles`). The selected transform stays selected when the script model is
+    shown again (preview, compile).
+  - Motion: the sequence timers (`MAX_SEQUENCE_TIMERS`) play their sequences at once, a row per
+    timer with its sequence (None stops the timer) and blend weight (`SetSequenceBlending`; slot 0
+    always plays with the weight 1, the other slots are blended over it; `>` marks a playing one).
+    A row selects the timer of the frame, the playback rate and Play / Stop below it. All pose
+    controllers are listed with a value slider each. The sequence of the selected timer
     (activity and slot, flags, frame rate, transition, time and pose controllers, the animations, the
-    layers, the events: clicking one goes to its frame) and the motion packages.
+    layers, the events: the ones the sequence time has passed are highlighted, clicking one goes
+    to its frame) and the motion packages.
   - Physics: the usage, the objects (mass, surface, shapes; the selected one is drawn brighter than
     the others), the joints with their limits in degrees, Run / Pause, Reset and the timescale.
 - Bones are wire octahedra from the joint to each child (a bone without children continues its
@@ -85,23 +267,195 @@ come from `nfd` (`src_dependency/nfd`).
 - View menu vertex data, drawn over the enabled body groups at the drawn LOD and moved by the current
   pose as the renderer skins them: normals, tangents (tangent red, binormal blue), vertex colors,
   the weights of the selected bone (red full, blue small, gray none).
+- View → Show impostor slices: when the drawn LOD is the impostor, it is drawn once more over the
+  model with a copy of its material with `Wireframe` and without depth test (the `WIREFRAME`
+  variant of the `Impostor` shader: yellow over empty atlas texels, red over covered ones), which
+  shows the slice quads and the wasted fill. Wireframe needs the NVRHI renderer.
 - Model browser on the left (View → Model browser) lists `.egf` files under `models/` of the `SP_MOD`
-  search paths; clicking a file opens it. Directories are scanned when first expanded, Refresh
-  rescans them. The filter field shows a flat list of files whose names contain the text (case
+  search paths in a table; the `Imp` column marks models with a `<model>.imp`. Clicking a file opens
+  it and selects it, clicking a directory label selects it (the arrow or a double click expands it),
+  Ctrl + click adds or removes models and directories from the selection. The right click menu and
+  the line under the table bake impostors of the selection (directories recursively) or move it to
+  an impostor group of `ImpostorPaths.cfg` (Impostor group: the groups and `(none)`, the group of
+  all selected paths is checked). The `Group` column shows the group of the model or directory line,
+  dimmed when it comes from a listed parent directory. Directories are scanned when first expanded, Refresh and a finished bake
+  rescan them. The filter field shows a flat list of files whose names contain the text (case
   insensitive); it scans all directories under `models/`.
-- File → Compile scripts... runs `egfca` (`.esc`) or `animca` (`.asc`) for the selected scripts and
-  waits for them. Their stdout and stderr go to the engine console through a pipe (no console window
-  is opened); a single compiled model is opened afterwards.
+- The menus: File (Open model..., Reload model), Script (New..., Open..., Save, Reload, Close,
+  Preview, Compile to disk), Tools (Compile scripts..., Impostor baker...), View, BLINK.
+- Tools → Compile scripts... compiles the selected scripts in the egfMan2 process with
+  `EGFCompileScripts` (`egfLib`, see [Script batches](#script-batches-egfca-and-animca)): the
+  `.asc` scripts first, then the `.esc` scripts, one source control changelist (`egfMan2` in
+  `Applications`); the output goes to the engine console. When a single model script was compiled
+  its model is opened, otherwise the open model is reloaded with the new files.
+- Script → New... opens the New script window: the type (model `.esc` or motion `.asc`), the base
+  script (None or a script of the type; the new script is saved in its directory, as
+  `EGFScriptChain` requires), the model file of a model script, or the model and the package of a
+  motion script (the model of the open model script by default, the package defaults to the model
+  path with `.mop`). Create... asks for the file (the name of the model by default), writes the
+  script with these keys and opens it as Open does; Add to the motion packages adds the package
+  name (`addMotionPackage`) to the open model script, which is saved or discarded when the new
+  script opens. Without `modelfilename` (`Package`) it is a base script until the General section
+  sets it.
+- Script → Open... opens a model or animation script (`EGFManScript`, `egfman2_script.h`): the
+  script with its base scripts parsed into `ModelScriptDesc` or `MotionScriptDesc` with
+  `EGFScriptChain`. It shows the model of the script (`modelfilename`; the `model` of an animation
+  script) from the game files, a preview when the model is not compiled yet; a base script is shown
+  without a model.
+- The Script tab edits the description in memory: `EGFManModelScript` and `EGFManMotionScript`
+  derive from `ModelScriptDesc` and `MotionScriptDesc` and draw their editors (`DrawUI`,
+  `egfman2_script_ui.cpp`), parsing and writing stay in the base descriptions. An edit marks the
+  script modified until it is saved. Opening another script, Script → Reload (reads the script
+  files again) and closing the script ask to save or discard unsaved edits and unsaved source files
+  received from Blender; closing the egfMan2 window asks whether to save them (Yes / No, closing
+  can't be cancelled).
+- The model script sections: General, FBX sources, Models, LODs, Body groups, Skins
+  (named, `skin` / `materialGroup`), Material paths, Motion packages, IK chains, Attachments (a new
+  one is in the model space, `none`), Physics (a node per physics object: the model, the surface
+  props, the mass and the shape options, the `KVOptional` keys with a checkbox, unchecked is the
+  generator default; Ragdoll is the `bones` section, its bones with the mass, the body part and the
+  X / Y / Z joint limits and offsets; a new object is of the first model). `EGFManScript` keeps the description of the base scripts
+  (`baseModel`, `baseMotion`) and writes the difference from it. A derived script can't remove what
+  a base script adds (see [keyvalues.md](keyvalues.md#overlay-and-difference-writing)), so the
+  elements a base adds by id (FBX sources and their models, models, body groups, IK chains,
+  attachments) keep their id and can't be removed, and a list a base sets (LODs, skins, material
+  paths, motion packages) can't be made empty; the disabled Remove button tells why.
+- Add model (above the sections of a model script) adds a model of a source file with a body group
+  that shows it (the compiler draws only the models of the body groups): File... picks a file in the
+  source directory, Blender source lists the received files the script does not reference
+  (`EGFManScript::GetNewSources`; an `.esm` is left out when its `.esx` is received or used). An
+  `.esm`, `.esx` (it brings the model it references) or `.obj` becomes a model named by the file;
+  an `.fbx` asks for its models and adds them to the FBX source of the file.
+- Add animation (above the sections of a motion script) adds an animation of an ESA file (File...
+  or Blender source; the path without `anims/` and `.esa`, as `FindESAFile` finds it) or of the
+  FBX source (FBX animation lists the ones the script does not have).
+- The animation script sections: General (package, model, FBX source and its mesh filter),
+  Animations, Pose parameters, Sequences (animation or weights, activity, pose and time parameters,
+  layers, events). Animations, pose parameters and sequences a base script adds keep their name and
+  can't be removed; the weights, layers and events of a sequence a base sets can't be made empty.
+  The animation names are found as the compiler finds them (see
+  [animCA](#animca--motion-package-compiler-toolsanimca)): the FBX animations (`LoadFBX` lists the
+  animation stacks with their frames) when the mesh filter mesh has bones, the animations of the
+  script, and an ESA file for a name the lists don't have (then the name is not red). Crop and
+  Custom length of an animation are switched on by a checkbox and start from the frames of the
+  source animation: crop the whole animation, custom length the cropped length (the frames of an
+  ESA file are not known; a script animation of another has its crop and custom length applied).
+  Activities come from `anim_activity.h`, the activity slot is a slider over the
+  `MAX_SEQUENCE_TIMERS` slots, the sequence animation is disabled while the weights replace it,
+  an event command has a dropdown of the `anim_events.h` names (a number is not checked).
+  The weights are reordered by dragging a row (its `=` handle) onto another row and show the pose
+  parameter value of each weight.
+- The G (move) and R (rotate) buttons next to a vector field put the viewer gizmo on it in the shown
+  script model: Position and Rotation of an attachment select its transform (a new attachment after
+  the preview), G of Global offset moves `global_offset` (the value changes during the drag, the
+  model moves after the preview). A highlighted button shows where the gizmo is, pressing it again
+  removes the gizmo. `EGFManScriptGizmo` passes the gizmo state of the viewer to the editors and
+  back; selecting a transform in the Skeleton tab moves the gizmo off the offset.
+- A field that references a name has a dropdown of the known names and shows an unknown name red
+  with the reason in the tooltip; the dropdown of an optional reference (shape by, subtract, pose
+  and time parameters) starts with None, it clears the value. Model names (LOD targets, body groups,
+  physics) come from the models and the FBX source models of the description; FBX models, shape
+  keys, bones (IK chains, attachments) and materials (skins) come from the source models.
+  `EGFManSourceCache` (`egfman2_sources.h`) loads a source file as the compiler does (`LoadFBX`,
+  `LoadESXShapes`, `LoadSharedModel`) when it is first drawn, relative to the script directory and
+  `source_path`, and loads it again when its modification time changes (checked once a second) or
+  another file is received from Blender for it (it is loaded through the received package). A
+  source file field is red when the file can't be loaded; its `...` button opens a file dialog and
+  keeps the path relative to the source directory. The Skins section shows the default skin: the
+  materials of the source models in the order the compiler finds them (FBX sources, models, LOD
+  replacement files); a new skin starts as its copy, and a skin with another material count is red.
+- Script → Preview (F5) compiles the description as it is edited into memory and shows the
+  model from there, nothing is written. The reloaded model keeps the skin, the selected transform,
+  the sequences of the timers with their frames, weights and playback state and the pose controller
+  values (by name). With Auto update checked on the Script tab (`egfman_autoPreview`, saved in the
+  egfMan2 configuration) the preview is compiled 0.5 s after the last edit. The errors of the
+  preview compile ([Script errors](#script-errors-sharedegfegfscripterrorsh), kept in
+  `EGFManScript::errors` until the next compile) are listed at the top of the Script tab with their
+  places and shown at them: the section header counts the errors of its keys (red, yellow for
+  warnings only), the tree node of the element is red with the messages at the top of the open node,
+  and a field label is red when an error names its field (the label names the key: Shape by is
+  `shapeBy`; Model file is `modelfilename`); the tooltips give the messages. A failed Preview (F5)
+  selects the Script tab instead of a message box. The preview package (`CPreviewPackageReader`
+  with the `$preview$` prefix, `egfman2_preview.h`) is added to the file system (`SP_MOD`) while the
+  viewer runs: a path under `$preview$/` (not a directory on disk, so the file system looks it up in
+  the packages) opens the compiled file, or the game file when no preview compile made it. The model is opened as
+  `$preview$/<model>`, so it finds its compiled physics objects and motion packages and its other
+  files (motion packages, the impostor) on disk; each preview replaces the files with the same
+  paths, a model preview after an animation script preview uses both. Script → Compile to
+  disk compiles the saved script (not available with unsaved edits or received source files) with
+  source control like Compile scripts..., clears the preview and shows the model
+  from the game files; closing the script clears the preview.
+- BLINK ([blink_overview.md](blink_overview.md#egfman2-source-files-from-blender)): Blender sends
+  the source files of the open script (binary ESM2 / ESX2 / ESA2) as if it exported them. The script
+  keeps them in memory (`EGFManScript::receivedSources`, a `CPreviewPackageReader` with the `$blink$`
+  prefix, added to the file system while the viewer runs) and the preview compiles the script from
+  them: the source directory is given to the compiler as `$blink$/<absolute script directory>`, so
+  every source path the compiler makes (the `source_path` models, the model an `.esx` references,
+  `anims/<name>.esa` and `FindESAFile`) opens the received file, or the file on disk when none was
+  received. The file system gives the package paths lowercased; the files under the script directory
+  get its case back when they are opened from disk. A received file is read before it is kept, the
+  script is previewed with it at once, and the Script tab lists it (From Blender, not saved) and
+  marks the script unsaved. The BLINK menu and the BLINK item of the status bar show the server
+  state (off, waiting, connected, port busy) with Start the BLINK server (`egfman_blink`, on), the
+  listen port (`egfman_blinkPort`, 27100 like the level editor, Apply restarts the server) and
+  Restart. Blender sends with Send to egfMan2 of the level editor BLINK addon
+  ([blink_overview.md](blink_overview.md#egfman2-source-files-from-blender)).
+- Script → Save (Ctrl+S) writes the received source files (with source control, a missing
+  directory is made) and the script when it is modified; an unmodified script is not rewritten.
+  Blender is notified (`egf.ScriptChanged`) after the save.
+  The script is rewritten whole (`EGFManScript::Save`): the `base` key
+  and the difference of the description from the description of its base scripts (from the
+  defaults without a base), written by `KeyValues::WriteDesc` with the base (see
+  [keyvalues.md](keyvalues.md#overlay-and-difference-writing)). Comments and the key order of the
+  file are lost; keys are written in the description order, a new named element (a sequence, an
+  attachment) whole with its default values. The script is checked out with source control when
+  it is in the depot.
 - Camera: Shift + left / right / middle mouse button drag rotates, zooms and pans; the cursor wraps
   around the scene viewport edges while the camera moves. Left button drag pulls physics objects while
   physics simulation runs.
 - Physics preview runs eqPhysics with a fixed 1/60 s step on a floor box at zero height. All
   surface params of the model fall back to one built-in `default` param. Ragdolls
-  (`ragdoll/physics_ragdoll.*`) use point and angular limit constraints with the joint limits
+  (`CEqRagdoll`, `shared/physics/eqPhysics_Ragdoll.*`) use point and angular limit constraints with the joint limits
   from the `.pod`; ragdoll parts collide only with the floor.
+- Tools → Impostor baker... (`egfman2_impostor.cpp`) bakes octahedral impostors
+  ([rendering_egf_overview.md](rendering_egf_overview.md#impostor-lod)) of the models listed in
+  `ImpostorPaths.cfg` or
+  selected in the model browser. `ImpostorPaths.cfg` (`SP_MOD` root, KeyValues, rewritten by the
+  baker, so comments are not kept) is a list of groups:
+  `group <name> { distance; texelsPerMeter; frames; slices; hemi; path "<model or directory>"; ... }`.
+  A path is a line of one group; directories are scanned recursively. A model takes the settings
+  of the group of its own line, else of the closest listed parent directory, else the archived
+  `egfman_imp*` ConVars (defaults, also the settings of a new group). The window has three
+  columns: the groups (Add / Rename / Remove; the checkbox selects the group for Bake selected
+  groups, the name selects the group; the first entry `(defaults)` edits the ConVars and has no
+  paths), the settings of the selected entry with the common options, and the group paths (case insensitive filter, checkboxes, Move selection -> to another
+  group or removal, Bake selection); Bake all queues every group. Group settings are saved when an edit ends. Max atlas size, TexCooker run and target
+  are archived ConVars for every model; `.imp` files are only written. The atlas size is
+  `frames × diameter × texels per meter`, rounded up to a multiple of 64 and limited by the max
+  atlas size. Queued models are precached at once; baking starts when all of them, their materials
+  (with textures) and the bake materials are loaded, render pipelines are created when drawn
+  (`waitForPipelines`). Each model renders all frames with the `ImpostorBake` MRT shader in one frame (lod 0,
+  all body groups, invisible materials skipped) and reads the targets back in the next one.
+  `FluffyTree` materials are baked with their leaf quads facing the frame camera
+  (`E2Base/shadersSRC/common/fluffy_tree_vs.h`, no wind); the bounding sphere grows by
+  `FluffyScale × √2`. The albedo and
+  normal + depth atlases are dilated inside each cell, the slice extents are computed from the
+  alpha, then the baker writes `materialsSRC/<model>_imp_{albedo,normal,slices}.tga`,
+  `materialsSRC/<model>_imp.mat` (`Impostor` shader, usages `diffuse_alphatest`, `impostor_normal`,
+  `gradients`) and `<model>.imp`, optionally runs `texcooker -target <target>`
+  once after the queue, with `-materialList` of the baked materials (written to
+  `egfman2_impostor_materials.txt` in the system temp directory, outside source control) and the
+  `-game` / `-devAddon` of egfMan2 (the materials are baked into that directory), and reloads the model. Changed textures of an already loaded impostor material need a restart.
+  Source control: the queue is baked inside the `+auto bake impostors` changelist scope, and when
+  its models are loaded the output files of the whole queue are prepared with
+  `PrepareSourceControlFiles` (one `p4 fstat` and one `p4 edit`); new files are added and unchanged
+  ones reverted by one command each when the queue is finished, before TexCooker runs.
 - Hotkeys (scene window focused): Ctrl+O open, R reset view, P physics objects, B bones, W wireframe.
 - Writes its ConVars to `cfg/egfman2.cfg` instead of the game `cfg/user.cfg` unless `-user_cfg` is
-  given.
+  given. The View menu toggles (`egfman_draw*`, `egfman_wireframe`, `egfman_showBrowser`,
+  `egfman_showImpostorBaker`), the panel widths and the impostor baker settings are archived there.
+- The model browser and the inspector are resized by dragging the edges of the scene viewport
+  (`egfman_browserWidth`, `egfman_inspectorWidth`); the scene keeps at least 200 pixels.
 
 ## FCompress — package builder (`tools/fcompress`)
 
@@ -146,8 +500,21 @@ external converter applications on every texture referenced by materials. It als
 atlases.
 
 ```
-texcooker -target <target name>
+texcooker -target <target name> [-material <source material name>]... [-materialList <file>]... [-noatlases] [-nofonts]
 ```
+
+- `-material` (repeatable; path relative to the target `SourcePath`, `.mat` optional) converts only
+  the textures of these materials and copies only these material files; texture atlases and font
+  atlases are not built, CRCs of the other textures stay in the CRC list.
+- `-materialList` (repeatable) adds the materials listed in a text file, one name per line, `//`
+  comments; for lists too long for the command line.
+- `-noatlases` / `-nofonts` skip building texture atlases (`.atl`) / font atlases (`.font`) in a
+  full run; the already generated atlas materials are converted as usual.
+- Source control: a run is one `+auto $APP_NAME$` changelist scope. With material lists the target
+  material files and the CRC list are prepared with `PrepareSourceControlFiles` before the
+  materials are processed; a full run checks out the output directory with one listing. New files
+  are added and unchanged ones reverted when the run ends. The `.dds` files written by the external
+  converters are not handled by source control.
 
 ### Batch conversion
 

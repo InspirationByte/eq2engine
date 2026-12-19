@@ -22,6 +22,9 @@ static constexpr const int MOVIE_AUDIO_BUFFER_CAPACITY = 25;
 // gap between the last and the first frame when movie is looped
 static constexpr const int64 MOVIE_DEFAULT_FRAME_DURATION_NS = 33333333;
 
+// audio buffer which is late by this time is not going to be played
+static constexpr const double MOVIE_AUDIO_DROP_DELAY_SEC = 0.1;
+
 enum EPlayerCmd : int
 {
 	PLAYER_CMD_NONE = 0,
@@ -226,7 +229,7 @@ static void PlayerDemuxStep(MoviePlayerData* player, MovieCompletedEvent& comple
 	}
 
 	packet->ptsNs += player->ptsOffsetNs;
-	player->lastPtsNs = max(player->lastPtsNs, packet->ptsNs);
+	player->lastPtsNs = maMax(player->lastPtsNs, packet->ptsNs);
 
 	if (packet->track == MOVIE_TRACK_VIDEO)
 		player->videoPacketQueue.append(packet);
@@ -293,6 +296,21 @@ static void PlayerAudioDecodeStep(MoviePlayerData* player)
 	if (!player->hasAudio || player->audioPacketQueue.getCount() == 0)
 		return;
 
+	{
+		CScopedMutex m(player->audioMutex);
+
+		if (player->audioBuffers.getCount() == MOVIE_AUDIO_BUFFER_CAPACITY)
+		{
+			// decoder is ahead of the playback, wait until the oldest buffer is played
+			const MovieAudioBuffer* oldest = *player->audioBuffers.first();
+			if (PlayerClockSeconds(player) - PlayerPtsSeconds(player, oldest->ptsNs) < MOVIE_AUDIO_DROP_DELAY_SEC)
+				return;
+
+			// audio is not consumed in time, drop the oldest
+			delete player->audioBuffers.popFront();
+		}
+	}
+
 	MoviePacket* packet = player->audioPacketQueue.popFront();
 	defer{
 		delete packet;
@@ -315,11 +333,6 @@ static void PlayerAudioDecodeStep(MoviePlayerData* player)
 	}
 
 	CScopedMutex m(player->audioMutex);
-
-	// audio is not consumed in time, drop the oldest
-	if (player->audioBuffers.getCount() == MOVIE_AUDIO_BUFFER_CAPACITY)
-		delete player->audioBuffers.popFront();
-
 	player->audioBuffers.append(buffer);
 }
 
@@ -402,7 +415,7 @@ int CMovieAudioSource::GetSamples(void* out, int samplesToRead, int startOffset,
 		if (PlayerPtsSeconds(player, buffer->ptsNs) - clock > F_EPS)
 			break;
 
-		const int paintSamples = min(samplesToRead, buffer->numFrames - buffer->cursor);
+		const int paintSamples = maMin(samplesToRead, buffer->numFrames - buffer->cursor);
 		memcpy(reinterpret_cast<ubyte*>(out) + numSamplesRead * sampleSize,
 			buffer->samples.ptr() + buffer->cursor * m_format.channels,
 			paintSamples * sampleSize);
@@ -500,7 +513,7 @@ bool CMoviePlayer::Init(const char* pathToVideo)
 	if (!m_player)
 		return false;
 
-	const IVector2D videoSize = m_player->demux.GetVideoSize();
+	const maIntVec2 videoSize = m_player->demux.GetVideoSize();
 
 	ASSERT(g_renderAPI->FindTexture(nameOfPlayer) == nullptr);
 	if (!m_player->yuvConverter.Init(nameOfPlayer, videoSize.x, videoSize.y))

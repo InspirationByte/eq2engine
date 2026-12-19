@@ -10,22 +10,22 @@
 class CPseudoRandomGenerator;
 class CUniformRandomStream;
 
-EQSCRIPT_BIND_TYPE_NO_PARENT(IVector2D, "IVector2D", esl::BY_VALUE)
-EQSCRIPT_BIND_TYPE_NO_PARENT(Vector2D, "Vector2D", esl::BY_VALUE)
-EQSCRIPT_BIND_TYPE_NO_PARENT(Vector3D, "Vector3D", esl::BY_VALUE)
-EQSCRIPT_BIND_TYPE_NO_PARENT(Vector4D, "Vector4D", esl::BY_VALUE)
-EQSCRIPT_BIND_TYPE_NO_PARENT(MColor, "MColor", esl::BY_VALUE)
+EQSCRIPT_BIND_TYPE_NO_PARENT(maIntVec2, "IVector2D", esl::BY_VALUE)
+EQSCRIPT_BIND_TYPE_NO_PARENT(maVec2, "Vector2D", esl::BY_VALUE)
+EQSCRIPT_BIND_TYPE_NO_PARENT(maVec3, "Vector3D", esl::BY_VALUE)
+EQSCRIPT_BIND_TYPE_NO_PARENT(maVec4, "Vector4D", esl::BY_VALUE)
+EQSCRIPT_BIND_TYPE_NO_PARENT(maColor, "MColor", esl::BY_VALUE)
 
-EQSCRIPT_BIND_TYPE_NO_PARENT(Quaternion, "Quaternion", esl::BY_VALUE)
+EQSCRIPT_BIND_TYPE_NO_PARENT(maQuat, "Quaternion", esl::BY_VALUE)
 
-EQSCRIPT_BIND_TYPE_NO_PARENT(Matrix4x4, "Matrix4x4", esl::BY_VALUE)
-EQSCRIPT_BIND_TYPE_NO_PARENT(Matrix3x3, "Matrix3x3", esl::BY_VALUE)
-EQSCRIPT_BIND_TYPE_NO_PARENT(Transform3D, "Transform3D", esl::BY_VALUE)
+EQSCRIPT_BIND_TYPE_NO_PARENT(maMat4, "Matrix4x4", esl::BY_VALUE)
+EQSCRIPT_BIND_TYPE_NO_PARENT(maMat3, "Matrix3x3", esl::BY_VALUE)
+EQSCRIPT_BIND_TYPE_NO_PARENT(maTransform, "Transform3D", esl::BY_VALUE)
 
-EQSCRIPT_BIND_TYPE_NO_PARENT(Plane, "Plane", esl::BY_VALUE)
-EQSCRIPT_BIND_TYPE_NO_PARENT(AARectangle, "Rectangle", esl::BY_VALUE)
-EQSCRIPT_BIND_TYPE_NO_PARENT(IAARectangle, "IRectangle", esl::BY_VALUE)
-EQSCRIPT_BIND_TYPE_NO_PARENT(BoundingBox, "BoundingBox", esl::BY_VALUE)
+EQSCRIPT_BIND_TYPE_NO_PARENT(maPlane, "Plane", esl::BY_VALUE)
+EQSCRIPT_BIND_TYPE_NO_PARENT(maRect, "Rectangle", esl::BY_VALUE)
+EQSCRIPT_BIND_TYPE_NO_PARENT(maIntRect, "IRectangle", esl::BY_VALUE)
+EQSCRIPT_BIND_TYPE_NO_PARENT(maBox, "BoundingBox", esl::BY_VALUE)
 
 EQSCRIPT_BIND_TYPE_NO_PARENT(CPseudoRandomGenerator, "PseudoRandomGenerator", esl::BY_REF)
 EQSCRIPT_BIND_TYPE_NO_PARENT(CUniformRandomStream, "UniformRandomGenerator", esl::BY_REF)

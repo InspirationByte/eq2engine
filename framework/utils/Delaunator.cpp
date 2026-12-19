@@ -23,7 +23,7 @@ static double sum(const Array<double>& x)
 	{
 		const double k = x[i];
 		const double m = sum + k;
-		err += fabs(sum) >= fabs(k) ? sum - m + k : k - m + sum;
+		err += maAbs(sum) >= maAbs(k) ? sum - m + k : k - m + sum;
 		sum = m;
 	}
 	return sum + err;
@@ -95,7 +95,7 @@ static TVec2D<double> circumCenter(
 
 struct compare 
 {
-	ArrayCRef<Vector2D> coords;
+	ArrayCRef<maVec2> coords;
 	TVec2D<double> center;
 
 	int operator()(int i, int j) const
@@ -144,17 +144,17 @@ constexpr int INVALID_INDEX = -1;
 
 static bool checkPointsEqual(double x1, double y1, double x2, double y2)
 {
-	return fabs(x1 - x2) <= EPSILON && fabs(y1 - y2) <= EPSILON;
+	return maAbs(x1 - x2) <= EPSILON && maAbs(y1 - y2) <= EPSILON;
 }
 
 // monotonically increases with real angle, but doesn't need expensive trigonometry
 static double pseudoAngle(const double dx, const double dy) 
 {
-	const double p = dx / (abs(dx) + abs(dy));
+	const double p = dx / (maAbs(dx) + maAbs(dy));
 	return (dy > 0.0 ? 3.0 - p : 1.0 + p) / 4.0; // [0..1)
 }
 
-Delaunator::Delaunator(ArrayCRef<Vector2D> in_coords)
+Delaunator::Delaunator(ArrayCRef<maVec2> in_coords)
 	: m_coords(in_coords)
 {
 	const int n = m_coords.numElem();
@@ -171,10 +171,10 @@ Delaunator::Delaunator(ArrayCRef<Vector2D> in_coords)
 		const double x = m_coords[i].x;
 		const double y = m_coords[i].y;
 
-		min_x = min(x, min_x);
-		min_y = min(y, min_y);
-		max_x = max(x, max_x);
-		max_x = max(x, max_x);
+		min_x = maMin(x, min_x);
+		min_y = maMin(y, min_y);
+		max_x = maMax(x, max_x);
+		max_x = maMax(x, max_x);
 
 		ids.append(i);
 	}
@@ -259,7 +259,7 @@ Delaunator::Delaunator(ArrayCRef<Vector2D> in_coords)
 	arraySort(ids, compare{ m_coords, m_center });
 
 	// initialize a hash table for storing edges of the advancing convex hull
-	m_hash_size = static_cast<int>(llround(ceil(sqrt(n))));
+	m_hash_size = static_cast<int>(llround(maCeil(maSqrt(static_cast<double>(n)))));
 	m_hash.assureSizeEmplace(m_hash_size, INVALID_INDEX);
 
 	// initialize arrays for tracking the edges of the advancing convex hull
@@ -510,7 +510,7 @@ int Delaunator::Hash(const double x, const double y) const
 {
 	const double dx = x - m_center.x;
 	const double dy = y - m_center.y;
-	return fast_mod(static_cast<int>(llround(floor(pseudoAngle(dx, dy) * static_cast<double>(m_hash_size)))), m_hash_size);
+	return fast_mod(static_cast<int>(llround(maFloor(pseudoAngle(dx, dy) * static_cast<double>(m_hash_size)))), m_hash_size);
 }
 
 int Delaunator::AddTriangle(

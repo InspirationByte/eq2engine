@@ -10,26 +10,17 @@
 #include "eqPhysics_Body.h"
 
 // rotation vector uses the same convention as CEqRigidBody angular velocity
-static Vector3D QuaternionToRotationVector(const Quaternion& q)
+static maVec3 physQuaternionToRotationVector(const maQuat& q)
 {
-	const Quaternion shortest = (q.w < 0.0f) ? -q : q;
-	const Vector3D v = shortest.asVector4D().xyz();
+	const maQuat shortest = (q.w < 0.0f) ? -q : q;
+	const maVec3 v = shortest.asVector4D().xyz();
 
-	const float sinHalfAngle = length(v);
+	const float sinHalfAngle = maLength(v);
 	if (sinHalfAngle < F_EPS)
 		return v * 2.0f;
 
-	const float angle = 2.0f * atan2f(sinHalfAngle, shortest.w);
+	const float angle = 2.0f * maAtan2(sinHalfAngle, shortest.w);
 	return v * (angle / sinHalfAngle);
-}
-
-static Quaternion RotationVectorToQuaternion(const Vector3D& rotVec)
-{
-	const float angle = length(rotVec);
-	if (angle < F_EPS)
-		return qidentity;
-
-	return Quaternion(angle, rotVec / angle);
 }
 
 CEqAngularLimitConstraint::~CEqAngularLimitConstraint()
@@ -43,9 +34,9 @@ CEqAngularLimitConstraint::~CEqAngularLimitConstraint()
 	Destroy();
 }
 
-void CEqAngularLimitConstraint::Init(CEqRigidBody* body0, const Quaternion& body0Frame,
-									CEqRigidBody* body1, const Quaternion& body1Frame,
-									const Vector3D& minLimit, const Vector3D& maxLimit,
+void CEqAngularLimitConstraint::Init(CEqRigidBody* body0, const maQuat& body0Frame,
+									CEqRigidBody* body1, const maQuat& body1Frame,
+									const maVec3& minLimit, const maVec3& maxLimit,
 									float timescale, int flags)
 {
 	m_body0 = body0;
@@ -57,8 +48,8 @@ void CEqAngularLimitConstraint::Init(CEqRigidBody* body0, const Quaternion& body
 
 	for (int i = 0; i < 3; ++i)
 	{
-		m_minLimit[i] = min(minLimit[i], maxLimit[i]);
-		m_maxLimit[i] = max(minLimit[i], maxLimit[i]);
+		m_minLimit[i] = maMin(minLimit[i], maxLimit[i]);
+		m_maxLimit[i] = maMax(minLimit[i], maxLimit[i]);
 	}
 
 	if (m_body0)
@@ -68,79 +59,168 @@ void CEqAngularLimitConstraint::Init(CEqRigidBody* body0, const Quaternion& body
 		m_body1->AddConstraint(this);
 }
 
-Quaternion CEqAngularLimitConstraint::GetJointRotation() const
+maQuat CEqAngularLimitConstraint::GetJointRotation() const
 {
-	const Quaternion frame0 = m_body0->GetOrientation() * m_body0Frame;
-	const Quaternion frame1 = m_body1->GetOrientation() * m_body1Frame;
+	const maQuat frame0 = m_body0->GetOrientation() * m_body0Frame;
+	const maQuat frame1 = m_body1->GetOrientation() * m_body1Frame;
 	return !frame1 * frame0;
 }
 
-void CEqAngularLimitConstraint::PreApply(float dt)
+
+void CEqAngularLimitConstraint::GetBodies(CEqRigidBody*& bodyA, CEqRigidBody*& bodyB) const
 {
-	m_satisfied = false;
-	m_targetVel = 0.0f;
-
-	// rotateVector() rotates by the conjugate, so angles around the axes have the opposite sign
-	const Vector3D jointAngles = -QuaternionToRotationVector(GetJointRotation());
-
-	Vector3D limitedAngles;
-	for (int i = 0; i < 3; ++i)
-		limitedAngles[i] = clamp(jointAngles[i], m_minLimit[i], m_maxLimit[i]);
-
-	if (lengthSqr(limitedAngles - jointAngles) < sqr(F_EPS))
-		return;
-
-	const Vector3D limitedRotVec = -limitedAngles;
-
-	// orientation of body0 that keeps the joint at the limit
-	const Quaternion frame1 = m_body1->GetOrientation() * m_body1Frame;
-	const Quaternion targetOrientation0 = frame1 * RotationVectorToQuaternion(limitedRotVec) * !m_body0Frame;
-
-	const Vector3D error = QuaternionToRotationVector(targetOrientation0 * !m_body0->GetOrientation());
-	const float errorAmount = lengthSqr(error);
-	if (errorAmount < sqr(F_EPS))
-		return;
-
-	m_axis = error / errorAmount;
-	m_targetVel = errorAmount / max(m_timescale, dt);
+	bodyA = m_body0;
+	bodyB = m_body1;
 }
 
-bool CEqAngularLimitConstraint::Apply(float dt)
+maVec3 CEqAngularLimitConstraint::GetJointAngles(const maQuat& orientation0, const maQuat& orientation1) const
 {
-	m_satisfied = true;
+	const maQuat frame0 = orientation0 * m_body0Frame;
+	const maQuat frame1 = orientation1 * m_body1Frame;
 
-	if (m_targetVel <= 0.0f)
-		return false;
+	// rotateVector() rotates by the conjugate, so angles around the axes have the opposite sign
+	return -physQuaternionToRotationVector(!frame1 * frame0);
+}
 
-	const float relativeVel = dot(m_body0->GetAngularVelocity() - m_body1->GetAngularVelocity(), m_axis);
-	if (relativeVel >= m_targetVel)
-		return false;
+// rotates orientation the same way as CEqRigidBody::IntegratePosition does with angular velocity
+static maQuat physPerturbOrientation(const maQuat& orientation, const maVec3& angle)
+{
+	maQuat result = orientation + AngularVelocityToSpin(orientation, angle);
+	result.normalize();
+	return result;
+}
 
-	float denominator = 0.0f;
-	if (!(m_flags & CONSTRAINT_FLAG_BODYA_NOIMPULSE))
-		denominator += dot(m_axis, m_body0->GetWorldInvInertiaTensor() * m_axis);
+void CEqAngularLimitConstraint::PrepareSolver(const eqPhysSolverContext& ctx)
+{
+	m_satisfied = false;
 
-	if (!(m_flags & CONSTRAINT_FLAG_BODYB_NOIMPULSE))
-		denominator += dot(m_axis, m_body1->GetWorldInvInertiaTensor() * m_axis);
+	if (!SetupSolverBodies(m_body0, m_body1))
+		return;
 
-	if (denominator < F_EPS)
-		return false;
+	m_softness = GetJointSoftness(ctx, m_timescale);
 
-	const Vector3D impulse = ((m_targetVel - relativeVel) / denominator) * m_axis;
+	const maQuat orientation0 = m_body0->GetOrientation();
+	const maQuat orientation1 = m_body1->GetOrientation();
+	const maVec3 angles = GetJointAngles(orientation0, orientation1);
 
-	if (!(m_flags & CONSTRAINT_FLAG_BODYA_NOIMPULSE))
-		m_body0->ApplyAngularImpulse(impulse);
+	// numeric derivatives of joint angles by angular velocity of each body
+	// keep the solver independent of quaternion and rotation vector conventions
+	const float eps = 1e-3f;
+	const float invEps = 1.0f / eps;
+	maVec3 derivative0[3];
+	maVec3 derivative1[3];
+	for (int k = 0; k < 3; ++k)
+	{
+		maVec3 step = vec3_zero;
+		step[k] = eps;
 
-	if (!(m_flags & CONSTRAINT_FLAG_BODYB_NOIMPULSE))
-		m_body1->ApplyAngularImpulse(-impulse);
+		derivative0[k] = (GetJointAngles(physPerturbOrientation(orientation0, step), orientation1) - angles) * invEps;
+		derivative1[k] = (GetJointAngles(orientation0, physPerturbOrientation(orientation1, step)) - angles) * invEps;
+	}
 
-	m_body0->TryWake();
-	m_body1->TryWake();
+	for (int i = 0; i < 3; ++i)
+	{
+		m_jacobian0[i] = maVec3(derivative0[0][i], derivative0[1][i], derivative0[2][i]);
+		m_jacobian1[i] = maVec3(derivative1[0][i], derivative1[1][i], derivative1[2][i]);
 
-	m_body0->SetConstraintsUnsatisfied();
-	m_body1->SetConstraintsUnsatisfied();
+		float k = 0.0f;
+		if (m_solverBodyA.IsMovable())
+			k += maDot(m_jacobian0[i], m_solverBodyA.invInertia * m_jacobian0[i]);
 
-	return true;
+		if (m_solverBodyB.IsMovable())
+			k += maDot(m_jacobian1[i], m_solverBodyB.invInertia * m_jacobian1[i]);
+
+		m_axialMass[i] = k > 0.0f ? 1.0f / k : 0.0f;
+
+		if (!ctx.enableWarmStarting)
+		{
+			m_lowerImpulse[i] = 0.0f;
+			m_upperImpulse[i] = 0.0f;
+		}
+	}
+}
+
+void CEqAngularLimitConstraint::WarmStart(const eqPhysSolverContext& ctx)
+{
+	for (int i = 0; i < 3; ++i)
+	{
+		const float impulse = m_lowerImpulse[i] - m_upperImpulse[i];
+		m_solverBodyA.ApplyAngularImpulse(m_jacobian0[i] * impulse);
+		m_solverBodyB.ApplyAngularImpulse(m_jacobian1[i] * impulse);
+	}
+}
+
+void CEqAngularLimitConstraint::Solve(const eqPhysSolverContext& ctx, bool useBias)
+{
+	const maVec3 angles = GetJointAngles(m_body0->GetOrientation(), m_body1->GetOrientation());
+
+	for (int i = 0; i < 3; ++i)
+	{
+		if (m_axialMass[i] <= 0.0f)
+			continue;
+
+		// lower limit
+		{
+			const float C = angles[i] - m_minLimit[i];
+
+			float bias = 0.0f;
+			float massScale = 1.0f;
+			float impulseScale = 0.0f;
+
+			if (C > 0.0f)
+			{
+				// speculative
+				bias = C * ctx.inv_h;
+			}
+			else if (useBias)
+			{
+				bias = m_softness.biasRate * C;
+				massScale = m_softness.massScale;
+				impulseScale = m_softness.impulseScale;
+			}
+
+			const float cdot = maDot(m_jacobian0[i], m_solverBodyA.GetAngularVelocity()) + maDot(m_jacobian1[i], m_solverBodyB.GetAngularVelocity());
+
+			float impulse = -m_axialMass[i] * massScale * (cdot + bias) - impulseScale * m_lowerImpulse[i];
+			const float newImpulse = maMax(m_lowerImpulse[i] + impulse, 0.0f);
+			impulse = newImpulse - m_lowerImpulse[i];
+			m_lowerImpulse[i] = newImpulse;
+
+			m_solverBodyA.ApplyAngularImpulse(m_jacobian0[i] * impulse);
+			m_solverBodyB.ApplyAngularImpulse(m_jacobian1[i] * impulse);
+		}
+
+		// upper limit
+		{
+			const float C = m_maxLimit[i] - angles[i];
+
+			float bias = 0.0f;
+			float massScale = 1.0f;
+			float impulseScale = 0.0f;
+
+			if (C > 0.0f)
+			{
+				// speculative
+				bias = C * ctx.inv_h;
+			}
+			else if (useBias)
+			{
+				bias = m_softness.biasRate * C;
+				massScale = m_softness.massScale;
+				impulseScale = m_softness.impulseScale;
+			}
+
+			const float cdot = -(maDot(m_jacobian0[i], m_solverBodyA.GetAngularVelocity()) + maDot(m_jacobian1[i], m_solverBodyB.GetAngularVelocity()));
+
+			float impulse = -m_axialMass[i] * massScale * (cdot + bias) - impulseScale * m_upperImpulse[i];
+			const float newImpulse = maMax(m_upperImpulse[i] + impulse, 0.0f);
+			impulse = newImpulse - m_upperImpulse[i];
+			m_upperImpulse[i] = newImpulse;
+
+			m_solverBodyA.ApplyAngularImpulse(m_jacobian0[i] * -impulse);
+			m_solverBodyB.ApplyAngularImpulse(m_jacobian1[i] * -impulse);
+		}
+	}
 }
 
 void CEqAngularLimitConstraint::Destroy()

@@ -2,17 +2,17 @@
 // Copyright (C) Inspiration Byte
 // 2009-2025
 //////////////////////////////////////////////////////////////////////////////////
-// Description: Physics ragdoll on eqPhysics
+// Description: Physics ragdoll: a body per bone of the physics model, joints from point and
+//              angular limit constraints
 //////////////////////////////////////////////////////////////////////////////////
 
 #include "core/core_common.h"
-#include "physics_ragdoll.h"
-
-#include "studio/StudioGeom.h"
-#include "physics/eqPhysics_World.h"
-#include "physics/eqPhysics_Body.h"
-#include "physics/eqPhysics_PointConstraint.h"
-#include "physics/eqPhysics_AngularLimitConstraint.h"
+#include "egf/model.h"
+#include "eqPhysics_Ragdoll.h"
+#include "eqPhysics_World.h"
+#include "eqPhysics_Body.h"
+#include "eqPhysics_PointConstraint.h"
+#include "eqPhysics_AngularLimitConstraint.h"
 #include "physics/PhysicsCollisionGroup.h"
 
 static constexpr const float RAGDOLL_DEFAULT_LINEAR_LIMIT = 0.0025f;
@@ -20,33 +20,38 @@ static constexpr const float RAGDOLL_JOINT_TIMESCALE = 1.0f / 20.0f;
 static constexpr const float RAGDOLL_DEFAULT_FRICTION = 0.8f;
 static constexpr const float RAGDOLL_DEFAULT_RESTITUTION = 0.0f;
 
-// body transform in the same convention as bone matrices
-static Matrix4x4 GetBodyMatrix(const CEqRigidBody* body)
+// body transform in the same convention as bone matrices, between the start (interpRatio 0) and the
+// end (1) of the last step; a sleeping body is taken as is
+static maMat4 physGetRagdollBodyMatrix(const CEqRigidBody* body, float interpRatio)
 {
-	const Quaternion& orientation = body->GetOrientation();
+	maQuat orientation = body->GetOrientation();
+	maVec3 position = body->GetPosition();
+	if (interpRatio < 1.0f && !body->IsFrozen())
+	{
+		orientation = maSlerp(body->GetPrevOrientation(), orientation, interpRatio);
+		orientation.normalize();
+		position = maLerp(maVec3(body->GetPrevPosition()), position, interpRatio);
+	}
 
-	Matrix4x4 bodyMatrix = identity4;
-	bodyMatrix.rows[0] = Vector4D(rotateVector(vec3_right, orientation), 0.0f);
-	bodyMatrix.rows[1] = Vector4D(rotateVector(vec3_up, orientation), 0.0f);
-	bodyMatrix.rows[2] = Vector4D(rotateVector(vec3_forward, orientation), 0.0f);
-	bodyMatrix.rows[3] = Vector4D(Vector3D(body->GetPosition()), 1.0f);
+	maMat4 bodyMatrix = identity4;
+	bodyMatrix.rows[0] = maVec4(maRotateVector(vec3_right, orientation), 0.0f);
+	bodyMatrix.rows[1] = maVec4(maRotateVector(vec3_up, orientation), 0.0f);
+	bodyMatrix.rows[2] = maVec4(maRotateVector(vec3_forward, orientation), 0.0f);
+	bodyMatrix.rows[3] = maVec4(position, 1.0f);
 	return bodyMatrix;
 }
 
-CPhysicsRagdoll::CPhysicsRagdoll(CEqPhysicsWorld& physWorld, CEqStudioGeom* model)
+CEqRagdoll::CEqRagdoll(CEqPhysicsWorld& physWorld, const StudioPhysData& physModel, ArrayCRef<StudioJoint> joints)
 	: m_physWorld(physWorld)
+	, m_studioBones(joints)
 {
-	ASSERT(model);
-
-	const StudioPhysData& physModel = model->GetPhysData();
 	if (physModel.usageType != PHYSMODEL_USAGE_RAGDOLL)
 	{
-		ASSERT_FAIL("Invalid physics model usage for %s (excepted PHYSMODEL_USAGE_RAGDOLL)", model->GetName());
+		ASSERT_FAIL("Invalid physics model usage (excepted PHYSMODEL_USAGE_RAGDOLL)");
 		return;
 	}
 
-	const studioHdr_t& studio = model->GetStudioHdr();
-	m_studioBones = model->GetJoints();
+	const int numBones = m_studioBones.numElem();
 
 	// physics model has one joint per object
 	const int numParts = physModel.objects.numElem();
@@ -55,7 +60,7 @@ CPhysicsRagdoll::CPhysicsRagdoll(CEqPhysicsWorld& physWorld, CEqStudioGeom* mode
 	// build joint remap table
 	for (int partIdx = 0; partIdx < numParts; partIdx++)
 	{
-		for (int boneIdx = 0; boneIdx < studio.numBones; boneIdx++)
+		for (int boneIdx = 0; boneIdx < numBones; boneIdx++)
 		{
 			if (!CString::CompareCaseIns(m_studioBones[boneIdx].bone->name, physModel.joints[partIdx].name))
 			{
@@ -67,7 +72,7 @@ CPhysicsRagdoll::CPhysicsRagdoll(CEqPhysicsWorld& physWorld, CEqStudioGeom* mode
 	}
 
 	// build far parental table
-	for (int boneIdx = 0; boneIdx < studio.numBones; boneIdx++)
+	for (int boneIdx = 0; boneIdx < numBones; boneIdx++)
 	{
 		const int parentIdx = CalcFarParent(boneIdx);
 		if (parentIdx != -1)
@@ -98,7 +103,7 @@ CPhysicsRagdoll::CPhysicsRagdoll(CEqPhysicsWorld& physWorld, CEqStudioGeom* mode
 		Part& part = m_parts[i];
 		part.body = body;
 		part.boneFrame = m_studioBones[boneIdx].absTrans;
-		part.boneFrame.rows[3] -= Vector4D(physObj.desc.offset, 0.0f);
+		part.boneFrame.rows[3] -= maVec4(physObj.desc.offset, 0.0f);
 	}
 
 	// create joints, part bodies have identity orientation in bind pose
@@ -115,22 +120,23 @@ CPhysicsRagdoll::CPhysicsRagdoll(CEqPhysicsWorld& physWorld, CEqStudioGeom* mode
 		if (!bodyA || !bodyB)
 			continue;
 
-		const Matrix4x4& boneAbsTrs = m_studioBones[boneIdx].absTrans;
-		const Quaternion jointFrame(boneAbsTrs.getRotationComponent());
+		const maMat4& boneAbsTrs = m_studioBones[boneIdx].absTrans;
+		const maQuat jointFrame(boneAbsTrs.getRotationComponent());
 
-		const Vector3D linkPosA = boneAbsTrs.rows[3].xyz() - physModel.objects[joint.objA].desc.offset;
-		const Vector3D linkPosB = boneAbsTrs.rows[3].xyz() - physModel.objects[joint.objB].desc.offset;
+		const maVec3 linkPosA = boneAbsTrs.rows[3].xyz() - physModel.objects[joint.objA].desc.offset;
+		const maVec3 linkPosB = boneAbsTrs.rows[3].xyz() - physModel.objects[joint.objB].desc.offset;
 
+		// the parts of a joint don't collide, they overlap at the joint
 		Part& part = m_parts[i];
 		part.pointConstraint = PPNew CEqPointConstraint();
-		part.pointConstraint->Init(bodyA, linkPosA, bodyB, linkPosB, RAGDOLL_DEFAULT_LINEAR_LIMIT, RAGDOLL_JOINT_TIMESCALE);
+		part.pointConstraint->Init(bodyA, linkPosA, bodyB, linkPosB, RAGDOLL_DEFAULT_LINEAR_LIMIT, RAGDOLL_JOINT_TIMESCALE, CONSTRAINT_FLAG_SKIP_INTERCOLLISION);
 
 		part.angularConstraint = PPNew CEqAngularLimitConstraint();
-		part.angularConstraint->Init(bodyA, jointFrame, bodyB, jointFrame, joint.minLimit, joint.maxLimit, RAGDOLL_JOINT_TIMESCALE);
+		part.angularConstraint->Init(bodyA, jointFrame, bodyB, jointFrame, joint.minLimit, joint.maxLimit, RAGDOLL_JOINT_TIMESCALE, CONSTRAINT_FLAG_SKIP_INTERCOLLISION);
 	}
 }
 
-CPhysicsRagdoll::~CPhysicsRagdoll()
+CEqRagdoll::~CEqRagdoll()
 {
 	RemoveFromWorld();
 
@@ -145,7 +151,7 @@ CPhysicsRagdoll::~CPhysicsRagdoll()
 		delete part.body;
 }
 
-void CPhysicsRagdoll::AddToWorld()
+void CEqRagdoll::AddToWorld()
 {
 	if (m_inWorld)
 		return;
@@ -173,7 +179,7 @@ void CPhysicsRagdoll::AddToWorld()
 	}
 }
 
-void CPhysicsRagdoll::RemoveFromWorld()
+void CEqRagdoll::RemoveFromWorld()
 {
 	if (!m_inWorld)
 		return;
@@ -202,7 +208,7 @@ void CPhysicsRagdoll::RemoveFromWorld()
 }
 
 // finds far parent bone in ragdoll
-int CPhysicsRagdoll::CalcFarParent(int bone)
+int CEqRagdoll::CalcFarParent(int bone)
 {
 	const int parentBone = m_studioBones[bone].parent;
 	if (parentBone == -1)
@@ -218,29 +224,29 @@ int CPhysicsRagdoll::CalcFarParent(int bone)
 	return parentBone;
 }
 
-BoundingBox CPhysicsRagdoll::GetBoundingBox() const
+maBox CEqRagdoll::GetBoundingBox() const
 {
-	BoundingBox bbox;
+	maBox bbox;
 	for (const Part& part : m_parts)
 	{
 		if (!part.body)
 			continue;
 
-		const BoundingBox& partBox = part.body->GetWorldAABB();
+		const maBox& partBox = part.body->GetWorldAABB();
 		bbox.AddVertex(partBox.minPoint);
 		bbox.AddVertex(partBox.maxPoint);
 	}
 	return bbox;
 }
 
-Vector3D CPhysicsRagdoll::GetPosition() const
+maVec3 CEqRagdoll::GetPosition() const
 {
 	return GetBoundingBox().GetCenter();
 }
 
-void CPhysicsRagdoll::GetVisualBonesTransforms(Matrix4x4* bones) const
+void CEqRagdoll::GetVisualBonesTransforms(maMat4* bones, float interpRatio) const
 {
-	Matrix4x4 offsetTranslate = identity4;
+	maMat4 offsetTranslate = identity4;
 	offsetTranslate.setTranslation(-GetPosition());
 
 	for (int boneIdx = 0; boneIdx < m_studioBones.numElem(); boneIdx++)
@@ -249,7 +255,7 @@ void CPhysicsRagdoll::GetVisualBonesTransforms(Matrix4x4* bones) const
 		if (partIdx != -1 && m_parts[partIdx].body)
 		{
 			const Part& part = m_parts[partIdx];
-			bones[boneIdx] = part.boneFrame * GetBodyMatrix(part.body) * offsetTranslate;
+			bones[boneIdx] = part.boneFrame * physGetRagdollBodyMatrix(part.body, interpRatio) * offsetTranslate;
 		}
 		else
 		{
@@ -262,7 +268,7 @@ void CPhysicsRagdoll::GetVisualBonesTransforms(Matrix4x4* bones) const
 
 // sets bone tranformations (useful for animated death, etc)
 // you can setup from here a global transform
-void CPhysicsRagdoll::SetBoneTransform(const Matrix4x4* bones, const Matrix4x4& translation)
+void CEqRagdoll::SetBoneTransform(const maMat4* bones, const maMat4& translation)
 {
 	for (int i = 0; i < m_parts.numElem(); i++)
 	{
@@ -271,37 +277,37 @@ void CPhysicsRagdoll::SetBoneTransform(const Matrix4x4* bones, const Matrix4x4& 
 			continue;
 
 		const int boneIdx = GetBoneIdx(i);
-		const Matrix4x4 bodyMatrix = !part.boneFrame * bones[boneIdx] * translation;
+		const maMat4 bodyMatrix = !part.boneFrame * bones[boneIdx] * translation;
 
-		Quaternion orientation(bodyMatrix.getRotationComponent());
+		maQuat orientation(bodyMatrix.getRotationComponent());
 		orientation.normalize();
 
-		part.body->SetTransform(Transform3D(bodyMatrix.rows[3].xyz(), orientation));
+		part.body->SetTransform(maTransform(bodyMatrix.rows[3].xyz(), orientation));
 	}
 }
 
-void CPhysicsRagdoll::Translate(const Vector3D& move)
+void CEqRagdoll::Translate(const maVec3& move)
 {
 	ForEachBodyPart([&](CEqRigidBody* body) {
 		body->SetPosition(body->GetPosition() + move);
 	});
 }
 
-void CPhysicsRagdoll::Wake()
+void CEqRagdoll::Wake()
 {
 	ForEachBodyPart([](CEqRigidBody* body) {
 		body->Wake();
 	});
 }
 
-void CPhysicsRagdoll::Freeze()
+void CEqRagdoll::Freeze()
 {
 	ForEachBodyPart([](CEqRigidBody* body) {
 		body->Freeze();
 	});
 }
 
-void CPhysicsRagdoll::ResetVelocities()
+void CEqRagdoll::ResetVelocities()
 {
 	ForEachBodyPart([](CEqRigidBody* body) {
 		body->SetLinearVelocity(vec3_zero);
@@ -309,24 +315,24 @@ void CPhysicsRagdoll::ResetVelocities()
 	});
 }
 
-const Matrix4x4& CPhysicsRagdoll::GetPartBoneFrame(int partIdx) const
+const maMat4& CEqRagdoll::GetPartBoneFrame(int partIdx) const
 {
 	return m_parts[partIdx].boneFrame;
 }
 
-int CPhysicsRagdoll::GetBoneIdx(int partIdx) const
+int CEqRagdoll::GetBoneIdx(int partIdx) const
 {
 	const auto it = m_partToBoneIds.find(partIdx);
 	return it.atEnd() ? -1 : *it;
 }
 
-int CPhysicsRagdoll::GetPartIdx(int boneIdx) const
+int CEqRagdoll::GetPartIdx(int boneIdx) const
 {
 	const auto it = m_boneToPartIds.find(boneIdx);
 	return it.atEnd() ? -1 : *it;
 }
 
-CEqRigidBody* CPhysicsRagdoll::GetPartBody(int partIdx) const
+CEqRigidBody* CEqRagdoll::GetPartBody(int partIdx) const
 {
 	return m_parts[partIdx].body;
 }

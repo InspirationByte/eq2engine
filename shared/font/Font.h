@@ -44,14 +44,15 @@ public:
 
 	float			GetLineHeight( const FontStyleParam& params ) const;
 	float			GetBaselineOffs( const FontStyleParam& params ) const;
+	float			GetCapHeight( const FontStyleParam& params ) const;
 
 	// renders text (wide char)
 	void			SetupRenderText(const wchar_t* pszText,
-								const Vector2D& start,
+								const maVec2& start,
 								const FontStyleParam& params, IGPURenderPassRecorder* rendPassRecorder);
 	// renders text (ASCII)
 	void			SetupRenderText(const char* pszText,
-								const Vector2D& start,
+								const maVec2& start,
 								const FontStyleParam& params, IGPURenderPassRecorder* rendPassRecorder);
 
 protected:
@@ -82,7 +83,7 @@ protected:
 	template <typename CHAR_T>
 	void			BuildCharVertexBuffer(	CMeshBuilder& builder, 
 											const CHAR_T* str, 
-											const Vector2D& startPos, 
+											const maVec2& startPos, 
 											const FontStyleParam& params, 
 											IGPURenderPassRecorder* rendPassRecorder);
 
@@ -100,11 +101,12 @@ protected:
 
 	float			m_spacing{ 0.0f };
 	float			m_baseline{ 0.0f };
+	float			m_capHeight{ 0.0f };	// from the font file, 0 - measured by the 'H' glyph
 	float			m_lineHeight{ 0.0f };
 	float			m_distanceRange{ 0.0f };	// eqfont2 distance range in atlas pixels
 
-	Vector2D		m_scale{ 1.0f };
-	Vector2D		m_invTexSize{ 1.0f };
+	maVec2		m_scale{ 1.0f };
+	maVec2		m_invTexSize{ 1.0f };
 	ITexturePtr		m_fontTexture;
 
 	EFontType		m_type{ FONT_TYPE_BITMAP };

@@ -6,12 +6,15 @@
 //////////////////////////////////////////////////////////////////////////////////
 
 #include <SDL_keyboard.h>
+#include <SDL_messagebox.h>
 #include <SDL_mouse.h>
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include "core/core_common.h"
 #include "core/ICommandLine.h"
 #include "core/IFileSystem.h"
+#include "core/ConVar.h"
 #include "utils/KeyValues.h"
 #include "math/Utility.h"
 
@@ -19,6 +22,8 @@
 #include "input/in_keys_ident.h"
 
 #include "studio/StudioCache.h"
+#include "egf/ScriptBatch.h"
+#include "egfman2_preview.h"
 #include "studio/StudioGeom.h"
 #include "physics/eqPhysics_World.h"
 #include "physics/eqPhysics_Body.h"
@@ -33,11 +38,13 @@
 #include "grid.h"
 #include "egfman2_filedialog.h"
 #include "egfman2_physics.h"
+#include "egfman2_impostor.h"
 
 #include "egfman2_viewer.h"
 
-static constexpr const float s_browserPanelWidth = 260.0f;
-static constexpr const float s_inspectorPanelWidth = 420.0f;
+static constexpr const float s_panelMinWidth = 150.0f;
+static constexpr const float s_sceneMinWidth = 200.0f;
+static constexpr const float s_splitterThickness = 4.0f;
 static constexpr const char* s_browserRootDir = "models";
 
 static constexpr ImGuiWindowFlags s_panelFlags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove
@@ -52,22 +59,26 @@ enum EMouseButtonBits
 	MOUSE_BIT_MIDDLE	= (1 << 2),
 };
 
+// View menu, saved to cfg/egfman2.cfg
+DECLARE_CVAR(egfman_drawPhysics, "0", "Show physics objects of the model", CV_ARCHIVE);
+DECLARE_CVAR(egfman_drawBones, "0", "Show bones of the model", CV_ARCHIVE);
+DECLARE_CVAR(egfman_drawAttachments, "0", "Show attachments of the model", CV_ARCHIVE);
+DECLARE_CVAR(egfman_drawFloor, "0", "Show ground under the model", CV_ARCHIVE);
+DECLARE_CVAR(egfman_drawGrid, "1", "Show grid and axes", CV_ARCHIVE);
+DECLARE_CVAR(egfman_wireframe, "0", "Draw the scene in wireframe", CV_ARCHIVE);
+DECLARE_CVAR(egfman_drawImpostorSlices, "0", "Show slice quads of the drawn impostor LOD", CV_ARCHIVE);
+DECLARE_CVAR(egfman_showBrowser, "1", "Show the model browser", CV_ARCHIVE);
+DECLARE_CVAR(egfman_showImpostorBaker, "0", "Show the impostor baker window", CV_ARCHIVE);
+DECLARE_CVAR(egfman_browserWidth, "260", "Width of the model browser, changed by dragging its edge", CV_ARCHIVE);
+DECLARE_CVAR(egfman_inspectorWidth, "420", "Width of the inspector, changed by dragging its edge", CV_ARCHIVE);
+
 CStaticAutoPtr<CState_EGFViewer> g_stateViewer;
 
 CAnimatedModel			g_viewerModel;
-static CViewParams		s_cameraParams(Vector3D(0, 0, -100), vec3_zero, 70);
+static CPreviewPackageReaderPtr	s_previewPackage;
+static CViewParams		s_cameraParams(maVec3(0, 0, -100), vec3_zero, 70);
 
 //-------------------------------------------------------------------------------------------------
-
-// tool output goes to the engine console
-static void RunCompilerTool(const EqString& cmdLine)
-{
-	int exitCode = 0;
-	if (!RunProcessToConsole(cmdLine, exitCode))
-		ErrorMsg("Failed to run command '%s'", cmdLine.ToCString());
-	else if (exitCode != 0)
-		MsgError("Command '%s' failed with exit code %d\n", cmdLine.ToCString(), exitCode);
-}
 
 static void FlushCache()
 {
@@ -75,7 +86,34 @@ static void FlushCache()
 	g_studioCache->PrecacheModel("models/error.egf");
 }
 
-static int MouseButtonBit(int button)
+static void viewerMenuItemConVar(const char* label, const char* shortcut, ConVar& cvar)
+{
+	bool value = cvar.GetBool();
+	if (ImGui::MenuItem(label, shortcut, &value))
+		cvar.SetBool(value);
+}
+
+static void viewerToggleConVar(ConVar& cvar)
+{
+	cvar.SetBool(!cvar.GetBool());
+}
+
+// strip at the scene viewport edge, dragging it changes the panel width (dragSign 1 for a panel on the left)
+static void viewerPanelSplitter(const char* id, float height, ConVar& widthVar, float width, float dragSign)
+{
+	ImGui::InvisibleButton(id, ImVec2(s_splitterThickness, height));
+	if (ImGui::IsItemActive())
+		widthVar.SetFloat(width + ImGui::GetIO().MouseDelta.x * dragSign);
+
+	if (!ImGui::IsItemActive() && !ImGui::IsItemHovered())
+		return;
+
+	ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+	const ImU32 splitterColor = ImGui::GetColorU32(ImGui::IsItemActive() ? ImGuiCol_SeparatorActive : ImGuiCol_SeparatorHovered);
+	ImGui::GetWindowDrawList()->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), splitterColor);
+}
+
+static int viewerMouseButtonBit(int button)
 {
 	if (button == MOU_B1)
 		return MOUSE_BIT_LEFT;
@@ -91,6 +129,13 @@ static int MouseButtonBit(int button)
 void CState_EGFViewer::OnEnter(CAppStateBase* from)
 {
 	PhysicsSceneInit();
+
+	s_previewPackage = CRefPtr_new(CPreviewPackageReader, CPreviewPackageReader::PREVIEW_PREFIX);
+	g_fileSystem->AddPackage(IPackFileReaderPtr(s_previewPackage), SP_MOD);
+	g_fileSystem->AddPackage(IPackFileReaderPtr(m_script.receivedSources), SP_MOD);
+
+	m_blink.SetSourceCallback([this](const char* fileName) { SourceReceived(fileName); });
+	m_blink.Start();
 
 	FogInfo fog;
 	fog.enableFog = true;
@@ -119,11 +164,92 @@ void CState_EGFViewer::OnEnter(CAppStateBase* from)
 
 void CState_EGFViewer::OnLeave(CAppStateBase* to)
 {
+	// the window is closed, closing can't be cancelled
+	if (m_script.HasUnsavedChanges())
+	{
+		const EqString message(EqString::Format("%s has unsaved changes, do you want to save it?", fnmPathExtractName(m_script.fileName).ToCString()));
+		const SDL_MessageBoxButtonData buttons[] = {
+			{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Yes" },
+			{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "No" },
+		};
+
+		SDL_MessageBoxData msgBox{};
+		msgBox.flags = SDL_MESSAGEBOX_WARNING;
+		msgBox.title = "Unsaved script";
+		msgBox.message = message.ToCString();
+		msgBox.numbuttons = elementsOf(buttons);
+		msgBox.buttons = buttons;
+
+		int buttonId = 0;
+		if (SDL_ShowMessageBox(&msgBox, &buttonId) == 0 && buttonId == 1)
+			SaveScript();
+	}
+
+	m_blink.Stop();
 	m_transformGizmo.Cancel();
 	m_dragObj = nullptr;
 	g_viewerModel.SetModel(nullptr);
+	g_fileSystem->RemovePackage(IPackFileReaderPtr(s_previewPackage));
+	g_fileSystem->RemovePackage(IPackFileReaderPtr(m_script.receivedSources));
+	s_previewPackage = nullptr;
 	PhysicsSceneShutdown();
 	m_viewport.ReleaseTargets();
+	m_impostorWireMaterial = nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+
+// the drawn impostor once more with its material in wireframe: slice quads over the model, without
+// depth test (yellow over the empty atlas texels, red over the covered ones)
+void CState_EGFViewer::RenderImpostorSlices(IGPURenderPassRecorder* rendPassRecorder)
+{
+	const CEqStudioGeom* geom = g_viewerModel.m_model;
+	if (!geom || geom->GetImpostorLod() == -1 || g_viewerModel.GetDrawnLod() != geom->GetImpostorLod())
+		return;
+
+	IMaterial* impostorMaterial = geom->GetImpostor().material;
+	const EqString wireMaterialName = EqString::Format("_impostorWire_%s", impostorMaterial->GetName());
+	if (!m_impostorWireMaterial || CString::CompareCaseIns(wireMaterialName, m_impostorWireMaterial->GetName()))
+	{
+		m_impostorWireMaterial = nullptr;
+
+		// same lookup as the material system: cooked materials, then sources
+		const char* materialPaths[] = { g_matSystem->GetMaterialPath(), g_matSystem->GetMaterialSRCPath() };
+		KVSection materialKvs;
+		for (const char* materialPath : materialPaths)
+		{
+			const EqString fileName = fnmPathApplyExt(fnmPathCombine(materialPath, impostorMaterial->GetName()), "mat");
+			if (KV_LoadFromFile(fileName, SP_DATA | SP_MOD, materialKvs) && materialKvs.KeyCount())
+				break;
+		}
+
+		if (!materialKvs.KeyCount() || !materialKvs.KeyAt(0).IsSection())
+			return;
+
+		KVSection shaderSec;
+		materialKvs.KeyAt(0).CopyTo(shaderSec);
+		shaderSec.SetName(materialKvs.KeyAt(0).GetName());
+		shaderSec.SetKey("Wireframe", true);
+		shaderSec.SetKey("ZTest", false);
+		shaderSec.SetKey("ZWrite", false);
+
+		m_impostorWireMaterial = g_matSystem->CreateMaterial(wireMaterialName, &shaderSec);
+		m_impostorWireMaterial->LoadShaderAndTextures();
+	}
+
+	g_matSystem->SetMatrix(MATRIXMODE_WORLD, g_viewerModel.GetWorldMatrix());
+
+	MeshInstanceData instData;
+	instData.count = 1;
+
+	CEqStudioGeom::DrawProps drawProps;
+	drawProps.lod = geom->GetImpostorLod();
+
+	RenderPassContext passContext(rendPassRecorder, nullptr);
+	passContext.beforeMaterialSetup = [this](IMaterial* material) -> IMaterial* {
+		return m_impostorWireMaterial;
+	};
+	geom->Draw(drawProps, instData, passContext);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -132,6 +258,7 @@ void CState_EGFViewer::LoadModel(const char* modelPath)
 {
 	m_transformGizmo.Cancel();
 	m_dragObj = nullptr;
+	m_impostorWireMaterial = nullptr;
 	FlushCache();
 
 	const int cacheIndex = g_studioCache->PrecacheModel(modelPath);
@@ -169,59 +296,467 @@ void CState_EGFViewer::CompileScriptsDialog()
 	if (!FileDialogOpenMultiple(paths, "Select script files to compile", "Script", "esc,asc", nullptr))
 		return;
 
-	const char* devAddonDir = g_fileSystem->GetCurrentGameDirectory();
-
+	// motion packages first, models may use them; the batch is one source control changelist
+	Array<EqString> scripts(PP_SL);
 	for (const EqString& fileName : paths)
 	{
-		const EqString ext(fnmPathExtractExt(fileName));
+		if (!fnmPathExtractExt(fileName).CompareCaseIns("asc"))
+			scripts.append(fileName);
+	}
+	const int numMotionScripts = scripts.numElem();
+	for (const EqString& fileName : paths)
+	{
+		if (fnmPathExtractExt(fileName).CompareCaseIns("asc"))
+			scripts.append(fileName);
+	}
 
-		if (ext == "asc")
+	const int numFailed = EGFCompileScripts(scripts, nullptr);
+	if (numFailed)
+		ErrorMsg("%d of %d scripts failed to compile, see the console", numFailed, scripts.numElem());
+
+	// a single model script shows its model, otherwise the model is reloaded with the new files
+	ModelScriptDesc modelScript;
+	if (scripts.numElem() == numMotionScripts + 1 && EGFLoadScriptDesc(scripts.back(), modelScript) && modelScript.modelFileName.Length())
+	{
+		LoadModel(modelScript.modelFileName);
+		SetOptimalCameraDistance();
+		g_matSystem->PreloadNewMaterials();
+		RefreshGUI();
+	}
+	else
+	{
+		ReloadModel();
+	}
+}
+
+void CState_EGFViewer::OpenScriptDialog()
+{
+	EqString scriptPath;
+	if (FileDialogOpen(scriptPath, "Open script", "Script", "esc,asc", nullptr))
+		SwitchScript(scriptPath);
+}
+
+// a text field of an EqString with a hint shown while it is empty
+static bool viewerInputTextHint(const char* label, const char* hint, EqString& value)
+{
+	char buffer[512];
+	strncpy(buffer, value.ToCString(), sizeof(buffer) - 1);
+	buffer[sizeof(buffer) - 1] = 0;
+	if (!ImGui::InputTextWithHint(label, hint, buffer, sizeof(buffer)))
+		return false;
+
+	value = buffer;
+	return true;
+}
+
+void CState_EGFViewer::NewScriptDialog()
+{
+	m_newScript = NewScriptState{};
+	m_newScript.ask = true;
+
+	// a motion script is usually made for the model of the open model script
+	if (m_script.IsOpen() && !m_script.IsMotion() && m_script.model.modelFileName.Length())
+		m_newScript.model = m_script.model.modelFileName;
+}
+
+void CState_EGFViewer::DrawNewScriptPopup()
+{
+	static constexpr const char* popupName = "New script##newScript";
+	if (m_newScript.ask)
+	{
+		ImGui::OpenPopup(popupName);
+		m_newScript.ask = false;
+	}
+
+	if (!ImGui::BeginPopupModal(popupName, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		return;
+
+	NewScriptState& state = m_newScript;
+	const char* ext = state.motion ? "asc" : "esc";
+
+	if (ImGui::RadioButton("Model script (.esc)", !state.motion))
+	{
+		state.motion = false;
+		state.base.Clear();
+	}
+	ImGui::SetItemTooltip("Compiles the source models into an .egf model (egfCa)");
+	ImGui::SameLine();
+	if (ImGui::RadioButton("Motion script (.asc)", state.motion))
+	{
+		state.motion = true;
+		state.base.Clear();
+	}
+	ImGui::SetItemTooltip("Compiles the animations and sequences of a model into an .mop motion package (animCa)");
+
+	ImGui::Separator();
+
+	// a base script is in the directory of the script (EGFScriptChain): the new script is saved next to it
+	ImGui::Text("Base script: %s", state.base.Length() ? fnmPathExtractName(state.base).ToCString() : "None");
+	ImGui::SameLine();
+	if (ImGui::Button("..."))
+	{
+		EqString basePath;
+		const EqString baseDir(m_script.IsOpen() ? EqString(fnmPathStripName(m_script.fileName)) : EqString());
+		if (FileDialogOpen(basePath, "Base script", "Script", ext, baseDir.ToCString()))
+			state.base = basePath;
+	}
+	ImGui::SetItemTooltip("The new script adds to the base script and changes it, it is saved in the directory of the base script");
+	ImGui::SameLine();
+	if (ImGui::Button("None"))
+		state.base.Clear();
+
+	const float fieldWidth = ImGui::GetFontSize() * 24.0f;
+	if (state.motion)
+	{
+		ImGui::SetNextItemWidth(fieldWidth);
+		viewerInputTextHint("Model", "models/characters/ped01.egf", state.model);
+		ImGui::SetItemTooltip("The .egf model the animations are made for: its skeleton is used");
+
+		ImGui::SetNextItemWidth(fieldWidth);
+		const EqString defaultPackage(state.model.Length() ? EqString(fnmPathApplyExt(state.model, "mop")) : EqString());
+		viewerInputTextHint("Package", defaultPackage.Length() ? defaultPackage.ToCString() : "models/characters/ped01.mop", state.package);
+		ImGui::SetItemTooltip("The .mop motion package the script writes, empty: the model path with .mop");
+
+		const bool canAddPackage = m_script.IsOpen() && !m_script.IsMotion();
+		ImGui::BeginDisabled(!canAddPackage);
+		bool addPackage = canAddPackage && state.addPackage;
+		if (ImGui::Checkbox("Add to the motion packages of the open model script", &addPackage))
+			state.addPackage = addPackage;
+		ImGui::EndDisabled();
+	}
+	else
+	{
+		ImGui::SetNextItemWidth(fieldWidth);
+		viewerInputTextHint("Model file", "models/vehicles/vette.egf", state.model);
+		ImGui::SetItemTooltip("The .egf model the script writes, empty: a base script that writes nothing by itself");
+	}
+
+	bool created = false;
+	if (ImGui::Button("Create..."))
+		created = CreateNewScript();
+	ImGui::SetItemTooltip("Asks for the file of the new script");
+
+	ImGui::SameLine();
+	if (ImGui::Button("Cancel"))
+		ImGui::CloseCurrentPopup();
+
+	if (created)
+		ImGui::CloseCurrentPopup();
+
+	ImGui::EndPopup();
+
+	if (created)
+		SwitchScript(EqString(state.fileName));
+}
+
+bool CState_EGFViewer::CreateNewScript()
+{
+	NewScriptState& state = m_newScript;
+	const char* ext = state.motion ? "asc" : "esc";
+
+	EqString defaultDir;
+	if (state.base.Length())
+		defaultDir = fnmPathStripName(state.base);
+	else if (m_script.IsOpen())
+		defaultDir = fnmPathStripName(m_script.fileName);
+
+	EqString defaultName;
+	if (state.model.Length())
+		defaultName = EqString(fnmPathExtractName(fnmPathApplyExt(state.model, ext)));
+
+	EqString scriptPath;
+	if (!FileDialogSave(scriptPath, "New script", state.motion ? "Motion script" : "Model script", ext, defaultDir.ToCString(), defaultName.Length() ? defaultName.ToCString() : nullptr))
+		return false;
+
+	if (fnmPathExtractExt(scriptPath).CompareCaseIns(ext))
+		scriptPath = fnmPathApplyExt(scriptPath, ext);
+
+	if (state.base.Length() && fnmPathStripName(state.base).CompareCaseIns(fnmPathStripName(scriptPath)))
+	{
+		ErrorMsg("The script must be in the directory of its base script %s", state.base.ToCString());
+		return false;
+	}
+	if (!state.base.CompareCaseIns(scriptPath))
+	{
+		ErrorMsg("A script can't be its own base");
+		return false;
+	}
+
+	KVSection section;
+	if (state.base.Length())
+		section.SetKey("base", EqString(fnmPathExtractName(state.base)));
+
+	EqString package;
+	if (state.motion)
+	{
+		package = state.package.Length() ? state.package : EqString(fnmPathApplyExt(state.model, "mop"));
+		if (package.Length())
+			section.SetKey("Package", package);
+		if (state.model.Length())
+			section.SetKey("Model", state.model);
+	}
+	else if (state.model.Length())
+		section.SetKey("modelfilename", state.model);
+
+	IFileStreamPtr file = g_fileSystem->Open(scriptPath, FS_OPEN_WRITE, SP_ROOT);
+	if (!file)
+	{
+		ErrorMsg("Can't write %s", scriptPath.ToCString());
+		return false;
+	}
+	KeyValues::WriteText(file, section);
+	file = nullptr;
+
+	// the model loads the package by its name next to the model file
+	if (state.motion && state.addPackage && package.Length() && m_script.IsOpen() && !m_script.IsMotion())
+	{
+		const EqString packageName(fnmPathExtractName(fnmPathStripExt(package)));
+		if (!EGFManHasName(m_script.model.motionPackages, packageName))
 		{
-			const EqString cmdLine(EqString::Format("animca.exe -devAddon \"%s\" \"%s\"", devAddonDir, fileName.ToCString()));
-
-			Msg("***Starting animCa: %s\n", cmdLine.ToCString());
-			RunCompilerTool(cmdLine);
-
-			continue;
-		}
-
-		EqString modelPath;
-
-		KVSection scriptSec;
-		if (KV_LoadFromFile(fileName, -1, scriptSec))
-		{
-			const KVSection* modelFileNameKey = scriptSec.FindSection("modelfilename");
-			if (modelFileNameKey)
-			{
-				modelPath = KV_GetValueString(modelFileNameKey);
-				const EqString cmdLine(EqString::Format("egfca.exe -devAddon \"%s\" \"%s\"", devAddonDir, fileName.ToCString()));
-
-				Msg("***Starting egfCa: '%s'\n", cmdLine.ToCString());
-				RunCompilerTool(cmdLine);
-			}
-			else
-			{
-				ErrorMsg("ERROR! 'modelfilename' is not specified in the script!");
-			}
-		}
-
-		// show the compiled model only when a single script was selected
-		if (paths.numElem() == 1 && modelPath.Length())
-		{
-			LoadModel(modelPath.ToCString());
-			SetOptimalCameraDistance();
-			g_matSystem->PreloadNewMaterials();
+			m_script.model.motionPackages.append(packageName);
+			ScriptEdited();
 		}
 	}
 
+	state.fileName = scriptPath;
+	return true;
+}
+
+void CState_EGFViewer::SwitchScript(const char* scriptFileName)
+{
+	if (m_script.HasUnsavedChanges())
+	{
+		m_switchScriptTo = scriptFileName ? scriptFileName : "";
+		m_switchScriptAsk = true;
+		return;
+	}
+
+	if (scriptFileName && *scriptFileName)
+		OpenScript(scriptFileName);
+	else
+		CloseScript();
+}
+
+void CState_EGFViewer::DrawSwitchScriptPopup()
+{
+	static constexpr const char* popupName = "Unsaved script##switchScript";
+	if (m_switchScriptAsk)
+	{
+		ImGui::OpenPopup(popupName);
+		m_switchScriptAsk = false;
+	}
+
+	if (!ImGui::BeginPopupModal(popupName, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		return;
+
+	ImGui::Text("%s has unsaved changes", fnmPathExtractName(m_script.fileName).ToCString());
+
+	bool switchScript = false;
+	if (ImGui::Button("Save"))
+	{
+		SaveScript();
+		switchScript = !m_script.HasUnsavedChanges();
+		ImGui::CloseCurrentPopup();
+	}
+
+	ImGui::SameLine();
+	if (ImGui::Button("Discard"))
+	{
+		m_script.Discard();
+		switchScript = true;
+		ImGui::CloseCurrentPopup();
+	}
+
+	ImGui::SameLine();
+	if (ImGui::Button("Cancel"))
+		ImGui::CloseCurrentPopup();
+
+	ImGui::EndPopup();
+
+	if (switchScript)
+		SwitchScript(EqString(m_switchScriptTo));
+}
+
+void CState_EGFViewer::OpenScript(const char* scriptFileName)
+{
+	if (!m_script.Load(scriptFileName))
+	{
+		ErrorMsg("Can't open script %s, see the console", scriptFileName);
+		return;
+	}
+
+	m_selectScriptTab = true;
+	m_selectMotionTab = false;
+	m_autoPreviewTimer = -1.0f;
+	m_gizmoGlobalOffset = false;
+	g_viewerModel.m_skinIdx = 0;
+	s_previewPackage->Clear();
+	m_blink.ScriptChanged();
+
+	if (m_script.IsBase())
+		return;
+
+	// the outputs of a motion script are not needed to show its model
+	if (m_script.IsMotion() || g_fileSystem->FileExist(m_script.GetModelFileName(), SP_MOD))
+		ShowScriptModel(false);
+	else
+		PreviewScript();
+
+	SetOptimalCameraDistance();
+}
+
+void CState_EGFViewer::PreviewScript(bool showErrors)
+{
+	m_autoPreviewTimer = -1.0f;
+	if (!m_script.IsOpen())
+		return;
+
+	if (m_script.IsBase())
+	{
+		MsgWarning("'%s' is a base script, it is compiled through the scripts based on it\n", m_script.fileName.ToCString());
+		return;
+	}
+
+	// the Script tab shows the errors at their places
+	Array<EGFScriptOutputFile> outputFiles(PP_SL);
+	if (!m_script.Compile(outputFiles))
+	{
+		MsgError("%s failed to compile\n", m_script.fileName.ToCString());
+		if (showErrors)
+			m_selectScriptTab = true;
+		return;
+	}
+
+	s_previewPackage->SetFiles(outputFiles);
+	ShowScriptModel(true);
+}
+
+void CState_EGFViewer::CompileScriptToDisk()
+{
+	if (!m_script.IsOpen() || m_script.IsBase())
+		return;
+
+	if (m_script.HasUnsavedChanges())
+	{
+		ErrorMsg("%s has unsaved changes, save it before compiling to disk", m_script.fileName.ToCString());
+		return;
+	}
+
+	if (EGFCompileScripts(ArrayCRef(&m_script.fileName, 1), nullptr))
+	{
+		ErrorMsg("%s failed to compile, see the console", m_script.fileName.ToCString());
+		return;
+	}
+
+	s_previewPackage->Clear();
+	ShowScriptModel(false);
+}
+
+void CState_EGFViewer::CloseScript()
+{
+	m_gizmoGlobalOffset = false;
+	m_script.Close();
+	s_previewPackage->Clear();
+	m_blink.ScriptChanged();
+}
+
+void CState_EGFViewer::SourceReceived(const char* fileName)
+{
+	// a base script keeps the file too, it is not compiled by itself
+	if (!m_script.IsBase())
+		PreviewScript(false);
+}
+
+// the model of the script, from the preview package or from the game files
+void CState_EGFViewer::ShowScriptModel(bool preview)
+{
+	// the shown skin, the selected transform, the played sequences and the pose controller values
+	// stay when the script model is shown again, they are found by name
+	const int skinIdx = g_viewerModel.m_skinIdx;
+	const EqString selectedTransform = GetSelectedTransformName();
+
+	struct TimerState
+	{
+		EqString			sequenceName;
+		AnimSequenceTimer	timer;
+		MotionTimer			motion;
+		bool				playing{ false };
+	};
+	TimerState timerStates[MAX_SEQUENCE_TIMERS];
+	for (int slot = 0; slot < MAX_SEQUENCE_TIMERS; ++slot)
+	{
+		TimerState& state = timerStates[slot];
+		state.motion = m_motionTimers[slot];
+		if (!m_motionItems.inRange(state.motion.selection))
+			continue;
+		state.sequenceName = m_motionItems[state.motion.selection].name;
+		state.timer = g_viewerModel.GetSequenceTimer(slot);
+		state.playing = g_viewerModel.IsSequencePlaying(slot);
+	}
+
+	ArrayCRef<AnimPoseController> poseControllers = g_viewerModel.GetPoseControllers();
+	struct PoseValue
+	{
+		EqString	name;
+		float		value;
+	};
+	Array<PoseValue> poseValues(PP_SL);
+	for (const AnimPoseController& poseController : poseControllers)
+		poseValues.append(PoseValue{ poseController.desc->name, poseController.value });
+
+	const EqString& modelPath = m_script.GetModelFileName();
+	LoadModel(preview ? CPreviewPackageReader::GetPreviewPath(modelPath) : modelPath);
+	g_matSystem->PreloadNewMaterials();
 	RefreshGUI();
+	g_viewerModel.m_skinIdx = skinIdx;
+	if (!g_viewerModel.m_model)
+		return;
+
+	if (selectedTransform.Length())
+		g_viewerModel.m_selectedAttachment = Studio_FindTransformId(&g_viewerModel.m_model->GetStudioHdr(), selectedTransform);
+
+	for (const PoseValue& poseValue : poseValues)
+	{
+		const int poseControllerIdx = g_viewerModel.FindPoseController(poseValue.name);
+		if (poseControllerIdx != -1)
+			g_viewerModel.SetPoseControllerValue(poseControllerIdx, poseValue.value);
+	}
+
+	for (int slot = 0; slot < MAX_SEQUENCE_TIMERS; ++slot)
+	{
+		const TimerState& state = timerStates[slot];
+		MotionTimer& motionTimer = m_motionTimers[slot];
+		motionTimer.weight = state.motion.weight;
+		motionTimer.selection = state.sequenceName.Length() ? arrayFindIndexF(m_motionItems, [&](const MotionItem& item) { return item.name == state.sequenceName; }) : -1;
+		if (motionTimer.selection == -1)
+			continue;
+
+		OnSequenceSelected(slot);
+		CString::PrintF(motionTimer.framerate, sizeof(motionTimer.framerate), "%s", state.motion.framerate);
+		g_viewerModel.SetSequenceTime(state.timer.seqTime, slot);
+		g_viewerModel.SetPlaybackSpeedScale(state.timer.playbackSpeedScale, slot);
+		if (!state.playing)
+			g_viewerModel.StopSequence(slot);
+	}
+}
+
+void CState_EGFViewer::SaveScript()
+{
+	if (!m_script.IsOpen())
+		return;
+
+	if (!m_script.Save())
+		ErrorMsg("Can't save script %s, see the console", m_script.fileName.ToCString());
+
+	// the received files are saved
+	m_blink.ScriptChanged();
 }
 
 //-------------------------------------------------------------------------------------------------
 
 void CState_EGFViewer::ResetView()
 {
-	m_cameraRotation = Vector3D(25, 225, 0);
+	m_cameraRotation = maVec3(25, 225, 0);
 	m_cameraTarget = vec3_zero;
 	SetOptimalCameraDistance();
 }
@@ -231,15 +766,15 @@ void CState_EGFViewer::SetOptimalCameraDistance()
 	if (!g_viewerModel.m_model)
 		return;
 
-	const BoundingBox& bbox = g_viewerModel.m_model->GetBoundingBox();
-	m_cameraDistance = length(bbox.GetSize()) * 2.0f;
+	const maBox& bbox = g_viewerModel.m_model->GetBoundingBox();
+	m_cameraDistance = maLength(bbox.GetSize()) * 2.0f;
 }
 
 void CState_EGFViewer::RefreshGUI()
 {
 	m_motionItems.clear();
-	m_motionSelection = -1;
-	m_poseControllerSelection = -1;
+	for (MotionTimer& motionTimer : m_motionTimers)
+		motionTimer = MotionTimer{};
 	m_selectedMeshGroup = -1;
 	m_selectedMesh = -1;
 	g_viewerModel.m_bodyGroupFlags = 0xFFFFFFFF;
@@ -263,29 +798,28 @@ void CState_EGFViewer::RefreshGUI()
 	// TODO: animation mode is not supported yet
 }
 
-void CState_EGFViewer::OnSequenceSelected()
+void CState_EGFViewer::OnSequenceSelected(int slot)
 {
-	if (m_motionSelection == -1)
+	MotionTimer& motionTimer = m_motionTimers[slot];
+	if (motionTimer.selection == -1)
+	{
+		// the timer plays nothing
+		g_viewerModel.SetSequence(-1, slot);
+		g_viewerModel.StopSequence(slot);
 		return;
+	}
 
-	g_viewerModel.SetSequence(m_motionItems[m_motionSelection].sequenceId, 0);
-	g_viewerModel.ResetSequenceTime(0);
-	g_viewerModel.PlaySequence(0);
+	g_viewerModel.SetSequence(m_motionItems[motionTimer.selection].sequenceId, slot);
+	g_viewerModel.ResetSequenceTime(slot);
+	g_viewerModel.PlaySequence(slot);
+	g_viewerModel.SetSequenceBlending(motionTimer.weight, slot);
 
-	const AnimSequence* seq = g_viewerModel.m_sequencesList[m_motionSelection];
-	CString::PrintF(m_animFramerate, sizeof(m_animFramerate), "%g", seq->desc->framerate);
+	const AnimSequence* seq = g_viewerModel.m_sequencesList[motionTimer.selection];
+	CString::PrintF(motionTimer.framerate, sizeof(motionTimer.framerate), "%g", seq->desc->framerate);
 
-	m_timelineMax = g_viewerModel.GetCurrentAnimationDurationInFrames() - 1;
-	g_viewerModel.SetPlaybackSpeedScale(1.0f, 0);
-}
-
-void CState_EGFViewer::OnPoseControllerSelected()
-{
-	if (m_poseControllerSelection == -1)
-		return;
-
-	g_viewerModel.GetPoseControllerRange(m_poseControllerSelection, m_poseValueMin, m_poseValueMax);
-	m_poseValue = g_viewerModel.GetPoseControllerValue(m_poseControllerSelection);
+	motionTimer.frame = 0;
+	motionTimer.frameMax = g_viewerModel.GetCurrentAnimationDurationInFrames(slot) - 1;
+	g_viewerModel.SetPlaybackSpeedScale(1.0f, slot);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -326,14 +860,14 @@ void CState_EGFViewer::RenderFloor(IGPURenderPassRecorder* rendPassRecorder)
 	MatSysDefaultRenderPass defaultRenderPass;
 	defaultRenderPass.blendMode = SHADER_BLEND_TRANSLUCENT;
 	defaultRenderPass.cullMode = CULL_FRONT;
-	defaultRenderPass.drawColor = MColor(1.0f, 1.0f, 0.0f, 0.15f);
+	defaultRenderPass.drawColor = maColor(1.0f, 1.0f, 0.0f, 0.15f);
 
 	meshBuilder.Begin(PRIM_TRIANGLE_STRIP);
 	meshBuilder.TexturedQuad3(
-		Vector3D(-64, 0, -64),
-		Vector3D(64, 0, -64),
-		Vector3D(-64, 0, 64),
-		Vector3D(64, 0, 64),
+		maVec3(-64, 0, -64),
+		maVec3(64, 0, -64),
+		maVec3(-64, 0, 64),
+		maVec3(64, 0, 64),
 		vec2_zero, vec2_zero, vec2_zero, vec2_zero);
 
 	if (meshBuilder.End(drawCmd))
@@ -341,9 +875,42 @@ void CState_EGFViewer::RenderFloor(IGPURenderPassRecorder* rendPassRecorder)
 }
 
 // as the editors rotate the points around a pivot with the gizmo rotation
-static Vector3D ViewerRotateVector(const Vector3D& vec, const Matrix3x3& rotation)
+static maVec3 viewerRotateVector(const maVec3& vec, const maMat3& rotation)
 {
-	return transpose(Matrix4x4(rotation) * translate(vec)).getTranslationComponent();
+	return maTranspose(maMat4(rotation) * maTranslate(vec)).getTranslationComponent();
+}
+
+EqString CState_EGFViewer::GetSelectedTransformName() const
+{
+	const int transformIdx = g_viewerModel.m_selectedAttachment;
+	if (!g_viewerModel.m_model || transformIdx < 0 || transformIdx >= g_viewerModel.m_model->GetStudioHdr().numTransforms)
+		return EqString::EmptyStr;
+	return g_viewerModel.GetTransform(transformIdx).name;
+}
+
+void CState_EGFViewer::SetScriptGizmo(const EGFManScriptGizmo& gizmo)
+{
+	m_transformGizmo.Cancel();
+	m_gizmoGlobalOffset = gizmo.globalOffset;
+	if (m_transformGizmo.GetMode() != gizmo.mode)
+		m_transformGizmo.SetMode(gizmo.mode);
+	g_viewerModel.m_selectedAttachment = -1;
+	if (gizmo.attachment.Length() && IsScriptModelShown())
+		g_viewerModel.m_selectedAttachment = Studio_FindTransformId(&g_viewerModel.m_model->GetStudioHdr(), gizmo.attachment);
+}
+
+bool CState_EGFViewer::IsScriptModelShown() const
+{
+	if (!m_script.IsOpen() || m_script.IsMotion() || !g_viewerModel.m_model)
+		return false;
+
+	EqString gamePath(m_script.GetModelFileName());
+	EqString previewPath(CPreviewPackageReader::GetPreviewPath(gamePath));
+	fnmPathFixSeparators(gamePath);
+	fnmPathFixSeparators(previewPath);
+
+	const char* shownPath = g_viewerModel.m_model->GetName();
+	return !gamePath.CompareCaseIns(shownPath) || !previewPath.CompareCaseIns(shownPath);
 }
 
 void CState_EGFViewer::InitTransformGizmo()
@@ -351,25 +918,78 @@ void CState_EGFViewer::InitTransformGizmo()
 	m_transformGizmo.SetDragHandlers([this](int axes) {
 		if (!UpdateTransformGizmo())
 			return false;
-		m_gizmoDragStart = g_viewerModel.GetLocalStudioTransformMatrix(g_viewerModel.m_selectedAttachment);
+		if (m_gizmoGlobalOffset)
+			m_gizmoOffsetStart = m_script.model.globalOffset;
+		else
+			m_gizmoDragStart = g_viewerModel.GetLocalStudioTransformMatrix(g_viewerModel.m_selectedAttachment);
 		return true;
-	}, [this](const Vector3D& movement) {
-		Matrix4x4 transform = g_viewerModel.GetLocalStudioTransformMatrix(g_viewerModel.m_selectedAttachment);
-		transform.rows[3] += Vector4D(movement, 0.0f);
+	}, [this](const maVec3& movement) {
+		if (m_gizmoGlobalOffset)
+		{
+			m_script.model.globalOffset += movement;
+			return;
+		}
+		maMat4 transform = g_viewerModel.GetLocalStudioTransformMatrix(g_viewerModel.m_selectedAttachment);
+		transform.rows[3] += maVec4(movement, 0.0f);
 		g_viewerModel.SetModelSpaceTransform(g_viewerModel.m_selectedAttachment, transform);
-	}, [this](const Matrix3x3& rotation) {
-		Matrix4x4 transform = m_gizmoDragStart;
+	}, [this](const maMat3& rotation) {
+		if (m_gizmoGlobalOffset)
+			return;
+		maMat4 transform = m_gizmoDragStart;
 		for (int i = 0; i < 3; ++i)
-			transform.rows[i] = Vector4D(ViewerRotateVector(m_gizmoDragStart.rows[i].xyz(), rotation), 0.0f);
+			transform.rows[i] = maVec4(viewerRotateVector(m_gizmoDragStart.rows[i].xyz(), rotation), 0.0f);
 		g_viewerModel.SetModelSpaceTransform(g_viewerModel.m_selectedAttachment, transform);
 	}, [this](bool cancel) {
+		// global_offset is moved in the script, the model moves after the preview
+		if (m_gizmoGlobalOffset)
+		{
+			if (cancel)
+				m_script.model.globalOffset = m_gizmoOffsetStart;
+			else if (m_script.model.globalOffset != m_gizmoOffsetStart)
+				ScriptEdited();
+			return;
+		}
+
+		const int transformIdx = g_viewerModel.m_selectedAttachment;
 		if (cancel)
-			g_viewerModel.SetModelSpaceTransform(g_viewerModel.m_selectedAttachment, m_gizmoDragStart);
+		{
+			g_viewerModel.SetModelSpaceTransform(transformIdx, m_gizmoDragStart);
+			return;
+		}
+
+		// the attachment of the open model script is set from the moved transform of its model
+		if (!IsScriptModelShown())
+			return;
+
+		const int attachmentIdx = m_script.model.FindAttachment(g_viewerModel.GetTransform(transformIdx).name);
+		if (attachmentIdx == -1)
+			return;
+
+		m_script.model.SetAttachmentTransform(attachmentIdx, g_viewerModel.GetTransform(transformIdx).transform);
+		ScriptEdited();
 	});
 }
 
 bool CState_EGFViewer::UpdateTransformGizmo()
 {
+	// global_offset of the open script, moved on its shown model
+	if (m_gizmoGlobalOffset)
+	{
+		if (!IsScriptModelShown() || g_viewerModel.IsPhysicsEnabled())
+		{
+			m_transformGizmo.Cancel();
+			return false;
+		}
+
+		if (!m_transformGizmo.IsDragging())
+		{
+			if (m_transformGizmo.GetMode() != EGizmoMode::TRANSLATE)
+				m_transformGizmo.SetMode(EGizmoMode::TRANSLATE);
+			m_transformGizmo.SetProps(identity3, m_script.model.globalOffset);
+		}
+		return true;
+	}
+
 	const int transformIdx = g_viewerModel.m_selectedAttachment;
 	if (!g_viewerModel.m_model || g_viewerModel.IsPhysicsEnabled() || transformIdx < 0 || transformIdx >= g_viewerModel.m_model->GetStudioHdr().numTransforms)
 	{
@@ -380,18 +1000,36 @@ bool CState_EGFViewer::UpdateTransformGizmo()
 	// the dragged gizmo follows the mouse itself
 	if (!m_transformGizmo.IsDragging())
 	{
-		const Matrix4x4 transform = g_viewerModel.GetLocalStudioTransformMatrix(transformIdx);
-		m_transformGizmo.SetProps(Matrix3x3(normalize(transform.rows[0].xyz()), normalize(transform.rows[1].xyz()), normalize(transform.rows[2].xyz())), transform.rows[3].xyz());
+		const maMat4 transform = g_viewerModel.GetLocalStudioTransformMatrix(transformIdx);
+		m_transformGizmo.SetProps(maMat3(maNormalize(transform.rows[0].xyz()), maNormalize(transform.rows[1].xyz()), maNormalize(transform.rows[2].xyz())), transform.rows[3].xyz());
 	}
 	return true;
 }
 
 bool CState_EGFViewer::Update(float fDt)
 {
-	const IVector2D screenSize = m_viewport.GetSize();
+	m_blink.Update();
 
-	Vector3D forward, right;
-	AngleVectors(m_cameraRotation, forward, right);
+	// sets its own matrices, before the view ones
+	g_impostorBaker.Update();
+	if (g_impostorBaker.PopBakeFinished())
+	{
+		ReloadModel();
+		m_browserDirs.clear();	// impostor marks
+	}
+
+	// the script edits are previewed once they stop for a while, a failed compile goes to the console
+	if (m_autoPreviewTimer >= 0.0f)
+	{
+		m_autoPreviewTimer -= fDt;
+		if (m_autoPreviewTimer < 0.0f)
+			PreviewScript(false);
+	}
+
+	const maIntVec2 screenSize = m_viewport.GetSize();
+
+	maVec3 forward, right;
+	maAngleVectors(m_cameraRotation, forward, right);
 
 	s_cameraParams.SetAngles(m_cameraRotation);
 	s_cameraParams.SetOrigin(m_cameraTarget - forward * m_cameraDistance);
@@ -403,9 +1041,9 @@ bool CState_EGFViewer::Update(float fDt)
 	fog.viewPos = s_cameraParams.GetOrigin();
 	g_matSystem->SetFogInfo(fog);
 
-	m_projMat = perspectiveMatrixY(DEG2RAD(s_cameraParams.GetFOV()), screenSize.x, screenSize.y, 0.25f, 2500.0f);
+	m_projMat = maPerspectiveMatrixY(maDeg2Rad(s_cameraParams.GetFOV()), screenSize.x, screenSize.y, 0.25f, 2500.0f);
 
-	m_viewMat = rotateZXY4(DEG2RAD(-s_cameraParams.GetAngles().x), DEG2RAD(-s_cameraParams.GetAngles().y), DEG2RAD(-s_cameraParams.GetAngles().z));
+	m_viewMat = maRotateZXY4(maDeg2Rad(-s_cameraParams.GetAngles().x), maDeg2Rad(-s_cameraParams.GetAngles().y), maDeg2Rad(-s_cameraParams.GetAngles().z));
 	m_viewMat.translate(-s_cameraParams.GetOrigin());
 
 	g_matSystem->SetMatrix(MATRIXMODE_PROJECTION, m_projMat);
@@ -415,11 +1053,11 @@ bool CState_EGFViewer::Update(float fDt)
 
 	if (g_viewerModel.IsPhysicsEnabled() && m_dragObj)
 	{
-		const Vector3D worldDragPoint = transformPoint(m_dragObjLocalPoint, m_dragObj->GetTransform());
+		const maVec3 worldDragPoint = maTransformPoint(m_dragObjLocalPoint, m_dragObj->GetTransform());
 
 		// spring with damping towards the target point
-		const Vector3D targetVelocity = (m_dragTargetPoint - worldDragPoint) * s_dragSpring;
-		const Vector3D dragImpulse = (targetVelocity - m_dragObj->GetVelocityAtWorldPoint(worldDragPoint)) * m_dragObj->GetMass() * s_dragDamping;
+		const maVec3 targetVelocity = (m_dragTargetPoint - worldDragPoint) * s_dragSpring;
+		const maVec3 dragImpulse = (targetVelocity - m_dragObj->GetVelocityAtWorldPoint(worldDragPoint)) * m_dragObj->GetMass() * s_dragDamping;
 
 		DbgSphere().Position(worldDragPoint).Fill(true).Radius(0.05f);
 		DbgLine().Start(worldDragPoint).End(m_dragTargetPoint);
@@ -431,27 +1069,30 @@ bool CState_EGFViewer::Update(float fDt)
 	PhysicsSimulate(fDt * m_simTimescale);
 	g_viewerModel.Update(fDt);
 
-	if (g_viewerModel.IsSequencePlaying() && m_motionSelection != -1)
+	for (int slot = 0; slot < MAX_SEQUENCE_TIMERS; ++slot)
 	{
-		const AnimSequence* seq = g_viewerModel.m_sequencesList[m_motionSelection];
+		MotionTimer& motionTimer = m_motionTimers[slot];
+		if (motionTimer.selection == -1 || !g_viewerModel.IsSequencePlaying(slot))
+			continue;
 
-		const float setFrameRate = atoi(m_animFramerate);
+		const AnimSequence* seq = g_viewerModel.m_sequencesList[motionTimer.selection];
+		const float setFrameRate = atoi(motionTimer.framerate);
 		if (setFrameRate > 0)
-			g_viewerModel.SetPlaybackSpeedScale(setFrameRate / seq->desc->framerate, 0);
+			g_viewerModel.SetPlaybackSpeedScale(setFrameRate / seq->desc->framerate, slot);
 
-		m_timelineFrame = g_viewerModel.GetCurrentAnimationFrame();
+		motionTimer.frame = g_viewerModel.GetCurrentAnimationFrame(slot);
 	}
 
 	int renderFlags = 0;
-	if (m_drawPhysModel)
+	if (egfman_drawPhysics.GetBool())
 		renderFlags |= RFLAG_PHYSICS;
-	if (m_drawBones)
+	if (egfman_drawBones.GetBool())
 		renderFlags |= RFLAG_BONES;
-	if (m_drawAttachments)
+	if (egfman_drawAttachments.GetBool())
 		renderFlags |= RFLAG_ATTACHMENTS;
 
 	// host resets wireframe mode from r_wireframe every frame
-	if (m_wireframe)
+	if (egfman_wireframe.GetBool())
 		g_matSystem->GetConfiguration().wireframeMode = true;
 
 	IGPURenderPassRecorderPtr modelDrawRenderPass = g_renderAPI->BeginRenderPass(
@@ -463,25 +1104,27 @@ bool CState_EGFViewer::Update(float fDt)
 	);
 
 	g_viewerModel.Render(renderFlags, m_cameraDistance, m_lod, m_lodOverride, fDt, modelDrawRenderPass);
+	if (egfman_drawImpostorSlices.GetBool())
+		RenderImpostorSlices(modelDrawRenderPass);
 	RenderOverlays(modelDrawRenderPass);
 
 	g_matSystem->SetMatrix(MATRIXMODE_WORLD, identity4);
 
 	// floor 1x1 meters
-	if (m_drawFloor)
+	if (egfman_drawFloor.GetBool())
 		RenderFloor(modelDrawRenderPass);
 
-	if (m_drawGrid)
+	if (egfman_drawGrid.GetBool())
 	{
 		DrawGrid(1.0f, 8, vec3_zero, ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f), true, modelDrawRenderPass);
-		DbgLine().Start(vec3_zero).End(vec3_right).Color(MColor(1.0f, 0.0f, 0.0f));
-		DbgLine().Start(vec3_zero).End(vec3_up).Color(MColor(0.0f, 1.0f, 0.0f));
-		DbgLine().Start(vec3_zero).End(vec3_forward).Color(MColor(0.0f, 0.0f, 1.0f));
+		DbgLine().Start(vec3_zero).End(vec3_right).Color(maColor(1.0f, 0.0f, 0.0f));
+		DbgLine().Start(vec3_zero).End(vec3_up).Color(maColor(0.0f, 1.0f, 0.0f));
+		DbgLine().Start(vec3_zero).End(vec3_forward).Color(maColor(0.0f, 0.0f, 1.0f));
 	}
 
 	// over everything, the gizmo has no depth test
 	if (UpdateTransformGizmo())
-		m_transformGizmo.Draw(distance(m_transformGizmo.m_transform.t, s_cameraParams.GetOrigin()), modelDrawRenderPass);
+		m_transformGizmo.Draw(maDistance(m_transformGizmo.m_transform.t, s_cameraParams.GetOrigin()), modelDrawRenderPass);
 
 	g_matSystem->QueueCommandBuffer(modelDrawRenderPass->End());
 
@@ -513,22 +1156,26 @@ void CState_EGFViewer::HandleKeyPress(int key, bool down)
 	{
 		if (key == KEY_O)
 			OpenModelDialog();
+		else if (key == KEY_S)
+			SaveScript();
 		return;
 	}
 
-	if (key == KEY_R)
+	if (key == KEY_F5)
+		PreviewScript();
+	else if (key == KEY_R)
 		ResetView();
 	else if (key == KEY_P)
-		m_drawPhysModel = !m_drawPhysModel;
+		viewerToggleConVar(egfman_drawPhysics);
 	else if (key == KEY_B)
-		m_drawBones = !m_drawBones;
+		viewerToggleConVar(egfman_drawBones);
 	else if (key == KEY_W)
-		m_wireframe = !m_wireframe;
+		viewerToggleConVar(egfman_wireframe);
 }
 
 void CState_EGFViewer::HandleMouseClick(int x, int y, int buttons, bool down)
 {
-	const int buttonBit = MouseButtonBit(buttons);
+	const int buttonBit = viewerMouseButtonBit(buttons);
 	if (down)
 		m_mouseButtons |= buttonBit;
 	else
@@ -548,7 +1195,7 @@ void CState_EGFViewer::HandleMouseMove(int x, int y, float deltaX, float deltaY)
 	}
 
 	// host gives deltas as -0.05 * (dx, -dy) * m_sensitivity, convert them back to pixels
-	ProcessMouse(x, y, Vector2D(deltaX, -deltaY) * -20.0f, GIZMO_MOUSE_MOVE);
+	ProcessMouse(x, y, maVec2(deltaX, -deltaY) * -20.0f, GIZMO_MOUSE_MOVE);
 }
 
 void CState_EGFViewer::WrapCursor(int x, int y)
@@ -557,8 +1204,8 @@ void CState_EGFViewer::WrapCursor(int x, int y)
 	if (m_cursorWrapPending)
 		return;
 
-	const IVector2D screenSize = m_viewport.GetSize();
-	IVector2D wrapPos(x, y);
+	const maIntVec2 screenSize = m_viewport.GetSize();
+	maIntVec2 wrapPos(x, y);
 
 	if (x <= 0)
 		wrapPos.x = screenSize.x - 2;
@@ -578,7 +1225,7 @@ void CState_EGFViewer::WrapCursor(int x, int y)
 	g_pHost->SetCursorPosition(wrapPos.x, wrapPos.y);
 }
 
-void CState_EGFViewer::ProcessMouse(int x, int y, const Vector2D& moveDelta, EGizmoMouseEvent gizmoEvent)
+void CState_EGFViewer::ProcessMouse(int x, int y, const maVec2& moveDelta, EGizmoMouseEvent gizmoEvent)
 {
 	// button release can be consumed by ImGui, so drop the buttons that are no longer held
 	const uint32 sdlButtons = SDL_GetMouseState(nullptr, nullptr);
@@ -592,20 +1239,20 @@ void CState_EGFViewer::ProcessMouse(int x, int y, const Vector2D& moveDelta, EGi
 	if (!m_mouseButtons)
 		m_cursorWrapPending = false;
 
-	const IVector2D screenSize = m_viewport.GetSize();
+	const maIntVec2 screenSize = m_viewport.GetSize();
 	const int w = screenSize.x;
 	const int h = screenSize.y;
 
-	Vector3D camAngles = m_cameraRotation;
-	Vector3D camPos = m_cameraTarget;
+	maVec3 camAngles = m_cameraRotation;
+	maVec3 camPos = m_cameraTarget;
 
 	const float fov = s_cameraParams.GetFOV();
 
 	// height is used because width has aspect
 	const float cameraMoveFactor = -(fov / h) * 2;
 
-	Vector3D forward, right, up;
-	AngleVectors(camAngles, forward, right, up);
+	maVec3 forward, right, up;
+	maAngleVectors(camAngles, forward, right, up);
 
 	// the release may be consumed by ImGui or come with Shift held
 	if (m_transformGizmo.IsDragging() && !(m_mouseButtons & MOUSE_BIT_LEFT))
@@ -637,36 +1284,36 @@ void CState_EGFViewer::ProcessMouse(int x, int y, const Vector2D& moveDelta, EGi
 	}
 	else if (UpdateTransformGizmo())
 	{
-		Vector3D rayStart, rayDir;
-		ScreenToDirection(Vector2D(w - x, y), Vector2D(w, h), s_cameraParams.GetOrigin(), m_projMat, m_viewMat, false, rayStart, rayDir);
-		m_transformGizmo.HandleMouse(gizmoEvent, rayStart, rayDir, distance(m_transformGizmo.m_transform.t, s_cameraParams.GetOrigin()));
+		maVec3 rayStart, rayDir;
+		maScreenToDirection(maVec2(w - x, y), maVec2(w, h), s_cameraParams.GetOrigin(), m_projMat, m_viewMat, false, rayStart, rayDir);
+		m_transformGizmo.HandleMouse(gizmoEvent, rayStart, rayDir, maDistance(m_transformGizmo.m_transform.t, s_cameraParams.GetOrigin()));
 	}
 	else if (m_mouseButtons & MOUSE_BIT_LEFT)
 	{
-		Vector3D rayStart, rayDir;
-		ScreenToDirection(Vector2D(w - x, y), Vector2D(w, h), s_cameraParams.GetOrigin(), m_projMat, m_viewMat, false, rayStart, rayDir);
+		maVec3 rayStart, rayDir;
+		maScreenToDirection(maVec2(w - x, y), maVec2(w, h), s_cameraParams.GetOrigin(), m_projMat, m_viewMat, false, rayStart, rayDir);
 
 		if (g_viewerModel.IsPhysicsEnabled() && m_dragObj == nullptr)
 		{
 			eqCollisionInfo coll;
-			const FVector3D rayEnd = rayStart + rayDir * 1000.0f;
+			const maFixVec3 rayEnd = rayStart + rayDir * 1000.0f;
 			if (PhysicsGetWorld().TestLineCollision(rayStart, rayEnd, coll, COLLISION_GROUP_OBJECTS | COLLISION_GROUP_DEBRIS) && coll.hitobject->IsDynamic())
 			{
 				m_dragObj = static_cast<CEqRigidBody*>(coll.hitobject);
 				m_dragTargetPoint = m_dragStartPoint = coll.position;
-				m_dragObjLocalPoint = transformPointInverse(Vector3D(coll.position), m_dragObj->GetTransform());
+				m_dragObjLocalPoint = maTransformPointInverse(maVec3(coll.position), m_dragObj->GetTransform());
 			}
 		}
 
 		if (m_dragObj)
 		{
-			const Vector3D dragForward = normalize(m_dragStartPoint - s_cameraParams.GetOrigin());
+			const maVec3 dragForward = maNormalize(m_dragStartPoint - s_cameraParams.GetOrigin());
 
 			// drag plane faces the camera
-			const Plane pl(dragForward.x, dragForward.y, dragForward.z, -dot(dragForward, m_dragStartPoint));
+			const maPlane pl(dragForward.x, dragForward.y, dragForward.z, -maDot(dragForward, m_dragStartPoint));
 
-			Vector3D intersection;
-			if (pl.GetIntersectionWithRay(rayStart, normalize(rayDir), intersection))
+			maVec3 intersection;
+			if (pl.GetIntersectionWithRay(rayStart, maNormalize(rayDir), intersection))
 				m_dragTargetPoint = intersection;
 		}
 	}
@@ -676,7 +1323,7 @@ void CState_EGFViewer::ProcessMouse(int x, int y, const Vector2D& moveDelta, EGi
 	}
 
 	m_cameraRotation = camAngles;
-	m_cameraTarget = clamp(camPos, Vector3D(-F_INFINITY), Vector3D(F_INFINITY));
+	m_cameraTarget = maClamp(camPos, maVec3(-F_INFINITY), maVec3(F_INFINITY));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -684,36 +1331,66 @@ void CState_EGFViewer::ProcessMouse(int x, int y, const Vector2D& moveDelta, EGi
 void CState_EGFViewer::DrawUI(bool& visible)
 {
 	DrawMenuBar();
+	DrawStatusBar();
 
 	const ImGuiViewport* viewport = ImGui::GetMainViewport();
 	const float panelsHeight = viewport->WorkSize.y;
-	if (m_showBrowser)
-		DrawModelBrowser(viewport->WorkPos.y, panelsHeight);
+	const bool showBrowser = egfman_showBrowser.GetBool();
 
-	const float browserWidth = m_showBrowser ? s_browserPanelWidth : 0.0f;
-	const float inspectorWidth = min(s_inspectorPanelWidth, viewport->WorkSize.x * 0.5f);
-	DrawSceneViewport(ImVec2(viewport->WorkPos.x + browserWidth, viewport->WorkPos.y), ImVec2(viewport->WorkSize.x - browserWidth - inspectorWidth, panelsHeight));
-	DrawInspector(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - inspectorWidth, viewport->WorkPos.y), ImVec2(inspectorWidth, panelsHeight));
+	// panel widths leave room for the scene viewport
+	const float workWidth = viewport->WorkSize.x;
+	const float inspectorWidth = maClamp(egfman_inspectorWidth.GetFloat(), s_panelMinWidth, maMax(workWidth - s_sceneMinWidth - (showBrowser ? s_panelMinWidth : 0.0f), s_panelMinWidth));
+	const float browserWidth = showBrowser ? maClamp(egfman_browserWidth.GetFloat(), s_panelMinWidth, maMax(workWidth - s_sceneMinWidth - inspectorWidth, s_panelMinWidth)) : 0.0f;
+
+	if (showBrowser)
+		DrawModelBrowser(viewport->WorkPos.y, panelsHeight, browserWidth);
+
+	DrawSceneViewport(ImVec2(viewport->WorkPos.x + browserWidth, viewport->WorkPos.y), ImVec2(workWidth - browserWidth - inspectorWidth, panelsHeight), browserWidth, inspectorWidth);
+	DrawInspector(ImVec2(viewport->WorkPos.x + workWidth - inspectorWidth, viewport->WorkPos.y), ImVec2(inspectorWidth, panelsHeight));
+	DrawSwitchScriptPopup();
+	DrawNewScriptPopup();
+
+	if (egfman_showImpostorBaker.GetBool())
+	{
+		bool open = true;
+		g_impostorBaker.DrawWindow(open, g_viewerModel.m_model ? g_viewerModel.m_model->GetName() : nullptr);
+		if (!open)
+			egfman_showImpostorBaker.SetBool(false);
+	}
 }
 
-void CState_EGFViewer::DrawSceneViewport(const ImVec2& pos, const ImVec2& size)
+void CState_EGFViewer::DrawSceneViewport(const ImVec2& pos, const ImVec2& size, float browserWidth, float inspectorWidth)
 {
 	ImGui::SetNextWindowPos(pos);
 	ImGui::SetNextWindowSize(size);
 
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
 	if (ImGui::Begin("##egfman2Scene", nullptr, s_panelFlags | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
-		m_viewport.DrawImGui();
+	{
+		// splitters are the scene window edges, the panels next to them are resized
+		float viewportWidth = size.x - s_splitterThickness;
+		if (browserWidth > 0.0f)
+		{
+			viewerPanelSplitter("##browserSplitter", size.y, egfman_browserWidth, browserWidth, 1.0f);
+			ImGui::SameLine();
+			viewportWidth -= s_splitterThickness;
+		}
+
+		m_viewport.DrawImGui(maVec2(maMax(viewportWidth, 1.0f), size.y));
+		ImGui::SameLine();
+		viewerPanelSplitter("##inspectorSplitter", size.y, egfman_inspectorWidth, inspectorWidth, -1.0f);
+	}
 	ImGui::End();
-	ImGui::PopStyleVar(2);
+	ImGui::PopStyleVar(3);
 }
 
-void CState_EGFViewer::DrawModelBrowser(float panelTop, float panelHeight)
+void CState_EGFViewer::DrawModelBrowser(float panelTop, float panelHeight, float panelWidth)
 {
 	const ImGuiViewport* viewport = ImGui::GetMainViewport();
 	ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x, panelTop));
-	ImGui::SetNextWindowSize(ImVec2(s_browserPanelWidth, panelHeight));
+	ImGui::SetNextWindowSize(ImVec2(panelWidth, panelHeight));
 
 	if (ImGui::Begin("##egfman2Browser", nullptr, s_panelFlags))
 	{
@@ -728,15 +1405,50 @@ void CState_EGFViewer::DrawModelBrowser(float panelTop, float panelHeight)
 
 		ImGui::Separator();
 
-		if (ImGui::BeginChild("##browserTree"))
+		// the second column marks the models with impostors, the third one shows the impostor group
+		const float footerHeight = m_browserSelection.numElem() ? ImGui::GetFrameHeightWithSpacing() : 0.0f;
+		constexpr ImGuiTableFlags tableFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV;
+		if (ImGui::BeginTable("##browserTree", 3, tableFlags, ImVec2(0.0f, -footerHeight)))
 		{
+			ImGui::TableSetupScrollFreeze(0, 1);
+			ImGui::TableSetupColumn("Model", ImGuiTableColumnFlags_WidthStretch);
+			ImGui::TableSetupColumn("Imp", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Imp").x);
+			ImGui::TableSetupColumn("Group", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Group_name").x);
+			ImGui::TableHeadersRow();
+
 			// filter needs all directories, they are scanned once and cached
 			if (m_browserFilter[0])
 				DrawBrowserFiltered(s_browserRootDir);
 			else
 				DrawBrowserDir(s_browserRootDir);
+
+			ImGui::EndTable();
 		}
-		ImGui::EndChild();
+
+		if (m_browserSelection.numElem())
+		{
+			ImGui::Text("%d selected", m_browserSelection.numElem());
+			ImGui::SameLine();
+			if (ImGui::SmallButton("Bake impostors"))
+			{
+				g_impostorBaker.QueuePaths(m_browserSelection);
+				egfman_showImpostorBaker.SetBool(true);
+			}
+			ImGui::SameLine();
+			if (ImGui::SmallButton("Impostor group ->"))
+				ImGui::OpenPopup("##browserGroups");
+			ImGui::SameLine();
+			if (ImGui::SmallButton("Clear"))
+				m_browserSelection.clear();
+
+			if (ImGui::BeginPopup("##browserGroups"))
+			{
+				DrawBrowserGroupItems();
+				ImGui::EndPopup();
+			}
+		}
+
+		DrawBrowserContextMenu();
 	}
 	ImGui::End();
 }
@@ -748,15 +1460,33 @@ void CState_EGFViewer::DrawBrowserDir(const EqString& dirPath)
 
 	for (const EqString& name : dir.dirs)
 	{
-		if (!ImGui::TreeNodeEx(name.ToCString(), ImGuiTreeNodeFlags_SpanAvailWidth))
+		const EqString subDirPath = EqString::Format("%s/%s", dirPath.ToCString(), name.ToCString());
+
+		ImGui::TableNextRow();
+		ImGui::TableSetColumnIndex(0);
+
+		// a click on the label selects the directory, the arrow or a double click opens it
+		ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanFullWidth | ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick;
+		if (IsBrowserSelected(subDirPath))
+			flags |= ImGuiTreeNodeFlags_Selected;
+
+		const bool open = ImGui::TreeNodeEx(name.ToCString(), flags);
+		if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
+			SelectBrowserItem(subDirPath);
+		if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
+			OpenBrowserContextMenu(subDirPath);
+
+		DrawBrowserGroupCell(subDirPath);
+
+		if (!open)
 			continue;
 
-		DrawBrowserDir(EqString::Format("%s/%s", dirPath.ToCString(), name.ToCString()));
+		DrawBrowserDir(subDirPath);
 		ImGui::TreePop();
 	}
 
-	for (const EqString& name : dir.files)
-		DrawBrowserFile(dirPath, name, name);
+	for (const BrowserFile& file : dir.files)
+		DrawBrowserFile(dirPath, file, file.name);
 }
 
 void CState_EGFViewer::DrawBrowserFiltered(const EqString& dirPath)
@@ -764,45 +1494,192 @@ void CState_EGFViewer::DrawBrowserFiltered(const EqString& dirPath)
 	const BrowserDir& dir = GetBrowserDir(dirPath);
 
 	for (const EqString& name : dir.dirs)
-		DrawBrowserFiltered(EqString::Format("%s/%s", dirPath.ToCString(), name.ToCString()));
+	{
+		const EqString subDirPath = EqString::Format("%s/%s", dirPath.ToCString(), name.ToCString());
+		DrawBrowserFiltered(subDirPath);
+	}
 
 	// label is the path relative to the browser root
 	const int rootLength = CString::Length(s_browserRootDir);
-	const char* relativeDir = dirPath.ToCString() + min(rootLength + 1, dirPath.Length());
+	const char* relativeDir = dirPath.ToCString() + maMin(rootLength + 1, dirPath.Length());
 
-	for (const EqString& name : dir.files)
+	for (const BrowserFile& file : dir.files)
 	{
-		if (name.Find(m_browserFilter) == -1)
+		if (file.name.Find(m_browserFilter) == -1)
 			continue;
 
-		EqString label(name);
+		EqString label(file.name);
 		if (*relativeDir)
-			label = EqString::Format("%s/%s", relativeDir, name.ToCString());
+			label = EqString::Format("%s/%s", relativeDir, file.name.ToCString());
 
-		DrawBrowserFile(dirPath, name, label);
+		DrawBrowserFile(dirPath, file, label);
 	}
 }
 
-void CState_EGFViewer::DrawBrowserFile(const EqString& dirPath, const EqString& name, const EqString& label)
+void CState_EGFViewer::DrawBrowserFile(const EqString& dirPath, const BrowserFile& file, const EqString& label)
 {
-	const EqString filePath = EqString::Format("%s/%s", dirPath.ToCString(), name.ToCString());
+	const EqString filePath = EqString::Format("%s/%s", dirPath.ToCString(), file.name.ToCString());
 
-	bool selected = false;
+	bool current = false;
 	if (g_viewerModel.m_model)
 	{
 		EqString currentModel = g_viewerModel.m_model->GetName();
 		EqString cmpFilePath = filePath;
 		fnmPathFixSeparators(currentModel);
 		fnmPathFixSeparators(cmpFilePath);
-		selected = !cmpFilePath.CompareCaseIns(currentModel);
+		current = !cmpFilePath.CompareCaseIns(currentModel);
 	}
 
-	if (!ImGui::Selectable(label.ToCString(), selected) || selected)
+	ImGui::TableNextRow();
+	ImGui::TableSetColumnIndex(0);
+
+	const bool clicked = ImGui::Selectable(label.ToCString(), current || IsBrowserSelected(filePath), ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap);
+	if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
+		OpenBrowserContextMenu(filePath);
+
+	DrawBrowserGroupCell(filePath);
+
+	if (file.impostor)
+	{
+		ImGui::TableSetColumnIndex(1);
+		ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.45f, 1.0f), "imp");
+	}
+
+	if (!clicked)
+		return;
+
+	const bool ctrlDown = ImGui::GetIO().KeyCtrl;
+	SelectBrowserItem(filePath);
+	if (ctrlDown || current)
 		return;
 
 	LoadModel(filePath);
 	SetOptimalCameraDistance();
 	RefreshGUI();
+}
+
+void CState_EGFViewer::DrawBrowserGroupCell(const EqString& path)
+{
+	bool inherited = false;
+	const int groupIdx = g_impostorBaker.GetPathGroup(path, &inherited);
+	if (groupIdx == -1)
+		return;
+
+	// models of a listed directory are baked with its group
+	ImGui::TableSetColumnIndex(2);
+	if (inherited)
+		ImGui::TextDisabled("%s", g_impostorBaker.GetGroupName(groupIdx));
+	else
+		ImGui::TextUnformatted(g_impostorBaker.GetGroupName(groupIdx));
+
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip(inherited ? "Parent directory is in impostor group '%s'" : "In impostor group '%s'", g_impostorBaker.GetGroupName(groupIdx));
+}
+
+void CState_EGFViewer::DrawBrowserGroupItems()
+{
+	// checked group is the group of all selected paths
+	int selectionGroup = -2;
+	for (const EqString& path : m_browserSelection)
+	{
+		bool inherited = false;
+		int groupIdx = g_impostorBaker.GetPathGroup(path, &inherited);
+		if (inherited)
+			groupIdx = -1;
+
+		if (selectionGroup == -2)
+			selectionGroup = groupIdx;
+		else if (selectionGroup != groupIdx)
+			selectionGroup = -3;
+	}
+
+	const int numGroups = g_impostorBaker.GetGroupCount();
+	for (int i = 0; i < numGroups; ++i)
+	{
+		ImGui::PushID(i);
+		if (ImGui::MenuItem(g_impostorBaker.GetGroupName(i), nullptr, selectionGroup == i))
+			g_impostorBaker.SetPathsGroup(m_browserSelection, i);
+		ImGui::PopID();
+	}
+
+	if (!numGroups)
+	{
+		ImGui::TextDisabled("No groups");
+		if (ImGui::MenuItem("Open Impostor baker"))
+			egfman_showImpostorBaker.SetBool(true);
+	}
+
+	ImGui::Separator();
+	if (ImGui::MenuItem("(none)", nullptr, selectionGroup == -1))
+		g_impostorBaker.SetPathsGroup(m_browserSelection, -1);
+}
+
+bool CState_EGFViewer::IsBrowserSelected(const EqString& path) const
+{
+	return arrayFindIndexF(m_browserSelection, [&](const EqString& selPath) {
+		return !selPath.CompareCaseIns(path);
+	}) != -1;
+}
+
+void CState_EGFViewer::SelectBrowserItem(const EqString& path)
+{
+	if (!ImGui::GetIO().KeyCtrl)
+	{
+		m_browserSelection.clear();
+		m_browserSelection.append(path);
+		return;
+	}
+
+	const int foundIdx = arrayFindIndexF(m_browserSelection, [&](const EqString& selPath) {
+		return !selPath.CompareCaseIns(path);
+	});
+
+	if (foundIdx == -1)
+		m_browserSelection.append(path);
+	else
+		m_browserSelection.removeIndex(foundIdx);
+}
+
+void CState_EGFViewer::OpenBrowserContextMenu(const EqString& path)
+{
+	// right click on an item out of the selection selects only it
+	if (!IsBrowserSelected(path))
+	{
+		m_browserSelection.clear();
+		m_browserSelection.append(path);
+	}
+
+	// opened from the browser window, tree nodes and the table push their own ids
+	m_browserContextPending = true;
+}
+
+void CState_EGFViewer::DrawBrowserContextMenu()
+{
+	if (m_browserContextPending)
+	{
+		ImGui::OpenPopup("##browserContext");
+		m_browserContextPending = false;
+	}
+
+	if (!ImGui::BeginPopup("##browserContext"))
+		return;
+
+	ImGui::TextDisabled("%d selected", m_browserSelection.numElem());
+	ImGui::Separator();
+
+	if (ImGui::MenuItem("Bake impostors"))
+	{
+		g_impostorBaker.QueuePaths(m_browserSelection);
+		egfman_showImpostorBaker.SetBool(true);
+	}
+
+	if (ImGui::BeginMenu("Impostor group"))
+	{
+		DrawBrowserGroupItems();
+		ImGui::EndMenu();
+	}
+
+	ImGui::EndPopup();
 }
 
 const CState_EGFViewer::BrowserDir& CState_EGFViewer::GetBrowserDir(const EqString& dirPath)
@@ -813,6 +1690,7 @@ const CState_EGFViewer::BrowserDir& CState_EGFViewer::GetBrowserDir(const EqStri
 		return *it;
 
 	BrowserDir& dir = m_browserDirs[dirId];
+	Array<EqString> impostorNames(PP_SL);
 
 	// same entries may come from several search paths
 	CFileSystemFind fsFind(EqString::Format("%s/*", dirPath.ToCString()), SP_MOD);
@@ -822,24 +1700,47 @@ const CState_EGFViewer::BrowserDir& CState_EGFViewer::GetBrowserDir(const EqStri
 		if (name[0] == '.')
 			continue;
 
-		const bool isDirectory = fsFind.IsDirectory();
-		if (!isDirectory && fnmPathExtractExt(name) != "egf")
+		if (fsFind.IsDirectory())
+		{
+			const int foundIdx = arrayFindIndexF(dir.dirs, [&](const EqString& entry) {
+				return !entry.CompareCaseIns(name);
+			});
+			if (foundIdx == -1)
+				dir.dirs.append(name);
+			continue;
+		}
+
+		const EqStringRef ext = fnmPathExtractExt(name);
+		if (ext == s_egfImpostorExt)
+		{
+			impostorNames.append(fnmPathStripExt(name));
+			continue;
+		}
+
+		if (ext != "egf")
 			continue;
 
-		Array<EqString>& entries = isDirectory ? dir.dirs : dir.files;
-		const int foundIdx = arrayFindIndexF(entries, [&](const EqString& entry) {
-			return !entry.CompareCaseIns(name);
+		const int foundIdx = arrayFindIndexF(dir.files, [&](const BrowserFile& entry) {
+			return !entry.name.CompareCaseIns(name);
 		});
-
 		if (foundIdx == -1)
-			entries.append(name);
+			dir.files.append().name = name;
 	}
 
-	const auto compareNames = [](const EqString& a, const EqString& b) {
+	for (BrowserFile& file : dir.files)
+	{
+		const EqString stem(fnmPathStripExt(file.name));
+		file.impostor = arrayFindIndexF(impostorNames, [&](const EqString& impName) {
+			return !impName.CompareCaseIns(stem);
+		}) != -1;
+	}
+
+	arraySort(dir.dirs, [](const EqString& a, const EqString& b) {
 		return a.CompareCaseIns(b);
-	};
-	arraySort(dir.dirs, compareNames);
-	arraySort(dir.files, compareNames);
+	});
+	arraySort(dir.files, [](const BrowserFile& a, const BrowserFile& b) {
+		return a.name.CompareCaseIns(b.name);
+	});
 
 	return dir;
 }
@@ -851,21 +1752,49 @@ void CState_EGFViewer::DrawMenuBar()
 
 	if (ImGui::BeginMenu("File"))
 	{
-		if (ImGui::MenuItem("Open", "Ctrl+O"))
+		if (ImGui::MenuItem("Open model...", "Ctrl+O"))
 			OpenModelDialog();
-
-		ImGui::Separator();
 
 		if (ImGui::MenuItem("Reload model"))
 			ReloadModel();
 
-		// TODO: save physics model and sequence properties
-		ImGui::MenuItem("Save");
+		ImGui::EndMenu();
+	}
+
+	if (ImGui::BeginMenu("Script"))
+	{
+		if (ImGui::MenuItem("New..."))
+			NewScriptDialog();
+
+		if (ImGui::MenuItem("Open..."))
+			OpenScriptDialog();
+
+		if (ImGui::MenuItem("Save", "Ctrl+S", false, m_script.IsOpen()))
+			SaveScript();
+
+		if (ImGui::MenuItem("Reload", nullptr, false, m_script.IsOpen()))
+			SwitchScript(m_script.fileName);
+
+		if (ImGui::MenuItem("Close", nullptr, false, m_script.IsOpen()))
+			SwitchScript(nullptr);
 
 		ImGui::Separator();
 
+		if (ImGui::MenuItem("Preview", "F5", false, m_script.IsOpen()))
+			PreviewScript();
+
+		if (ImGui::MenuItem("Compile to disk", nullptr, false, m_script.IsOpen() && !m_script.HasUnsavedChanges()))
+			CompileScriptToDisk();
+
+		ImGui::EndMenu();
+	}
+
+	if (ImGui::BeginMenu("Tools"))
+	{
 		if (ImGui::MenuItem("Compile scripts..."))
 			CompileScriptsDialog();
+
+		viewerMenuItemConVar("Impostor baker...", nullptr, egfman_showImpostorBaker);
 
 		ImGui::EndMenu();
 	}
@@ -875,14 +1804,15 @@ void CState_EGFViewer::DrawMenuBar()
 		if (ImGui::MenuItem("Reset View", "R"))
 			ResetView();
 
-		ImGui::MenuItem("Model browser", nullptr, &m_showBrowser);
+		viewerMenuItemConVar("Model browser", nullptr, egfman_showBrowser);
 		ImGui::Separator();
-		ImGui::MenuItem("Show physics objects", "P", &m_drawPhysModel);
-		ImGui::MenuItem("Show bones", "B", &m_drawBones);
-		ImGui::MenuItem("Show attachments", nullptr, &m_drawAttachments);
-		ImGui::MenuItem("Show ground", nullptr, &m_drawFloor);
-		ImGui::MenuItem("Show grid", nullptr, &m_drawGrid);
-		ImGui::MenuItem("Wireframe", "W", &m_wireframe);
+		viewerMenuItemConVar("Show physics objects", "P", egfman_drawPhysics);
+		viewerMenuItemConVar("Show bones", "B", egfman_drawBones);
+		viewerMenuItemConVar("Show attachments", nullptr, egfman_drawAttachments);
+		viewerMenuItemConVar("Show ground", nullptr, egfman_drawFloor);
+		viewerMenuItemConVar("Show grid", nullptr, egfman_drawGrid);
+		viewerMenuItemConVar("Wireframe", "W", egfman_wireframe);
+		viewerMenuItemConVar("Show impostor slices", nullptr, egfman_drawImpostorSlices);
 		ImGui::Separator();
 
 		static const char* s_vertexDisplayNames[] = { "No vertex data", "Normals", "Tangents", "Vertex colors", "Weights of the selected bone" };
@@ -895,5 +1825,21 @@ void CState_EGFViewer::DrawMenuBar()
 		ImGui::EndMenu();
 	}
 
+	m_blink.DrawMenu();
+
 	ImGui::EndMainMenuBar();
+}
+
+void CState_EGFViewer::DrawStatusBar()
+{
+	constexpr ImGuiWindowFlags statusBarFlags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_MenuBar;
+	if (ImGui::BeginViewportSideBar("##egfman2StatusBar", ImGui::GetMainViewport(), ImGuiDir_Down, ImGui::GetFrameHeight(), statusBarFlags))
+	{
+		if (ImGui::BeginMenuBar())
+		{
+			m_blink.DrawStatus();
+			ImGui::EndMenuBar();
+		}
+	}
+	ImGui::End();
 }

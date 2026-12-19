@@ -24,8 +24,8 @@ CEqMaxDistConstraint::~CEqMaxDistConstraint()
 	Destroy();
 }
 
-void CEqMaxDistConstraint::Init(CEqRigidBody* body0, const FVector3D& body0Pos,
-										CEqRigidBody* body1, const FVector3D& body1Pos,
+void CEqMaxDistConstraint::Init(CEqRigidBody* body0, const maFixVec3& body0Pos,
+										CEqRigidBody* body1, const maFixVec3& body1Pos,
 										float maxDistance, int flags)
 {
 	m_body0Pos = body0Pos;
@@ -42,95 +42,93 @@ void CEqMaxDistConstraint::Init(CEqRigidBody* body0, const FVector3D& body0Pos,
 		m_body1->AddConstraint(this);
 }
 
-void CEqMaxDistConstraint::PreApply(float dt)
+void CEqMaxDistConstraint::GetBodies(CEqRigidBody*& bodyA, CEqRigidBody*& bodyB) const
+{
+	bodyA = m_body0;
+	bodyB = m_body1;
+}
+
+void CEqMaxDistConstraint::GetAxis(maVec3& rA, maVec3& rB, maVec3& axis, float& distance) const
+{
+	const maVec3 anchorA = maRotateVector(maVec3(m_body0Pos), m_body0->GetOrientation());
+	const maVec3 anchorB = maRotateVector(maVec3(m_body1Pos), m_body1->GetOrientation());
+
+	const maVec3 delta((m_body1->GetPosition() + anchorB) - (m_body0->GetPosition() + anchorA));
+	distance = maLength(delta);
+	axis = distance > F_EPS ? delta / distance : vec3_zero;
+
+	// arms in body angular velocity convention: centre of mass - point
+	rA = m_solverBodyA.GetCenterOfMassOffset() - anchorA;
+	rB = m_solverBodyB.GetCenterOfMassOffset() - anchorB;
+}
+
+void CEqMaxDistConstraint::PrepareSolver(const eqPhysSolverContext& ctx)
 {
 	m_satisfied = false;
 
-	m_R0 = rotateVector(m_body0Pos, m_body0->GetOrientation());
-	m_R1 = rotateVector(m_body1Pos, m_body1->GetOrientation());
+	if (!SetupSolverBodies(m_body0, m_body1))
+		return;
 
-	const FVector3D worldPos0(m_body0->GetPosition() + m_R0);
-	const FVector3D worldPos1(m_body1->GetPosition() + m_R1);
-	m_worldPos = 0.5f * (worldPos0 + worldPos1);
+	m_softness = GetJointSoftness(ctx, 0.0f);
 
-	// current location of point 0 relative to point 1
-	m_currentRelPos0 = worldPos0 - worldPos1;
+	if (!ctx.enableWarmStarting)
+		m_impulse = 0.0f;
 }
 
-bool CEqMaxDistConstraint::Apply(float dt)
+void CEqMaxDistConstraint::WarmStart(const eqPhysSolverContext& ctx)
 {
-	const float MaxVelocityMagnitude = 20.0f;
-	const float minVelForProcessing = 0.01f;
+	maVec3 rA, rB, axis;
+	float distance;
+	GetAxis(rA, rB, axis, distance);
 
-	m_satisfied = true;
+	const maVec3 P = m_impulse * axis;
+	m_solverBodyA.ApplyImpulse(rA, -P);
+	m_solverBodyB.ApplyImpulse(rB, P);
+}
 
-	//bool body0FrozenPre = (m_body0->m_flags & BODY_FROZEN);
-	//bool body1FrozenPre = (m_body1->m_flags & BODY_FROZEN);
-	//  if (body0FrozenPre && body1FrozenPre)
-	//    return false;
+void CEqMaxDistConstraint::Solve(const eqPhysSolverContext& ctx, bool useBias)
+{
+	maVec3 rA, rB, axis;
+	float distance;
+	GetAxis(rA, rB, axis, distance);
 
-	const Vector3D currentVel0(m_body0->GetLinearVelocity() + cross(m_R0, m_body0->GetAngularVelocity()));
-	const Vector3D currentVel1(m_body1->GetLinearVelocity() + cross(m_R1, m_body1->GetAngularVelocity()));
+	if (distance <= F_EPS)
+		return;
 
-	// predict a new location
-	Vector3D predRelPos0(m_currentRelPos0 + (currentVel0 - currentVel1) * dt);
+	const float C = distance - m_maxDistance;
 
-	// if the new position is out of range then clamp it
-	Vector3D clampedRelPos0 = predRelPos0;
+	float bias = 0.0f;
+	float massScale = 1.0f;
+	float impulseScale = 0.0f;
 
-	float clampedRelPos0Mag = length(clampedRelPos0);
-	if (clampedRelPos0Mag <= F_EPS)
-		return false;
-
-	if (clampedRelPos0Mag > m_maxDistance)
-		clampedRelPos0 *= m_maxDistance / clampedRelPos0Mag;
-
-	// now claculate desired vel based on the current pos, new/clamped
-	// pos and dt
-	Vector3D desiredRelVel0((clampedRelPos0 - m_currentRelPos0) / max(dt, F_EPS));
-
-	// Vr is -ve the total velocity change
-	Vector3D Vr((currentVel0 - currentVel1) - desiredRelVel0);
-
-	float normalVel = length(Vr);
-
-	// limit it
-	if (normalVel > MaxVelocityMagnitude)
+	if (C < 0.0f)
 	{
-		Vr *= (MaxVelocityMagnitude / normalVel);
-		normalVel = MaxVelocityMagnitude;
+		// speculative
+		bias = C * ctx.inv_h;
 	}
-	else if (normalVel < minVelForProcessing)
+	else if (useBias)
 	{
-		return false;
+		bias = m_softness.biasRate * C;
+		massScale = m_softness.massScale;
+		impulseScale = m_softness.impulseScale;
 	}
 
-	const Vector3D N = Vr / normalVel;
+	const float k = m_solverBodyA.GetInvEffectiveMass(rA, axis) + m_solverBodyB.GetInvEffectiveMass(rB, axis);
+	if (k <= 0.0f)
+		return;
 
-	float denominator = m_body0->GetInvMass() + m_body1->GetInvMass() + 
-						dot(N, cross(m_body0->GetWorldInvInertiaTensor() * (cross(m_R0, N)), m_R0)) + 
-						dot(N, cross(m_body1->GetWorldInvInertiaTensor() * (cross(m_R1, N)), m_R1));
+	const float vr = maDot(axis, m_solverBodyB.GetPointVelocity(rB) - m_solverBodyA.GetPointVelocity(rA));
 
-	if (denominator < F_EPS)
-		return false;
+	float impulse = -massScale * (vr + bias) / k - impulseScale * m_impulse;
 
-	float normalImpulse = -normalVel / denominator;
+	// pull only
+	const float newImpulse = maMin(0.0f, m_impulse + impulse);
+	impulse = newImpulse - m_impulse;
+	m_impulse = newImpulse;
 
-	if(!(m_flags & CONSTRAINT_FLAG_BODYA_NOIMPULSE))
-		m_body0->ApplyWorldImpulse(m_worldPos, normalImpulse * N);
-
-	if(!(m_flags & CONSTRAINT_FLAG_BODYB_NOIMPULSE))
-		m_body1->ApplyWorldImpulse(m_worldPos, -normalImpulse * N);
-
-	m_body0->TryWake();
-	m_body1->TryWake();
-
-	m_body0->SetConstraintsUnsatisfied();
-	m_body1->SetConstraintsUnsatisfied();
-
-	m_satisfied = true;
-
-	return true;
+	const maVec3 P = impulse * axis;
+	m_solverBodyA.ApplyImpulse(rA, -P);
+	m_solverBodyB.ApplyImpulse(rB, P);
 }
 
 void CEqMaxDistConstraint::Destroy()

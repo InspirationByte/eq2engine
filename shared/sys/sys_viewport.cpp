@@ -37,7 +37,7 @@ void CHostViewport::ReleaseTargets()
 	m_focused = false;
 }
 
-void CHostViewport::UpdateTargets(const IVector2D& size)
+void CHostViewport::UpdateTargets(const maIntVec2& size)
 {
 	// same formats as the backbuffer so state pipelines are the same
 	if (!m_colorTarget)
@@ -71,12 +71,12 @@ void CHostViewport::UpdateTargets(const IVector2D& size)
 	g_renderAPI->ResizeRenderTarget(m_depthTarget, { size.x, size.y, 1 });
 }
 
-void CHostViewport::DrawImGui(const Vector2D& size)
+void CHostViewport::DrawImGui(const maVec2& size)
 {
 #ifdef HOST_VIEWPORT_ENABLED
 	const ImVec2 availSize = ImGui::GetContentRegionAvail();
 	const ImVec2 drawSize(size.x > 0.0f ? size.x : availSize.x, size.y > 0.0f ? size.y : availSize.y);
-	const IVector2D targetSize(max(static_cast<int>(drawSize.x), 1), max(static_cast<int>(drawSize.y), 1));
+	const maIntVec2 targetSize(maMax(static_cast<int>(drawSize.x), 1), maMax(static_cast<int>(drawSize.y), 1));
 
 	UpdateTargets(targetSize);
 
@@ -91,7 +91,7 @@ void CHostViewport::DrawImGui(const Vector2D& size)
 	// alpha of the state render target is not coverage
 	ImGui_ImplMatSystem_AddImageOpaque(ImGui::GetWindowDrawList(), reinterpret_cast<ImTextureID>(m_colorTarget.Ptr()), screenPos, screenEnd);
 
-	m_screenRect = IAARectangle(static_cast<int>(screenPos.x), static_cast<int>(screenPos.y), static_cast<int>(screenEnd.x), static_cast<int>(screenEnd.y));
+	m_screenRect = maIntRect(static_cast<int>(screenPos.x), static_cast<int>(screenPos.y), static_cast<int>(screenEnd.x), static_cast<int>(screenEnd.y));
 	m_drawFrame = ImGui::GetFrameCount();
 #endif // HOST_VIEWPORT_ENABLED
 }
@@ -115,7 +115,7 @@ bool CHostViewport::IsFocused() const
 	return IsVisible() && m_focused;
 }
 
-bool CHostViewport::IsMouseOver(const IVector2D& windowPos) const
+bool CHostViewport::IsMouseOver(const maIntVec2& windowPos) const
 {
 	return IsHovered() && m_screenRect.Contains(windowPos);
 }
@@ -130,17 +130,17 @@ ITexturePtr CHostViewport::GetDepthTarget() const
 	return IsVisible() ? m_depthTarget : g_matSystem->GetDefaultDepthBuffer();
 }
 
-IVector2D CHostViewport::GetSize() const
+maIntVec2 CHostViewport::GetSize() const
 {
 	return IsVisible() ? m_screenRect.GetSize() : g_pHost->GetWindowSize();
 }
 
-IVector2D CHostViewport::ToViewport(const IVector2D& windowPos) const
+maIntVec2 CHostViewport::ToViewport(const maIntVec2& windowPos) const
 {
 	return IsVisible() ? windowPos - m_screenRect.leftTop : windowPos;
 }
 
-IVector2D CHostViewport::ToWindow(const IVector2D& viewportPos) const
+maIntVec2 CHostViewport::ToWindow(const maIntVec2& viewportPos) const
 {
 	return IsVisible() ? viewportPos + m_screenRect.leftTop : viewportPos;
 }

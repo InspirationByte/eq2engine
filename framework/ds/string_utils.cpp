@@ -82,36 +82,41 @@ void StringSplit(const char* pString, const char* separator, Array<EqString>& ou
 // Path utils
 //------------------------------------------------------
 
-bool fnmPathHasExt(EqStringRef path)
+// index of the dot of the file name extension, -1 when the file name has none
+// (dots in the directories, like "../", are not an extension)
+static int fnmPathFindExtDot(EqStringRef path)
 {
 	for (int i = path.Length() - 1; i >= 0; i--)
 	{
 		if (path[i] == '.')
-			return true;
+			return i;
+
+		if (path[i] == CORRECT_PATH_SEPARATOR || path[i] == INCORRECT_PATH_SEPARATOR)
+			break;
 	}
-	return false;
+	return -1;
+}
+
+bool fnmPathHasExt(EqStringRef path)
+{
+	return fnmPathFindExtDot(path) != -1;
 }
 
 EqStringRef fnmPathApplyExt(EqStringRef path, EqStringRef ext)
 {
-	for (int i = path.Length() - 1; i >= 0; i--)
-	{
-		if (path[i] == '.')
-			return path.Left(i + 1) + ext;
-	}
+	const int extDot = fnmPathFindExtDot(path);
+	if (extDot != -1)
+		return path.Left(extDot + 1) + ext;
 
-	if (path.Length() > 0 && path[path.Length() - 1] == '.')
-		return path + ext;
 	return path + "." + ext;
 }
 
 EqStringRef fnmPathStripExt(EqStringRef path)
 {
-	for (int i = path.Length() - 1; i >= 0; i--)
-	{
-		if (path[i] == '.')
-			return path.Left(i);
-	}
+	const int extDot = fnmPathFindExtDot(path);
+	if (extDot != -1)
+		return path.Left(extDot);
+
 	return path;
 }
 
@@ -141,14 +146,9 @@ EqStringRef fnmPathExtractExt(EqStringRef path, bool autoLowerCase)
 	static thread_local EqString outPath;
 	outPath.Empty();
 
-	for (int i = path.Length() - 1; i >= 0; i--)
-	{
-		if (path[i] == '.')
-		{
-			outPath = path.Right(path.Length() - 1 - i);
-			break;
-		}
-	}
+	const int extDot = fnmPathFindExtDot(path);
+	if (extDot != -1)
+		outPath = path.Right(path.Length() - 1 - extDot);
 
 	if (autoLowerCase)
 	{

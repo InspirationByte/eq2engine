@@ -302,7 +302,7 @@ void CWGPURenderAPI::ResizeRenderTarget(ITexture* renderTarget, const TextureExt
 
 	ShaderAPIStats& stats = GetStatsMutable();
 	Atomic::Add(stats.textureMem, -texture->m_texSize);
-	texture->m_texSize = imgCalcMipMappedSize(texture->GetFormat(), newSize.width, newSize.height, 1, 0, mipmapCount) * newSize.arraySize;
+	texture->m_texSize = imgCalcMipMappedSize(texture->GetFormat(), newSize.width, newSize.height, 1, 0, mipmapCount) * arrayLayerCount * sampleCount;
 	Atomic::Add(stats.textureMem, texture->m_texSize);
 
 	// add default view
@@ -455,7 +455,7 @@ IGPUBindingLayoutPtr CWGPURenderAPI::CreateBindingLayout(const BindingLayoutDesc
 		for (const BindGroupLayoutDesc::Entry& entry : bindGroupDesc.entries)
 		{
 			bindGroupNameMap.insert(entry.nameId, entry.binding);
-			pipelineLayout->m_maxBindingIndex[bindGroupIdx] = max(pipelineLayout->m_maxBindingIndex[bindGroupIdx], entry.binding);
+			pipelineLayout->m_maxBindingIndex[bindGroupIdx] = maMax(pipelineLayout->m_maxBindingIndex[bindGroupIdx], entry.binding);
 		}
 		++bindGroupIdx;
 	}
@@ -1145,7 +1145,7 @@ IGPURenderPassRecorderPtr CWGPURenderAPI::BeginRenderPass(const RenderPassDesc& 
 	if (!rhiRenderPassEncoder)
 		return nullptr;
 
-	IVector2D renderTargetDims = 0;
+	maIntVec2 renderTargetDims = 0;
 	CRefPtr<CWGPURenderPassRecorder> renderPass = CWGPURenderPassRecorder::Create();
 	for (int i = 0; i < renderPassDesc.colorTargets.numElem(); ++i)
 	{

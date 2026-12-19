@@ -14,7 +14,7 @@ class IGPURenderPassRecorder;
 static Array<EqStringRef> cmd_noArgs(PP_SL);
 #define IMGUI_MENUITEM_CONCMD(label, name, args) { \
 		HOOK_TO_CMD(name); \
-		if(ImGui::MenuItem(label)) \
+		if(ImGui::MenuItem(label, nullptr, false, name != nullptr)) \
 			name->DispatchFunc(args); \
 	}
 

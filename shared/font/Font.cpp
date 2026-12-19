@@ -32,7 +32,7 @@ static bool IsVisibleChar( int ch )
 			(ch != '\r');
 }
 
-static int ApplyCharCase( int chrId, const FontStyleParam& params )
+static int fontApplyCharCase( int chrId, const FontStyleParam& params )
 {
 	if (params.styleFlag & TEXT_STYLE_UPPERCASE)
 		return CType::UpperChar<wchar_t>(chrId);
@@ -41,7 +41,7 @@ static int ApplyCharCase( int chrId, const FontStyleParam& params )
 	return chrId;
 }
 
-static uint KerningPairKey( int firstChrId, int secondChrId )
+static uint fontKerningPairKey( int firstChrId, int secondChrId )
 {
 	return (static_cast<uint>(firstChrId & 0xFFFF) << 16) | static_cast<uint>(secondChrId & 0xFFFF);
 }
@@ -55,23 +55,23 @@ public:
 	void	OnNewLine(	const FontStyleParam& params, 
 						void* strCurPos, bool isWideChar,
 						int lineNumber,
-						const Vector2D& textStart,
-						Vector2D& curTextPos );
+						const maVec2& textStart,
+						maVec2& curTextPos );
 
 	// for special layouts like rectangles
 	// if false then stops output, and don't render this char
 	bool	LayoutChar( const FontStyleParam& params,
 						void* strCurPos, bool isWideChar,
 						const FontChar& chr,
-						Vector2D& curTextPos,
-						Vector2D& cPos, Vector2D& cSize );
+						maVec2& curTextPos,
+						maVec2& cPos, maVec2& cSize );
 };
 
 void CPlainTextLayoutBuilder::OnNewLine(const FontStyleParam& params, 
 										void* strCurPos, bool isWideChar,
 										int lineNumber,
-										const Vector2D& textStart,
-										Vector2D& curTextPos )
+										const maVec2& textStart,
+										maVec2& curTextPos )
 {
 	if(lineNumber > 0)
 		curTextPos.y += m_font->GetLineHeight(params);
@@ -93,15 +93,15 @@ void CPlainTextLayoutBuilder::OnNewLine(const FontStyleParam& params,
 		else if(params.align & TEXT_ALIGN_RIGHT)
 			curTextPos.x -= newlineStringWidth;
 
-		curTextPos.x = floor(curTextPos.x);
+		curTextPos.x = maFloor(static_cast<double>(curTextPos.x));
 	}
 }
 
 bool CPlainTextLayoutBuilder::LayoutChar(	const FontStyleParam& params,
 											void* strCurPos, bool isWideChar,
 											const FontChar& chr,
-											Vector2D& curTextPos,
-											Vector2D& cPos, Vector2D& cSize )
+											maVec2& curTextPos,
+											maVec2& cPos, maVec2& cSize )
 {
 	IEqFont* font = m_font;
 
@@ -152,12 +152,24 @@ float CFont::GetBaselineOffs( const FontStyleParam& params ) const
 	return m_baseline;
 }
 
+float CFont::GetCapHeight( const FontStyleParam& params ) const
+{
+	// fonts with padded glyph cells give the cap height in the file
+	if (m_capHeight > 0.0f)
+		return IsDistanceField() ? m_capHeight * params.scale.y : m_capHeight;
+
+	// the top of 'H' is the cap line, character offsets are from the line top
+	FontChar chr;
+	GetScaledCharacter(chr, 'H', params);
+	return GetBaselineOffs(params) - chr.ofsY;
+}
+
 float CFont::GetKerning( int firstChrId, int secondChrId, const FontStyleParam& params ) const
 {
 	if (m_kerning.isEmpty() || firstChrId == 0)
 		return 0.0f;
 
-	auto it = m_kerning.find(KerningPairKey(ApplyCharCase(firstChrId, params), ApplyCharCase(secondChrId, params)));
+	auto it = m_kerning.find(fontKerningPairKey(fontApplyCharCase(firstChrId, params), fontApplyCharCase(secondChrId, params)));
 	if (it.atEnd())
 		return 0.0f;
 
@@ -221,7 +233,7 @@ void ProcessTaggedText(const CHAR_T* str, const FontStyleParam& initialStyle, co
 			else if (tagState.charIdx == '#')
 			{
 				tagState.tagType = ETextTag::COLOR;
-				tagState.curStyle.textColor = ColorRGBA(hexToColor3(str + 1), tagState.curStyle.textColor.a);
+				tagState.curStyle.textColor = ColorRGBA(maHexToColor3(str + 1), tagState.curStyle.textColor.a);
 				str += 6;
 			}
 			else if (tagState.charIdx == '^')
@@ -421,7 +433,7 @@ float CFont::_GetStringWidth( const CHAR_T* str, const FontStyleParam& params, i
 // Fills text buffer and processes tags
 //
 template <typename CHAR_T>
-void CFont::BuildCharVertexBuffer(CMeshBuilder& builder, const CHAR_T* str, const Vector2D& textPos, const FontStyleParam& params, IGPURenderPassRecorder* rendPassRecorder)
+void CFont::BuildCharVertexBuffer(CMeshBuilder& builder, const CHAR_T* str, const maVec2& textPos, const FontStyleParam& params, IGPURenderPassRecorder* rendPassRecorder)
 {
 	const bool isWideChar = std::is_same<CHAR_T,wchar_t>::value;
 
@@ -431,14 +443,14 @@ void CFont::BuildCharVertexBuffer(CMeshBuilder& builder, const CHAR_T* str, cons
 	CMeshBuilder dbgMeshBuilder;
 	if (r_font_debug.GetBool())
 	{
-		rendPassRecorder->SetScissorRectangle(IAARectangle(0, 0, COM_INT_MAX, COM_INT_MAX));
+		rendPassRecorder->SetScissorRectangle(maIntRect(0, 0, COM_INT_MAX, COM_INT_MAX));
 
 		dbgMeshBuilder.Init(g_matSystem->GetDynamicMesh());
 		dbgMeshBuilder.Begin(PRIM_LINES);
 
 		layoutBuilder->DebugDraw(dbgMeshBuilder);
 
-		Vector2D startTemp = textPos;
+		maVec2 startTemp = textPos;
 		layoutBuilder->Reset(this);
 		layoutBuilder->OnNewLine(params, (void*)str, sizeof(CHAR_T) == sizeof(wchar_t), 0, textPos, startTemp);
 
@@ -446,12 +458,12 @@ void CFont::BuildCharVertexBuffer(CMeshBuilder& builder, const CHAR_T* str, cons
 		float offset = 0.0f;
 
 		dbgMeshBuilder.Color4f(1.0f, 0.5f, 0.0f, 1.0f);
-		dbgMeshBuilder.Line2fv(startTemp, startTemp + Vector2D(width, 0.0f));
+		dbgMeshBuilder.Line2fv(startTemp, startTemp + maVec2(width, 0.0f));
 	}
 #endif
 
 	layoutBuilder->Reset(this);
-	Vector2D curStartPos = textPos;
+	maVec2 curStartPos = textPos;
 	bool hasNewLine = true;
 	int lineNumber = 0;
 	int prevChr = 0;
@@ -486,10 +498,13 @@ void CFont::BuildCharVertexBuffer(CMeshBuilder& builder, const CHAR_T* str, cons
 		FontChar chr;
 		GetScaledCharacter(chr, *str, fontStyle);
 
-		// build default character pos and size
-		const float baseLine = GetBaselineOffs(fontStyle);
-		Vector2D cPos(curStartPos.x + chr.ofsX, curStartPos.y - baseLine + chr.ofsY);
-		Vector2D cSize(chr.x1 - chr.x0, chr.y1 - chr.y0);
+		// build default character pos and size, the text position is the baseline or the cap line
+		float baseLine = GetBaselineOffs(fontStyle);
+		if (fontStyle.styleFlag & TEXT_STYLE_FROM_CAP)
+			baseLine -= GetCapHeight(fontStyle);
+
+		maVec2 cPos(curStartPos.x + chr.ofsX, curStartPos.y - baseLine + chr.ofsY);
+		maVec2 cSize(chr.x1 - chr.x0, chr.y1 - chr.y0);
 
 		if (IsDistanceField()) // only scale SDF characters
 			cSize *= m_scale * fontStyle.scale;
@@ -499,7 +514,7 @@ void CFont::BuildCharVertexBuffer(CMeshBuilder& builder, const CHAR_T* str, cons
 #ifdef ENABLE_FONT_DEBUG_DRAWING
 			if (r_font_debug.GetBool())
 			{
-				AARectangle charRect(cPos, cPos + cSize);
+				maRect charRect(cPos, cPos + cSize);
 				dbgMeshBuilder.Color4f(1.0f, 0.0f, 0.0f, 1.0f);
 				dbgMeshBuilder.Line2fv(charRect.GetLeftTop(), charRect.GetRightTop());
 				dbgMeshBuilder.Line2fv(charRect.GetRightTop(), charRect.GetRightBottom());
@@ -510,18 +525,15 @@ void CFont::BuildCharVertexBuffer(CMeshBuilder& builder, const CHAR_T* str, cons
 			return false;
 		}
 
-		if (fontStyle.styleFlag & TEXT_STYLE_FROM_CAP)
-			cPos.y = curStartPos.y - (cSize.y - baseLine) + chr.ofsY;
-
 		// set character color
 		builder.Color4fv(fontStyle.textColor);
 
-		AARectangle charRect(cPos, cPos + cSize);
+		maRect charRect(cPos, cPos + cSize);
 
 #ifdef ENABLE_FONT_DEBUG_DRAWING
 		if (r_font_debug.GetBool())
 		{
-			builder.Color4fv(fontStyle.textColor.v * Vector4D(color_white.v.xyz(), 0.75f));
+			builder.Color4fv(fontStyle.textColor.v * maVec4(color_white.v.xyz(), 0.75f));
 
 			dbgMeshBuilder.Color4f(1.0f, 1.0f, 1.0f, 0.5f);
 			dbgMeshBuilder.Line2fv(charRect.GetLeftTop(), charRect.GetRightTop());
@@ -531,7 +543,7 @@ void CFont::BuildCharVertexBuffer(CMeshBuilder& builder, const CHAR_T* str, cons
 		}
 #endif
 
-		const AARectangle charTexCoord(chr.x0 * m_invTexSize.x, chr.y0 * m_invTexSize.y, chr.x1 * m_invTexSize.x, chr.y1 * m_invTexSize.y);
+		const maRect charTexCoord(chr.x0 * m_invTexSize.x, chr.y0 * m_invTexSize.y, chr.x1 * m_invTexSize.x, chr.y1 * m_invTexSize.y);
 
 		// use meshbuilder's index buffer optimization feature
 		builder.TexturedQuad2(charRect.GetLeftTop(), charRect.GetRightTop(), charRect.GetLeftBottom(), charRect.GetRightBottom(),
@@ -570,7 +582,7 @@ void CFont::BuildCharVertexBuffer(CMeshBuilder& builder, const CHAR_T* str, cons
 }
 
 // renders text (wide char)
-void CFont::SetupRenderText(const wchar_t* pszText, const Vector2D& start, const FontStyleParam& params, IGPURenderPassRecorder* rendPassRecorder)
+void CFont::SetupRenderText(const wchar_t* pszText, const maVec2& start, const FontStyleParam& params, IGPURenderPassRecorder* rendPassRecorder)
 {
 	if (GetTextQuadsCount(pszText, params) == 0)
 		return;
@@ -587,7 +599,7 @@ void CFont::SetupRenderText(const wchar_t* pszText, const Vector2D& start, const
 }
 
 // renders text (ASCII)
-void CFont::SetupRenderText(const char* pszText, const Vector2D& start, const FontStyleParam& params, IGPURenderPassRecorder* rendPassRecorder)
+void CFont::SetupRenderText(const char* pszText, const maVec2& start, const FontStyleParam& params, IGPURenderPassRecorder* rendPassRecorder)
 {
 	if (GetTextQuadsCount(pszText, params) == 0)
 		return;
@@ -620,20 +632,20 @@ void CFont::SetupDrawTextMeshBuffer(RenderDrawCmd& drawCmd, const FontStyleParam
 	{
 		// FontParams.w >= 2 selects the eqfont2 distance field path in the shader (3 - use alpha SDF).
 		// Weights are offsets of the edge in normalized distance (0.5 is the glyph edge)
-		sdfRange.Set(Vector4D(params.textWeight, 0.0f, 1.0f, 2.0f));
-		msdfParams.Set(Vector4D(m_distanceRange * m_invTexSize, 0.0f, 0.0f));
+		sdfRange.Set(maVec4(params.textWeight, 0.0f, 1.0f, 2.0f));
+		msdfParams.Set(maVec4(m_distanceRange * m_invTexSize, 0.0f, 0.0f));
 
 		if ((params.styleFlag & TEXT_STYLE_SHADOW) && params.shadowAlpha > 0.0f)
 		{
 			// shadow offset is in screen pixels, convert it to atlas texture coordinates
-			const Vector2D screenPixelsPerAtlasPixel = m_scale * params.scale;
-			const Vector2D atlasPixelsPerScreenPixel(1.0f / max(screenPixelsPerAtlasPixel.x, F_EPS), 1.0f / max(screenPixelsPerAtlasPixel.y, F_EPS));
+			const maVec2 screenPixelsPerAtlasPixel = m_scale * params.scale;
+			const maVec2 atlasPixelsPerScreenPixel(1.0f / maMax(screenPixelsPerAtlasPixel.x, F_EPS), 1.0f / maMax(screenPixelsPerAtlasPixel.y, F_EPS));
 			shadowColor.Set(ColorRGBA(params.shadowColor, params.shadowAlpha));
 			shadowOffset.Set(params.shadowOffset * atlasPixelsPerScreenPixel * m_invTexSize);
 
 			// shadow weight expands and softens the shadow like legacy SDF fonts do.
 			// MTSDF keeps a true SDF in alpha which has no corner artifacts when expanded
-			shadowSdfRange.Set(Vector4D(params.shadowWeight, params.shadowWeight, 0.0f, (m_type == FONT_TYPE_MTSDF) ? 3.0f : 2.0f));
+			shadowSdfRange.Set(maVec4(params.shadowWeight, params.shadowWeight, 0.0f, (m_type == FONT_TYPE_MTSDF) ? 3.0f : 2.0f));
 		}
 		else
 			shadowColor.Set(vec4_zero);
@@ -658,22 +670,22 @@ void CFont::SetupDrawTextMeshBuffer(RenderDrawCmd& drawCmd, const FontStyleParam
 		if (IsDistanceField())
 		{
 			// shadow width
-			const float sdfEndClamped = clamp(r_font_sdfRange.GetFloat() + params.shadowWeight, 0.0f, 1.0f - r_font_sdfStart.GetFloat());
-			shadowSdfRange.Set(Vector4D(r_font_sdfStart.GetFloat() - params.shadowWeight, sdfEndClamped, 0.0f, 0.0f));
+			const float sdfEndClamped = maClamp(r_font_sdfRange.GetFloat() + params.shadowWeight, 0.0f, 1.0f - r_font_sdfStart.GetFloat());
+			shadowSdfRange.Set(maVec4(r_font_sdfStart.GetFloat() - params.shadowWeight, sdfEndClamped, 0.0f, 0.0f));
 		}
 		else
-			shadowSdfRange.Set(Vector4D(0.0f, 1.0f, 0.0f, 1.0f));
+			shadowSdfRange.Set(maVec4(0.0f, 1.0f, 0.0f, 1.0f));
 	}
 	else
 		shadowColor.Set(vec4_zero);
 
 	if (IsDistanceField())
 	{
-		const float sdfEndClamped = clamp(r_font_sdfRange.GetFloat() + params.textWeight, 0.0f, 1.0f - r_font_sdfStart.GetFloat());
-		sdfRange.Set(Vector4D(r_font_sdfStart.GetFloat() - params.textWeight, sdfEndClamped, 1.0f, 0.0f));
+		const float sdfEndClamped = maClamp(r_font_sdfRange.GetFloat() + params.textWeight, 0.0f, 1.0f - r_font_sdfStart.GetFloat());
+		sdfRange.Set(maVec4(r_font_sdfStart.GetFloat() - params.textWeight, sdfEndClamped, 1.0f, 0.0f));
 	}
 	else
-		sdfRange.Set(Vector4D(0.0f, 1.0f, 1.0f, 1.0f));
+		sdfRange.Set(maVec4(0.0f, 1.0f, 1.0f, 1.0f));
 
 	MatSysDefaultRenderPass defaultRenderPass;
 	defaultRenderPass.blendMode = SHADER_BLEND_TRANSLUCENT;
@@ -873,6 +885,7 @@ bool CFont::LoadFontV1(const KVSection* fontSec, const char* finalFileName)
 
 	m_baseline = KV_GetValueFloat(fontSec->FindSection("baseline")) * m_scale.y;
 	m_lineHeight = KV_GetValueFloat(fontSec->FindSection("lineheight")) * m_scale.y;
+	m_capHeight = KV_GetValueFloat(fontSec->FindSection("capheight")) * m_scale.y;
 
 	for (const KVSection& charSec : fontSec->Keys())
 	{
@@ -942,7 +955,7 @@ bool CFont::LoadFontV2(const KVSection* fontSec, const char* finalFileName)
 	m_spacing = 0.0f;
 
 	// glyph quads are sized from atlas pixels, FontStyleParam::scale is the em size in pixels
-	m_scale = Vector2D(1.0f / atlasEmSize);
+	m_scale = maVec2(1.0f / atlasEmSize);
 
 	const float ascender = KV_GetValueFloat(fontSec->FindSection("ascender"));
 	m_baseline = ascender;
@@ -990,7 +1003,7 @@ bool CFont::LoadFontV2(const KVSection* fontSec, const char* finalFileName)
 			int secondChrId = 0;
 			float kerning = 0.0f;
 			if (keySec.GetValues(firstChrId, secondChrId, kerning) == 3)
-				m_kerning.insert(KerningPairKey(firstChrId, secondChrId), kerning);
+				m_kerning.insert(fontKerningPairKey(firstChrId, secondChrId), kerning);
 		}
 	}
 

@@ -12,6 +12,7 @@
 #include "audio/eqSoundEmitterSystem.h"
 #include "audio/eqSoundEmitterObject.h"
 #include "input/InputCommandBinder.h"
+#include "input/EditGizmo.h"
 #include "sys/sys_state.h"
 #include "sys/sys_host.h"
 #include "sys/sys_in_joystick.h"
@@ -41,7 +42,7 @@ static void S_IDebugOverlay_TextFadeOut(IDebugOverlay* _self, int position, cons
 	_self->TextFadeOut(position, color, fFadeTime, text);
 }
 
-static void S_IDebugOverlay_Text3D(IDebugOverlay* _self, const Vector3D& origin, float distance, const ColorRGBA& color, float fTime, char const* text)
+static void S_IDebugOverlay_Text3D(IDebugOverlay* _self, const maVec3& origin, float distance, const ColorRGBA& color, float fTime, char const* text)
 {
 	_self->Text3D(origin, distance, color, text, fTime);
 }
@@ -212,6 +213,42 @@ EQSCRIPT_TYPE_BEGIN(DDPoly)
 	EQSCRIPT_BIND_DDSHAPE_FUNCS(DDPoly)
 EQSCRIPT_TYPE_END
 
+//---------------------------------------------------------------------------------------
+// Move gizmo
+//---------------------------------------------------------------------------------------
+
+static bool S_CEditGizmo_HandleMouse(CEditGizmo& self, int event, const maVec3& rayStart, const maVec3& rayDir, float camDist)
+{
+	return self.HandleMouse(static_cast<EGizmoMouseEvent>(event), rayStart, rayDir, camDist);
+}
+
+// the gizmo is in the space of the transform, for example of an object
+static void S_CEditGizmo_Draw(const CEditGizmo& self, const maTransform& transform, float camDist)
+{
+	// drawn later in this frame, the Lua object can be deleted before
+	CEditGizmo gizmo = self;
+	gizmo.SetProps(maTransform(maTransformPoint(self.m_transform.t, transform), transform.r));
+	debugoverlay->Draw3DFunc([gizmo, camDist](IGPURenderPassRecorder* rendPassRecorder) {
+		gizmo.Draw(camDist, rendPassRecorder);
+		return true;
+	});
+}
+
+// there are no drag handlers, scripts take the position after HandleMouse
+EQSCRIPT_TYPE_BEGIN(CEditGizmo)
+	EQSCRIPT_BIND_CONSTRUCTOR()
+
+	EQSCRIPT_BIND_FUNC(Cancel)
+	EQSCRIPT_BIND_FUNC(IsDragging)
+	EQSCRIPT_BIND_FUNC(GetHighlightAxes)
+
+	EQSCRIPT_BIND_STATIC_FUNC("SetAxes", +[](CEditGizmo& self, int axes) { self.SetMode(EGizmoMode::TRANSLATE, axes); })
+	EQSCRIPT_BIND_STATIC_FUNC("GetPosition", +[](const CEditGizmo& self) { return self.m_transform.t; })
+	EQSCRIPT_BIND_STATIC_FUNC("SetPosition", +[](CEditGizmo& self, const maVec3& position) { self.SetProps(maTransform(position, qidentity)); })
+	EQSCRIPT_BIND_STATIC_FUNC("HandleMouse", S_CEditGizmo_HandleMouse)
+	EQSCRIPT_BIND_STATIC_FUNC("Draw", S_CEditGizmo_Draw)
+EQSCRIPT_TYPE_END
+
 static DDPoly* S_DbgPoly() { return PPNew DDPoly(PP_SL); }
 
 //---------------------------------------------------------------------------------------
@@ -244,8 +281,8 @@ EQSCRIPT_TYPE_BEGIN(EmitParams)
 	EQSCRIPT_BIND_CONSTRUCTOR(const char*)
 	EQSCRIPT_BIND_CONSTRUCTOR(const char*, int)
 	EQSCRIPT_BIND_CONSTRUCTOR(const char*, float, float)
-	EQSCRIPT_BIND_CONSTRUCTOR(const char*, const Vector3D&)
-	EQSCRIPT_BIND_CONSTRUCTOR(const char*, const Vector3D&, float, float)
+	EQSCRIPT_BIND_CONSTRUCTOR(const char*, const maVec3&)
+	EQSCRIPT_BIND_CONSTRUCTOR(const char*, const maVec3&, float, float)
 
 	EQSCRIPT_BIND_STATIC_FUNC("SetInputValue", S_EmitParams_SetInputValue)
 
@@ -261,7 +298,8 @@ ESL_ENUM(IEqAudioSource::State);
 EQSCRIPT_TYPE_BEGIN(CSoundEmitterSystem)
 	EQSCRIPT_BIND_FUNC_NAMED("Precache", PrecacheSound)
 	EQSCRIPT_BIND_FUNC_NAMED("Emit", EmitSound)
-	EQSCRIPT_BIND_FUNC_NAMED("LoadScript", LoadScriptBank)
+	EQSCRIPT_BIND_FUNC_NAMED_OVERLOAD("LoadScript", LoadScriptBank, void, (const char*))
+	EQSCRIPT_BIND_FUNC_NAMED_OVERLOAD("LoadScriptSection", LoadScriptBank, void, (const char*, const KVSection&))
 	EQSCRIPT_BIND_FUNC_NAMED("FreeScript", FreeScriptBank)
 EQSCRIPT_TYPE_END
 
@@ -286,9 +324,9 @@ EQSCRIPT_TYPE_BEGIN(CSoundingObject)
 	EQSCRIPT_BIND_FUNC_OVERLOAD(SetPitch, void, (int, float))
 	EQSCRIPT_BIND_FUNC_OVERLOAD(SetVolume, void, (int, float))
 
-	EQSCRIPT_BIND_FUNC_OVERLOAD(SetPosition, void, (int, const Vector3D&))
-	EQSCRIPT_BIND_FUNC_OVERLOAD(SetVelocity, void, (int, const Vector3D&))
-	EQSCRIPT_BIND_FUNC_OVERLOAD(SetConeProperties, void, (int, const Vector3D&, float, float, float, float))
+	EQSCRIPT_BIND_FUNC_OVERLOAD(SetPosition, void, (int, const maVec3&))
+	EQSCRIPT_BIND_FUNC_OVERLOAD(SetVelocity, void, (int, const maVec3&))
+	EQSCRIPT_BIND_FUNC_OVERLOAD(SetConeProperties, void, (int, const maVec3&, float, float, float, float))
 
 	EQSCRIPT_BIND_FUNC_OVERLOAD(SetSamplePlaybackPosition, void, (int, int, float))
 	EQSCRIPT_BIND_FUNC_OVERLOAD(SetSampleVolume, void, (int, int, float))
@@ -360,7 +398,12 @@ static esl::LuaTable S_Host_GetVideoModes(const esl::ScriptState& state)
 	return luaVideoModeTable;
 }
 
-static IVector2D S_Host_GetWindowSize()
+static bool S_Host_IsCursorVisible()
+{
+	return g_pHost->IsCursorVisible();
+}
+
+static maIntVec2 S_Host_GetWindowSize()
 {
 	return g_pHost->GetWindowSize();
 }
@@ -393,7 +436,7 @@ struct LuaInputBinding
 		s_bindings.clear(true);
 	}
 
-	static void CommandHandler(void* userData, const Vector3D& value)
+	static void CommandHandler(void* userData, const maVec3& value)
 	{
 		const int nameHash = reinterpret_cast<intptr_t>(userData);
 		auto it = s_bindings.find(nameHash);
@@ -461,7 +504,7 @@ struct LuaInputVectorAction
 		s_actions.clear(true);
 	}
 
-	static void CommandHandler(void* userData, const Vector3D& value)
+	static void CommandHandler(void* userData, const maVec3& value)
 	{
 		const int nameHash = reinterpret_cast<intptr_t>(userData);
 		auto it = s_actions.find(nameHash);
@@ -469,7 +512,7 @@ struct LuaInputVectorAction
 
 		const LuaInputVectorAction& ref = it.value();
 
-		using AxisFunc = esl::runtime::FunctionCall<void, Vector3D>;
+		using AxisFunc = esl::runtime::FunctionCall<void, maVec3>;
 		auto callResult = AxisFunc::Invoke(ref.funcRef, value);
 		LUA_CHECK_CALL(callResult, ref.name);
 	}
@@ -761,6 +804,7 @@ bool eslSysHostInit(const esl::ScriptState& state)
 	hostTable.Set("IsTextInputShown", EQSCRIPT_CFUNC(S_Host_IsTextInputShown));
 	hostTable.Set("GetVideoModes", EQSCRIPT_CFUNC(S_Host_GetVideoModes));
 	hostTable.Set("GetWindowSize", EQSCRIPT_CFUNC(S_Host_GetWindowSize));
+	hostTable.Set("IsCursorVisible", EQSCRIPT_CFUNC(S_Host_IsCursorVisible));
 	hostTable.Set("ApplyVideoMode", EQSCRIPT_CFUNC(S_Host_ApplyVideoMode));
 	state.SetGlobal("host", hostTable);
 
@@ -793,6 +837,7 @@ bool eslSysDebugDrawingInit(const esl::ScriptState& state)
 	state.RegisterClass<DDCylinder>();
 	state.RegisterClass<DDLine>();
 	state.RegisterClass<DDPoly>();
+	state.RegisterClass<CEditGizmo>();
 
 	state.SetGlobal("DbgText3D", EQSCRIPT_CFUNC(S_DbgText3D, esl::ToLua<DDText3D>, void));
 	state.SetGlobal("DbgBox", EQSCRIPT_CFUNC(S_DbgBox, esl::ToLua<DDBox>, void));
@@ -806,6 +851,15 @@ bool eslSysDebugDrawingInit(const esl::ScriptState& state)
 	state.SetGlobal("DBG_PATTERN_CHECKER", static_cast<int>(DBG_PATTERN_CHECKER));
 	state.SetGlobal("DBG_PATTERN_HATCH", static_cast<int>(DBG_PATTERN_HATCH));
 	state.SetGlobal("DBG_PATTERN_DOTS", static_cast<int>(DBG_PATTERN_DOTS));
+
+	LUA_SET_GLOBAL_CONST(state, AXIS_X);
+	LUA_SET_GLOBAL_CONST(state, AXIS_Y);
+	LUA_SET_GLOBAL_CONST(state, AXIS_Z);
+	LUA_SET_GLOBAL_CONST(state, AXIS_ALL);
+
+	LUA_SET_GLOBAL_CONST(state, GIZMO_MOUSE_MOVE);
+	LUA_SET_GLOBAL_CONST(state, GIZMO_MOUSE_DOWN);
+	LUA_SET_GLOBAL_CONST(state, GIZMO_MOUSE_UP);
 
 #ifdef IMGUI_ENABLED
 	imGuilState = state;

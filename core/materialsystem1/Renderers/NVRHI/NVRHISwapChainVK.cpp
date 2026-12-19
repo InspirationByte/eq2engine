@@ -163,8 +163,8 @@ bool CNVRHISwapChainVK::UpdateResize()
 
 	// Clamp swap chain extent within the range supported by the device / window surface
 	auto surfaceCaps = vkPhysicalDevice.getSurfaceCapabilitiesKHR(m_vkWindowSurface);
-	const int backBufferWidth = clamp(m_swapChainDimensions.x, surfaceCaps.minImageExtent.width, surfaceCaps.maxImageExtent.width);
-	const int backBufferHeight = clamp(m_swapChainDimensions.y, surfaceCaps.minImageExtent.height, surfaceCaps.maxImageExtent.height);
+	const int backBufferWidth = maClamp(m_swapChainDimensions.x, surfaceCaps.minImageExtent.width, surfaceCaps.maxImageExtent.width);
+	const int backBufferHeight = maClamp(m_swapChainDimensions.y, surfaceCaps.minImageExtent.height, surfaceCaps.maxImageExtent.height);
 
 	// set up Vulkan present mode based on vsync setting and available surface features
 	vk::PresentModeKHR presentMode;

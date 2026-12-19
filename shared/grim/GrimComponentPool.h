@@ -176,6 +176,18 @@ public:
 #undef POOL_WRITE
 #undef POOL_READ 
 
+// A component whose values change the instance bounds in the spatial grid declares
+// INSTANCE_COMPONENT_UPDATES_GRID after its DEFINE_*_INSTANCE_COMPONENT.
+// Set / Add / Remove of other components do not mark the instance in the grid.
+#define INSTANCE_COMPONENT_UPDATES_GRID \
+	static constexpr bool UPDATES_GRID = true
+
+template<typename T, typename = void>
+struct GRIMComponentUpdatesGrid : std::false_type {};
+
+template<typename T>
+struct GRIMComponentUpdatesGrid<T, std::void_t<decltype(T::UPDATES_GRID)>> : std::bool_constant<T::UPDATES_GRID> {};
+
 #define DEFINE_INSTANCE_COMPONENT_GUTS(PoolType, ID, Name) \
 	using POOL_T = PoolType<Name>; \
 	static constexpr const char NAME[] = #Name; \
@@ -196,7 +208,7 @@ public:
 // defines texture instance component that is synced with GPU
 #define DEFINE_GPU_TEXTURE_INSTANCE_COMPONENT(ID, Name, Format, SizeX, SizeY) \
 	static constexpr ETextureFormat POOL_TEXTURE_FORMAT = Format; \
-	static constexpr IVector2D POOL_TEXTURE_SIZE = IVector2D(SizeX, SizeY); \
+	static constexpr maIntVec2 POOL_TEXTURE_SIZE = maIntVec2(SizeX, SizeY); \
 	DEFINE_INSTANCE_COMPONENT_GUTS(GRIMTextureComponentPool, ID, Name) \
 	static void InitPipeline(GRIMBaseSyncrhronizedPool& pool)
 

@@ -40,7 +40,7 @@ public:
 class CEmptyRenderPassRecorder : public IGPURenderPassRecorder
 {
 public:
-	IVector2D					GetRenderTargetDimensions() const { return IVector2D(800, 600); }
+	maIntVec2					GetRenderTargetDimensions() const { return maIntVec2(800, 600); }
 	ArrayCRef<ETextureFormat>	GetRenderTargetFormats() const { return m_targets; }
 	ETextureFormat			GetDepthTargetFormat() const {return m_depthFormat;}
 
@@ -59,8 +59,8 @@ public:
 	void					SetVertexBuffer(int slot, IGPUBuffer* vertexBuffer, int64 offset = 0, int64 size = -1)  {}
 	void					SetIndexBuffer(IGPUBuffer* indexBuffer, EIndexFormat indexFormat, int64 offset = 0, int64 size = -1) {}
 
-	void					SetViewport(const AARectangle& rectangle, float minDepth, float maxDepth) {}
-	void					SetScissorRectangle(const IAARectangle& rectangle)  {}
+	void					SetViewport(const maRect& rectangle, float minDepth, float maxDepth) {}
+	void					SetScissorRectangle(const maIntRect& rectangle)  {}
 
 	void					Draw(int vertexCount, int firstVertex, int instanceCount, int firstInstance = 0) {}
 	void					DrawIndexed(int indexCount, int firstIndex, int instanceCount, int baseVertex = 0, int firstInstance = 0) {}

@@ -51,9 +51,9 @@ constexpr int GetAlignment()
 {
     if constexpr (std::is_same_v<T, float> || std::is_same_v<T, int> || std::is_same_v<T, uint>)
         return 4;
-    else if constexpr (std::is_same_v<T, Vector2D> || std::is_same_v<T, IVector2D>)
+    else if constexpr (std::is_same_v<T, maVec2> || std::is_same_v<T, maIntVec2>)
         return 8;
-    else if constexpr (std::is_same_v<T, Vector3D> || std::is_same_v<T, IVector3D> || std::is_same_v<T, IVector4D> || std::is_same_v<T, Vector4D> || std::is_same_v<T, Matrix4x4>)
+    else if constexpr (std::is_same_v<T, maVec3> || std::is_same_v<T, maIntVec3> || std::is_same_v<T, maIntVec4> || std::is_same_v<T, maVec4> || std::is_same_v<T, maMat4>)
         return 16;
     else
         return alignof(T);
@@ -89,7 +89,7 @@ constexpr int CalculateMaxBufferSize()
 }
 
 template<typename... Args>
-IGPUBufferPtr MakeParameterUniformBuffer(const char* name, int bufferUsageFlags, Args... data)
+PooledBufferView MakeParameterUniformBuffer(Args... data)
 {
     // Calculate the maximum buffer size at compile-time using constexpr
     constexpr int MaxBufferSize = bufferutil::CalculateMaxBufferSize<Args...>();
@@ -112,8 +112,8 @@ IGPUBufferPtr MakeParameterUniformBuffer(const char* name, int bufferUsageFlags,
     // Expand the argument pack and call packData on each argument
     (packData(data), ...);
 
-    // Create the buffer on GPU with the packed data
-    return g_matSystem->GetShaderAPI()->CreateBuffer(BufferInfo(buffer, offset), bufferUsageFlags, name);
+    // Place the packed data in the shared GPU buffer
+    return g_matSystem->CreatePooledUniformBuffer(buffer, offset);
 }
 
 
@@ -206,7 +206,7 @@ protected:
 	IGPUBufferPtr				CreateAtlasBuffer(IShaderAPI* renderAPI) const;
 
 	// makes a texture transform (scale + offset)
-	Vector4D					GetTextureTransform(const MatVec2Proxy& transformVar, const MatVec2Proxy& scaleVar) const;
+	maVec4					GetTextureTransform(const MatVec2Proxy& transformVar, const MatVec2Proxy& scaleVar) const;
 
 	using PipelineInfoMap = Map<uint, PipelineInfo>;
 	PipelineInfo*				m_lastPipelineInfo{ nullptr };

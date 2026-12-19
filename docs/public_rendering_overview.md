@@ -51,15 +51,37 @@ Main responsibilities:
 
 - **Materials:** `GetMaterial(name)` (loads or returns cached), `CreateMaterial(name, params)` (from
   a `KVSection`), `IsMaterialExist`, `GetDefaultMaterial`, `QueueLoading`, `PreloadNewMaterials`,
-  `WaitAllMaterialsLoaded`, `ReloadAllMaterials`, `ReleaseUnusedMaterials`.
-- **Unused material release:** `ReleaseUnusedMaterials` flushes loaded materials not drawn for
+  `WaitAllMaterialsLoaded`, `ReloadAllMaterials`, `ApplyDeferredChanges`.
+- **Deferred changes:** releasing unused materials and reloading free shaders and textures that render
+  jobs may be using, so they are applied by `ApplyDeferredChanges(releaseUnused)` at a point where no
+  render job uses materials (the game calls it every frame in `CGameWorldRenderer::Draw` after the
+  render of the previous frame completed). Until an application calls it, `BeginFrame` applies the
+  requested changes.
+- **Unused material release:** `ApplyDeferredChanges(true)`, or the next call after the
+  `mat_releaseUnused` console command, flushes loaded materials not drawn for
   `MaterialsInitSettings::materialFlushThresh` frames (`CMaterial::Flush`: the shader and its
-  textures are freed, vars and proxies are kept; a newly queued material counts as drawn) and drops
+  textures are freed, vars and proxies are kept; a newly queued material counts as drawn, a material
+  set up with a zero proxy delta time (pause) too, as is a material passed to `MarkMaterialUsed` in this frame)
+  and drops
   the pipeline caches of shader classes no shader object uses. A flushed material is queued for
   loading again by its next `SetupMaterialPipeline` (that draw is skipped) or `GetBaseTexture`.
-  Call it only at a point where no render job uses materials; it is also the `mat_releaseUnused`
-  console command.
 - **Shaders:** `LoadShaderLibrary`, `RegisterShader`, `RegisterShaderOverride`, `ReloadShader`.
+- **Reload:** `mat_reload` reloads shader packages and all materials (`ReloadAllMaterials`);
+  `mat_reload <material>...` reloads only the given loaded materials with their textures
+  (`ReloadMaterial`), `mat_reloadShader <shader>` the materials of one shader. Material objects stay
+  the same, so renderers that hold them (GRIM draw infos) use the reloaded data; the pipeline cache
+  of the old shader is dropped. Materials drawn before are queued for loading at once.
+  The commands only queue requests, `ApplyDeferredChanges` applies them and waits for the loading.
+- **Pipeline vertex input:** a render pipeline takes the vertex attributes of its vertex layouts
+  that the vertex shader reads; a buffer with no such attributes gets no input binding and is read
+  with stride 0. When the vertex shader also reads attributes no buffer provides (system values like
+  `SV_VertexID` excluded), the NVRHI renderer reports the pipeline (shader, query, vertex layout, the
+  buffers with their user ids, strides and read attributes) with `MsgError` when it is created: the
+  pipeline was created for another vertex layout than the draws use.
+  On D3D11 and D3D12 the strides are set with the vertex buffers, and NVRHI sets the buffers only
+  when they change. The render pass recorder resets the command list state when a pipeline has other
+  strides than the buffers were set with, so pipelines with different strides can draw with the same
+  buffers (the GRIM impostor, which reads no EGF stream, and the model LODs of its archetype).
 - **Proxies:** `RegisterProxy(factory, name)`, `CreateProxyByName`, `SetProxyDeltaTime`.
 - **Global material variables:** `GetGlobalMaterialVarByName(name, default)` — variables shared by
   all materials (`$name` references in material files).
@@ -74,7 +96,13 @@ Main responsibilities:
   view into a ring of eight 512 KB buffers. The data is written by a command buffer that is queued
   before the next submitted command buffers, so the view is valid in any command buffer submitted
   later; the ring moves to the next buffer only when the current one is full, so a view stays
-  valid until about 4 MB more transient data is written.
+  valid until about 4 MB more transient data is written. Equal data shares one slice.
+  `TakeQueuedCommands` ends the sharing: the taken commands write their slices when they are queued
+  again, later than the commands queued meanwhile (the frame of the render thread).
+- **Persistent uniform data:** `CreatePooledUniformBuffer(data, size)` is thread safe and returns a
+  `PooledBufferView`, a slice of one of the shared 64 KB uniform buffers; new ones are added when the
+  others are full. The slice is freed with the last copy of the view. Use it for small constants of
+  materials: a separate buffer takes at least 64 KB of video memory.
 - **Device loss:** `AddDestroyLostCallbacks` / `RemoveLostRestoreCallbacks`.
 
 ## Materials — `IMaterial.h`, `IMaterialVar.h`
@@ -115,7 +143,7 @@ DrvSynWater
 
 ```cpp
 MatVec4Proxy colorVar = material->GetMaterialVar("color", "[1 1 1 1]");
-colorVar.Set(Vector4D(1.0f, 0.5f, 0.5f, 1.0f));
+colorVar.Set(maVec4(1.0f, 0.5f, 0.5f, 1.0f));
 
 MatTextureProxy baseTex = material->GetMaterialVar("basetexture");
 ```
@@ -267,6 +295,26 @@ The old-style functions `Text3D`, `Line3D`, `Box3D`, `Sphere3D`, `Cylinder3D`, `
 The application host calls `SetMatrices(proj, view)` and `Draw(width, height, timeScale)` once per
 frame; game code only submits primitives.
 
+### Move gizmo in scripts
+
+`EditGizmo` is the move mode of `CEditGizmo` (`shared/input/EditGizmo.h`) for Lua tools. It has no drag
+handlers: `HandleMouse` moves the gizmo and the script takes its position. The position and the ray are
+in the space of the object that is edited, the axes of this space are the axes of the gizmo.
+
+```lua
+gizmo:SetAxes(AXIS_ALL)					-- AXIS_X, AXIS_Y, AXIS_Z
+gizmo:SetPosition(point)				-- not while it is dragged
+gizmo:HandleMouse(event, rayStart, rayDir, distance)	-- GIZMO_MOUSE_MOVE, _DOWN, _UP, every frame
+if gizmo:IsDragging() then
+	point = gizmo:GetPosition()
+end
+gizmo:Draw(transform, distance)			-- transform of the object, distance to the camera
+```
+
+`HandleMouse` returns true when the gizmo takes the mouse, `GetHighlightAxes()` is not 0 when the cursor
+is over it. `Cancel()` stops the drag, the script restores the position. `Draw` is needed every frame and
+goes through `Draw3DFunc`, so there is no gizmo in `Retail`.
+
 ## Fonts — `public/font/IFont.h`, `IFontCache.h`
 
 `g_fontCache` (`extern IEqFontCache*`, implemented in `fontLib`) loads font families and returns
@@ -319,7 +367,11 @@ const float width = font->GetStringWidth(L"Some text", params);
   pass (narrow UTF-8 or wide strings). Text is usually drawn from UI or debug draw callbacks that
   provide the `IGPURenderPassRecorder`.
 - Measuring: `GetStringWidth(text, params, charCount, breakOnChar)`, `GetLineHeight(params)`,
-  `GetBaselineOffs(params)`; glyph data: `GetFontCharById`, `GetScaledCharacter`.
+  `GetBaselineOffs(params)`, `GetCapHeight(params)` (top of `H` above the baseline, or `capheight`
+  of an `eqfont` file); glyph data:
+  `GetFontCharById`, `GetScaledCharacter`.
+- The text position `start` is on the baseline of the first line; with `TEXT_STYLE_FROM_CAP` it is the
+  cap line (the top of capital letters); to center capital letters on `y`, pass `y - GetCapHeight(params) * 0.5f`.
 - `FontStyleParam`: `align` (`ETextAlignment`), `styleFlag` (`ETextStyleFlag`), `textColor`,
   shadow settings (`shadowOffset`, `shadowColor`, `shadowAlpha`, `shadowWeight`), `scale` and
   `textWeight` (for SDF fonts), `layoutBuilder`.
@@ -341,6 +393,9 @@ const float width = font->GetStringWidth(L"Some text", params);
 | `Font` | fixed grid bitmap font | legacy SDF |
 | `eqfont` | customized BMFont (`isSDF 1` for its outer-distance SDF) | bitmap or legacy SDF |
 | `eqfont2` | msdf-atlas-gen + `tools/fontconv/msdf_to_eqfont.py` ([tools_overview.md](tools_overview.md)) | MSDF / MTSDF / SDF |
+
+An `eqfont` file may set `capheight` (in its pixels, like `baseline`): BMFont glyphs with fixed cells
+and SDF padding do not show the top of capital letters, `GetCapHeight` returns this value instead.
 
 All of them are drawn with the `SDFFont` shader (`_sdfRegular` material of the font cache);
 `FontParams.w` selects the legacy or the `eqfont2` path.

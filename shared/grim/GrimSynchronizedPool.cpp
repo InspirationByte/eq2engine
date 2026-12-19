@@ -11,6 +11,10 @@
 
 static constexpr int GPU_POOL_BUFFER_USAGE_FLAGS = BUFFERUSAGE_STORAGE | BUFFERUSAGE_COPY_DST;
 
+// a pool can recreate its texture at a size it used before while the old texture is still alive in
+// the named texture list, the name gets a serial to not look like a duplicate
+static int32 s_poolTextureSerial = 0;
+
 GRIMLock GRIMLock::EmptyLock = {};
 
 GRIMResource::GRIMResource(Type type)
@@ -72,7 +76,7 @@ void GRIMBaseSyncrhronizedPool::RunUpdatePipeline(IGPUCommandRecorder* cmdRecord
 	computePass->SetPipeline(updatePipeline);
 	computePass->SetBindGroup(0, bindGroup);
 
-	IVector2D workGroups = CalcWorkSize(idxsCount);
+	maIntVec2 workGroups = CalcWorkSize(idxsCount);
 	computePass->DispatchWorkgroups(workGroups.x, workGroups.y);
 	computePass->Complete();
 }
@@ -156,13 +160,13 @@ int GRIMBaseSyncrhronizedPool::GetGranulatedCapacity(int capacity, int granulari
 	return (capacity + granularity - 1) / granularity * granularity;
 }
 
-IVector2D GRIMBaseSyncrhronizedPool::CalcWorkSize(int length)
+maIntVec2 GRIMBaseSyncrhronizedPool::CalcWorkSize(int length)
 {
 	constexpr int GPUSYNC_GROUP_SIZE = 256;
 	constexpr int GPUSYNC_MAX_DIM_GROUPS = 1024;
 	constexpr int GPUSYNC_MAX_DIM_THREADS = (GPUSYNC_GROUP_SIZE * GPUSYNC_MAX_DIM_GROUPS);
 
-	IVector2D result;
+	maIntVec2 result;
 	if (length <= GPUSYNC_MAX_DIM_THREADS)
 	{
 		result.x = (length - 1) / GPUSYNC_GROUP_SIZE + 1;
@@ -192,7 +196,7 @@ void GRIMBaseSyncrhronizedPool::InitBuffer(int extraBufferFlags, int initialSize
 	m_gpuItemsGranularity = gpuItemsGranularity;
 }
 
-void GRIMBaseSyncrhronizedPool::InitTexture(ETextureFormat format, IVector2D textureSize, int extraTextureFlags, int initialArraySize, int gpuItemsGranularity)
+void GRIMBaseSyncrhronizedPool::InitTexture(ETextureFormat format, maIntVec2 textureSize, int extraTextureFlags, int initialArraySize, int gpuItemsGranularity)
 {
 	ASSERT_MSG(GetType() == GRIMResource::TEXTURE, "Trying to inititialize TEXTURE resource while it's not");
 
@@ -229,7 +233,7 @@ bool GRIMBaseSyncrhronizedPool::SyncImpl(IGPUCommandRecorder* cmdRecorder, const
 	if (!m_gpuData || currentNumSlots > oldInstElems)
 	{
 		// alloc (or re-create) new buffer and upload entire data
-		const int allocInstElems = max(GetGranulatedCapacity(currentNumSlots, m_gpuItemsGranularity), m_initialSize);
+		const int allocInstElems = maMax(GetGranulatedCapacity(currentNumSlots, m_gpuItemsGranularity), m_initialSize);
 
 		if (m_gpuData.GetType() == GRIMResource::BUFFER)
 		{
@@ -248,10 +252,10 @@ bool GRIMBaseSyncrhronizedPool::SyncImpl(IGPUCommandRecorder* cmdRecorder, const
 			else
 			{
 				// don't waste time on running pipeline and upload everything directly to GPU
-				// since buffer is brand new
-				cmdRecorder->WriteBuffer(newBuffer, dataPtr, currentNumSlots * stride, 0);
-
+				// since buffer is brand new.
+				// The write lock spans the copy and the clear: an element set in between would lose its upload
 				lock.LockWrite();
+				cmdRecorder->WriteBuffer(newBuffer, dataPtr, currentNumSlots * stride, 0);
 				m_updated.clear();
 				lock.UnlockWrite();
 
@@ -263,7 +267,10 @@ bool GRIMBaseSyncrhronizedPool::SyncImpl(IGPUCommandRecorder* cmdRecorder, const
 			ITexturePtr oldTexture(m_gpuData.Get<ITexture>());
 
 			const int textureFlags = m_extraResourceFlags | TEXFLAG_STORAGE | TEXFLAG_COPY_DST | TEXFLAG_COPY_SRC;
-			ITexturePtr newTexture = g_renderAPI->CreateRenderTarget(TextureDesc(EqString::Format("%s_%d", m_name, allocInstElems), textureFlags, m_texFormat, m_texSize.x, m_texSize.y, allocInstElems));
+			const int textureSerial = Atomic::Increment(s_poolTextureSerial);
+			ITexturePtr newTexture = g_renderAPI->CreateRenderTarget(TextureDesc(
+				EqString::Format("%s_%d_%d", m_name, allocInstElems, textureSerial),
+				textureFlags, m_texFormat, m_texSize.x, m_texSize.y, allocInstElems));
 			m_gpuData.Set(newTexture.Ptr());
 
 			if (oldInstElems > 0 && oldTexture)
@@ -276,15 +283,14 @@ bool GRIMBaseSyncrhronizedPool::SyncImpl(IGPUCommandRecorder* cmdRecorder, const
 		buffersUpdated = true;
 	}
 
-	lock.LockRead();
+	// the write lock spans the copy of the updated elements and the clear:
+	// an element set in between would lose its upload
+	lock.LockWrite();
 	if (m_updated.size())
 	{
 		PrepareBuffers(cmdRecorder, m_updated, m_syncElementIds, reinterpret_cast<const ubyte*>(dataPtr), stride, stride, updIdxsBuffer, updDataBuffer);
 		RunUpdatePipeline(cmdRecorder, m_updatePipeline, updIdxsBuffer, m_updated.size(), updDataBuffer, m_gpuData);
 	}
-	lock.UnlockRead();
-
-	lock.LockWrite();
 	m_updated.clear();
 	lock.UnlockWrite();
 

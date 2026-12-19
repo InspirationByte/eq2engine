@@ -12,14 +12,14 @@
 
 class CEqRigidBody;
 
-const float MAX_HINGE_ANGLE_LIMIT = DEG2RAD(150.0f);
+const float MAX_HINGE_ANGLE_LIMIT = maDeg2Rad(150.0f);
 
 class CEqHingeJoint : public IEqPhysController
 {
 public:
 	void Init(	CEqRigidBody* body0, CEqRigidBody* body1, 
-				const Vector3D& hingeAxis, 
-				const Vector3D& hingePosRel0,
+				const maVec3& hingeAxis, 
+				const maVec3& hingePosRel0,
 				const float hingeHalfWidth,
 				const float hingeFwdAngle,	// angles are in radians
 				const float hingeBckAngle,	// angles are in radians
@@ -28,9 +28,9 @@ public:
 				int flags = 0);				// constraint flags
 
 	void Init(	CEqRigidBody* body0, CEqRigidBody* body1, 
-			const Vector3D& hingeAxis, 
-			const Vector3D& hingePosRel0,
-			const Vector3D& hingePosRel1,
+			const maVec3& hingeAxis, 
+			const maVec3& hingePosRel0,
+			const maVec3& hingePosRel1,
 			const float hingeHalfWidth,
 			const float hingeFwdAngle,	// angles are in radians
 			const float hingeBckAngle,	// angles are in radians
@@ -44,7 +44,7 @@ public:
     void				Restore();		/// Just enable the limit constraint
 
     bool				IsBroken() const;
-    const Vector3D&		GetHingePosRelA() const			{ return m_hingePosRel0; }
+    const maVec3&		GetHingePosRelA() const			{ return m_hingePosRel0; }
 
 	CEqRigidBody*		GetBodyA() const				{ return m_body0; }
 	CEqRigidBody*		GetBodyB() const				{ return m_body1; }
@@ -63,8 +63,8 @@ protected:
 	CEqMaxDistConstraint	m_sidePointConstraints[2];
 	CEqMaxDistConstraint	m_maxDistanceConstraint;
 
-	Vector3D			m_hingeAxis;
-	Vector3D			m_hingePosRel0;
+	maVec3			m_hingeAxis;
+	maVec3			m_hingePosRel0;
 	CEqRigidBody*		m_body0{ nullptr };
 	CEqRigidBody*		m_body1{ nullptr };
 

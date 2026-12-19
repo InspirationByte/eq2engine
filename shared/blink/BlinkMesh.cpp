@@ -38,7 +38,7 @@ void BlinkMesh::Write(KVSection& out, IFileStream& payload) const
 
 // an int count and the items; the count is checked against the bytes left
 template<typename T>
-static bool BlinkMeshReadArray(IFileStream& payload, Array<T>& out)
+static bool blinkMeshReadArray(IFileStream& payload, Array<T>& out)
 {
 	int count = 0;
 	if (payload.GetSize() - payload.Tell() < static_cast<VSSize>(sizeof(count)))
@@ -59,15 +59,15 @@ bool BlinkMesh::Read(const KVSection& params, IFileStream& payload, EqString& er
 	batches.clear();
 	colors.clear();
 
-	if (!BlinkMeshReadArray(payload, positions) || !BlinkMeshReadArray(payload, normals)
-		|| !BlinkMeshReadArray(payload, texcoords) || !BlinkMeshReadArray(payload, indices))
+	if (!blinkMeshReadArray(payload, positions) || !blinkMeshReadArray(payload, normals)
+		|| !blinkMeshReadArray(payload, texcoords) || !blinkMeshReadArray(payload, indices))
 	{
 		error = "the payload is shorter than its arrays";
 		return false;
 	}
 
 	// colors are optional
-	if (payload.Tell() < payload.GetSize() && !BlinkMeshReadArray(payload, colors))
+	if (payload.Tell() < payload.GetSize() && !blinkMeshReadArray(payload, colors))
 	{
 		error = "the payload is shorter than its arrays";
 		return false;

@@ -1,11 +1,12 @@
 
 // dear imgui: Platform Backend for Equilibrium based on SDL2
+// The host passes the input as events (engine key codes, mouse buttons, wheel, text), the mouse
+// position and the cursor are updated every frame.
 #include "core/core_common.h"
 #include "core/IFileSystem.h"
 
 // SDL
 #include <SDL.h>
-#include <SDL_syswm.h>
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
 #endif
@@ -14,94 +15,177 @@
 #include "imgui_internal.h"
 #include "input/in_keys_ident.h"
 
-// since we're defining IMGUI_DISABLE_DEFAULT_FILE_FUNCTIONS at build level we must implement
-// file functions
-
-
 #if SDL_VERSION_ATLEAST(2,0,4) && !defined(__EMSCRIPTEN__) && !defined(__ANDROID__) && !(defined(__APPLE__) && TARGET_OS_IOS)
 #define SDL_HAS_CAPTURE_AND_GLOBAL_MOUSE    1
 #else
 #define SDL_HAS_CAPTURE_AND_GLOBAL_MOUSE    0
 #endif
 #define SDL_HAS_MOUSE_FOCUS_CLICKTHROUGH    SDL_VERSION_ATLEAST(2,0,5)
-#define SDL_HAS_VULKAN                      SDL_VERSION_ATLEAST(2,0,6)
 
 // SDL Data
 struct ImGui_ImplEq_Data
 {
     SDL_Window* Window{ nullptr };
     Uint64      Time{ 0 };
-    bool        MousePressed[3]{ false };
     SDL_Cursor* MouseCursors[ImGuiMouseCursor_COUNT]{ nullptr };
     char*       ClipboardTextData{ nullptr };
     bool        MouseCanUseGlobalState{ false };
 };
 
 // Backend data stored in io.BackendPlatformUserData to allow support for multiple Dear ImGui contexts
-// It is STRONGLY preferred that you use docking branch with multi-viewports (== single Dear ImGui context + multiple windows) instead of multiple Dear ImGui contexts.
-// FIXME: multi-context support is not well tested and probably dysfunctional in this backend.
-// FIXME: some shared resources (mouse cursor shape, gamepad) are mishandled when using multi-context.
 static ImGui_ImplEq_Data* ImGui_ImplEq_GetBackendData()
 {
     return ImGui::GetCurrentContext() ? (ImGui_ImplEq_Data*)ImGui::GetIO().BackendPlatformUserData : nullptr;
 }
 
 // Functions
-static const char* ImGui_ImplEq_GetClipboardText(void*)
+static const char* ImGui_ImplEq_GetClipboardText(ImGuiContext*)
 {
     ImGui_ImplEq_Data* bd = ImGui_ImplEq_GetBackendData();
     if (bd->ClipboardTextData)
         SDL_free(bd->ClipboardTextData);
-    bd->ClipboardTextData = SDL_GetClipboardText();
+    bd->ClipboardTextData = SDL_HasClipboardText() ? SDL_GetClipboardText() : nullptr;
     return bd->ClipboardTextData;
 }
 
-static void ImGui_ImplEq_SetClipboardText(void*, const char* text)
+static void ImGui_ImplEq_SetClipboardText(ImGuiContext*, const char* text)
 {
     SDL_SetClipboardText(text);
+}
+
+static void ImGui_ImplEq_PlatformSetImeData(ImGuiContext*, ImGuiViewport*, ImGuiPlatformImeData* data)
+{
+    if (!data->WantVisible)
+        return;
+
+    SDL_Rect r;
+    r.x = (int)data->InputPos.x;
+    r.y = (int)data->InputPos.y;
+    r.w = 1;
+    r.h = (int)data->InputLineHeight;
+    SDL_SetTextInputRect(&r);
+}
+
+// engine key codes (SDL scancodes, joystick buttons) to ImGui keys
+static ImGuiKey ImGui_ImplEq_KeyToImGuiKey(int key)
+{
+    if (key >= KEY_A && key <= KEY_Z)
+        return (ImGuiKey)(ImGuiKey_A + (key - KEY_A));
+    if (key >= KEY_1 && key <= KEY_9)
+        return (ImGuiKey)(ImGuiKey_1 + (key - KEY_1));
+    if (key >= KEY_F1 && key <= KEY_F12)
+        return (ImGuiKey)(ImGuiKey_F1 + (key - KEY_F1));
+    if (key >= KEY_NUMPAD1 && key <= KEY_NUMPAD9)
+        return (ImGuiKey)(ImGuiKey_Keypad1 + (key - KEY_NUMPAD1));
+
+    switch (key)
+    {
+        case KEY_0: return ImGuiKey_0;
+        case KEY_NUMPAD0: return ImGuiKey_Keypad0;
+        case KEY_TAB: return ImGuiKey_Tab;
+        case KEY_LEFTARROW: return ImGuiKey_LeftArrow;
+        case KEY_RIGHTARROW: return ImGuiKey_RightArrow;
+        case KEY_UPARROW: return ImGuiKey_UpArrow;
+        case KEY_DOWNARROW: return ImGuiKey_DownArrow;
+        case KEY_PGUP: return ImGuiKey_PageUp;
+        case KEY_PGDN: return ImGuiKey_PageDown;
+        case KEY_HOME: return ImGuiKey_Home;
+        case KEY_END: return ImGuiKey_End;
+        case KEY_INSERT: return ImGuiKey_Insert;
+        case KEY_DELETE: return ImGuiKey_Delete;
+        case KEY_BACKSPACE: return ImGuiKey_Backspace;
+        case KEY_SPACE: return ImGuiKey_Space;
+        case KEY_ENTER: return ImGuiKey_Enter;
+        case KEY_ESCAPE: return ImGuiKey_Escape;
+        case KEY_GRAVE: return ImGuiKey_GraveAccent;
+        case KEY_MINUS: return ImGuiKey_Minus;
+        case KEY_EQUALS: return ImGuiKey_Equal;
+        case KEY_LBRACKET: return ImGuiKey_LeftBracket;
+        case KEY_RBRACKET: return ImGuiKey_RightBracket;
+        case KEY_BACKSLASH: return ImGuiKey_Backslash;
+        case KEY_SEMICOLON: return ImGuiKey_Semicolon;
+        case SDL_SCANCODE_APOSTROPHE: return ImGuiKey_Apostrophe;
+        case KEY_COMMA: return ImGuiKey_Comma;
+        case KEY_PERIOD: return ImGuiKey_Period;
+        case KEY_SLASH: return ImGuiKey_Slash;
+        case KEY_CAPSLOCK: return ImGuiKey_CapsLock;
+        case KEY_PAUSE: return ImGuiKey_Pause;
+        case KEY_ADD: return ImGuiKey_KeypadAdd;
+        case KEY_SUBTRACT: return ImGuiKey_KeypadSubtract;
+        case KEY_MULTIPLY: return ImGuiKey_KeypadMultiply;
+        case KEY_DIVIDE: return ImGuiKey_KeypadDivide;
+        case KEY_KP_ENTER: return ImGuiKey_KeypadEnter;
+        case SDL_SCANCODE_KP_PERIOD: return ImGuiKey_KeypadDecimal;
+        case SDL_SCANCODE_LCTRL: return ImGuiKey_LeftCtrl;
+        case SDL_SCANCODE_RCTRL: return ImGuiKey_RightCtrl;
+        case SDL_SCANCODE_LSHIFT: return ImGuiKey_LeftShift;
+        case SDL_SCANCODE_RSHIFT: return ImGuiKey_RightShift;
+        case SDL_SCANCODE_LALT: return ImGuiKey_LeftAlt;
+        case SDL_SCANCODE_RALT: return ImGuiKey_RightAlt;
+        case SDL_SCANCODE_LGUI: return ImGuiKey_LeftSuper;
+        case SDL_SCANCODE_RGUI: return ImGuiKey_RightSuper;
+        case KEY_JOY_A: return ImGuiKey_GamepadFaceDown;
+        case KEY_JOY_B: return ImGuiKey_GamepadFaceRight;
+        case KEY_JOY_X: return ImGuiKey_GamepadFaceLeft;
+        case KEY_JOY_Y: return ImGuiKey_GamepadFaceUp;
+        case KEY_JOY_BACK: return ImGuiKey_GamepadBack;
+        case KEY_JOY_START: return ImGuiKey_GamepadStart;
+        case KEY_JOY_LSTICK: return ImGuiKey_GamepadL3;
+        case KEY_JOY_RSTICK: return ImGuiKey_GamepadR3;
+        case KEY_JOY_LSHOULDER: return ImGuiKey_GamepadL1;
+        case KEY_JOY_RSHOULDER: return ImGuiKey_GamepadR1;
+        case KEY_JOY_DPAD_UP: return ImGuiKey_GamepadDpadUp;
+        case KEY_JOY_DPAD_DOWN: return ImGuiKey_GamepadDpadDown;
+        case KEY_JOY_DPAD_LEFT: return ImGuiKey_GamepadDpadLeft;
+        case KEY_JOY_DPAD_RIGHT: return ImGuiKey_GamepadDpadRight;
+        default: break;
+    }
+    return ImGuiKey_None;
 }
 
 void ImGui_ImplEq_InputKeyPress(int key, bool down)
 {
     ImGuiIO& io = ImGui::GetIO();
 
-    IM_ASSERT(key >= 0 && key < IM_ARRAYSIZE(io.KeysDown));
-    io.KeysDown[key] = down;
-    io.KeyShift = ((SDL_GetModState() & KMOD_SHIFT) != 0);
-    io.KeyCtrl = ((SDL_GetModState() & KMOD_CTRL) != 0);
-    io.KeyAlt = ((SDL_GetModState() & KMOD_ALT) != 0);
+    const SDL_Keymod keyMods = SDL_GetModState();
+    io.AddKeyEvent(ImGuiMod_Ctrl, (keyMods & KMOD_CTRL) != 0);
+    io.AddKeyEvent(ImGuiMod_Shift, (keyMods & KMOD_SHIFT) != 0);
+    io.AddKeyEvent(ImGuiMod_Alt, (keyMods & KMOD_ALT) != 0);
 #ifdef _WIN32
-    io.KeySuper = false;
+    io.AddKeyEvent(ImGuiMod_Super, false);
 #else
-    io.KeySuper = ((SDL_GetModState() & KMOD_GUI) != 0);
+    io.AddKeyEvent(ImGuiMod_Super, (keyMods & KMOD_GUI) != 0);
 #endif
+
+    const ImGuiKey imguiKey = ImGui_ImplEq_KeyToImGuiKey(key);
+    if (imguiKey == ImGuiKey_None)
+        return;
+
+    io.AddKeyEvent(imguiKey, down);
+    io.SetKeyEventNativeData(imguiKey, key, key);
 }
 
 void ImGui_ImplEq_InputText(const char* keyInput)
 {
     ImGuiIO& io = ImGui::GetIO();
-
     io.AddInputCharactersUTF8(keyInput);
 }
 
-void ImGui_ImplEq_InputMousePress(int Button, bool pressed)
+void ImGui_ImplEq_InputMousePress(int button, bool pressed)
 {
-    ImGui_ImplEq_Data* bd = ImGui_ImplEq_GetBackendData();
+    if (button < MOU_B1 || button > MOU_B5)
+        return;
 
-    if (Button <= MOU_B3)
-    {
-        bd->MousePressed[Button - MOU_B1] = pressed;
-    }
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddMouseSourceEvent(ImGuiMouseSource_Mouse);
+    io.AddMouseButtonEvent(button - MOU_B1, pressed);
 }
 
 void ImGui_ImplEq_InputMouseWheel(int h, int v)
 {
     ImGuiIO& io = ImGui::GetIO();
-    
-    if (h > 0) io.MouseWheelH += 1.0f;
-    if (h < 0) io.MouseWheelH -= 1.0f;
-    if (v > 0) io.MouseWheel += 1.0f;
-    if (v < 0) io.MouseWheel -= 1.0f;
+    io.AddMouseSourceEvent(ImGuiMouseSource_Mouse);
+    io.AddMouseWheelEvent(-(float)h, (float)v);
 }
 
 void ImGui_ImplEq_InputFocus(bool focused)
@@ -136,33 +220,11 @@ static bool ImGui_ImplEq_Init(SDL_Window* window)
     bd->Window = window;
     bd->MouseCanUseGlobalState = mouse_can_use_global_state;
 
-    // Keyboard mapping. Dear ImGui will use those indices to peek into the io.KeysDown[] array.
-    io.KeyMap[ImGuiKey_Tab] = KEY_TAB;
-    io.KeyMap[ImGuiKey_LeftArrow] = KEY_LEFTARROW;
-    io.KeyMap[ImGuiKey_RightArrow] = KEY_RIGHTARROW;
-    io.KeyMap[ImGuiKey_UpArrow] = KEY_UPARROW;
-    io.KeyMap[ImGuiKey_DownArrow] = KEY_DOWNARROW;
-    io.KeyMap[ImGuiKey_PageUp] = KEY_PGUP;
-    io.KeyMap[ImGuiKey_PageDown] = KEY_PGDN;
-    io.KeyMap[ImGuiKey_Home] = KEY_HOME;
-    io.KeyMap[ImGuiKey_End] = KEY_END;
-    io.KeyMap[ImGuiKey_Insert] = KEY_INSERT;
-    io.KeyMap[ImGuiKey_Delete] = KEY_DELETE;
-    io.KeyMap[ImGuiKey_Backspace] = KEY_BACKSPACE;
-    io.KeyMap[ImGuiKey_Space] = KEY_SPACE;
-    io.KeyMap[ImGuiKey_Enter] = KEY_ENTER;
-    io.KeyMap[ImGuiKey_Escape] = KEY_ESCAPE;
-    io.KeyMap[ImGuiKey_KeyPadEnter] = KEY_KP_ENTER;
-    io.KeyMap[ImGuiKey_A] = KEY_A;
-    io.KeyMap[ImGuiKey_C] = KEY_C;
-    io.KeyMap[ImGuiKey_V] = KEY_V;
-    io.KeyMap[ImGuiKey_X] = KEY_X;
-    io.KeyMap[ImGuiKey_Y] = KEY_Y;
-    io.KeyMap[ImGuiKey_Z] = KEY_Z;
-
-    io.SetClipboardTextFn = ImGui_ImplEq_SetClipboardText;
-    io.GetClipboardTextFn = ImGui_ImplEq_GetClipboardText;
-    io.ClipboardUserData = nullptr;
+    ImGuiPlatformIO& platform_io = ImGui::GetPlatformIO();
+    platform_io.Platform_SetClipboardTextFn = ImGui_ImplEq_SetClipboardText;
+    platform_io.Platform_GetClipboardTextFn = ImGui_ImplEq_GetClipboardText;
+    platform_io.Platform_ClipboardUserData = nullptr;
+    platform_io.Platform_SetImeDataFn = ImGui_ImplEq_PlatformSetImeData;
 
     // Load mouse cursors
     bd->MouseCursors[ImGuiMouseCursor_Arrow] = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_ARROW);
@@ -173,22 +235,12 @@ static bool ImGui_ImplEq_Init(SDL_Window* window)
     bd->MouseCursors[ImGuiMouseCursor_ResizeNESW] = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_SIZENESW);
     bd->MouseCursors[ImGuiMouseCursor_ResizeNWSE] = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_SIZENWSE);
     bd->MouseCursors[ImGuiMouseCursor_Hand] = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_HAND);
+    bd->MouseCursors[ImGuiMouseCursor_Wait] = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_WAIT);
+    bd->MouseCursors[ImGuiMouseCursor_Progress] = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_WAITARROW);
     bd->MouseCursors[ImGuiMouseCursor_NotAllowed] = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_NO);
-
-#ifdef _WIN32
-    SDL_SysWMinfo info;
-    SDL_VERSION(&info.version);
-    if (SDL_GetWindowWMInfo(window, &info))
-        io.ImeWindowHandle = info.info.win.window;
-#else
-    (void)window;
-#endif
 
     // Set SDL hint to receive mouse click events on window focus, otherwise SDL doesn't emit the event.
     // Without this, when clicking to gain focus, our widgets wouldn't activate even though they showed as hovered.
-    // (This is unfortunately a global SDL setting, so enabling it might have a side-effect on your application.
-    // It is unlikely to make a difference, but if your app absolutely needs to ignore the initial on-focus click:
-    // you can ignore SDL_MOUSEBUTTONDOWN events coming right after a SDL_WINDOWEVENT_FOCUS_GAINED)
 #if SDL_HAS_MOUSE_FOCUS_CLICKTHROUGH
     SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
 #endif
@@ -214,6 +266,7 @@ void ImGui_ImplEq_Shutdown()
 
     io.BackendPlatformName = nullptr;
     io.BackendPlatformUserData = nullptr;
+    io.BackendFlags &= ~(ImGuiBackendFlags_HasMouseCursors | ImGuiBackendFlags_HasSetMousePos);
     IM_DELETE(bd);
 }
 
@@ -238,21 +291,10 @@ static void ImGui_ImplEq_UpdateMouseCursor()
     }
 }
 
-void ImGui_ImplEq_UpdateMousePosAndButtons()
+void ImGui_ImplEq_UpdateMousePos()
 {
     ImGui_ImplEq_Data* bd = ImGui_ImplEq_GetBackendData();
     ImGuiIO& io = ImGui::GetIO();
-
-    ImVec2 mouse_pos_prev = io.MousePos;
-    io.MousePos = ImVec2(-FLT_MAX, -FLT_MAX);
-
-    // Update mouse buttons
-    int mouse_x_local, mouse_y_local;
-    Uint32 mouse_buttons = SDL_GetMouseState(&mouse_x_local, &mouse_y_local);
-    io.MouseDown[0] = bd->MousePressed[0] || (mouse_buttons & SDL_BUTTON(SDL_BUTTON_LEFT)) != 0;  // If a mouse press event came, always pass it as "mouse held this frame", so we don't miss click-release events that are shorter than 1 frame.
-    io.MouseDown[1] = bd->MousePressed[1] || (mouse_buttons & SDL_BUTTON(SDL_BUTTON_RIGHT)) != 0;
-    io.MouseDown[2] = bd->MousePressed[2] || (mouse_buttons & SDL_BUTTON(SDL_BUTTON_MIDDLE)) != 0;
-    bd->MousePressed[0] = bd->MousePressed[1] = bd->MousePressed[2] = false;
 
     // Obtain focused and hovered window. We forward mouse input when focused or when hovered (and no other window is capturing)
 #if SDL_HAS_CAPTURE_AND_GLOBAL_MOUSE
@@ -272,13 +314,15 @@ void ImGui_ImplEq_UpdateMousePosAndButtons()
 #endif
 
     if (mouse_window == nullptr)
-       return;
+    {
+        io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+        return;
+    }
 
-    // Set OS mouse position from Dear ImGui if requested (rarely used, only when ImGuiConfigFlags_NavEnableSetMousePos is enabled by user)
+    // Set OS mouse position from Dear ImGui if requested (rarely used, only when io.ConfigNavMoveSetMousePos is enabled by user)
     if (io.WantSetMousePos)
-        SDL_WarpMouseInWindow(bd->Window, (int)mouse_pos_prev.x, (int)mouse_pos_prev.y);
+        SDL_WarpMouseInWindow(bd->Window, (int)io.MousePos.x, (int)io.MousePos.y);
 
-    // Set Dear ImGui mouse position from OS position + get buttons. (this is the common behavior)
     if (bd->MouseCanUseGlobalState)
     {
         // Single-viewport mode: mouse position in client window coordinates (io.MousePos is (0,0) when the mouse is on the upper-left corner of the app window)
@@ -287,55 +331,16 @@ void ImGui_ImplEq_UpdateMousePosAndButtons()
         SDL_GetGlobalMouseState(&mouse_x_global, &mouse_y_global);
         int window_x, window_y;
         SDL_GetWindowPosition(mouse_window, &window_x, &window_y);
-        io.MousePos = ImVec2((float)(mouse_x_global - window_x), (float)(mouse_y_global - window_y));
+        io.AddMousePosEvent((float)(mouse_x_global - window_x), (float)(mouse_y_global - window_y));
     }
     else
     {
-        io.MousePos = ImVec2((float)mouse_x_local, (float)mouse_y_local);
+        int mouse_x_local, mouse_y_local;
+        SDL_GetMouseState(&mouse_x_local, &mouse_y_local);
+        io.AddMousePosEvent((float)mouse_x_local, (float)mouse_y_local);
     }
 
     ImGui_ImplEq_UpdateMouseCursor();
-}
-
-void ImGui_ImplEq_UpdateGamepads()
-{
-    ImGuiIO& io = ImGui::GetIO();
-    memset(io.NavInputs, 0, sizeof(io.NavInputs));
-    if ((io.ConfigFlags & ImGuiConfigFlags_NavEnableGamepad) == 0)
-        return;
-
-    // Get gamepad
-    SDL_GameController* game_controller = SDL_GameControllerOpen(0);
-    if (!game_controller)
-    {
-        io.BackendFlags &= ~ImGuiBackendFlags_HasGamepad;
-        return;
-    }
-
-    // Update gamepad inputs
-    #define MAP_BUTTON(NAV_NO, BUTTON_NO)       { io.NavInputs[NAV_NO] = (SDL_GameControllerGetButton(game_controller, BUTTON_NO) != 0) ? 1.0f : 0.0f; }
-    #define MAP_ANALOG(NAV_NO, AXIS_NO, V0, V1) { float vn = (float)(SDL_GameControllerGetAxis(game_controller, AXIS_NO) - V0) / (float)(V1 - V0); if (vn > 1.0f) vn = 1.0f; if (vn > 0.0f && io.NavInputs[NAV_NO] < vn) io.NavInputs[NAV_NO] = vn; }
-    const int thumb_dead_zone = 8000;           // SDL_gamecontroller.h suggests using this value.
-    MAP_BUTTON(ImGuiNavInput_Activate,      SDL_CONTROLLER_BUTTON_A);               // Cross / A
-    MAP_BUTTON(ImGuiNavInput_Cancel,        SDL_CONTROLLER_BUTTON_B);               // Circle / B
-    MAP_BUTTON(ImGuiNavInput_Menu,          SDL_CONTROLLER_BUTTON_X);               // Square / X
-    MAP_BUTTON(ImGuiNavInput_Input,         SDL_CONTROLLER_BUTTON_Y);               // Triangle / Y
-    MAP_BUTTON(ImGuiNavInput_DpadLeft,      SDL_CONTROLLER_BUTTON_DPAD_LEFT);       // D-Pad Left
-    MAP_BUTTON(ImGuiNavInput_DpadRight,     SDL_CONTROLLER_BUTTON_DPAD_RIGHT);      // D-Pad Right
-    MAP_BUTTON(ImGuiNavInput_DpadUp,        SDL_CONTROLLER_BUTTON_DPAD_UP);         // D-Pad Up
-    MAP_BUTTON(ImGuiNavInput_DpadDown,      SDL_CONTROLLER_BUTTON_DPAD_DOWN);       // D-Pad Down
-    MAP_BUTTON(ImGuiNavInput_FocusPrev,     SDL_CONTROLLER_BUTTON_LEFTSHOULDER);    // L1 / LB
-    MAP_BUTTON(ImGuiNavInput_FocusNext,     SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);   // R1 / RB
-    MAP_BUTTON(ImGuiNavInput_TweakSlow,     SDL_CONTROLLER_BUTTON_LEFTSHOULDER);    // L1 / LB
-    MAP_BUTTON(ImGuiNavInput_TweakFast,     SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);   // R1 / RB
-    MAP_ANALOG(ImGuiNavInput_LStickLeft,    SDL_CONTROLLER_AXIS_LEFTX, -thumb_dead_zone, -32768);
-    MAP_ANALOG(ImGuiNavInput_LStickRight,   SDL_CONTROLLER_AXIS_LEFTX, +thumb_dead_zone, +32767);
-    MAP_ANALOG(ImGuiNavInput_LStickUp,      SDL_CONTROLLER_AXIS_LEFTY, -thumb_dead_zone, -32767);
-    MAP_ANALOG(ImGuiNavInput_LStickDown,    SDL_CONTROLLER_AXIS_LEFTY, +thumb_dead_zone, +32767);
-
-    io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
-    #undef MAP_BUTTON
-    #undef MAP_ANALOG
 }
 
 void ImGui_ImplEq_NewFrame()
@@ -358,6 +363,8 @@ void ImGui_ImplEq_NewFrame()
     // Setup time step (we don't use SDL_GetTicks() because it is using millisecond resolution)
     static Uint64 frequency = SDL_GetPerformanceFrequency();
     Uint64 current_time = SDL_GetPerformanceCounter();
+    if (current_time <= bd->Time)
+        current_time = bd->Time + 1;
     io.DeltaTime = bd->Time > 0 ? (float)((double)(current_time - bd->Time) / frequency) : (float)(1.0f / 60.0f);
     bd->Time = current_time;
 }
@@ -365,7 +372,7 @@ void ImGui_ImplEq_NewFrame()
 bool ImGui_ImplEq_AnyItemShown()
 {
     ImGuiContext& ctx = *ImGui::GetCurrentContext();
-    return ctx.WindowsActiveCount > 1 || ctx.BeginMenuCount > 0 || ctx.BeginPopupStack.size() || ctx.OpenPopupStack.size();
+    return ctx.WindowsActiveCount > 1 || ctx.BeginMenuDepth > 0 || ctx.BeginPopupStack.size() || ctx.OpenPopupStack.size();
 }
 
 bool ImGui_ImplEq_AnyWindowInFocus()

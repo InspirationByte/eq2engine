@@ -106,10 +106,25 @@ public:
 	bool						WaitAllMaterialsLoaded(int timeout = -1);
 								
 	void						QueueLoading(const IMaterialPtr& pMaterial);
+	void						MarkMaterialUsed(IMaterial* material);
 	int							GetLoadingQueue() const;
 								
 	void						ReloadAllMaterials();
 	void						ReloadShader(const char* name);
+	void						ReloadMaterial(const char* name);	// a loaded material with its textures
+
+	enum EDeferredChange
+	{
+		RELOAD_ALL = 0,
+		RELOAD_SHADER,
+		RELOAD_MATERIAL,
+		RELEASE_UNUSED,
+	};
+
+	// mat_reload, mat_reloadShader and mat_releaseUnused requests, applied by ApplyDeferredChanges
+	void						RequestDeferredChange(EDeferredChange change, const char* name);
+	void						ApplyDeferredChanges(bool releaseUnused);
+	void						ApplyDeferredChangesInternal(bool releaseUnused);
 	void						ReleaseUnusedMaterials();
 								
 	void						FreeMaterial(IMaterial *pMaterial);
@@ -140,14 +155,14 @@ public:
 	void						Setup2D(float wide, float tall);
 	void						SetupProjection(float wide, float tall, float fFOV, float zNear, float zFar);
 	void						SetupOrtho(float left, float right, float top, float bottom, float zNear, float zFar);
-	void						SetMatrix(EMatrixMode mode, const Matrix4x4 &matrix);
-	void						GetMatrix(EMatrixMode mode, Matrix4x4 &matrix) const;
+	void						SetMatrix(EMatrixMode mode, const maMat4 &matrix);
+	void						GetMatrix(EMatrixMode mode, maMat4 &matrix) const;
 
-	void						GetViewProjection(Matrix4x4& matrix) const;
-	void						GetWorldViewProjection(Matrix4x4 &matrix) const;
+	void						GetViewProjection(maMat4& matrix) const;
+	void						GetWorldViewProjection(maMat4 &matrix) const;
 	int							GetCameraChangeId() const { return m_cameraChangeId; }
 
-	void						GetCameraParams(MatSysCamera& cameraParams, const Matrix4x4& proj, const Matrix4x4& view, const Matrix4x4& world = identity4) const;
+	void						GetCameraParams(MatSysCamera& cameraParams, const maMat4& proj, const maMat4& view, const maMat4& world = identity4) const;
 
 	//-----------------------------
 	// Helper rendering operations
@@ -158,12 +173,14 @@ public:
 
 	// returns temp buffer with data written. SubmitQueuedCommands uploads it to GPU
 	GPUBufferView				GetTransientUniformBuffer(const void* data, int64 size);
+	PooledBufferView			CreatePooledUniformBuffer(const void* data, int size);
 
 	void						QueueCommandBuffers(ArrayCRef<IGPUCommandBufferPtr> cmdBuffers);
 	void						QueueCommandBuffer(const IGPUCommandBuffer* cmdBuffer);
 
 	void						SubmitQueuedCommands();
 	Future<bool>				SubmitQueuedCommandsAwaitable();
+	void						TakeQueuedCommands(Array<IGPUCommandBufferPtr>& outCmdBuffers);
 
 	void						UpdateMaterialProxies(IMaterial* material, IGPUCommandRecorder* commandRecorder, bool force = false) const;
 
@@ -173,7 +190,7 @@ public:
 
 private:
 
-	IVector2D					GetScaledBackbufferSize() const;
+	maIntVec2					GetScaledBackbufferSize() const;
 
 	void						LoadShaderPackages();
 
@@ -209,16 +226,22 @@ private:
 	uint						m_renderPassVersion{ 0 };
 	Map<int, IMaterial*>		m_loadedMaterials{ PP_SL };			// loaded material list
 
+	Array<EqString>				m_reloadShaderRequests{ PP_SL };
+	Array<EqString>				m_reloadMaterialRequests{ PP_SL };
+	bool						m_reloadAllRequested{ false };
+	bool						m_releaseUnusedRequested{ false };
+	bool						m_appAppliesChanges{ false };		// ApplyDeferredChanges was called, BeginFrame does not apply them
+
 	Array<CDynamicMesh>			m_dynamicMeshes{ PP_SL };
 	Array<int>					m_freeDynamicMeshes{ PP_SL };
 	IVertexFormatPtr			m_dynamicMeshVertexFormat{ nullptr };
 
 	//-------------------------------------------------------------------------
-	IVector2D					m_backbufferSize{ 800, 600 };
+	maIntVec2					m_backbufferSize{ 800, 600 };
 
-	mutable Matrix4x4			m_viewProjMatrix{ identity4 };
-	mutable Matrix4x4			m_wvpMatrix{ identity4 };
-	mutable Matrix4x4			m_matrices[5]{ identity4 };
+	mutable maMat4			m_viewProjMatrix{ identity4 };
+	mutable maMat4			m_wvpMatrix{ identity4 };
+	mutable maMat4			m_matrices[5]{ identity4 };
 
 	Array<IGPUCommandBufferPtr>		m_pendingCmdBuffers{ PP_SL };
 	Array<IGPUCommandRecorderPtr*>	m_proxyUpdateCmdRecorders{ PP_SL };
@@ -234,8 +257,13 @@ private:
 	TransientBufferCollection	m_transientUniformBuffers;
 
 	// deduplicates transient uniform slice allocations by their content hash, cleared when
-	// the transient ring switches buffers
+	// the transient ring switches buffers and by TakeQueuedCommands
 	Map<uint64, int64>			m_transientSliceDedup{ PP_SL };
+
+	// persistent uniform data of materials
+	struct UniformPoolBuffer;
+	struct UniformPoolSlice;
+	Array<CRefPtr<UniformPoolBuffer>>	m_uniformPoolBuffers{ PP_SL };
 
 	IMaterialPtr				m_defaultMaterial;
 	IMaterialPtr				m_gridMaterial;

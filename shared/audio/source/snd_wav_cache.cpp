@@ -85,7 +85,7 @@ int CSoundSource_WaveCache::GetSamples(void* out, int samplesToRead, int startOf
 	int remainingSamples = samplesToRead;
 	while (remainingSamples > 0)
 	{
-		const int numToRead = min(remainingSamples, maxSample - currentOffset);
+		const int numToRead = maMin(remainingSamples, maxSample - currentOffset);
 		memcpy((ubyte*)out + numSamplesRead * sampleSize, m_dataCache + currentOffset * sampleSize, numToRead * sampleSize);
 		numSamplesRead += numToRead;
 

@@ -26,6 +26,29 @@ struct GRIMDrawSettings
 	bool			dbgDrawIndices{ false };
 };
 
+// Bind group of buffers that is created again only when its pipeline, group or buffer views change.
+// Creating a bind group allocates the descriptors of the RHI binding set, so a group of the per view
+// buffers is kept between frames instead of being created by every dispatch.
+struct GRIMCachedBindGroup
+{
+	IGPUBindGroup*			Get(IGPUComputePipeline* pipeline, const BindGroupDesc& bindGroupDesc);
+
+private:
+	struct BufferEntry
+	{
+		IGPUBufferPtr	buffer;		// keeps the buffer, its pointer is not reused while the group exists
+		int64			offset{ 0 };
+		int64			size{ 0 };
+		int				binding{ 0 };
+	};
+	static constexpr int MAX_BUFFERS = 8;
+
+	IGPUBindGroupPtr		m_bindGroup;
+	IGPUComputePipelinePtr	m_pipeline;
+	FixedArray<BufferEntry, MAX_BUFFERS> m_buffers;
+	int						m_groupIdx{ -1 };
+};
+
 struct GRIMRenderState
 {
 	BitArray				visibleArchetypes{ PP_SL, 128 };		/// archetypes which are visible in this state.
@@ -40,15 +63,48 @@ struct GRIMRenderState
 	int						groupMaskExclude{ 0 };
 	int						drawCallMaterialGroupByFlags{ 0 };
 	uint					drawFrame{ COM_UINT_MAX };
+	const char*				dbgName{ nullptr };						/// view name in the GRIM debug UI
+
+#ifdef GRIM_INSTANCES_DEBUG_ENABLED
+	// filled by PrepareDraw for the GRIM debug UI
+	struct DbgStats
+	{
+		int		instances{ 0 };			// instances to prepare
+		int		gridCells{ 0 };			// 0 when the grid is off
+		int		testedGridCells{ 0 };		// cells with instances walked by the ring walk or all cells (GPU, after the readback)
+		int		visibleGridCells{ 0 };
+		int		visibleGridBlocks{ 0 };
+		int		filterBound{ 0 };		// upper bound of instances after the filter pass (GPU grid: after the readback)
+		int		drawnInstances{ 0 };	// instances of the draw commands (lods x batches), known after the readback
+		bool	software{ false };
+	};
+	DbgStats				dbgStats;
+#endif
 
 	// these buffers are intermediate ones
 	// and cached there for performance.
 	uint					instBindGroupUpdateToken{ 0 };
 	IGPUBindGroupPtr		instBindGroup;
 
+	struct BindGroups
+	{
+		GRIMCachedBindGroup	filterInstances;
+		GRIMCachedBindGroup	filterResult;
+		GRIMCachedBindGroup	cullDispatchArgs;
+		GRIMCachedBindGroup	fillDispatchArgs;
+		GRIMCachedBindGroup	initBounds;
+		GRIMCachedBindGroup	fillInstances;
+		GRIMCachedBindGroup	fillDrawData;
+		GRIMCachedBindGroup	indirectDrawData;
+	} bindGroups;
+
 	IGPUBufferPtr			filterParamsBuffer;
+	IGPUBufferPtr			visibleGridBlocksBuffer;
+	IGPUBufferPtr			gridBlocksCountBuffer;		// GRIMGridBlocksCount: indirect dispatch of the grid filter, statistics
+	IGPUBufferPtr			cullDispatchArgsBuffer;		// indirect dispatch of the cull pass, CalcIndirectWorkGroups of the filter result
+	IGPUBufferPtr			fillDispatchArgsBuffer;		// indirect dispatch of FillInstanceIds
 	IGPUBufferPtr			filteredInstancesBuffer;
-	IGPUBufferPtr			filteredInstancesCountBuffer;	// D3D11 HACK
+	IGPUBufferPtr			filteredInstancesCountBuffer;	// apart from filteredInstancesBuffer, D3D11 binds a buffer to one UAV slot of a pass
 	IGPUBufferPtr			culledInstanceInfosBuffer;
 	IGPUBufferPtr			culledInstanceCountBuffer;
 	IGPUBufferPtr			drawInstanceBoundsBuffer;
@@ -75,7 +131,7 @@ public:
 	virtual void			Init();
 	virtual void			Shutdown();
 
-	GRIMArchetype			CreateStudioDrawArchetype(const CEqStudioGeom* geom, IVertexFormat* vertFormat, uint bodyGroupFlags = 0, int skinIdx = 0, ArrayCRef<IGPUBufferPtr> extraVertexBuffers = nullptr, uint extraLayoutBits = 0);
+	GRIMArchetype			CreateStudioDrawArchetype(const CEqStudioGeom* geom, IVertexFormat* vertFormat, uint bodyGroupFlags = 0, int skinIdx = 0, ArrayCRef<GPUBufferView> extraVertexBuffers = nullptr, uint extraLayoutBits = 0);
 	GRIMArchetype			CreateDrawArchetype(const GRIMArchetypeDesc& desc);
 	void					DestroyDrawArchetype(GRIMArchetype id);
 	void					UpdateDrawArchetype(GRIMArchetype id, const GRIMArchetypeDesc& desc);
@@ -90,7 +146,8 @@ public:
 
 	void					PrepareDraw(IGPUCommandRecorder* cmdRecorder, GRIMRenderState& renderState, int maxNumberOfObjects = -1);
 	void					PostPrepareDraw(GRIMRenderState& renderState);
-	void					Draw(GRIMRenderState& renderState, const RenderPassContext& renderCtx);
+	// dbgPassName labels the call in the GRIM debug UI
+	void					Draw(GRIMRenderState& renderState, const RenderPassContext& renderCtx, const char* dbgPassName = nullptr);
 
 protected:
 
@@ -104,12 +161,34 @@ protected:
 	struct GPUInstanceBound;
 	struct GPUInstanceInfo;
 
-	IVector2D		VisCalcWorkSize(int length) const;
+	maIntVec2		VisCalcWorkSize(int length) const;
 
 	bool			IsSync() const;
 	void			DbgValidate() const;
 	EqStringRef		DbgGetArchetypeName(GRIMArchetype archetypeId) const;
 	void			DbgInvalidateAllData();
+
+	// world bounds of the instance in the spatial grid; false puts it in the grid cell that is never culled
+	virtual bool	GetInstanceGridBounds(int instanceId, maBox& outBounds) const { return false; }
+
+	// spatial grid cell test against the view; the cell bounds contain the bounds of its instances
+	virtual bool	IsGridCellVisible(const GRIMRenderState& renderState, const maBox& cellBounds) const { return true; }
+
+	// view position and the real distance to the farthest drawn point; the grid is walked
+	// in rings around the view cell and cells farther than maxDistance are skipped.
+	// false: all cells are tested by IsGridCellVisible only
+	virtual bool	GetGridView(const GRIMRenderState& renderState, maVec3& outViewPos, float& outMaxDistance) const { return false; }
+	void			CollectGridBlocks(IntermediateState& intermediate);
+
+	// GPU grid cell pass: appends the instance blocks of the visible cells to visibleGridBlocksBuffer
+	// (int2: block index, instance count) and counts them in gridBlocksCountBuffer (GRIMGridBlocksCount,
+	// zeroed with dispatch y and z set to 1). The default collects the blocks on the CPU (CollectGridBlocks).
+	virtual void	CullGridCells_Compute(IntermediateState& intermediate);
+
+	// computes the indirect dispatch work groups of a GPUVIS_GROUP_SIZE pass over a pass result count
+	// (the first int of countBuffer); outDispatchArgs is created on demand. The pass that reads the count
+	// must not use the count buffer as its indirect arguments.
+	void			CalcIndirectWorkGroups(IGPUComputePassRecorder* computeRecorder, const GPUBufferView& countBuffer, IGPUBufferPtr& outDispatchArgs, GRIMCachedBindGroup& bindGroup) const;
 
 	void			FilterInstances_Compute(IntermediateState& intermediate);
 	void			FilterInstances_Software(IntermediateState& intermediate);
@@ -123,9 +202,8 @@ protected:
 	void			UpdateIndirectInstances_Compute(IntermediateState& intermediate);
 	void			UpdateIndirectInstances_Software(IntermediateState& intermediate);
 
-	void			InitDrawArchetype(GRIMArchetype slot, const CEqStudioGeom* geom, IVertexFormat* vertFormat, uint bodyGroupFlags, int skinIdx, ArrayCRef<IGPUBufferPtr> extraVertexBuffers, uint extraLayoutBits);
+	void			InitDrawArchetype(GRIMArchetype slot, const CEqStudioGeom* geom, IVertexFormat* vertFormat, uint bodyGroupFlags, int skinIdx, ArrayCRef<GPUBufferView> extraVertexBuffers, uint extraLayoutBits);
 	void			InitDrawArchetype(GRIMArchetype slot, const GRIMArchetypeDesc& desc);
-	void			DestroyPendingArchetypes();
 	void			DestroyArchetypeData(GRIMArchetype slot);
 
 	bool			IsValidDrawInfo(int cmdIdx) const;
@@ -148,7 +226,7 @@ protected:
 			int						skinIdx;
 		} egfDesc;
 
-		Array<IGPUBufferPtr>	extraVertexBuffers{ PP_SL };
+		Array<GPUBufferView>	extraVertexBuffers{ PP_SL };
 		uint					extraLayoutBits{ 0 };
 		GRIMArchetype			slot{ GRIM_INVALID_ARCHETYPE };
 		Type					type{};
@@ -176,16 +254,34 @@ protected:
 
 #ifdef GRIM_INSTANCES_DEBUG_ENABLED
 	BitArray					m_dbgHiddenArchetypes{ PP_SL };
-	BitArray					m_dbgLastVisibleArchetypes{ PP_SL };
-	int							m_dbgStatsDrawCalls{ 0 };
-	int							m_dbgStatsDrawInfos{ 0 };
-	int							m_dbgStatsDrawnInstances{ 0 };
+
+	// one Draw call
+	struct DbgDrawStats
+	{
+		const GRIMRenderState*		state{ nullptr };
+		const char*					viewName{ nullptr };
+		const char*					passName{ nullptr };
+		GRIMRenderState::DbgStats	prepare;
+		int							drawCommands{ 0 };		// active draw commands accepted by the pass
+		int							rejectedCommands{ 0 };	// rejected by the pass material filter
+		int							materials{ 0 };
+		int							drawCalls{ 0 };
+		int							archetypes{ 0 };
+		BitArray					drawnArchetypes{ PP_SL };	// archetypes with draw commands accepted by the pass
+	};
+	Array<DbgDrawStats>			m_dbgDrawStats{ PP_SL };		// current frame
+	Array<DbgDrawStats>			m_dbgLastDrawStats{ PP_SL };	// last completed frame, shown in the debug UI
+	uint						m_dbgUIDrawFrame{ 0 };			// draw frame of the last debug UI of this renderer
+
+	// Draw collects its statistics only while the debug UI of the renderer is shown
+	bool						DbgIsDrawStatsEnabled() const;
 #endif
 
 	IGPUBufferPtr				m_updDataBuffer;
 	IGPUBufferPtr				m_updIdxsBuffer;
 
 	IGPUComputePipelinePtr		m_filterInstancesPipeline;
+	IGPUComputePipelinePtr		m_filterGridInstancesPipeline;
 	IGPUComputePipelinePtr		m_filterCalcWorkGroupsPipeline;
 	IGPUComputePipelinePtr		m_cullInstancesPipeline;
 	IGPUBindingLayoutPtr		m_cullInstancesBindingLayout;
@@ -240,6 +336,12 @@ struct GRIMBaseRenderer::IntermediateState
 	GPUBufferView			filteredInstanceInfosBuffer;
 	GPUBufferView			filteredInstanceCountBuffer;
 
+	// CollectGridBlocks: instance blocks of the visible grid cells (block index, instance count)
+	// and the counts of GRIMGridBlocksCount
+	Array<maIntVec2>		visibleGridBlocks{ PP_SL };
+	int						testedGridCells{ 0 };
+	int						visibleGridCells{ 0 };
+	int						visibleGridInstances{ 0 };
 
 	// Software only
 	Array<GPUInstanceInfo>	instanceInfos{ PP_SL };
@@ -261,9 +363,9 @@ struct GRIMBaseRenderer::GPUInstanceInfo
 struct GRIMBaseRenderer::ArchetypeInfo
 	: RefCountedObject<ArchetypeInfo, RefCountDefaultPolicy, RefCountedUnsafe>
 {
-	using VertexBufferArray = FixedArray<IGPUBufferPtr, MAX_VERTEXSTREAM>;
+	using VertexBufferArray = FixedArray<GPUBufferView, MAX_VERTEXSTREAM>;
 	VertexBufferArray		vertexBuffers;
-	IGPUBufferPtr			indexBuffer;
+	GPUBufferView			indexBuffer;
 	MeshInstanceFormatRef	meshInstFormat;
 	EIndexFormat			indexFormat{ 0 };
 	EqString				name;

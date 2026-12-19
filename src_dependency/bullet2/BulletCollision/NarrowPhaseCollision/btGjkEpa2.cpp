@@ -957,7 +957,8 @@ bool btGjkEpaSolver2::Distance(const btConvexShape* shape0,
 		}
 		results.witnesses[0] = wtrs0 * w0;
 		results.witnesses[1] = wtrs0 * w1;
-		results.normal = w0 - w1;
+		// EQ2 fix: the solver runs in the shape0 space, the normal is returned in world space like the witnesses
+		results.normal = wtrs0.getBasis() * (w0 - w1);
 		results.distance = results.normal.length();
 		results.normal /= results.distance > GJK_MIN_DISTANCE ? results.distance : 1;
 		return (true);
@@ -998,7 +999,8 @@ bool btGjkEpaSolver2::Penetration(const btConvexShape* shape0,
 				results.status = sResults::Penetrating;
 				results.witnesses[0] = wtrs0 * w0;
 				results.witnesses[1] = wtrs0 * (w0 - epa.m_normal * epa.m_depth);
-				results.normal = -epa.m_normal;
+				// EQ2 fix: the solver runs in the shape0 space, the normal is returned in world space like the witnesses
+				results.normal = wtrs0.getBasis() * -epa.m_normal;
 				results.distance = -epa.m_depth;
 				return (true);
 			}

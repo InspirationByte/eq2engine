@@ -32,9 +32,9 @@ void ProgressBar::Parse(const KVSection& sec)
 	m_value = KV_GetValueFloat(sec.FindSection("value"), 0, m_value);
 }
 
-void ProgressBar::DrawSelf(const IAARectangle& _rect, IGPURenderPassRecorder* rendPassRecorder)
+void ProgressBar::DrawSelf(const maIntRect& _rect, IGPURenderPassRecorder* rendPassRecorder)
 {
-	AARectangle rect(_rect);
+	maRect rect(_rect);
 
 	CMeshBuilder meshBuilder(g_matSystem->GetDynamicMesh());
 
@@ -53,8 +53,8 @@ void ProgressBar::DrawSelf(const IAARectangle& _rect, IGPURenderPassRecorder* re
 
 	if (percentage > 0)
 	{
-		AARectangle fillRect(Vector2D(rect.leftTop.x, rect.leftTop.y), 
-							 Vector2D(lerp(rect.leftTop.x, rect.rightBottom.x, percentage), rect.rightBottom.y));
+		maRect fillRect(maVec2(rect.leftTop.x, rect.leftTop.y), 
+							 maVec2(maLerp(rect.leftTop.x, rect.rightBottom.x, percentage), rect.rightBottom.y));
 
 		// draw damage bar foreground
 		meshBuilder.Color4fv(m_color);

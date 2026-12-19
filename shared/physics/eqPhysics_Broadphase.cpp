@@ -18,7 +18,7 @@ void CEqPhysicsBroadphase::FreeNode(btDbvtNode* node)
 	s_nodeAlloc.deallocate(node);
 }
 
-CEqPhysicsBroadphase::Unit* CEqPhysicsBroadphase::CreateUnit(const BoundingBox& bbox, CEqCollisionObject* collObj)
+CEqPhysicsBroadphase::Unit* CEqPhysicsBroadphase::CreateUnit(const maBox& bbox, CEqCollisionObject* collObj)
 {
 	using namespace EqBulletUtils;
 
@@ -42,7 +42,7 @@ void CEqPhysicsBroadphase::DestroyUnit(Unit* unit)
 	m_unitAlloc.deallocate(unit);
 }
 
-void CEqPhysicsBroadphase::SetAabb(Unit* unit, const BoundingBox& bbox)
+void CEqPhysicsBroadphase::SetAabb(Unit* unit, const maBox& bbox)
 {
 	using namespace EqBulletUtils;
 
@@ -55,7 +55,7 @@ void CEqPhysicsBroadphase::SetAabb(Unit* unit, const BoundingBox& bbox)
 		if (Intersect(unit->leaf->volume, newDbvtBox))
 		{
 			// Moving
-			const Vector3D delta = bbox.minPoint - unit->bbox.minPoint;
+			const maVec3 delta = bbox.minPoint - unit->bbox.minPoint;
 
 			btVector3 velocity;
 			ConvertDKToBulletVectors(velocity, unit->bbox.GetSize() * m_prediction);
@@ -108,7 +108,7 @@ struct CEqPhysicsBroadphase::AABBTester : btDbvt::ICollide
 	}
 };
 
-void CEqPhysicsBroadphase::RayTest(const Vector3D& rayFrom, const Vector3D& rayTo, const EqFunction<void(CEqCollisionObject* collObj)>& processFunc, int physFilterFlags, const BoundingBox& shapeBox)
+void CEqPhysicsBroadphase::RayTest(const maVec3& rayFrom, const maVec3& rayTo, const EqFunction<void(CEqCollisionObject* collObj)>& processFunc, int physFilterFlags, const maBox& shapeBox)
 {
 	if (!physFilterFlags)
 		return;
@@ -120,8 +120,8 @@ void CEqPhysicsBroadphase::RayTest(const Vector3D& rayFrom, const Vector3D& rayT
 	ConvertDKToBulletVectors(dbvtShapeBox.tMaxs(), shapeBox.maxPoint);
 
 	// what about division by zero? --> just set rayDirection[i] to INF/BT_LARGE_FLOAT
-	const Vector3D rayVec = rayTo - rayFrom;
-	const Vector3D rayDir = normalize(rayVec);
+	const maVec3 rayVec = rayTo - rayFrom;
+	const maVec3 rayDir = maNormalize(rayVec);
 	btVector3 rayDirectionInverse;
 	rayDirectionInverse[0] = rayDir[0] == btScalar(0.0) ? btScalar(BT_LARGE_FLOAT) : btScalar(1.0) / rayDir[0];
 	rayDirectionInverse[1] = rayDir[1] == btScalar(0.0) ? btScalar(BT_LARGE_FLOAT) : btScalar(1.0) / rayDir[1];
@@ -132,7 +132,7 @@ void CEqPhysicsBroadphase::RayTest(const Vector3D& rayFrom, const Vector3D& rayT
 	signs[1] = rayDirectionInverse[1] < 0.0;
 	signs[2] = rayDirectionInverse[2] < 0.0;
 
-	const float maxLambda = dot(rayDir, rayVec);
+	const float maxLambda = maDot(rayDir, rayVec);
 
 	btVector3 from, to;
 	ConvertDKToBulletVectors(from, rayFrom);
@@ -170,7 +170,7 @@ void CEqPhysicsBroadphase::RayTest(const Vector3D& rayFrom, const Vector3D& rayT
 	}
 }
 
-void CEqPhysicsBroadphase::BoxTest(const BoundingBox& bbox, const EqFunction<void(CEqCollisionObject* collObj)>& processFunc, int physFilterFlags)
+void CEqPhysicsBroadphase::BoxTest(const maBox& bbox, const EqFunction<void(CEqCollisionObject* collObj)>& processFunc, int physFilterFlags)
 {
 	using namespace EqBulletUtils;
 

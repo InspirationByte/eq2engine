@@ -129,11 +129,10 @@ public:
 	static UISoundNodeDesc* s_currentEditingSplineNode;
 };
 
-static bool SoundScriptDescTextGetter(void* data, int idx, const char** outStr)
+static const char* SoundScriptDescTextGetter(void* data, int idx)
 {
 	Array<SoundScriptDesc*>& allSounds = *reinterpret_cast<Array<SoundScriptDesc*>*>(data);
-	*outStr = allSounds[idx]->name.ToCString();
-	return true;
+	return allSounds[idx]->name.ToCString();
 }
 
 SoundScriptDesc* CSoundScriptEditor::s_currentSelection = nullptr;
@@ -377,7 +376,7 @@ void CSoundScriptEditor::InitNodesFromScriptDesc(const SoundScriptDesc& script)
 			}
 
 			if (uiDesc.c.paramId >= SOUND_PARAM_SAMPLE_VOLUME)
-				uiDesc.c.inputCount = script.soundFileNames.numElem();
+				uiDesc.c.inputCount = maMin(script.soundFileNames.numElem(), MAX_SOUND_SAMPLES_SCRIPT);
 
 			for(int i = 0; i < uiDesc.c.inputCount; ++i)
 				uiDesc.lhsValue[i] = nodeDesc.inputConst[i];
@@ -404,7 +403,7 @@ void CSoundScriptEditor::InitNodesFromScriptDesc(const SoundScriptDesc& script)
 				}
 
 				if (uiDesc.c.paramId >= SOUND_PARAM_SAMPLE_VOLUME)
-					uiDesc.c.inputCount = script.soundFileNames.numElem();
+					uiDesc.c.inputCount = maMin(script.soundFileNames.numElem(), MAX_SOUND_SAMPLES_SCRIPT);
 
 				for (int i = 0; i < uiDesc.GetInputCount(false); ++i)
 				{
@@ -720,14 +719,14 @@ void CSoundScriptEditor::SerializeNodesToKeyValues(KVSection& out)
 				// add a numeric constant and we're done
 				if(uiNode.c.paramId >= SOUND_PARAM_SAMPLE_VOLUME)
 				{
-					if (!fsimilar(s_soundParamDefaults[uiNode.c.paramId], uiNode.lhsValue[i]))
+					if (!maSimilar(s_soundParamDefaults[uiNode.c.paramId], uiNode.lhsValue[i]))
 					{
 						KVSection& sec = out.CreateSection(uiNode.name);
 						sec.AddValue(i);
 						sec.AddValue(uiNode.lhsValue[i]);
 					}
 				}
-				else if(!fsimilar(s_soundParamDefaults[uiNode.c.paramId], uiNode.lhsValue[i]))
+				else if(!maSimilar(s_soundParamDefaults[uiNode.c.paramId], uiNode.lhsValue[i]))
 				{
 					KVSection& sec = out.CreateSection(uiNode.name);
 					sec.AddValue(uiNode.lhsValue[i]);
@@ -770,18 +769,18 @@ void CSoundScriptEditor::ShowSplineEditor()
 	{
 		// auto-detect range on initialization
 		ImVec2* splinePoints = (ImVec2*)spline.values;
-		AARectangle rct;
+		maRect rct;
 		for (int i = 0; i < spline.valueCount / 2; ++i)
 		{
-			rct.AddVertex(Vector2D(splinePoints[i].x, splinePoints[i].y));
-			rct.AddVertex(Vector2D(splinePoints[i].x, splinePoints[i].y));
+			rct.AddVertex(maVec2(splinePoints[i].x, splinePoints[i].y));
+			rct.AddVertex(maVec2(splinePoints[i].x, splinePoints[i].y));
 		}
 
 		// correct too small boxes
 		const float yDiff = rct.rightBottom.y - rct.leftTop.y;
 		if (yDiff < 1.0f)
 		{
-			rct.Expand(Vector2D(0.0f, 1.0f - yDiff));
+			rct.Expand(maVec2(0.0f, 1.0f - yDiff));
 		}
 
 		splineRangeMin = ImVec2(rct.leftTop.x, rct.leftTop.y);
@@ -1125,18 +1124,18 @@ void CSoundScriptEditor::DrawNodeEditor(bool initializePositions)
 			{
 				SoundSplineDesc& spline = uiNode.spline;
 				ImVec2* splinePoints = (ImVec2*)spline.values;
-				AARectangle rct;
+				maRect rct;
 				for (int i = 0; i < spline.valueCount / 2; ++i)
 				{
-					rct.AddVertex(Vector2D(splinePoints[i].x, splinePoints[i].y + 0.25f));
-					rct.AddVertex(Vector2D(splinePoints[i].x, splinePoints[i].y - 0.25f));
+					rct.AddVertex(maVec2(splinePoints[i].x, splinePoints[i].y + 0.25f));
+					rct.AddVertex(maVec2(splinePoints[i].x, splinePoints[i].y - 0.25f));
 				}
 
 				// correct too small boxes
 				const float yDiff = rct.rightBottom.y - rct.leftTop.y;
 				if (yDiff < 1.0f)
 				{
-					rct.Expand(Vector2D(0.0f, 1.0f - yDiff));
+					rct.Expand(maVec2(0.0f, 1.0f - yDiff));
 				}
 
 				ImVec2 splineRangeMin(rct.leftTop.x, rct.leftTop.y);

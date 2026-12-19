@@ -43,8 +43,8 @@ public:
 
 	void							Clear();
 
-	void							Text(const MColor& color, char const* fmt, ...);
-	void							TextFadeOut(int position, const MColor& color, float fFadeTime, char const* fmt, ...);
+	void							Text(const maColor& color, char const* fmt, ...);
+	void							TextFadeOut(int position, const maColor& color, float fFadeTime, char const* fmt, ...);
 
 	void							Add(DDText3D& prim);
 	void							Add(DDLine& prim);
@@ -61,7 +61,7 @@ public:
 	void							Graph_DrawBucket(DDGraphBucket* pBucket);
 	void							Graph_AddValue(DDGraphBucket* pBucket, float value);
 
-	void							SetMatrices(const Matrix4x4& proj, const Matrix4x4& view);
+	void							SetMatrices(const maMat4& proj, const maMat4& view);
 	void							Draw(int winWide, int winTall, float timescale = 1.0f, ITexture* colorTarget = nullptr, ITexture* depthTarget = nullptr);
 
 	static void						OnShowTextureChanged(ConVar* pVar, char const* pszOldValue);
@@ -95,11 +95,11 @@ private:
 	IEqFont*						m_debugFont{ nullptr };
 	IEqFont*						m_debugFont2{ nullptr };
 
-	Matrix4x4						m_projMat{ identity4 };
-	Matrix4x4						m_viewMat{ identity4 };
-	Vector3D						m_viewPos{ vec3_zero };
+	maMat4						m_projMat{ identity4 };
+	maMat4						m_viewMat{ identity4 };
+	maVec3						m_viewPos{ vec3_zero };
 
-	Volume							m_frustum;
+	maVolume							m_frustum;
 	float							m_frameTime{ 0.0f };
 	uint							m_frameId{ 0 };
 };

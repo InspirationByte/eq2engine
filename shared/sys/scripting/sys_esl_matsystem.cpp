@@ -16,7 +16,7 @@ EQSCRIPT_TYPE_BEGIN(IMaterialSystem)
 	EQSCRIPT_BIND_FUNC(PreloadNewMaterials)
 	EQSCRIPT_BIND_FUNC(WaitAllMaterialsLoaded)
 	EQSCRIPT_BIND_FUNC(GetLoadingQueue)
-	EQSCRIPT_BIND_FUNC(ReleaseUnusedMaterials)
+	EQSCRIPT_BIND_FUNC(ApplyDeferredChanges)
 
 	// TODO: material var bindings
 EQSCRIPT_TYPE_END

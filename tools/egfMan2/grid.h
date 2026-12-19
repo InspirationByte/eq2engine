@@ -9,5 +9,5 @@
 
 class IGPURenderPassRecorder;
 
-void DrawGrid(float size, int count, const Vector3D& pos, const ColorRGBA& color, bool depthTest, IGPURenderPassRecorder* rendPassRecorder);
+void DrawGrid(float size, int count, const maVec3& pos, const ColorRGBA& color, bool depthTest, IGPURenderPassRecorder* rendPassRecorder);
 void DrawWorldCenter();

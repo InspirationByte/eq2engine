@@ -115,7 +115,7 @@ private:
 	void Process(CRenderObject* obj) override { obj->Cull(m_frustum); }
 
 	Array<CRenderObject*>	m_objects{ PP_SL };
-	Volume					m_frustum;
+	maVolume					m_frustum;
 };
 
 m_cullJob.InitJob();

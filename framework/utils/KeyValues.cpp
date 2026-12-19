@@ -410,20 +410,20 @@ void KVSection::AddValue(bool bValue)
 	val.SetBool(bValue);
 }
 
-void KVSection::AddValue(const Vector2D& vecValue)
+void KVSection::AddValue(const maVec2& vecValue)
 {
 	AddValue(vecValue.x);
 	AddValue(vecValue.y);
 }
 
-void KVSection::AddValue(const Vector3D& vecValue)
+void KVSection::AddValue(const maVec3& vecValue)
 {
 	AddValue(vecValue.x);
 	AddValue(vecValue.y);
 	AddValue(vecValue.z);
 }
 
-void KVSection::AddValue(const Vector4D& vecValue)
+void KVSection::AddValue(const maVec4& vecValue)
 {
 	AddValue(vecValue.x);
 	AddValue(vecValue.y);
@@ -493,20 +493,20 @@ void KVSection::SetValue(bool bValue, int idxAt)
 	values[idxAt]->SetBool(bValue);
 }
 
-void KVSection::SetValue(const Vector2D& value, int idxAt)
+void KVSection::SetValue(const maVec2& value, int idxAt)
 {
 	SetValue(value.x, idxAt++);
 	SetValue(value.y, idxAt++);
 }
 
-void KVSection::SetValue(const Vector3D& value, int idxAt)
+void KVSection::SetValue(const maVec3& value, int idxAt)
 {
 	SetValue(value.x, idxAt++);
 	SetValue(value.y, idxAt++);
 	SetValue(value.z, idxAt++);
 }
 
-void KVSection::SetValue(const Vector4D& value, int idxAt)
+void KVSection::SetValue(const maVec4& value, int idxAt)
 {
 	SetValue(value.x, idxAt++);
 	SetValue(value.y, idxAt++);
@@ -580,7 +580,7 @@ KVSection& KVSection::SetKey(const char* name, bool bValue)
 	return *this;
 }
 
-KVSection& KVSection::SetKey(const char* name, const Vector2D& value)
+KVSection& KVSection::SetKey(const char* name, const maVec2& value)
 {
 	KVSection* pPair = FindSection(name);
 	if (!pPair)
@@ -594,7 +594,7 @@ KVSection& KVSection::SetKey(const char* name, const Vector2D& value)
 	return *this;
 }
 
-KVSection& KVSection::SetKey(const char* name, const Vector3D& value)
+KVSection& KVSection::SetKey(const char* name, const maVec3& value)
 {
 	KVSection* pPair = FindSection(name);
 	if (!pPair)
@@ -608,7 +608,7 @@ KVSection& KVSection::SetKey(const char* name, const Vector3D& value)
 	return *this;
 }
 
-KVSection& KVSection::SetKey(const char* name, const Vector4D& value)
+KVSection& KVSection::SetKey(const char* name, const maVec4& value)
 {
 	KVSection* pPair = FindSection(name);
 	if (!pPair)
@@ -654,7 +654,7 @@ KVSection& KVSection::AddKey(const char* name, bool bValue)
 	return *this;
 }
 
-KVSection& KVSection::AddKey(const char* name, const Vector2D& vecValue)
+KVSection& KVSection::AddKey(const char* name, const maVec2& vecValue)
 {
 	KVSection& pPair = CreateSection(name, nullptr, KVPAIR_FLOAT);
 	pPair.AddValue(vecValue);
@@ -662,7 +662,7 @@ KVSection& KVSection::AddKey(const char* name, const Vector2D& vecValue)
 	return *this;
 }
 
-KVSection& KVSection::AddKey(const char* name, const Vector3D& vecValue)
+KVSection& KVSection::AddKey(const char* name, const maVec3& vecValue)
 {
 	KVSection& pPair = CreateSection(name, nullptr, KVPAIR_FLOAT);
 	pPair.AddValue(vecValue);
@@ -670,7 +670,7 @@ KVSection& KVSection::AddKey(const char* name, const Vector3D& vecValue)
 	return *this;
 }
 
-KVSection& KVSection::AddKey(const char* name, const Vector4D& vecValue)
+KVSection& KVSection::AddKey(const char* name, const maVec4& vecValue)
 {
 	KVSection& pPair = CreateSection(name, nullptr, KVPAIR_FLOAT);
 	pPair.AddValue(vecValue);
@@ -784,6 +784,34 @@ void KVSection::MergeFrom(const KVSection& base, bool recursive)
 		if(recursive)
 			dst.MergeFrom(*src, recursive);
 	}
+}
+
+bool KVSection::Equals(const KVSection& other) const
+{
+	if (nameHash != other.nameHash || values.numElem() != other.values.numElem() || keys.numElem() != other.keys.numElem())
+		return false;
+
+	for (int i = 0; i < values.numElem(); ++i)
+	{
+		const KVPairValue& value = *values[i];
+		const KVPairValue& otherValue = *other.values[i];
+		if (value.sectionValue || otherValue.sectionValue)
+		{
+			if (!value.sectionValue || !otherValue.sectionValue || !value.sectionValue->Equals(*otherValue.sectionValue))
+				return false;
+		}
+		else if (CString::Compare(value.GetString(), otherValue.GetString()))
+		{
+			return false;
+		}
+	}
+
+	for (int i = 0; i < keys.numElem(); ++i)
+	{
+		if (!keys[i]->Equals(*other.keys[i]))
+			return false;
+	}
+	return true;
 }
 
 // checkers
@@ -1654,7 +1682,7 @@ struct kvbin_hdr
 static constexpr int KV_BINARY_MAX_DEPTH = 64;
 static constexpr int KV_BINARY_STACK_STRING = 1024;
 
-static bool KVBinaryCanRead(IFileStream* stream, VSSize size)
+static bool kvBinaryCanRead(IFileStream* stream, VSSize size)
 {
 	return size >= 0 && stream->GetSize() - stream->Tell() >= size;
 }
@@ -1662,14 +1690,14 @@ static bool KVBinaryCanRead(IFileStream* stream, VSSize size)
 bool KeyValues::ReadBinaryValue(IFileStream* stream, KVSection& outSection, int depth)
 {
 	kvbin_value_t binValue;
-	if (!KVBinaryCanRead(stream, sizeof(binValue)))
+	if (!kvBinaryCanRead(stream, sizeof(binValue)))
 		return false;
 	stream->Read(&binValue, 1, sizeof(binValue));
 
 	if(binValue.type == KVPAIR_STRING)
 	{
 		// int value as string length
-		if (!KVBinaryCanRead(stream, binValue.nValue))
+		if (!kvBinaryCanRead(stream, binValue.nValue))
 			return false;
 
 		const bool onHeap = binValue.nValue >= KV_BINARY_STACK_STRING;
@@ -1725,7 +1753,7 @@ bool KeyValues::ParseBinarySection(IFileStream* stream, KVSection& outSection, i
 		return false;
 
 	kvbin_hdr binBase;
-	if (!KVBinaryCanRead(stream, sizeof(binBase)))
+	if (!kvBinaryCanRead(stream, sizeof(binBase)))
 		return false;
 	stream->Read(&binBase, 1, sizeof(binBase));
 
@@ -1735,7 +1763,7 @@ bool KeyValues::ParseBinarySection(IFileStream* stream, KVSection& outSection, i
 	if (binBase.type < KVPAIR_STRING || binBase.type >= KVPAIR_TYPES)
 		return false;
 
-	if (!KVBinaryCanRead(stream, binBase.nameLen))
+	if (!kvBinaryCanRead(stream, binBase.nameLen))
 		return false;
 
 	// read name after section header
@@ -2211,9 +2239,9 @@ bool KV_GetValueBool(const KVSection* pBase, int nIndex, bool bDefault)
 //
 // Returns Vector2D value
 //
-Vector2D KV_GetVector2D(const KVSection* pBase, int nIndex, const Vector2D& vDefault)
+maVec2 KV_GetVector2D(const KVSection* pBase, int nIndex, const maVec2& vDefault)
 {
-	Vector2D retVal = vDefault;
+	maVec2 retVal = vDefault;
 	retVal.x = KV_GetValueFloat(pBase, nIndex, vDefault.x);
 	retVal.y = KV_GetValueFloat(pBase, nIndex+1, vDefault.y);
 
@@ -2223,9 +2251,9 @@ Vector2D KV_GetVector2D(const KVSection* pBase, int nIndex, const Vector2D& vDef
 //
 // Returns IVector2D value
 //
-IVector2D KV_GetIVector2D(const KVSection* pBase, int nIndex, const IVector2D& vDefault)
+maIntVec2 KV_GetIVector2D(const KVSection* pBase, int nIndex, const maIntVec2& vDefault)
 {
-	IVector2D retVal = vDefault;
+	maIntVec2 retVal = vDefault;
 	retVal.x = KV_GetValueInt(pBase, nIndex, vDefault.x);
 	retVal.y = KV_GetValueInt(pBase, nIndex+1, vDefault.y);
 
@@ -2235,9 +2263,9 @@ IVector2D KV_GetIVector2D(const KVSection* pBase, int nIndex, const IVector2D& v
 //
 // Returns Vector3D value
 //
-Vector3D KV_GetVector3D(const KVSection* pBase, int nIndex, const Vector3D& vDefault)
+maVec3 KV_GetVector3D(const KVSection* pBase, int nIndex, const maVec3& vDefault)
 {
-	Vector3D retVal = vDefault;
+	maVec3 retVal = vDefault;
 	retVal.x = KV_GetValueFloat(pBase, nIndex, vDefault.x);
 	retVal.y = KV_GetValueFloat(pBase, nIndex+1, vDefault.y);
 	retVal.z = KV_GetValueFloat(pBase, nIndex+2, vDefault.z);
@@ -2248,9 +2276,9 @@ Vector3D KV_GetVector3D(const KVSection* pBase, int nIndex, const Vector3D& vDef
 //
 // Returns Vector4D value
 //
-Vector4D KV_GetVector4D(const KVSection* pBase, int nIndex, const Vector4D& vDefault)
+maVec4 KV_GetVector4D(const KVSection* pBase, int nIndex, const maVec4& vDefault)
 {
-	Vector4D retVal = vDefault;
+	maVec4 retVal = vDefault;
 	retVal.x = KV_GetValueFloat(pBase, nIndex, vDefault.x);
 	retVal.y = KV_GetValueFloat(pBase, nIndex+1, vDefault.y);
 	retVal.z = KV_GetValueFloat(pBase, nIndex+2, vDefault.z);

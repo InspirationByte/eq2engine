@@ -13,7 +13,7 @@ class CRectangleTextLayoutBuilder : public ITextLayoutBuilder
 public:
 	void	DebugDraw(CMeshBuilder& meshBuilder) override;
 
-	void	SetRectangle( const AARectangle& rectangle ) { m_rectangle = rectangle;}
+	void	SetRectangle( const maRect& rectangle ) { m_rectangle = rectangle;}
 	void	Reset( IEqFont* font ) { m_font = font; m_linesProduced = 0; m_newWord = true; m_hasNotdrawnLines = false; m_wordWrapMode = true;}
 
 	int		GetProducedLines() const {return m_linesProduced;}
@@ -23,19 +23,19 @@ public:
 	void	OnNewLine(	const FontStyleParam& params, 
 						void* strCurPos, bool isWideChar,
 						int lineNumber,
-						const Vector2D& textStart,
-						Vector2D& curTextPos );
+						const maVec2& textStart,
+						maVec2& curTextPos );
 
 	// for special layouts like rectangles
 	// if false then stops output, and don't render this char
 	bool	LayoutChar( const FontStyleParam& params, 
 						void* strCurPos, bool isWideChar,
 						const FontChar& chr,
-						Vector2D& curTextPos,
-						Vector2D& cPos, Vector2D& cSize );
+						maVec2& curTextPos,
+						maVec2& cPos, maVec2& cSize );
 
 protected:
-	AARectangle		m_rectangle;
+	maRect		m_rectangle;
 	int				m_linesProduced;
 	void*			m_wordStartPtr{ nullptr };
 	float			m_wordWidth{ 0.0f };

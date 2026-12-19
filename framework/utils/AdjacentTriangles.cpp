@@ -236,18 +236,18 @@ void CAdjacentTriangleGraph::BuildConnectionsUsingVerts(Triangle& forTri, int fo
 			bool foundCon = false;
 			for(int k = 0; k < 3; k++)
 			{
-				auto vertexAtOfs = [](const ubyte* vertexBaseOffset, int stride, int vertexIndex) -> Vector3D
+				auto vertexAtOfs = [](const ubyte* vertexBaseOffset, int stride, int vertexIndex) -> maVec3
 				{
 					ubyte* pDataVertex = (ubyte*)vertexBaseOffset + vertexIndex * stride;
-					return *(Vector3D*)pDataVertex;
+					return *(maVec3*)pDataVertex;
 				};
 
 				// compare verts
-				const Vector3D vertexJ = vertexAtOfs(input_verts+vert_ofs, vert_stride, forTri.indices[j]);
-				const Vector3D vertexK = vertexAtOfs(input_verts+vert_ofs, vert_stride, checkTri.indices[k]);
+				const maVec3 vertexJ = vertexAtOfs(input_verts+vert_ofs, vert_stride, forTri.indices[j]);
+				const maVec3 vertexK = vertexAtOfs(input_verts+vert_ofs, vert_stride, checkTri.indices[k]);
 
 				// if we have same index, or same position, make it as neighbour
-				if(forTri.indices[j] == checkTri.indices[k] || (lengthSqr(vertexJ - vertexK) < F_EPS))
+				if(forTri.indices[j] == checkTri.indices[k] || (maLengthSqr(vertexJ - vertexK) < F_EPS))
 				{
 					// add it as unique
 					forTri.vertexCon.addUnique(&checkTri);
@@ -327,17 +327,17 @@ void CAdjacentTriangleGraph::BuildWithVertices(	const ubyte* input_verts, int ve
 
 struct Triangle
 {
-	Vector3D v1;
-	Vector3D v2;
-	Vector3D v3;
+	maVec3 v1;
+	maVec3 v2;
+	maVec3 v3;
 
-	const Vector3D& operator[](int index) const 
+	const maVec3& operator[](int index) const 
 	{
 		ASSERT(index >= 0 && index <= 2);
 		return (&v1)[index];
 	}
 
-	Vector3D& operator[](int index)
+	maVec3& operator[](int index)
 	{
 		ASSERT(index >= 0 && index <= 2);
 		return (&v1)[index];
@@ -351,7 +351,7 @@ struct EdgeSpan
 	float direction = 1.0f;
 };
 
-static void EdgeListToStripXZ(Array<Vector3D>& edgeVerts, Array<EdgeSpan>& edgeSpans)
+static void EdgeListToStripXZ(Array<maVec3>& edgeVerts, Array<EdgeSpan>& edgeSpans)
 {
 	// make edgeVerts unique and sort them by connection
 	using VertHash = std::pair<uint, int>;
@@ -370,7 +370,7 @@ static void EdgeListToStripXZ(Array<Vector3D>& edgeVerts, Array<EdgeSpan>& edgeS
 		edgeVertsUniqueMap.reserve(edgeVerts.numElem());
 		for (int i = 0; i < edgeVerts.numElem(); ++i)
 		{
-			const UINT fixedHash = HashVector2D(edgeVerts[i].xz(), 0.1f);
+			const UINT fixedHash = maHashVector2D(edgeVerts[i].xz(), 0.1f);
 			int vertIdx = arrayFindIndexF(edgeVertsUniqueMap, [=](const VertHash& vertId) {
 				return vertId.first == fixedHash;
 			});
@@ -421,15 +421,15 @@ static void EdgeListToStripXZ(Array<Vector3D>& edgeVerts, Array<EdgeSpan>& edgeS
 		else
 		{
 			// if any vertex of current edge set lies inside of any previous edge span, invert current span
-			ArrayCRef<Vector3D> currentEdgeVerts(edgeVerts.ptr() + curEdgeSpan->first + numOldVerts, curEdgeSpan->count);
+			ArrayCRef<maVec3> currentEdgeVerts(edgeVerts.ptr() + curEdgeSpan->first + numOldVerts, curEdgeSpan->count);
 			bool anyInside = false;
 			for (int i = 0; i < edgeSpans.numElem() - 1; ++i)
 			{
-				ArrayCRef<Vector3D> otherEdgeVerts(edgeVerts.ptr() + edgeSpans[i].first, edgeSpans[i].count);
-				for (const Vector3D vert : currentEdgeVerts)
+				ArrayCRef<maVec3> otherEdgeVerts(edgeVerts.ptr() + edgeSpans[i].first, edgeSpans[i].count);
+				for (const maVec3 vert : currentEdgeVerts)
 				{
-					Vector3D tmp;
-					if (DistancePointPoly2D(vert, otherEdgeVerts, tmp) > 0.0f)
+					maVec3 tmp;
+					if (maDistancePointPoly2D(vert, otherEdgeVerts, tmp) > 0.0f)
 					{
 						curEdgeSpan->direction *= -1;
 						anyInside = true;
@@ -454,9 +454,9 @@ static void EdgeListToStripXZ(Array<Vector3D>& edgeVerts, Array<EdgeSpan>& edgeS
 	edgeVerts.resize(edgeVerts.numElem());
 }
 
-static bool MeshEdgeIsExternalXZ(int indPolyCheck, ArrayCRef<Triangle> triList, const Vector2D& p1, const Vector2D& p2)
+static bool MeshEdgeIsExternalXZ(int indPolyCheck, ArrayCRef<Triangle> triList, const maVec2& p1, const maVec2& p2)
 {
-	static float tolerance = sqr(0.1f);
+	static float tolerance = maSqr(0.1f);
 
 	for (int i = 0; i < triList.numElem(); i++) 
 	{
@@ -466,20 +466,20 @@ static bool MeshEdgeIsExternalXZ(int indPolyCheck, ArrayCRef<Triangle> triList, 
 		const Triangle& tri = triList[i];
 		for (int j = 0; j < 3; j++)
 		{
-			Vector2D edge[2];
+			maVec2 edge[2];
 			edge[0] = tri[j].xz();
 			edge[1] = tri[(j + 1) % 3].xz();
 
-			if (distanceSqr(p1, edge[0]) < tolerance && distanceSqr(p2, edge[1]) < tolerance)
+			if (maDistanceSqr(p1, edge[0]) < tolerance && maDistanceSqr(p2, edge[1]) < tolerance)
 				return false;
-			if (distanceSqr(p1, edge[1]) < tolerance && distanceSqr(p2, edge[0]) < tolerance)
+			if (maDistanceSqr(p1, edge[1]) < tolerance && maDistanceSqr(p2, edge[0]) < tolerance)
 				return false;
 		}
 	}
 	return true;
 }
 
-static void MeshGetOutermostEdgesXZ(ArrayCRef<Triangle> triList, Array<Vector3D>& edgeVerts, Array<EdgeSpan>& edgeSpans)
+static void MeshGetOutermostEdgesXZ(ArrayCRef<Triangle> triList, Array<maVec3>& edgeVerts, Array<EdgeSpan>& edgeSpans)
 {
 	edgeVerts.reserve(triList.numElem() * 3);
 
@@ -488,7 +488,7 @@ static void MeshGetOutermostEdgesXZ(ArrayCRef<Triangle> triList, Array<Vector3D>
 		const Triangle& tri = triList[i];
 		for (int j = 0; j < 3; j++)
 		{
-			Vector3D edge[2];
+			maVec3 edge[2];
 			edge[0] = tri[j];
 			edge[1] = tri[(j + 1) % 3];
 

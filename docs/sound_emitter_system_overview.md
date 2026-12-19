@@ -100,7 +100,7 @@ music.menu
 |---|---|
 | `wave "file"` | One sample, path relative to `sounds/` (`$` prefix: full path) |
 | `wave { wave ...; }` | Several samples played together as layers of one voice (up to 8, `MAX_SOUND_SAMPLES_SCRIPT`) — mixed with `svolume` / `spitch` |
-| `rndwave { wave ...; }` | Several samples; one is picked per emit (random without repeats until all were played, or `EmitParams::sampleId`) |
+| `rndwave { wave ...; }` | Several samples; one is picked per emit (random without repeats until all were played, or `EmitParams::sampleId`). The number of samples is not limited, `svolume` / `spitch` cover the first 8 |
 | `channel CHAN_NAME` | Channel type (default: channel `0`) |
 | `maxDistance` | Beyond this distance from the listener the sound is virtual (no voice); default from `Init` |
 | `is2d` | Listener-relative (no 3D positioning) |
@@ -116,6 +116,33 @@ music.menu
 WAV and OGG files are supported (PCM, 8/16 bit, mono or stereo). Files larger than 1 MB are
 streamed, smaller ones are cached in memory. Samples are loaded by `PrecacheSound`; a sound that
 was not precached does not play (`EMITSOUND_FLAG_FORCE_CACHED` loads it on emit, debug only).
+
+### Banks from memory
+
+`LoadScriptBank(bankName, section)` loads a bank of the same format from a `KVSection` that is already
+in memory: built in code or a part of another file. The data is copied, the section can be freed after
+the call. `bankName` takes the place of the file name: a bank with the name of a loaded one is skipped,
+and `FreeScriptBank(bankName)` unloads it. In Lua these are `sounds:LoadScript(fileName)`,
+`sounds:LoadScriptSection(bankName, section)` and `sounds:FreeScript(name)`:
+
+```lua
+sounds:LoadScriptSection("missionSounds", tosection {
+	["mission.beep"] = {
+		wave = "ui/click.wav",
+		is2d = true,
+	},
+	["mission.hits"] = {
+		rndwave = {
+			[kvunique "wave"] = "effects/hit1.wav",
+			[kvunique "wave"] = "effects/hit2.wav",
+		},
+	},
+})
+```
+
+The keys of a Lua table have no order, but `default` works only for the sounds after it and `input` /
+`mixer` must come before the keys that use them. Pass a sort function (`tosection(tbl, sort)`) for such
+banks or build the section key by key.
 
 ### Parameter graph: inputs and mixers
 

@@ -110,6 +110,12 @@ The push type set in the declaration defines how objects of the type live in Lua
 
   Traits are given with `ESL_APPLY_TRAITS(R, Args...)` in member bindings or as extra
   `EQSCRIPT_CFUNC` arguments: `EQSCRIPT_CFUNC(S_DbgBox, esl::ToLua<DDBox>, void)`.
+- A `BY_VALUE` object returned as a reference (`T&` / `const T&` return type without
+  `esl::ByValueCopy`) or read from a bound member variable (`EQSCRIPT_BIND_VAR`, e.g.
+  `transform.t`) is pushed as a reference to the C++ object, not a copy. A Lua variable that keeps it
+  changes when the C++ object changes (a body velocity on the next physics step). Lua keeps a value
+  with `obj:Clone()` (`EQSCRIPT_CLONE_FUNC`, bound for the math types); results of Lua operators and
+  constructors are copies already.
 - Lua does not call `__eq` when comparing userdata with `nil`, so a destroyed `WEAK_REF` object is
   not `== nil` in Lua. Bind a helper that checks the pointer in C++ (see the note in
   `esl_bind.h`).
@@ -146,7 +152,7 @@ public:
 // member list: EQSCRIPT_BIND_EVENT(OnCollision)
 
 // vehicle is CVehicle*
-ESL_DECLARE_EVENT_CALL(vehicle, OnCollision, const Vector3D&);
+ESL_DECLARE_EVENT_CALL(vehicle, OnCollision, const maVec3&);
 ESL_CALL_EVENT(OnCollision, hitPos);
 ```
 
@@ -194,7 +200,7 @@ State setup:
 
 | File | Lua globals and classes |
 |---|---|
-| `sys_esl_core.cpp` | `core` (`GetConfig`), `localize`, `StringId`, `StringId24`; `Msg*`, `MsgBox*`, `print`; `console` (find / create / execute commands and ConVars), `cmdline`, `ConVar`, `ConCommand`; `fileSystem`, `fnmPath*` path helpers |
+| `sys_esl_core.cpp` | `core` (`GetConfig`), `localize`, `StringId`, `StringId24`; `Msg*`, `MsgBox*`, `print`; `console` (find / create / execute commands and ConVars), `cmdline`, `ConVar`, `ConCommand`; `fileSystem` (see [public_filesystem.md](public_filesystem.md#lua)), `fnmPath*` path helpers |
 | `sys_esl_keyvalues.cpp` | `KeyValues`, `KVSection`, `KVPairValue`, `KV_GetValue*`, `KV_GetVector*D`, `KV_PrintSection` |
 | `sys_esl_math.cpp` | `Vector2D/3D/4D`, `IVector2D`, `MColor`, `Quaternion`, `Matrix3x3/4x4`, `Transform3D`, `Plane`, `BoundingBox`, `Rectangle`, `IRectangle`, random generators; `f_*` scalar helpers, `q*` quaternion functions, `AngleVectors`, `VectorAngles` |
 | `sys_esl_math_utils.cpp` | `Spline3D`, 2D intersection tests, `AngleDiff`, `AnglesDiff` |

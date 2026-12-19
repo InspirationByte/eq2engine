@@ -54,7 +54,7 @@ struct TextureExtent
 	int16	arraySize{ 1 };
 
 	TextureExtent() = default;
-	TextureExtent(const IVector2D& size, int arraySize = 1)
+	TextureExtent(const maIntVec2& size, int arraySize = 1)
 		: width(size.x)
 		, height(size.y)
 		, arraySize(arraySize)
@@ -67,8 +67,8 @@ struct TextureExtent
 	{
 	}
 
-	operator IVector2D() const { return { width, height }; }
-	IVector2D xy() const { return { width, height }; }
+	operator maIntVec2() const { return { width, height }; }
+	maIntVec2 xy() const { return { width, height }; }
 };
 
 class ITexture : public RefCountedObject<ITexture>
@@ -145,7 +145,7 @@ struct TextureView
 
 struct ITexture::LockInOutData
 {
-	LockInOutData(int lockFlags, const IAARectangle& rectangle, int mipLevel = 0)
+	LockInOutData(int lockFlags, const maIntRect& rectangle, int mipLevel = 0)
 		: flags(lockFlags)
 	{
 		lockOrigin.x = rectangle.leftTop.x;
@@ -158,7 +158,7 @@ struct ITexture::LockInOutData
 		lockSize.arraySize = 1;
 	}
 
-	LockInOutData(int lockFlags, const IBoundingBox& box, int mipLevel = 0)
+	LockInOutData(int lockFlags, const maIntBox& box, int mipLevel = 0)
 		: flags(lockFlags)
 	{
 		lockOrigin.x = box.minPoint.x;

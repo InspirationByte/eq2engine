@@ -52,8 +52,8 @@ BEGIN_SHADER_CLASS(
 
 	SHADER_INIT_RESOURCES()		// create GPU resources, load textures
 	{
-		m_paramsBuffer = MakeParameterUniformBuffer("myParams", BUFFERUSAGE_UNIFORM | BUFFERUSAGE_COPY_DST,
-			m_colorVar.Get(), Vector4D(1, 1, 0, 0));
+		m_paramsBuffer = MakeParameterUniformBuffer(
+			m_colorVar.Get(), maVec4(1, 1, 0, 0));
 		SHADER_PARAM_TEXTURE(BaseTexture, m_baseTexture);
 	}
 
@@ -63,7 +63,7 @@ BEGIN_SHADER_CLASS(
 	void FillBindGroupLayout_RenderPass(const MeshInstanceFormatRef& meshInstFormat, BindGroupLayoutDesc& bindGroupLayout) const override;
 	IGPUBindGroupPtr GetBindGroup(IShaderAPI* renderAPI, EBindGroupId bindGroupId, const BindGroupSetupParams& setupParams) const override;
 
-	IGPUBufferPtr		m_paramsBuffer;
+	PooledBufferView	m_paramsBuffer;
 	MatTextureProxy		m_baseTexture;
 	MatVec4Proxy		m_colorVar;
 END_SHADER_CLASS
@@ -88,8 +88,9 @@ Helpers in `CBaseShader`:
 - Textures: `SHADER_PARAM_TEXTURE(Var, member)` loads the texture named by the variable (error
   checkerboard if missing), `SHADER_PARAM_TEXTURE_NOERROR`, `SHADER_PARAM_TEXTURE_FIND` (already
   loaded textures only).
-- `MakeParameterUniformBuffer(name, usage, values...)` — packs values with std430-like alignment
-  into a new buffer.
+- `MakeParameterUniformBuffer(values...)` — packs values with std430-like alignment into a slice of
+  the uniform buffer pool (`IMaterialSystem::CreatePooledUniformBuffer`). Keep the returned
+  `PooledBufferView` while the bind group is used, update the data with `WriteBufferView`.
 - `GetTextureTransform`, `CreateAtlasBuffer` (rectangles of the material's atlas),
   `FillBindGroupLayout_Constant_Samplers` / `FillBindGroup_Constant_Samplers` (one shared
   `MaterialSampler`).
@@ -121,7 +122,7 @@ the presence of an instance provider, the render target formats and MSAA. The pi
 in the shader object, then in the material-system-wide cache for this shader name
 (`AcquireRenderPipelineCache`), and created otherwise. Each shader object holds one user of the
 cache from the first lookup until `Unload` (`ReleaseRenderPipelineCache`);
-`ReleaseUnusedMaterials` drops caches without users, `ReloadAllMaterials` / `ReloadShader` drop
+the release of unused materials (`ApplyDeferredChanges`) drops caches without users, `ReloadAllMaterials` / `ReloadShader` drop
 them after freeing the shaders.
 
 - `FillRenderPipelineDesc` builds the description: shader name and query, vertex layouts from the
@@ -137,7 +138,7 @@ them after freeing the shaders.
 - The job owns its inputs (description, binding layout) and only resolves a future. The shader
   object and the cache entry keep that future, and `EnsureRenderPipeline` polls it on the next
   lookup. Nothing points back into the shader or material, so they may be freed (level unload,
-  `ReleaseUnusedMaterials`, material reload) while pipelines are still being created.
+  release of unused materials, material reload) while pipelines are still being created.
 
 ## Bind groups
 
@@ -230,6 +231,12 @@ instanceFormatId)`:
 request decides it. EGF models request their materials with the format set by
 `CEqStudioGeom::SetInstanceFormatId` (`0` by default). Format `0` means "any": the
 `SetupMaterialPipeline` format check is skipped.
+
+The engine `Impostor` shader (EGF impostor LOD, unlit) is meant to be overridden by the application
+for its instanced formats with a lit version that has the same material variables (`ImpostorCenter`,
+`ImpostorRadius`, `ImpostorFrames`, `ImpostorHemi`, `ImpostorSlices`, `BaseTexture`,
+`NormalTexture`, `SliceTexture`) and uses `common/impostor.h`. `ImpostorBake` is used only by the
+egfMan2 baker.
 
 ## Example — `BaseUnlit` and GRIM (`samples/GPUDriven`)
 

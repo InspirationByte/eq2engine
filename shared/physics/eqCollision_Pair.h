@@ -30,8 +30,8 @@ enum ECollPairFlag
 
 struct eqCollisionInfo
 {
-	FVector3D			position{ vec3_undef };		// position in world
-	Vector3D			normal{ vec3_undef };
+	maFixVec3			position{ vec3_undef };		// position in world
+	maVec3			normal{ vec3_undef };
 
 	CEqCollisionObject* hitobject{ nullptr };		// FIXME: might need to use weakPtr as we store this as state in car wheels
 
@@ -44,8 +44,8 @@ struct eqContactPair
 {
 	CEqCollisionObject* GetOppositeTo(CEqCollisionObject* obj) const;
 
-	Vector3D			normal;
-	FVector3D			position;
+	maVec3			normal;
+	maFixVec3			position;
 
 	CEqCollisionObject* bodyA;
 	CEqCollisionObject* bodyB;
@@ -66,8 +66,8 @@ struct eqCollisionPairData
 {
 	CEqCollisionObject* GetOppositeTo(CEqCollisionObject* obj) const;
 
-	FVector3D			position;			// position in world
-	Vector3D			normal;
+	maFixVec3			position;			// position in world
+	maVec3			normal;
 
 	CEqCollisionObject* bodyA;
 	CEqCollisionObject* bodyB;
