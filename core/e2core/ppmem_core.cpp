@@ -101,8 +101,6 @@ static Threading::CEqMutex& PPGetStateMutex()
 
 struct PPMemState
 {
-	PPMemState();
-
 	void	OnAlloc(int64 size, PPSourceLine sl);
 	void	OnFree(int64 size, PPSourceLine sl);
 
@@ -113,13 +111,8 @@ struct PPMemState
 	uint64					numAllocs{ 0 };
 	uint64					allocMemCounter = 0;
 	uint					allocIdCounter = 0;
+	bool					threadAlive{ true };
 };
-
-PPMemState::PPMemState()
-{
-	Threading::CScopedMutex m(PPGetStateMutex());
-	PPGetStateList().append(this);
-}
 
 void PPMemState::OnAlloc(int64 size, PPSourceLine sl)
 {
@@ -146,10 +139,49 @@ void PPMemState::OnFree(int64 size, PPSourceLine sl)
 	cnt.allocatedMem -= size;
 }
 
+// State of the current thread. Blocks refer to the state after their thread has finished, so it is
+// not deleted with the thread but given to the next new one: the list is limited by the number of
+// threads running at the same time.
+struct PPMemThreadState
+{
+	PPMemThreadState();
+	~PPMemThreadState();
+
+	PPMemState*	state{ nullptr };
+};
+
+PPMemThreadState::PPMemThreadState()
+{
+	Threading::CScopedMutex m(PPGetStateMutex());
+	for (PPMemState* st : PPGetStateList())
+	{
+		if (st->threadAlive)
+			continue;
+
+		st->threadAlive = true;
+		state = st;
+		return;
+	}
+
+	state = new PPMemState();
+	PPGetStateList().append(state);
+}
+
+PPMemThreadState::~PPMemThreadState()
+{
+	// the state is already deleted if the thread finishes after PPMemShutdown
+	Threading::CScopedMutex m(PPGetStateMutex());
+	for (PPMemState* st : PPGetStateList())
+	{
+		if (st == state)
+			st->threadAlive = false;
+	}
+}
+
 static PPMemState& PPGetState()
 {
-	static thread_local PPMemState* st = new PPMemState();
-	return *st;
+	static thread_local PPMemThreadState s_threadState;
+	return *s_threadState.state;
 }
 
 #ifndef PPMEM_DISABLED

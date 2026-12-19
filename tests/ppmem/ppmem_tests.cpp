@@ -380,6 +380,47 @@ TEST(PPMEM_TESTS, AlignedOverflowDetected)
 }
 
 //-------------------------------------------------------------------------------------------------
+// threads
+
+class CPPMemTestAllocThread : public Threading::CEqThread
+{
+public:
+	void*	m_block{ nullptr };
+
+protected:
+	int		Run() override
+	{
+		m_block = PPDAlloc(100, PP_SL);
+		return 0;
+	}
+};
+
+// Statistics of a finished thread are reused by the next one: more threads than the limit of
+// simultaneous ones (128) can be started one after another. Their blocks outlive them.
+TEST(PPMEM_TESTS, ManyFinishedThreads)
+{
+	static constexpr const int NUM_THREADS = 300;
+
+	const size_t baseUsage = PPMemGetUsage();
+
+	void* blocks[NUM_THREADS]{ nullptr };
+	for (void*& block : blocks)
+	{
+		CPPMemTestAllocThread thread;
+		thread.StartThread("ppmemTest");
+		thread.WaitForThread();
+		block = thread.m_block;
+	}
+
+	EXPECT_EQ(PPMemGetUsage(), baseUsage + 100 * NUM_THREADS);
+
+	for (void* block : blocks)
+		PPFree(block);
+
+	EXPECT_EQ(PPMemGetUsage(), baseUsage);
+}
+
+//-------------------------------------------------------------------------------------------------
 // untracked memory
 
 #ifdef _WIN32

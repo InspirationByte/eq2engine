@@ -7,6 +7,7 @@
 
 #include "core/core_common.h"
 #include "core/ConCommand.h"
+#include "core/IConsoleCommands.h"
 #include "core/IFileSystem.h"
 #include "core/IPackFileReader.h"
 #include "core/ConVar.h"

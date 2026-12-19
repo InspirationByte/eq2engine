@@ -99,8 +99,10 @@ void CEqRigidBody::ComputeInertia(float scale)
 
 	ASSERT_MSG(m_shape != NULL, "CEqRigidBody(CEqCollisionObject) - did you forgot to call Initialize()?");
 
-	btVector3 inertia;
-	m_shape->calculateLocalInertia(m_mass*scale, inertia);
+	// triangle meshes have no inertia (Bullet asserts on it), their bodies move but are not rotated by impulses
+	btVector3 inertia(0.0f, 0.0f, 0.0f);
+	if (!m_shape->isConcave())
+		m_shape->calculateLocalInertia(m_mass*scale, inertia);
 
 	ConvertBulletToDKVectors(m_inertia, inertia);
 

@@ -231,6 +231,7 @@ delete body;
 - **Inertia:** `SetMass` computes the local principal moments from the shape (`GetInertia`);
   `SetInertia` replaces them. The integration has no gyroscopic term: a spinning body is not
   stabilized by its spin, a larger inertia around the other axes keeps a rolling disc on its edge longer.
+  A triangle mesh has no inertia: a body of it moves, but impulses and torques do not rotate it.
 - **Gravity:** `SetGravity(value)` per body, along -Y.
 - **Interpolation:** `GetPrevPosition` / `GetPrevOrientation` return the transform before the
   last step.
