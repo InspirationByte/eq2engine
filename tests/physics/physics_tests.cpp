@@ -1347,6 +1347,62 @@ TEST(PHYSICS_FRICTION, SlidesDownSlopeByGravity)
 	}
 }
 
+// A body that slides on a box keeps all its contact points in every step: with a part of them lost
+// for a single step it turns around the rest and sinks there (0.05 m/s at the lost points)
+TEST(PHYSICS_FRICTION, SlidingKeepsContactPoints)
+{
+	static constexpr const int NUM_FRICTIONS = 3;
+	static constexpr const float FRICTIONS[NUM_FRICTIONS] = { 0.0f, 0.15f, 0.3f };
+	static constexpr const int NUM_LANES = NUM_FRICTIONS * 2;
+	static constexpr const float LANE_WIDTH = 2.5f;
+	static constexpr const int NUM_SETTLE_STEPS = 10;
+	static constexpr const int NUM_STEPS = 180;
+
+	const maQuat orientation(maDeg2Rad(20.0f), maVec3(0.0f, 0.0f, 1.0f));
+	const maVec3 normal = maRotateVector(maVec3(0.0f, 1.0f, 0.0f), orientation);
+	const maVec3 halfSize(1.0f, 0.4f, 0.8f);
+
+	CPhysicsTestScene scene;
+	CEqRigidBody* bodies[NUM_LANES];
+	for (int lane = 0; lane < NUM_LANES; ++lane)
+	{
+		const float friction = FRICTIONS[lane % NUM_FRICTIONS];
+		const maVec3 laneCenter(0.0f, 0.0f, lane * LANE_WIDTH);
+		scene.AddStaticBox(maVec3(40.0f, 1.0f, LANE_WIDTH * 0.5f), laneCenter - normal, orientation)->SetFriction(friction);
+
+		// lanes: box and convex hull with each friction
+		const maVec3 position = laneCenter + normal * (halfSize.y + 0.005f);
+		CEqRigidBody* body = (lane / NUM_FRICTIONS) ? scene.AddHull(halfSize, position, 100.0f) : scene.AddBox(halfSize, position, 100.0f);
+		body->SetTransform(maTransform(position, orientation));
+		body->SetFriction(friction);
+		body->SetRestitution(0.0f);
+		body->AddFlags(BODY_NO_AUTO_FREEZE);
+		bodies[lane] = body;
+	}
+
+	float maxNormalSpeed[NUM_LANES]{ 0.0f };
+	float maxAngularSpeed[NUM_LANES]{ 0.0f };
+	for (int step = 0; step < NUM_STEPS; ++step)
+	{
+		scene.GetWorld().SimulateStep(PHYS_TEST_TIMESTEP, step % 2);
+		if (step < NUM_SETTLE_STEPS)
+			continue;
+
+		for (int lane = 0; lane < NUM_LANES; ++lane)
+		{
+			maxNormalSpeed[lane] = maMax(maxNormalSpeed[lane], maAbs(maDot(bodies[lane]->GetLinearVelocity(), normal)));
+			maxAngularSpeed[lane] = maMax(maxAngularSpeed[lane], maLength(bodies[lane]->GetAngularVelocity()));
+		}
+	}
+
+	for (int lane = 0; lane < NUM_LANES; ++lane)
+	{
+		const char* shapeName = (lane / NUM_FRICTIONS) ? "hull" : "box";
+		EXPECT_LT(maxNormalSpeed[lane], 0.02f) << shapeName << ", friction " << FRICTIONS[lane % NUM_FRICTIONS];
+		EXPECT_LT(maxAngularSpeed[lane], 0.02f) << shapeName << ", friction " << FRICTIONS[lane % NUM_FRICTIONS];
+	}
+}
+
 // A fast vehicle body passes over a closed box mesh and beside a pole mesh (both with internal edge info,
 // like level models) within the speculative distance. Speculative contacts at the edges keep the closest
 // direction and are used only when the body reaches the mesh: the face planes of the box and the pole do

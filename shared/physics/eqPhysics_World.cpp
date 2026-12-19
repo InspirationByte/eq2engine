@@ -304,6 +304,11 @@ static bool physSpeculativeContactReached(const btManifoldPoint& cp, const btCol
 	if (approach <= cp.getDistance())
 		return true;
 
+	// the shapes touch at this point already. The GJK axis of touching shapes is random: a hull sliding on
+	// a box lost some of its points for a step and sank there
+	if (cp.getDistance() <= CONTACT_CAST_TOLERANCE)
+		return true;
+
 	const btCollisionShape* shape0 = wrap0->getCollisionShape();
 	const btCollisionShape* shape1 = wrap1->getCollisionShape();
 	if (!shape0->isConvex() || !shape1->isConvex())

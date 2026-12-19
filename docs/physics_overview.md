@@ -162,9 +162,10 @@ physics->AddStaticObject(obj);
   beside a pole or over a box. A speculative point that the solver would push (its approach along the
   normal over the step and one substep is larger than its distance) is kept only when the shapes, moved
   by the motion of the contact points in that time, reach each other within 0.1 mm
-  (`physSpeculativeContactReached`, conservative advancement with GJK, for all convex pairs). The
-  contact cache brings back only points that had an impulse in the last step; a speculative point
-  without one is up to the narrow-phase.
+  (`physSpeculativeContactReached`, conservative advancement with GJK, for all convex pairs). A point
+  closer than 0.1 mm is kept without the test: the GJK axis of touching shapes is random, and a sliding
+  hull lost some of its points for a step. The contact cache brings back only points that had an impulse
+  in the last step; a speculative point without one is up to the narrow-phase.
 - **Shared shapes:** `Initialize(mesh, internalEdges)` builds the BVH of the mesh (and the internal
   edge info) for the object. For many objects with the same mesh, initialize one object as the
   shape source and the others with `Initialize(shapeSource)`: they use its shapes, mesh, bounds and
@@ -378,6 +379,10 @@ and negative for speculative points. Points reused from the contact cache are no
   threshold is skipped before GJK (most triangles of a dense mesh inside the bounds of a car), and the
   hull vertices are projected only on the face normals that can be better than the best axis. Both
   tests are conservative: the contacts are the same as without them.
+- `btBoxBoxDetector` gives the points separated by up to `m_maxDistance` (the contact threshold of the
+  result, at most 2 cm): it returned only penetrating points, and a box that slides or rests on a box
+  lost the points lifted by rounding for a step. Boxes farther than that have no speculative contacts
+  with boxes, a fast box first penetrates the other one.
 
 ## Line and convex sweep tests
 
