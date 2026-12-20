@@ -80,7 +80,8 @@ Accessors: `GetName`, `GetNameHash`, `GetCacheIdx`, `GetStudioHdr` (raw EGF data
 All vertex streams and indices of a model are in one GPU buffer: `GetVertexBuffer` and
 `GetIndexBuffer` return a `GPUBufferView`, bind it with `SetVertexBufferView` / `SetIndexBufferView`.
 
-Also: `CheckIntersectionWithRay(start, dir, bodyGroupFlags, lod)`.
+Also: `CheckIntersectionWithRay(start, dir, bodyGroupFlags, lod, ignoreMaterialFlags)`; meshes whose material has
+any of `ignoreMaterialFlags` (`MATERIAL_FLAG_*`) are not hit.
 
 ## GPU geometry — `EGFHwVertex`
 

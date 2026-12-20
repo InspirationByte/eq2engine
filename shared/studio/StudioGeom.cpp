@@ -1169,7 +1169,7 @@ ArrayCRef<StudioJoint> CEqStudioGeom::GetJoints() const
 	return ArrayCRef(m_joints, GetStudioHdr().numBones);
 }
 
-float CEqStudioGeom::CheckIntersectionWithRay(const maVec3& rayStart, const maVec3& rayDir, int bodyGroupFlags, int lod) const
+float CEqStudioGeom::CheckIntersectionWithRay(const maVec3& rayStart, const maVec3& rayDir, int bodyGroupFlags, int lod, int ignoreMaterialFlags) const
 {
 	float f1, f2;
 	if(!m_boundingBox.IntersectsRay(rayStart, rayDir, f1, f2))
@@ -1191,6 +1191,13 @@ float CEqStudioGeom::CheckIntersectionWithRay(const maVec3& rayStart, const maVe
 		for(int j = 0; j < modDesc->numMeshes; j++)
 		{
 			const studioMeshDesc_t* pMesh = modDesc->pMesh(j);
+			if (ignoreMaterialFlags && pMesh->materialIndex != -1)
+			{
+				const IMaterial* material = GetMaterial(pMesh->materialIndex);
+				if (material && (material->GetFlags() & ignoreMaterialFlags))
+					continue;
+			}
+
 			Studio_ForEachTriangle(pMesh, [&](int i0, int i1, int i2) {
 				float dist = F_INFINITY;
 				if (!maIsRayIntersectsTriangle(pMesh->pPosUvs(i0)->point, pMesh->pPosUvs(i1)->point, pMesh->pPosUvs(i2)->point, rayStart, rayDir, dist, true))

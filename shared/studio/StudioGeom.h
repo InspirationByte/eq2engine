@@ -97,7 +97,7 @@ public:
 	void					Draw(const DrawProps& drawProperties, const MeshInstanceData& instData, const RenderPassContext& passContext) const;
 
 	const maBox&		GetBoundingBox() const;
-	float					CheckIntersectionWithRay(const maVec3& rayStart, const maVec3& rayDir, int bodyGroupFlags, int lod = 0) const;
+	float					CheckIntersectionWithRay(const maVec3& rayStart, const maVec3& rayDir, int bodyGroupFlags, int lod = 0, int ignoreMaterialFlags = 0) const;	// meshes with any of the material flags are not hit
 private:
 	bool					LoadModel(const char* pszPath, bool useJob = true);
 	void					DestroyModel();
