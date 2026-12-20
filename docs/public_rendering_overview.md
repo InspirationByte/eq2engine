@@ -368,7 +368,8 @@ const float width = font->GetStringWidth(L"Some text", params);
   provide the `IGPURenderPassRecorder`.
 - Measuring: `GetStringWidth(text, params, charCount, breakOnChar)`, `GetLineHeight(params)`,
   `GetBaselineOffs(params)`, `GetCapHeight(params)` (top of `H` above the baseline, or `capheight`
-  of an `eqfont` file); glyph data:
+  of an `eqfont` file), `GetCharHeight(chrId, params)` (top of the character outline above the baseline,
+  without the distance field border of `eqfont2` glyphs; aligns texts of different sizes); glyph data:
   `GetFontCharById`, `GetScaledCharacter`.
 - The text position `start` is on the baseline of the first line; with `TEXT_STYLE_FROM_CAP` it is the
   cap line (the top of capital letters); to center capital letters on `y`, pass `y - GetCapHeight(params) * 0.5f`.
@@ -409,6 +410,7 @@ eqfont2
 	texture "ui/fonts/roboto";      // atlas texture, materials path
 	size 48;                        // atlas pixels per em
 	distanceRange 8;                // distance range in atlas pixels
+	padding 2;                      // extra pixels around each glyph box, 2 by default
 	lineheight 1.171875;            // metrics are in ems
 	ascender 0.927734;
 	descender 0.244141;

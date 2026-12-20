@@ -555,6 +555,8 @@ type		mtsdf;					// mtsdf (default), msdf, sdf, psdf
 size		48;						// atlas pixels per em
 pxrange		8;						// distance range in atlas pixels
 padding		2;						// extra pixels around each glyph box
+stretch		1 1;					// optional scale of the glyph outlines and metrics by X and Y
+slant		0;						// optional slant of the glyph outlines in degrees (oblique style of an upright font)
 charset		"charset.txt"			// charset files relative to the .font file (optional)
 {
 	chars	"№€";					// inline entries (optional), same keys as in charset files

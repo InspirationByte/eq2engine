@@ -45,6 +45,7 @@ public:
 	float			GetLineHeight( const FontStyleParam& params ) const;
 	float			GetBaselineOffs( const FontStyleParam& params ) const;
 	float			GetCapHeight( const FontStyleParam& params ) const;
+	float			GetCharHeight( const int chrId, const FontStyleParam& params ) const;
 
 	// renders text (wide char)
 	void			SetupRenderText(const wchar_t* pszText,
@@ -104,6 +105,7 @@ protected:
 	float			m_capHeight{ 0.0f };	// from the font file, 0 - measured by the 'H' glyph
 	float			m_lineHeight{ 0.0f };
 	float			m_distanceRange{ 0.0f };	// eqfont2 distance range in atlas pixels
+	float			m_glyphBorder{ 0.0f };		// eqfont2 space between the outline and the glyph quad in ems
 
 	maVec2		m_scale{ 1.0f };
 	maVec2		m_invTexSize{ 1.0f };

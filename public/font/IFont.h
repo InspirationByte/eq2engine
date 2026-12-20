@@ -143,6 +143,10 @@ public:
 	// returns height of capital letters above the baseline in pixels, TEXT_STYLE_FROM_CAP puts their top at the text position
 	virtual float				GetCapHeight(const FontStyleParam& params) const = 0;
 
+	// returns height of the character outline above the baseline in pixels, without the distance field border of eqfont2 glyphs;
+	// the cap height for fonts that have it in the file
+	virtual float				GetCharHeight(const int chrId, const FontStyleParam& params) const = 0;
+
 	// returns the character data
 	virtual const FontChar&		GetFontCharById( const int chrId ) const = 0;
 

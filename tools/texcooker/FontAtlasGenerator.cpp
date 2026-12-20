@@ -78,6 +78,8 @@ struct FontAtlasParams
 	double			emSize{ 48.0 };
 	double			pxRange{ 8.0 };
 	int				padding{ 2 };
+	maVec2			stretch{ 1.0f };	// of the outlines and advances
+	float			slant{ 0.0f };		// degrees
 };
 
 struct FontGlyph
@@ -111,7 +113,9 @@ struct FontFace
 	EqString		sourceFileName;
 	ubyte*			fileData{ nullptr };
 	stbtt_fontinfo	info;
-	double			emScale{ 1.0 };	// font units to ems
+	double			emScaleX{ 1.0 };	// font units to ems
+	double			emScaleY{ 1.0 };
+	double			slant{ 0.0 };		// X offset by Y, makes an oblique font from the upright one
 
 	double			ascender{ 0.0 };
 	double			descender{ 0.0 };
@@ -311,9 +315,8 @@ static msdfgen::Shape* fontAtlasLoadGlyphShape(const FontFace& face, int glyphIn
 	if (vertexCount <= 0)
 		return nullptr;
 
-	const double scale = face.emScale;
-	auto toPoint = [scale](int x, int y) {
-		return msdfgen::Point2(x * scale, y * scale);
+	auto toPoint = [&face](int x, int y) {
+		return msdfgen::Point2((x + y * face.slant) * face.emScaleX, y * face.emScaleY);
 	};
 
 	msdfgen::Shape* shape = PPNew msdfgen::Shape();
@@ -495,13 +498,20 @@ static bool fontAtlasLoadFace(FontFace& face, const Array<int>& codePoints, cons
 		return false;
 	}
 
-	face.emScale = stbtt_ScaleForMappingEmToPixels(&face.info, 1.0f);
+	const double emScale = stbtt_ScaleForMappingEmToPixels(&face.info, 1.0f);
+	face.emScaleX = emScale * params.stretch.x;
+	face.emScaleY = emScale * params.stretch.y;
+	face.slant = maTan(maDeg2Rad(params.slant));
 
 	int ascent = 0, descent = 0, lineGap = 0;
 	stbtt_GetFontVMetrics(&face.info, &ascent, &descent, &lineGap);
-	face.ascender = ascent * face.emScale;
-	face.descender = -descent * face.emScale;
-	face.lineHeight = (ascent - descent + lineGap) * face.emScale;
+
+	// it is below the baseline, but some fonts have it positive
+	descent = -maAbs(descent);
+
+	face.ascender = ascent * face.emScaleY;
+	face.descender = -descent * face.emScaleY;
+	face.lineHeight = (ascent - descent + lineGap) * face.emScaleY;
 
 	int missingGlyphs = 0;
 	for (const int codePoint : codePoints)
@@ -519,7 +529,7 @@ static bool fontAtlasLoadFace(FontFace& face, const Array<int>& codePoints, cons
 		FontGlyph& glyph = face.glyphs.append();
 		glyph.unicode = codePoint;
 		glyph.glyphIndex = glyphIndex;
-		glyph.advance = advanceWidth * face.emScale;
+		glyph.advance = advanceWidth * face.emScaleX;
 		glyph.shape = fontAtlasLoadGlyphShape(face, glyphIndex);
 
 		if (!glyph.shape)
@@ -546,7 +556,7 @@ static bool fontAtlasLoadFace(FontFace& face, const Array<int>& codePoints, cons
 			FontKerningPair& pair = face.kerning.append();
 			pair.first = first.unicode;
 			pair.second = second.unicode;
-			pair.advance = kernAdvance * face.emScale;
+			pair.advance = kernAdvance * face.emScaleX;
 		}
 	}
 
@@ -579,6 +589,7 @@ static bool fontAtlasWriteFile(const FontFace& face, const FontAtlasParams& para
 	fontSec.SetKey("texture", textureName);
 	fontSec.SetKey("size", emSize);
 	fontSec.SetKey("distanceRange", static_cast<float>(params.pxRange));
+	fontSec.SetKey("padding", params.padding);
 	fontSec.SetKey("lineheight", static_cast<float>(face.lineHeight));
 	fontSec.SetKey("ascender", static_cast<float>(face.ascender));
 	fontSec.SetKey("descender", static_cast<float>(face.descender));
@@ -731,9 +742,12 @@ static bool fontAtlasParseParams(const KVSection& kvs, const char* fontSrcFileNa
 	params.pxRange = KV_GetValueFloat(kvs.FindSection("pxrange"), 0, 8.0f);
 	params.padding = KV_GetValueInt(kvs.FindSection("padding"), 0, 2);
 
-	if (params.emSize < 1.0 || params.pxRange <= 0.0 || params.padding < 0)
+	kvs.Get("stretch").GetValues(params.stretch);
+	kvs.Get("slant").GetValues(params.slant);
+
+	if (params.emSize < 1.0 || params.pxRange <= 0.0 || params.padding < 0 || params.stretch.x <= 0.0f || params.stretch.y <= 0.0f || maAbs(params.slant) > 45.0f)
 	{
-		MsgError("Font '%s': invalid size, pxrange or padding\n", fontSrcFileName);
+		MsgError("Font '%s': invalid size, pxrange, padding, stretch or slant\n", fontSrcFileName);
 		return false;
 	}
 

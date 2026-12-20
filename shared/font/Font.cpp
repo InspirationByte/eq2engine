@@ -164,6 +164,17 @@ float CFont::GetCapHeight( const FontStyleParam& params ) const
 	return GetBaselineOffs(params) - chr.ofsY;
 }
 
+float CFont::GetCharHeight( const int chrId, const FontStyleParam& params ) const
+{
+	// glyph cells are padded, the file only has the common height
+	if (m_capHeight > 0.0f)
+		return GetCapHeight(params);
+
+	FontChar chr;
+	GetScaledCharacter(chr, chrId, params);
+	return GetBaselineOffs(params) - chr.ofsY - m_glyphBorder * params.scale.y;
+}
+
 float CFont::GetKerning( int firstChrId, int secondChrId, const FontStyleParam& params ) const
 {
 	if (m_kerning.isEmpty() || firstChrId == 0)
@@ -956,6 +967,10 @@ bool CFont::LoadFontV2(const KVSection* fontSec, const char* finalFileName)
 
 	// glyph quads are sized from atlas pixels, FontStyleParam::scale is the em size in pixels
 	m_scale = maVec2(1.0f / atlasEmSize);
+
+	// glyph quads go through the centers of the border texels
+	const float padding = KV_GetValueFloat(fontSec->FindSection("padding"), 0, 2.0f);
+	m_glyphBorder = (m_distanceRange * 0.5f + padding - 0.5f) / atlasEmSize;
 
 	const float ascender = KV_GetValueFloat(fontSec->FindSection("ascender"));
 	m_baseline = ascender;
