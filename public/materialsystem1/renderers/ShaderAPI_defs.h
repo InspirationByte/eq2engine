@@ -189,8 +189,15 @@ static const BlendStateParams BlendStateTranslucentAlpha = {
 	BLENDFUNC_ADD
 };
 
+// 2 * src * dst, 0.5 changes nothing
 static const BlendStateParams BlendStateModulate = {
-	BLENDFACTOR_SRC_COLOR, BLENDFACTOR_DST_COLOR,
+	BLENDFACTOR_DST_COLOR, BLENDFACTOR_SRC_COLOR,
+	BLENDFUNC_ADD
+};
+
+// keeps the alpha of the target
+static const BlendStateParams BlendStateModulateAlpha = {
+	BLENDFACTOR_ZERO, BLENDFACTOR_ONE,
 	BLENDFUNC_ADD
 };
 

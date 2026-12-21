@@ -300,7 +300,7 @@ void CBaseShader::FillRenderPipelineDesc(const PipelineInputParams& inputParams,
 			break;
 		case SHADER_BLEND_MODULATE:
 			colorBlend = BlendStateModulate;
-			alphaBlend = BlendStateModulate; // TODO: figure out
+			alphaBlend = BlendStateModulateAlpha;
 			break;
 		}
 

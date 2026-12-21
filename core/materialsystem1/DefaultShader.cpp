@@ -106,7 +106,7 @@ BEGIN_SHADER_CLASS(
 					break;
 				case SHADER_BLEND_MODULATE:
 					colorBlend = BlendStateModulate;
-					alphaBlend = BlendStateModulate; // TODO: figure out
+					alphaBlend = BlendStateModulateAlpha;
 					break;
 				}
 
