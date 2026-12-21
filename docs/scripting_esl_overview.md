@@ -16,6 +16,7 @@ Headers to include:
 #include "scripting/esl_luaref.h"	// LuaRawRef, LuaRef<TYPE>, LuaTable
 #include "scripting/esl_bind.h"		// binding macros, FunctionCall
 #include "scripting/esl_event.h"	// LuaEvent (optional)
+#include "scripting/esl_kvdesc.h"	// KeyValues descriptions in Lua (optional)
 ```
 
 In engine code `shared/sys/scripting/sys_esl.h` includes the first three and adds the `eslSys` API.
@@ -163,6 +164,39 @@ vehicle.OnCollision:RemoveHandler(handle)	-- or let `handle` be collected
 
 `AddHandler` returns a `LuaEventHandle` (`REF_PTR`); the handler is removed when the handle is
 released. Call `esl::LuaEvent::Bind(state)` once per state (done by `eslSys`).
+
+## KeyValues descriptions — `esl_kvdesc.h`
+
+`EQSCRIPT_BIND_KVDESC()` in the member list of a type with `DEFINE_KEYVALUES_DESC` (see
+[keyvalues.md](keyvalues.md#description-based-parsing-and-writing-keyvaluesdesch)) lets scripts read and write
+its objects as the native code does, and know its fields:
+
+```lua
+local config = WorldEnvConfig.new()
+config:ParseDesc(section)				-- KeyValues::ParseDesc
+config:WriteDesc(outSection)			-- KeyValues::WriteDesc, all fields
+config:WriteDescDiff(outSection, base)	-- only what differs from the object base
+
+for _, field in ipairs(WorldEnvConfig.GetDescFields()) do
+	print(field.name, field.type)		-- name of the key and its type
+end
+```
+
+A field of `GetDescFields` is a table:
+
+| Key | Value |
+|---|---|
+| `name` | Name of the key in the section, it can differ from the C++ field |
+| `type` | `"bool"`, `"int"`, `"float"`, `"string"`, `"flags"`, `"enum"`, `"section"` or `"custom"` (user functions, the format is unknown) |
+| `count` | Number of the values of one element (3 for `maVec3`), only for the first four types |
+| `values` | List of `{ name, value }` for `flags` and `enum` |
+| `fields` | Fields of the nested description for `section` |
+| `isArray` / `isRepeated` | One key with all elements / one key per element |
+| `valueIndex` | The field is in the values of the section itself starting at this index (as in `KVSection:ValueAt`) and has no key |
+| `isReadOnly` | `WriteDesc` skips the field |
+
+The functions of the description do only what the description tells. When a type has its own parse function with
+more rules (`WorldEnvConfig.Parse`), bind and use that one.
 
 ## Engine Lua state — `eslSys` (`sys_esl.h`)
 

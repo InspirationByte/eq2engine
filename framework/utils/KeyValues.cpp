@@ -2286,3 +2286,50 @@ maVec4 KV_GetVector4D(const KVSection* pBase, int nIndex, const maVec4& vDefault
 
 	return retVal;
 }
+
+//-----------------------------------------------------------------------------------------------------
+// KeyValues desc
+
+// both values written by writeFunc are the same
+static bool kvIsWrittenEqual(const KVDescFieldInfo& info, const void* inPtr, const void* basePtr)
+{
+	KVSection section;
+	KVSection baseSection;
+	info.writeFunc(section, info.name, inPtr);
+	info.writeFunc(baseSection, info.name, basePtr);
+	return section.Equals(baseSection);
+}
+
+void KeyValues::ParseDescFields(ArrayCRef<KVDescFieldInfo> fields, void* descData, const KVSection& section)
+{
+	for (const KVDescFieldInfo& info : fields)
+		info.parseFunc(section, info.name, reinterpret_cast<ubyte*>(descData) + info.offset);
+}
+
+void KeyValues::WriteDescFields(ArrayCRef<KVDescFieldInfo> fields, const void* descData, KVSection& section, const void* baseData)
+{
+	for (const KVDescFieldInfo& info : fields)
+	{
+		if (!info.writeFunc)
+			continue;
+
+		const ubyte* inPtr = reinterpret_cast<const ubyte*>(descData) + info.offset;
+		const ubyte* basePtr = baseData ? reinterpret_cast<const ubyte*>(baseData) + info.offset : nullptr;
+		if (baseData && info.writeDiffFunc)
+			info.writeDiffFunc(section, info.name, inPtr, basePtr);
+		else if (!baseData || !kvIsWrittenEqual(info, inPtr, basePtr))
+			info.writeFunc(section, info.name, inPtr);
+	}
+}
+
+void kvdetail::WriteDescDiffSection(KVSection& section, const char* name, ArrayCRef<KVDescFieldInfo> fields, const void* data, const void* base)
+{
+	KVSection written;
+	KVSection baseWritten;
+	KeyValues::WriteDescFields(fields, data, written);
+	KeyValues::WriteDescFields(fields, base, baseWritten);
+	if (written.Equals(baseWritten))
+		return;
+
+	KeyValues::WriteDescFields(fields, data, section.CreateSection(name), base);
+}

@@ -3,6 +3,34 @@
 #pragma once
 
 struct KVSection;
+struct KVDescFieldInfo;
+struct KVDescFlagInfo;
+enum EKVPairType : int;
+
+enum EKVDescFieldKind : int
+{
+	KVDESC_CUSTOM = 0,		// user functions, the format is not described
+	KVDESC_VALUES,			// valueCount values of valueType
+	KVDESC_FLAGS,			// names of the set flags
+	KVDESC_ENUM,			// name of the value
+	KVDESC_SECTION,			// nested structure with its own description
+};
+
+// What the key of a field holds, for the code that does not know the structure (editors, scripts)
+struct KVDescFieldType
+{
+	using GetNamesFunc = ArrayCRef<KVDescFlagInfo> (*)();
+	using GetFieldsFunc = ArrayCRef<KVDescFieldInfo> (*)();
+
+	EKVDescFieldKind	kind{ KVDESC_CUSTOM };
+	EKVPairType			valueType{};			// KVDESC_VALUES
+	int					valueCount{ 0 };		// KVDESC_VALUES, of one element
+	GetNamesFunc		getNames{ nullptr };	// KVDESC_FLAGS, KVDESC_ENUM
+	GetFieldsFunc		getFields{ nullptr };	// KVDESC_SECTION
+	int					valueIndex{ -1 };		// position in the values of the section itself, -1: the field has its key
+	bool				isArray{ false };		// one key with all elements
+	bool				isRepeated{ false };	// one key per element
+};
 
 struct KVDescFieldInfo
 {
@@ -16,8 +44,9 @@ struct KVDescFieldInfo
 	using WriteFunc = void (*)(KVSection& section, const char* name, const void* inPtr);
 	using WriteDiffFunc = void (*)(KVSection& section, const char* name, const void* inPtr, const void* basePtr);
 
-	KVDescFieldInfo(int offset, const char* name, ParseFunc parseFunc, WriteFunc writeFunc, WriteDiffFunc writeDiffFunc = nullptr)
+	KVDescFieldInfo(int offset, const char* name, ParseFunc parseFunc, WriteFunc writeFunc, WriteDiffFunc writeDiffFunc = nullptr, const KVDescFieldType& type = {})
 		: name(name)
+		, type(type)
 		, parseFunc(parseFunc)
 		, writeFunc(writeFunc)
 		, writeDiffFunc(writeDiffFunc)
@@ -26,6 +55,7 @@ struct KVDescFieldInfo
 	}
 
 	EqStringRef		name;
+	KVDescFieldType	type;
 	ParseFunc		parseFunc;
 	WriteFunc		writeFunc;		// nullptr if the field type has no KVPairValuesSetter (read-only field)
 	WriteDiffFunc	writeDiffFunc;	// writes the difference from a base value; nullptr: the field is written whole when it differs

@@ -313,7 +313,9 @@ arrayOfEmbedded
 | `KV_DESC_EMBEDDED(name)` | Nested structure with its own `Desc`, read from section `name` |
 | `KV_DESC_ARRAY_FIELD(name)` | `Array<T>` or C array filled from the values of key `name`; an element takes as many values as its type (3 for `maVec3`), trailing values of an incomplete element are ignored |
 | `KV_DESC_ARRAY_EMBEDDED(name)` | `Array<T>` or C array of structures, one per nested key of `name` |
-| `KV_DESC_FLAGS(name, enumType)` | Bit flags combined from value names, matched case-insensitively |
+| `KV_DESC_SECTION("key", descName)` | Fields of this same structure kept in the nested section `key`, described by a second description of the structure (`DEFINE_KEYVALUES_DESC_TYPE(descName)`) |
+| `KV_DESC_FLAGS(name, enumType)` / `KV_DESC_FLAGS_NAMED(name, "key", enumType)` | Bit flags combined from value names, matched case-insensitively |
+| `KV_DESC_ENUM(name, enumType)` / `KV_DESC_ENUM_NAMED(name, "key", enumType)` | One of the names described with `BEGIN_KEYVALUES_FLAGS_DESC(enumType)`; an unknown name leaves the field unchanged |
 | `KV_DESC_CUSTOM(name, parseFunc, writeFunc)` / `KV_DESC_CUSTOM_NAMED(name, "key", parseFunc, writeFunc)` | Any type, read by `parseFunc` from the key section `name` (or `key`) |
 | `KV_DESC_REPEATED(name)` / `KV_DESC_REPEATED_NAMED(name, "key")` | `Array<T>`, one element per key `name` (or `key`) at this level, in file order |
 | `KV_DESC_REPEATED_CUSTOM(name, "key", parseFunc, writeFunc)` | `Array<T>`, one element per key `key`, read by `parseFunc`; an element it refuses is dropped |
@@ -334,6 +336,8 @@ description order and does not replace keys already in the section, so write int
 | `KV_DESC_ARRAY_FIELD(name)` | Key `name` with one value per element: all `N` elements of a C array, the `Array<T>` elements in order; the key is written even if the array is empty |
 | `KV_DESC_ARRAY_EMBEDDED(name)` | Section `name` with one nested section `item` per element |
 | `KV_DESC_FLAGS(name, enumType)` | Key `name` with the names of the described flags whose bits are all set; no key if the value is zero. Bits without a flag description are not written |
+| `KV_DESC_SECTION("key", descName)` | Section `key` with the fields of `descName` |
+| `KV_DESC_ENUM(name, enumType)` | Key `name` with the name of the value; no key if the value has no name |
 | `KV_DESC_CUSTOM(name, parseFunc, writeFunc)` | Key section `name` filled by `writeFunc`; not written if `writeFunc` is `nullptr` or returns false |
 | `KV_DESC_REPEATED(name)` / `KV_DESC_REPEATED_NAMED(name, "key")` | One key per element |
 | `KV_DESC_REPEATED_CUSTOM(name, "key", parseFunc, writeFunc)` | One key per element filled by `writeFunc`; not written if `writeFunc` is `nullptr` |
@@ -485,9 +489,10 @@ it.
 | Field kind | Present key |
 |---|---|
 | `FIELD`, `OPTIONAL`, `VALUE` | Replaces the values it has (`OPTIONAL` becomes `set`) |
-| `EMBEDDED` | Parsed over the nested structure, field by field |
+| `EMBEDDED`, `SECTION` | Parsed over the nested structure, field by field |
 | `ARRAY_FIELD`, `ARRAY_EMBEDDED` | Replaces an `Array<T>`; C array elements are replaced (parsed over) by index |
 | `FLAGS` | Replaces the flags; an empty key (`flags;`) resets them to zero |
+| `ENUM` | Replaces the value when the name is known |
 | `CUSTOM` | `parseFunc` replaces the value; it is not called for a missing key |
 | `REPEATED`, `REPEATED_CUSTOM` | The keys of the section replace the whole array |
 | `REPEATED_KEYED` | An element whose `idField` matches an element of the base is parsed over it, the others are appended in file order |
@@ -502,7 +507,7 @@ the base and then the written section gives `def` back. The caller writes its ow
 into the section next to the difference.
 
 - A field is written whole when its written form differs from the base one (`KVSection::Equals` of
-  the two written sections); `EMBEDDED` writes the difference of the nested structure.
+  the two written sections); `EMBEDDED` and `SECTION` write the difference of the nested structure.
 - `REPEATED_KEYED` writes the elements whose id is not in the base whole and the changed ones as their
   difference; `REPEATED_CUSTOM_KEYED` writes new and changed elements whole (so `parseFunc` over a base
   element must give back what `writeFunc` wrote); unchanged elements are not
@@ -515,7 +520,38 @@ What a derived section cannot express: removing a base element of a repeated fie
 repeated field (no keys means no change), unsetting a `KVOptional` that the base sets.
 
 `DEFINE_KEYVALUES_DESC_TYPE(descName)` / `BEGIN_KEYVALUES_DESC_TYPE(classname, descName)` define a
-description outside the structure.
+description outside the structure, or a second one of the same structure for `KV_DESC_SECTION`:
+
+```cpp
+// fog 1 { fog_far 300; }
+struct EnvDef
+{
+	DEFINE_KEYVALUES_DESC();
+	DEFINE_KEYVALUES_DESC_TYPE(FogDesc);
+	bool	fogEnable{ false };
+	float	fogFar{ 200.0f };
+};
+
+BEGIN_KEYVALUES_DESC_TYPE(EnvDef, EnvDef::FogDesc)
+	KV_DESC_VALUE(fogEnable, 0)
+	KV_DESC_FIELD_NAMED(fogFar, "fog_far")
+END_KEYVALUES_DESC
+
+BEGIN_KEYVALUES_DESC(EnvDef)
+	KV_DESC_SECTION("fog", FogDesc)
+END_KEYVALUES_DESC
+```
+
+### Field types
+
+`KVDescFieldInfo::type` (`KVDescFieldType`) tells what the key of a field holds, so editors and scripts
+can work with a description without knowing the structure: `kind` (values, flags, enum, section or
+custom), the type and the number of the values of one element, `isArray` / `isRepeated`,
+`valueIndex` of a positional field, `getNames` of flags and enums, `getFields` of a nested description.
+A `KVPairValuesGetter` specialization gives the value type as `vtype` next to `vcount`.
+`KeyValues::ParseDescFields` / `WriteDescFields` parse and write by `ArrayCRef<KVDescFieldInfo>` and a
+`void*`. Types bound to Lua get the same with `EQSCRIPT_BIND_KVDESC`, see
+[scripting_esl_overview.md](scripting_esl_overview.md#keyvalues-descriptions--esl_kvdesch).
 
 ## Custom tokenizing
 

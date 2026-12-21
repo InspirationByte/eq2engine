@@ -1143,3 +1143,131 @@ TEST(KEYVALUES_TESTS, BinaryCorrupt)
 		EXPECT_FALSE(KeyValues::ParseBinary(&corrupt, readSection)) << "offset " << offset;
 	}
 }
+
+//-----------------------------------------------
+// sections of one structure, enumerations, field types
+
+enum ETestWeather : int
+{
+	TEST_WEATHER_CLEAR = 0,
+	TEST_WEATHER_RAIN,
+	TEST_WEATHER_UNNAMED,
+};
+
+BEGIN_KEYVALUES_FLAGS_DESC(ETestWeather)
+	KV_FLAG_DESC(TEST_WEATHER_CLEAR, "clear")
+	KV_FLAG_DESC(TEST_WEATHER_RAIN, "rain")
+END_KEYVALUES_FLAGS_DESC
+
+// fog 1 { fog_far 100; }
+struct TestEnvDef
+{
+	DEFINE_KEYVALUES_DESC();
+	DEFINE_KEYVALUES_DESC_TYPE(FogDesc);
+
+	maVec3			sunColor{ 1.0f };
+	int				lights{ 0 };
+	ETestWeather	weather{ TEST_WEATHER_CLEAR };
+	bool			fogEnable{ false };
+	float			fogFar{ 50.0f };
+	Array<EqString>	names{ PP_SL };
+};
+
+BEGIN_KEYVALUES_DESC_TYPE(TestEnvDef, TestEnvDef::FogDesc)
+	KV_DESC_VALUE(fogEnable, 0)
+	KV_DESC_FIELD_NAMED(fogFar, "fog_far")
+END_KEYVALUES_DESC
+
+BEGIN_KEYVALUES_DESC(TestEnvDef)
+	KV_DESC_FIELD(sunColor)
+	KV_DESC_FLAGS_NAMED(lights, "light", ETestFlags)
+	KV_DESC_ENUM(weather, ETestWeather)
+	KV_DESC_SECTION("fog", FogDesc)
+	KV_DESC_REPEATED_NAMED(names, "name")
+END_KEYVALUES_DESC
+
+static void ParseTestEnv(TestEnvDef& def, EqString text)
+{
+	// the tokenizer writes into the buffer, so it cannot be a string literal
+	KVSection section;
+	EXPECT_TRUE(KeyValues::ParseText(text, text.Length(), section));
+	KeyValues::ParseDesc(def, section);
+}
+
+TEST(KEYVALUES_TESTS, DescSectionAndEnum)
+{
+	TestEnvDef base;
+	ParseTestEnv(base, "light flag1; weather RAIN; fog 1 { fog_far 100; }");
+	EXPECT_EQ(base.lights, TEST_FLAG1);
+	EXPECT_EQ(base.weather, TEST_WEATHER_RAIN);
+	EXPECT_TRUE(base.fogEnable);
+	EXPECT_EQ(base.fogFar, 100.0f);
+
+	// missing keys and unknown names change nothing
+	TestEnvDef def = base;
+	ParseTestEnv(def, "weather unknown; fog { fog_far 20; }");
+	EXPECT_EQ(def.lights, TEST_FLAG1);
+	EXPECT_EQ(def.weather, TEST_WEATHER_RAIN);
+	EXPECT_TRUE(def.fogEnable);
+	EXPECT_EQ(def.fogFar, 20.0f);
+
+	// the difference from the base
+	KVSection diff;
+	KeyValues::WriteDesc(def, diff, base);
+	EXPECT_EQ(diff.KeyCount(), 1);
+	EXPECT_TRUE(diff.Get("fog").GetValues(def.fogEnable));
+	EXPECT_EQ(diff.Get("fog").KeyCount(), 1);
+
+	TestEnvDef restored = base;
+	KeyValues::ParseDesc(restored, diff);
+	EXPECT_EQ(restored.fogFar, 20.0f);
+	EXPECT_TRUE(restored.fogEnable);
+
+	// all fields
+	KVSection written;
+	KeyValues::WriteDesc(base, written);
+	EXPECT_EQ(EqStringRef(KV_GetValueString(written.FindSection("weather"))), "rain");
+	TestEnvDef copy;
+	KeyValues::ParseDesc(copy, written);
+	EXPECT_EQ(copy.lights, TEST_FLAG1);
+	EXPECT_EQ(copy.weather, TEST_WEATHER_RAIN);
+	EXPECT_EQ(copy.fogFar, 100.0f);
+
+	// a value without a name is not written
+	base.weather = TEST_WEATHER_UNNAMED;
+	KVSection unnamed;
+	KeyValues::WriteDesc(base, unnamed);
+	EXPECT_EQ(unnamed.FindSection("weather"), nullptr);
+}
+
+TEST(KEYVALUES_TESTS, DescFieldTypes)
+{
+	const ArrayCRef<KVDescFieldInfo> fields = TestEnvDef::Desc::GetFields();
+	ASSERT_EQ(fields.numElem(), 5);
+
+	EXPECT_EQ(fields[0].type.kind, KVDESC_VALUES);
+	EXPECT_EQ(fields[0].type.valueType, KVPAIR_FLOAT);
+	EXPECT_EQ(fields[0].type.valueCount, 3);
+
+	EXPECT_EQ(fields[1].type.kind, KVDESC_FLAGS);
+	EXPECT_EQ(fields[1].type.getNames().numElem(), 4);
+	EXPECT_EQ(fields[2].type.kind, KVDESC_ENUM);
+	EXPECT_EQ(fields[2].type.getNames()[1].name, "rain");
+
+	EXPECT_EQ(fields[3].type.kind, KVDESC_SECTION);
+	const ArrayCRef<KVDescFieldInfo> fogFields = fields[3].type.getFields();
+	ASSERT_EQ(fogFields.numElem(), 2);
+	EXPECT_EQ(fogFields[0].type.valueType, KVPAIR_BOOL);
+	EXPECT_EQ(fogFields[0].type.valueIndex, 0);
+	EXPECT_EQ(fogFields[1].type.valueIndex, -1);
+
+	EXPECT_EQ(fields[4].type.valueType, KVPAIR_STRING);
+	EXPECT_TRUE(fields[4].type.isRepeated);
+	EXPECT_FALSE(fields[4].type.isArray);
+
+	const ArrayCRef<KVDescFieldInfo> geomFields = GeomInstanceDef::Desc::GetFields();
+	EXPECT_EQ(geomFields[3].type.kind, KVDESC_SECTION);
+	EXPECT_TRUE(geomFields[4].type.isArray);
+	EXPECT_EQ(geomFields[5].type.kind, KVDESC_SECTION);
+	EXPECT_TRUE(geomFields[5].type.isArray);
+}

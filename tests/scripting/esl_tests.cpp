@@ -14,6 +14,7 @@
 #include "scripting/esl_luaref.h"
 #include "scripting/esl_bind.h"
 #include "scripting/esl_event.h"
+#include "scripting/esl_kvdesc.h"
 
 class LuaStateTest
 {
@@ -1688,3 +1689,63 @@ EQSCRIPT_BIND_TYPE_NO_PARENT(BindTest, "BindTest", esl::BY_VALUE)
 EQSCRIPT_TYPE_BEGIN(BindTest)
 	EQSCRIPT_BIND_VAR(value)
 EQSCRIPT_TYPE_END
+
+//---------------------------------------------------
+
+struct KVDescNested
+{
+	DEFINE_KEYVALUES_DESC();
+	bool	enable{ false };
+};
+
+BEGIN_KEYVALUES_DESC(KVDescNested)
+	KV_DESC_VALUE(enable, 0)
+END_KEYVALUES_DESC
+
+struct KVDescObject
+{
+	DEFINE_KEYVALUES_DESC();
+	int				count{ 1 };
+	ETestTyped		mode{ TEST_TYPED_ENUM_1 };
+	KVDescNested	nested;
+};
+
+BEGIN_KEYVALUES_FLAGS_DESC(ETestTyped)
+	KV_FLAG_DESC(TEST_TYPED_ENUM_1, "first")
+	KV_FLAG_DESC(TEST_TYPED_ENUM_2, "second")
+END_KEYVALUES_FLAGS_DESC
+
+BEGIN_KEYVALUES_DESC(KVDescObject)
+	KV_DESC_FIELD(count)
+	KV_DESC_ENUM(mode, ETestTyped)
+	KV_DESC_EMBEDDED(nested)
+END_KEYVALUES_DESC
+
+EQSCRIPT_BIND_TYPE_NO_PARENT(KVDescObject, "KVDescObject", esl::BY_REF)
+EQSCRIPT_TYPE_BEGIN(KVDescObject)
+	EQSCRIPT_BIND_CONSTRUCTOR()
+	EQSCRIPT_BIND_VAR(count)
+	EQSCRIPT_BIND_KVDESC()
+EQSCRIPT_TYPE_END
+
+TEST(EQSCRIPT_TESTS, KVDesc)
+{
+	LuaStateTest stateTest;
+	esl::ScriptState state(stateTest);
+	state.RegisterClass<KVDescObject>();
+
+	LUA_GTEST_CHUNK("fields = KVDescObject.GetDescFields() assert(#fields == 3)");
+	LUA_GTEST_CHUNK("assert(fields[1].name == 'count' and fields[1].type == 'int' and fields[1].count == 1)");
+	LUA_GTEST_CHUNK("assert(fields[2].type == 'enum' and fields[2].values[2].name == 'second' and fields[2].values[2].value == 1)");
+	LUA_GTEST_CHUNK("assert(fields[3].type == 'section' and fields[3].fields[1].type == 'bool' and fields[3].fields[1].valueIndex == 0)");
+
+	LUA_GTEST_CHUNK("a = KVDescObject.new() a.count = 5 section = KVSection.new() a:WriteDesc(section)");
+	LUA_GTEST_CHUNK("b = KVDescObject.new() b:ParseDesc(section) assert(b.count == 5)");
+
+	KVSection diff;
+	KVDescObject from, to;
+	to.count = 3;
+	esl::kvdesc::WriteDescDiff(to, diff, from);
+	EXPECT_EQ(diff.KeyCount(), 1);
+	LUA_GTEST_CHUNK("a:WriteDescDiff(section, b)");
+}

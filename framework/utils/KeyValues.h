@@ -37,7 +37,7 @@ key_section
 */
 
 //
-enum EKVPairType
+enum EKVPairType : int
 {
 	KVPAIR_STRING = 0,	// default
 	KVPAIR_INT,
@@ -439,6 +439,10 @@ public:
 	template<typename T>
 	static void WriteDesc(const T& descData, KVSection& section, const T& baseData);
 
+	// the same by the fields of a description, baseData is nullptr to write all of them
+	static void ParseDescFields(ArrayCRef<KVDescFieldInfo> fields, void* descData, const KVSection& section);
+	static void WriteDescFields(ArrayCRef<KVDescFieldInfo> fields, const void* descData, KVSection& section, const void* baseData = nullptr);
+
 	static void	WriteText(IFileStream* outStream, const KVSection& section, int nTabs = 0, bool pretty = true);
 	static void	WriteBinary(IFileStream* outStream, const KVSection& base);
 
@@ -508,7 +512,11 @@ maVec4		KV_GetVector4D(const KVSection* pBase, int nIndex = 0, const maVec4& vDe
 	kvdetail::DescFieldOptional<decltype(DescType::name)>{offsetOf(DescType, name), keyName},
 
 #define KV_DESC_EMBEDDED(name) \
-	kvdetail::DescFieldEmbedded<decltype(DescType::name)>{offsetOf(DescType, name), #name},
+	kvdetail::DescFieldEmbedded<decltype(DescType::name)::Desc>{offsetOf(DescType, name), #name},
+
+// fields of this structure kept in the nested section keyName, described by descName (DEFINE_KEYVALUES_DESC_TYPE)
+#define KV_DESC_SECTION(keyName, descName) \
+	kvdetail::DescFieldEmbedded<descName>{0, keyName},
 
 #define KV_DESC_ARRAY_FIELD(name) \
 	kvdetail::DescFieldArray<decltype(DescType::name)>{offsetOf(DescType, name), #name},
@@ -517,7 +525,17 @@ maVec4		KV_GetVector4D(const KVSection* pBase, int nIndex = 0, const maVec4& vDe
 	kvdetail::DescFieldEmbeddedArray<decltype(DescType::name)>{offsetOf(DescType, name), #name},
 
 #define KV_DESC_FLAGS(name, enumType) \
-	kvdetail::DescFieldFlags<decltype(DescType::name), KVFlagsEnumDesc<enumType>>{offsetOf(DescType, name), #name},
+	KV_DESC_FLAGS_NAMED(name, #name, enumType)
+
+#define KV_DESC_FLAGS_NAMED(name, keyName, enumType) \
+	kvdetail::DescFieldFlags<decltype(DescType::name), KVFlagsEnumDesc<enumType>>{offsetOf(DescType, name), keyName},
+
+// one of the names of enumType, described with BEGIN_KEYVALUES_FLAGS_DESC too
+#define KV_DESC_ENUM(name, enumType) \
+	KV_DESC_ENUM_NAMED(name, #name, enumType)
+
+#define KV_DESC_ENUM_NAMED(name, keyName, enumType) \
+	kvdetail::DescFieldEnum<decltype(DescType::name), KVFlagsEnumDesc<enumType>>{offsetOf(DescType, name), keyName},
 
 // parseFunc: bool (const KVSection& key, T& out); writeFunc: void (KVSection& key, const T& in),
 // bool (KVSection& key, const T& in) that returns false to write no key, or nullptr

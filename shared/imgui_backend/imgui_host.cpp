@@ -53,6 +53,7 @@ struct KVPairValuesGetter<ImGuiStyleValue<T>>
 {
 	using CompGetter = KVPairValuesGetter<T>;
 	static float Get(const KVSection& section, int index) { return CompGetter::Get(section, index); }
+	static constexpr EKVPairType vtype = CompGetter::vtype;
 	static const int vcount = 1;
 };
 
@@ -63,18 +64,21 @@ template<> struct KVPairValuesGetter<ImGuiStyleValue<ImVec2>>
 	{
 		return ImVec2(CompGetter::Get(section, index), CompGetter::Get(section, index + 1));
 	}
+	static constexpr EKVPairType vtype = CompGetter::vtype;
 	static const int vcount = 2;
 };
 
 template<> struct KVPairValuesGetter<ImGuiStyleValue<ImGuiDir>>
 {
 	static ImGuiDir Get(const KVSection& section, int index) { return static_cast<ImGuiDir>(KVPairValuesGetter<int>::Get(section, index)); }
+	static constexpr EKVPairType vtype = KVPAIR_INT;
 	static const int vcount = 1;
 };
 
 template<> struct KVPairValuesGetter<ImGuiStyleValue<ImVec4>>
 {
 	static ImVec4 Get(const KVSection& section, int index) { return imguiParseColorValue(section); }
+	static constexpr EKVPairType vtype = KVPAIR_FLOAT;
 	static const int vcount = 1;
 };
 
