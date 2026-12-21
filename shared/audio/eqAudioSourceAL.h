@@ -72,6 +72,7 @@ protected:
 	ALuint				m_buffers[EQSND_STREAM_BUFFER_COUNT]{ 0 };
 	ALuint				m_source{ 0 };
 	ALuint				m_filter{ 0 };
+	int					m_effectSlot{ -1 };
 
 	UpdateCallback		m_callback;
 

@@ -109,7 +109,7 @@ music.menu
 | `volume`, `pitch` | Output parameters (default 1) |
 | `distance` | Reference distance (OpenAL), multiplied by `EmitParams::radiusMultiplier` |
 | `rollOff` (default 2), `airAbsorption` (0) | Distance attenuation parameters |
-| `lpf`, `hpf` | Low / high frequency gain (band pass) |
+| `lpf`, `hpf` | Gain of the low / high frequencies, 0-1, not a cutoff frequency (default 1, not filtered). Works on the direct sound and on its send to the effect slot |
 | `svolume <idx> <value>`, `spitch <idx> <value>` | Per-sample volume / pitch of the layers |
 | `default <key> <value>` | (bank level) default for the scripts that follow |
 
@@ -333,7 +333,9 @@ Used directly for global control and by the emitter system internally:
 - Samples: `GetSample(fileName)` (cached by name).
 - Voices: `CreateSource` / `DestroySource`; `IEqAudioSource::Setup(channel, samples, callback)` and
   `UpdateParams(Params)`. The emitter system drives voices through the update callback.
-- ConVars: `snd_device` (device index), `snd_hrtf`, `snd_debug`.
+- ConVars: `snd_device` (device index), `snd_hrtf`, `snd_debug`,
+  `snd_effectRolloff` (how fast the sound in the effect slot fades with the distance, a fraction of the source
+  `rollOff`; 0 — it does not fade).
 
 ## Tools and debugging
 

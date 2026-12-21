@@ -3,6 +3,7 @@
 #include <AL/efx.h>
 
 #include "core/core_common.h"
+#include "core/ConVar.h"
 
 #include "eqSoundCommonAL.h"
 #include "eqAudioSourceAL.h"
@@ -10,6 +11,8 @@
 #include "eqSoundMixer.h"
 
 #include "source/snd_al_source.h"
+
+DECLARE_CVAR(snd_effectRolloff, "0.25", "Distance attenuation of the sound in the effect slot (reverb), fraction of the source rolloff", CV_ARCHIVE);
 
 #define EQSND_SILENCE_SIZE			128
 #define EQSND_STREAM_BUFFER_SIZE	(1024*8) // 8 kb
@@ -133,15 +136,7 @@ void CEqAudioSourceAL::UpdateParams(const Params& params, int overrideUpdateFlag
 		alSourcef(thisSource, AL_AIR_ABSORPTION_FACTOR, params.airAbsorption);
 
 	if (mask & UPDATE_ROLLOFF)
-		alSourcei(thisSource, AL_ROLLOFF_FACTOR, params.rolloff);
-
-	if (mask & UPDATE_EFFECTSLOT)
-	{
-		if (m_owner->m_effectSlots.inRange(params.effectSlot))
-			alSource3i(thisSource, AL_AUXILIARY_SEND_FILTER, m_owner->m_effectSlots[params.effectSlot], 0, AL_FILTER_NULL);
-		else
-			alSource3i(thisSource, AL_AUXILIARY_SEND_FILTER, AL_EFFECTSLOT_NULL, 0, AL_FILTER_NULL);
-	}
+		alSourcef(thisSource, AL_ROLLOFF_FACTOR, params.rolloff);
 
 	if (GetAlExt().alGenFilters)
 	{
@@ -161,6 +156,24 @@ void CEqAudioSourceAL::UpdateParams(const Params& params, int overrideUpdateFlag
 
 			alSourcei(thisSource, AL_DIRECT_FILTER, m_filter);
 		}
+	}
+
+	if (mask & UPDATE_EFFECTSLOT)
+		m_effectSlot = params.effectSlot;
+
+	// without it the effect does not get quieter with the distance and drowns the source
+	if (mask & (UPDATE_ROLLOFF | UPDATE_EFFECTSLOT))
+	{
+		float rolloff;
+		alGetSourcef(thisSource, AL_ROLLOFF_FACTOR, &rolloff);
+		alSourcef(thisSource, AL_ROOM_ROLLOFF_FACTOR, maClamp(rolloff * snd_effectRolloff.GetFloat(), 0.0f, 10.0f));
+	}
+
+	// source copies the filter, set it again when the filter changes so the effect does not play the filtered out sound
+	if (mask & (UPDATE_EFFECTSLOT | UPDATE_BANDPASS))
+	{
+		const ALint effectSlot = m_owner->m_effectSlots.inRange(m_effectSlot) ? m_owner->m_effectSlots[m_effectSlot] : AL_EFFECTSLOT_NULL;
+		alSource3i(thisSource, AL_AUXILIARY_SEND_FILTER, effectSlot, 0, m_filter);
 	}
 
 	if (mask & UPDATE_RELATIVE)
@@ -439,6 +452,7 @@ void CEqAudioSourceAL::Release()
 {
 	m_callback = nullptr;
 	m_channel = -1;
+	m_effectSlot = -1;
 	m_state = STOPPED;
 
 	if (m_source != AL_NONE)
