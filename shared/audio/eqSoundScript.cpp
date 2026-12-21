@@ -156,14 +156,6 @@ uint8 SoundScriptDesc::FindVariableIndex(const char* varName) const
 	return SoundNodeDesc::PackInputIdArrIdx((uint)valIdx, arrayIdx);
 }
 
-int	SoundScriptDesc::GetInputNodeId(int nameHash) const
-{
-	auto it = inputNodeMap.find(nameHash);
-	if (it.atEnd())
-		return -1;
-	return *it;
-}
-
 static void InitSoundNode(SoundNodeDesc& nodeDesc, const ESoundNodeType type, const int paramType = -1, int inputCount = 1, int outputCount = 1, bool initConstants = true)
 {
 	nodeDesc.type = type;
@@ -320,8 +312,6 @@ void SoundScriptDesc::ParseDesc(SoundScriptDesc& scriptDesc, const KVSection& sc
 
 			ASSERT_MSG(scriptDesc.FindVariableIndex(nodeName) == 0xff, "Node %s was already declared", nodeName);
 
-			const int nodeIdx = nodeDescs.numElem();
-
 			ASSERT_MSG(nodeDescs.numElem()+1 < SoundNodeDesc::MAX_SOUND_NODES, "Too many nodes in %s", scriptDesc.name.ToCString());
 
 			SoundNodeDesc& inputDesc = nodeDescs.append();
@@ -334,7 +324,7 @@ void SoundScriptDesc::ParseDesc(SoundScriptDesc& scriptDesc, const KVSection& sc
 			inputDesc.input.rMin = KV_GetValueFloat(&valKey, 1, 0.0f);
 			inputDesc.input.rMax = KV_GetValueFloat(&valKey, 2, 1.0f);
 
-			scriptDesc.inputNodeMap.insert(StringId24(nodeName), nodeIdx);
+			inputDesc.input.nameHash = StringId24(nodeName);
 		}
 		else if (!CString::CompareCaseIns(valKey.GetName(), "mixer"))
 		{
@@ -548,15 +538,6 @@ void SoundScriptDesc::ParseDesc(SoundScriptDesc& scriptDesc, const KVSection& sc
 
 void SoundScriptDesc::ReloadDesc(SoundScriptDesc& scriptDesc, const KVSection& scriptSection)
 {
-	// before clearing out nodeDescs, fill defaults
-	KVSection defaultsSec;
-	for (int paramType = 0; paramType < SOUND_PARAM_SAMPLE_VOLUME; ++paramType)
-	{
-		const SoundNodeDesc& nodeDesc = scriptDesc.nodeDescs[scriptDesc.paramNodeMap[paramType]];
-		if (nodeDesc.type == SOUND_NODE_CONST)
-			defaultsSec.SetKey(s_soundParamNames[paramType], nodeDesc.inputConst[0]);
-	}
-
 	for (int i = 0; i < scriptDesc.samples.numElem(); ++i)
 	{
 		// that will stop all sources that playing that sample
@@ -567,8 +548,9 @@ void SoundScriptDesc::ReloadDesc(SoundScriptDesc& scriptDesc, const KVSection& s
 	scriptDesc.nodeDescs.clear();
 	scriptDesc.soundFileNames.clear();
 	scriptDesc.splineDescs.clear();
-	scriptDesc.inputNodeMap.clear();
 
+	// output parameters are not here, the editor skips the ones that have the default value
+	KVSection defaultsSec;
 	defaultsSec.SetKey("maxDistance", scriptDesc.maxDistance);
 	defaultsSec.SetKey("loop", scriptDesc.loop);
 	defaultsSec.SetKey("is2d", scriptDesc.is2d);

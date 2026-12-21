@@ -349,7 +349,7 @@ void CEqAudioSourceAL::GetParams(Params& params) const
 	if (m_filter != AL_NONE)
 	{
 		GetAlExt().alGetFilterf(m_filter, AL_BANDPASS_GAINLF, &params.bandPass.x);
-		GetAlExt().alGetFilterf(m_filter, AL_BANDPASS_GAINLF, &params.bandPass.y);
+		GetAlExt().alGetFilterf(m_filter, AL_BANDPASS_GAINHF, &params.bandPass.y);
 	}
 
 	if (IsStreamed())

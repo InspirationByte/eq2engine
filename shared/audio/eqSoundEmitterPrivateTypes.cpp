@@ -27,7 +27,6 @@ SoundEmitterData::SoundEmitterData()
 
 void SoundEmitterData::CreateNodeRuntime()
 {
-	inputs.clear();
 	if (!script)
 		return;
 
@@ -39,35 +38,18 @@ void SoundEmitterData::CreateNodeRuntime()
 		if (nodeDesc.type != SOUND_NODE_INPUT)
 			continue; // no need, we have desc to access
 
-		SoundNodeInput& input = *inputs.insert(i);
+		// restarted emitter keeps its values
+		if (inputs.contains(nodeDesc.input.nameHash))
+			continue;
+
+		SoundNodeInput& input = *inputs.insert(nodeDesc.input.nameHash);
 		memset(&input, 0, sizeof(input));
 	}
 }
 
 void SoundEmitterData::SetInputValue(int inputNameHash, int arrayIdx, float value)
 {
-	if (!script)
-		return;
-
-	const int inputNodeId = script->GetInputNodeId(inputNameHash);
-	if (inputNodeId < 0)
-		return;
-
-	auto dataIt = inputs.find(inputNodeId);
-	if (dataIt.atEnd())
-		return;
-
-	SoundNodeInput& in = *dataIt;
-	in.values[arrayIdx] = value;
-	Atomic::Exchange(nodesNeedUpdate, 1);
-}
-
-void SoundEmitterData::SetInputValue(uint8 inputId, float value)
-{
-	uint nodeId, arrayIdx;
-	SoundNodeDesc::UnpackInputIdArrIdx(inputId, nodeId, arrayIdx);
-
-	auto dataIt = inputs.find(nodeId);
+	auto dataIt = inputs.find(inputNameHash);
 	if (dataIt.atEnd())
 		return;
 
@@ -85,7 +67,7 @@ float SoundEmitterData::GetInputValue(int nodeId, int arrayIdx)
 	if(nodeDescs[nodeId].type == SOUND_NODE_CONST)
 		return nodeDescs[nodeId].inputConst[arrayIdx];
 
-	auto dataIt = inputs.find(nodeId);
+	auto dataIt = inputs.find(nodeDescs[nodeId].input.nameHash);
 	if (dataIt.atEnd())
 		return 0.0f;
 

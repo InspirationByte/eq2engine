@@ -192,6 +192,7 @@ struct SoundNodeDesc
 		struct {
 			float	rMin;
 			float	rMax;
+			int		nameHash;					// key of SoundEmitterData::inputs
 			uint8	valueCount;
 		} input;
 		struct {
@@ -212,7 +213,6 @@ struct SoundScriptDesc : public WeakRefObject<SoundScriptDesc>
 
 	Array<SoundNodeDesc>	nodeDescs{ PP_SL };
 	Array<SoundSplineDesc>	splineDescs{ PP_SL };
-	Map<int, int>			inputNodeMap{ PP_SL };	// maps nodeName -> nodeIdx
 	uint8					paramNodeMap[SOUND_PARAM_COUNT];
 
 	bool				loop : 1;
@@ -228,7 +228,6 @@ struct SoundScriptDesc : public WeakRefObject<SoundScriptDesc>
 
 	const ISoundSource* GetBestSample(int sampleId /*= -1*/);
 	uint8				FindVariableIndex(const char* varName) const;
-	int					GetInputNodeId(int nameHash) const;
 
 	static void			ParseDesc(SoundScriptDesc& scriptDesc, const KVSection& scriptSection, const KVSection* defaultsSec);
 	static void			ReloadDesc(SoundScriptDesc& scriptDesc, const KVSection& scriptSection);

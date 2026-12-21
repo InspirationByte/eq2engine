@@ -1272,7 +1272,6 @@ void CSoundScriptEditor::DrawScriptEditor(bool& open)
 				SoundEmitterData* emitter;
 			};
 
-			static Map<int, SoundNodeInput> currentInputs{ PP_SL };
 			static CSoundingObject soundTest;
 			static EmitPair currentEmit{ 0, 0, &soundTest, nullptr };
 			static bool isolateSound = false;
@@ -1284,11 +1283,14 @@ void CSoundScriptEditor::DrawScriptEditor(bool& open)
 				if (ImGui::Button("Play"))
 				{
 					bool needEmitSound = selectedScript->randomSample;
+					const SoundEmitterData* prevEmitter = nullptr;
 					auto currentEmitterIt = currentEmit.obj->m_emitters.find(currentEmit.emitId);
 					if (!currentEmitterIt.atEnd())
 					{
 						if (selectedScript != (*currentEmitterIt)->script)
 							needEmitSound = true;
+						else
+							prevEmitter = *currentEmitterIt;
 					}
 					else
 						needEmitSound = true;
@@ -1297,6 +1299,20 @@ void CSoundScriptEditor::DrawScriptEditor(bool& open)
 					{
 						EmitParams snd(selectedScript->name);
 						snd.flags |= EMITSOUND_FLAG_FORCE_CACHED | EMITSOUND_FLAG_FORCE_2D;
+
+						// new sample is played with the same inputs
+						if (prevEmitter)
+						{
+							for (const SoundNodeDesc& desc : selectedScript->nodeDescs)
+							{
+								if (desc.type != SOUND_NODE_INPUT)
+									continue;
+
+								auto it = prevEmitter->inputs.find(desc.input.nameHash);
+								if (!it.atEnd())
+									snd.inputs.appendEmplace(desc.input.nameHash, (*it).values[0]);
+							}
+						}
 
 						currentEmit.obj->EmitSound(currentEmit.emitId, &snd);
 					}
@@ -1352,7 +1368,6 @@ void CSoundScriptEditor::DrawScriptEditor(bool& open)
 						currentEmit.emitId = 0;
 						currentEmit.obj = &soundTest;
 						currentEmit.emitter = nullptr;
-						currentInputs.clear();
 
 						currentEmitterIdx = -1;
 					}
@@ -1373,7 +1388,6 @@ void CSoundScriptEditor::DrawScriptEditor(bool& open)
 						currentEmit.emitId = 0;
 						currentEmit.obj = &soundTest;
 						currentEmit.emitter = nullptr;
-						currentInputs.clear();
 
 						currentEmitterIdx = -1;
 					}
@@ -1385,7 +1399,6 @@ void CSoundScriptEditor::DrawScriptEditor(bool& open)
 						{
 							currentEmit = emittersPlaying[row];
 							currentEmitterIdx = row;
-							currentInputs.clear();
 						}
 
 						ImGui::PopID();
@@ -1537,22 +1550,6 @@ void CSoundScriptEditor::DrawScriptEditor(bool& open)
 							{
 								playbackPitch = emitter->epPitch;
 								playbackVolume = emitter->epVolume;
-
-								// collect inputs
-								if (!currentInputs.size() || currentEmit.obj != &soundTest)
-								{
-									currentInputs.clear();
-
-									for (int nodeId = 0; nodeId < nodeDescs.numElem(); ++nodeId)
-									{
-										SoundNodeDesc& desc = selectedScript->nodeDescs[nodeId];
-										if (desc.type != SOUND_NODE_INPUT)
-											continue;
-
-										const int nameHash = StringId24(desc.name);
-										currentInputs[nameHash] = emitter->inputs[nodeId];
-									}
-								}
 							}
 
 							bool modified = false;
@@ -1643,8 +1640,6 @@ void CSoundScriptEditor::DrawScriptEditor(bool& open)
 										continue;
 
 									ImGui::PushID(nodeId);
-									const int nameHash = StringId24(desc.name);
-
 									for (int i = 0; i < desc.input.valueCount; ++i)
 									{
 										ImGui::TableNextRow();
@@ -1654,14 +1649,9 @@ void CSoundScriptEditor::DrawScriptEditor(bool& open)
 										ImGui::Text(desc.name);
 										ImGui::TableSetColumnIndex(1);
 
-										float inputVal = currentInputs[nameHash].values[i];
+										float inputVal = emitter->GetInputValue(nodeId, i);
 										if (ImGui::DragFloat("##v", &inputVal, 0.01f))
-										{
-											uint8 inputId = SoundNodeDesc::PackInputIdArrIdx(nodeId, i);
-											emitter->SetInputValue(inputId, inputVal);
-
-											currentInputs[nameHash].values[i] = inputVal;
-										}
+											emitter->SetInputValue(desc.input.nameHash, i, inputVal);
 										ImGui::PopID();
 									}
 
@@ -1705,18 +1695,6 @@ void CSoundScriptEditor::DrawScriptEditor(bool& open)
 					SoundScriptDesc::ReloadDesc(*selectedScript, relSec);
 					g_sounds->PrecacheSound(selectedScript->name);
 					g_sounds->RestartEmittersByScript(selectedScript);
-
-					// re-apply inputs
-					if (currentEmit.obj->m_emitters.contains(currentEmit.emitId))
-					{
-						SoundEmitterData* emitter = currentEmit.obj->m_emitters[currentEmit.emitId];
-
-						for (auto it = currentInputs.begin(); !it.atEnd(); ++it)
-						{
-							for(int i = 0; i < SoundNodeDesc::MAX_ARRAY_IDX; ++i)
-								emitter->SetInputValue(it.key(), i, it.value().values[i]);
-						}
-					}
 				}
 
 				ImGui::SameLine();
