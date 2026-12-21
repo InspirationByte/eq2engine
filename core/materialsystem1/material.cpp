@@ -18,6 +18,7 @@ DECLARE_CVAR(r_allowSourceTextures, "0", "enable materials and textures loading 
 
 using namespace Threading;
 static CEqMutex s_materialVarMutex;
+static CEqReadWriteLock s_materialStorageLock;	// shaders of parallel render jobs add their data to the same material
 
 CMaterial::CMaterial(const char* materialName, int instanceFormatId, bool loadFromDisk)
 	: m_loadFromDisk(loadFromDisk)
@@ -410,6 +411,7 @@ const char*	CMaterial::GetShaderName() const
 
 const MatStoragePtr& CMaterial::GetStorage(int id) const
 {
+	CScopedReadLocker lock(s_materialStorageLock);
 	auto it = m_storage.find(id);
 	if (it.atEnd())
 		return MatStoragePtr::Null();
@@ -418,6 +420,7 @@ const MatStoragePtr& CMaterial::GetStorage(int id) const
 
 void CMaterial::SetStorage(int id, const MatStoragePtr& ptr)
 {
+	CScopedWriteLocker lock(s_materialStorageLock);
 	if (!ptr)
 	{
 		m_storage.remove(id);

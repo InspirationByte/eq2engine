@@ -407,10 +407,11 @@ const CBaseShader::PipelineInfo& CBaseShader::EnsureRenderPipeline(IShaderAPI* r
 {
 	using namespace Threading;
 
-	if (m_lastPipelineInfoHash == pipelineId && m_lastPipelineInfo)
+	PipelineInfo* lastPipelineInfo = Atomic::Load(m_lastPipelineInfo);
+	if (lastPipelineInfo && lastPipelineInfo->pipelineId == pipelineId)
 	{
-		ResolvePendingPipeline(*m_lastPipelineInfo);
-		return *m_lastPipelineInfo;
+		ResolvePendingPipeline(*lastPipelineInfo);
+		return *lastPipelineInfo;
 	}
 
 	HOOK_TO_CVAR(r_showPipelineCacheMisses);
@@ -427,8 +428,7 @@ const CBaseShader::PipelineInfo& CBaseShader::EnsureRenderPipeline(IShaderAPI* r
 		PipelineInfo& foundPipelineInfo = *it;
 		ResolvePendingPipeline(foundPipelineInfo);
 
-		m_lastPipelineInfo = &foundPipelineInfo;
-		m_lastPipelineInfoHash = pipelineId;
+		Atomic::Store(m_lastPipelineInfo, &foundPipelineInfo);
 		return foundPipelineInfo;
 	}
 
@@ -438,6 +438,7 @@ const CBaseShader::PipelineInfo& CBaseShader::EnsureRenderPipeline(IShaderAPI* r
 	}
 
 	PipelineInfo& newPipelineInfo = *it;
+	newPipelineInfo.pipelineId = pipelineId;
 	newPipelineInfo.vertexLayoutId = inputParams.meshInstFormat.formatId;
 
 	const bool usePipelineCache = r_pipelineCacheDisable->GetBool() == false;
@@ -469,8 +470,7 @@ const CBaseShader::PipelineInfo& CBaseShader::EnsureRenderPipeline(IShaderAPI* r
 				ResolvePendingPipeline(newPipelineInfo);
 			}
 
-			m_lastPipelineInfo = &newPipelineInfo;
-			m_lastPipelineInfoHash = pipelineId;
+			Atomic::Store(m_lastPipelineInfo, &newPipelineInfo);
 			return newPipelineInfo;
 		}
 	}
@@ -520,8 +520,7 @@ const CBaseShader::PipelineInfo& CBaseShader::EnsureRenderPipeline(IShaderAPI* r
 		{
 			MsgError("Material %s produced error:\nShader %s cannot create render pipeline\n", this->m_material->GetName(), GetName());
 
-			m_lastPipelineInfo = &newPipelineInfo;
-			m_lastPipelineInfoHash = pipelineId;
+			Atomic::Store(m_lastPipelineInfo, &newPipelineInfo);
 			return newPipelineInfo;
 		}
 
@@ -604,8 +603,7 @@ const CBaseShader::PipelineInfo& CBaseShader::EnsureRenderPipeline(IShaderAPI* r
 		g_parallelJobs->GetJobMng()->StartJob(pipelineJob);
 	}
 
-	m_lastPipelineInfo = &newPipelineInfo;
-	m_lastPipelineInfoHash = pipelineId;
+	Atomic::Store(m_lastPipelineInfo, &newPipelineInfo);
 	return newPipelineInfo;
 }
 
@@ -749,7 +747,6 @@ void CBaseShader::Unload()
 		g_matSystem->ReleaseRenderPipelineCache(GetNameHash());
 	m_pipelineCache = nullptr;
 	m_lastPipelineInfo = nullptr;
-	m_lastPipelineInfoHash = 0;
 	m_renderPipelines.clear(true);
 	for (int i = 0; i < m_usedTextures.numElem(); ++i)
 	{

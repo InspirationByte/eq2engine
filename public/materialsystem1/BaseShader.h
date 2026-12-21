@@ -149,6 +149,7 @@ protected:
 		IGPURenderPipelinePtr		pipeline;
 		IGPUBindingLayoutPtr		layout;
 		Future<IGPURenderPipelinePtr> pipelineFuture;	// pending asynchronous pipeline, polled by EnsureRenderPipeline
+		uint						pipelineId{ 0 };
 		int							vertexLayoutId{ 0 };
 		mutable uint				instMngToken{ COM_UINT_MAX };
 		bool						pipelinePending{ false };
@@ -209,8 +210,7 @@ protected:
 	maVec4					GetTextureTransform(const MatVec2Proxy& transformVar, const MatVec2Proxy& scaleVar) const;
 
 	using PipelineInfoMap = Map<uint, PipelineInfo>;
-	PipelineInfo*				m_lastPipelineInfo{ nullptr };
-	uint						m_lastPipelineInfoHash{ 0 };
+	PipelineInfo* volatile		m_lastPipelineInfo{ nullptr };	// render jobs draw with the same shader in parallel
 
 	mutable PipelineInfoMap		m_renderPipelines{ PP_SL };
 	mutable MatSysShaderPipelineCache*	m_pipelineCache{ nullptr };
