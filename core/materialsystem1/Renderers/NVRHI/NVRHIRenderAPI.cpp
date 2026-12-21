@@ -831,6 +831,9 @@ nvrhi::SamplerHandle CNVRHIRenderAPI::GetRHISampler(const SamplerStateParams& sa
 	params.maxAnisotropy = maMin<int>(params.maxAnisotropy, r_anisotropic->GetInt());
 
 	const uint samplerId = *reinterpret_cast<const uint*>(&params);
+
+	// binding sets are filled by parallel render jobs
+	CScopedMutex m(m_rhiSamplersMutex);
 	auto it = m_rhiSamplers.find(samplerId);
 	if (it)
 		return *it;
