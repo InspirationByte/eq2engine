@@ -57,6 +57,7 @@ private:
 	};
 
 	bool				CreateSoundScript(ScriptBank& scriptBank, const KVSection& scriptSection, const KVSection* defaultsSec = nullptr);
+	void				ParseSoundScript(SoundScriptDesc& script, const KVSection& scriptSection, const KVSection* defaultsSec) const;
 
 	int					EmitSoundInternal(EmitParams* emit, int objUniqueId, CSoundingObject* soundingObj);
 
@@ -69,7 +70,9 @@ private:
 	bool				SwitchSourceState(SoundEmitterData* emit, bool isVirtual);
 	int					ChannelTypeByName(const char* str) const;
 
-	void				RestartEmittersByScript(SoundScriptDesc* soundScript);	// for SoundScript editor
+	// for SoundScript editor
+	void				UpdateScriptBank(const char* bankName, const KVSection& bankSection, const KVSection* oldBankSection);
+	void				UpdateSoundScript(SoundScriptDesc& script, const KVSection& scriptSection, const KVSection* defaultsSec);
 
 	void				Execute() override;
 

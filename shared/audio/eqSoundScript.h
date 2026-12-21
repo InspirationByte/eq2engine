@@ -203,6 +203,9 @@ struct SoundNodeDesc
 
 	static void UnpackInputIdArrIdx(uint8 inputId, uint& id, uint& arrayIdx);
 	static uint8 PackInputIdArrIdx(uint id, uint arrayIdx);
+
+	// the value of an input or an output is a number and not a node name
+	static bool IsNumber(const char* valueStr);
 };
 
 struct SoundScriptDesc : public WeakRefObject<SoundScriptDesc>
@@ -230,5 +233,4 @@ struct SoundScriptDesc : public WeakRefObject<SoundScriptDesc>
 	uint8				FindVariableIndex(const char* varName) const;
 
 	static void			ParseDesc(SoundScriptDesc& scriptDesc, const KVSection& scriptSection, const KVSection* defaultsSec);
-	static void			ReloadDesc(SoundScriptDesc& scriptDesc, const KVSection& scriptSection);
 };

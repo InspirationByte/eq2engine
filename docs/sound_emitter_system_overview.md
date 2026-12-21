@@ -174,7 +174,7 @@ engine.idle
 - `mixer NAME FUNC args...` declares a computed value. Functions: `copy`, `add`, `sub`, `mul`,
   `div`, `min`, `max` (2 args), `abs`, `average` (N args), `spline value x0 y0 x1 y1 ...`,
   `fade N value x0 y0 ...` (N outputs, `name[i]`).
-- Arguments are numbers or names of inputs / mixers; outputs (`volume`, `pitch`, `svolume`, ...)
+- Arguments are numbers (also negative) or names of inputs / mixers; outputs (`volume`, `pitch`, `svolume`, ...)
   take a quoted name instead of a number.
 - `loopRemainTimeFactor` is a built-in input (1 → 0 while a loop fades out with `StopLoop`, 0 → 1
   on `StartLoop`); use it in mixers to shape fades.
@@ -192,9 +192,34 @@ g_imGuiHost->AddDebugMenu("ENGINE/SOUND/SCRIPT EDITOR UI", SoundScriptEditorUIDr
 #endif
 ```
 
-It shows inputs, mixers and outputs as a node graph (imnodes) where nodes can be added, linked and
-removed, edits splines in a curve editor, and plays the sound with live input values. Changes are
-applied to running emitters; "Copy to clipboard" gives the script text to paste into the bank file.
+The editor is not built in Profile and Retail.
+
+The tree on the left has the banks and their sounds, changed ones are marked with `*`. The `Inspector`
+tab shows the whole script (samples, parameters, outputs, inputs, mixers with curves); a parameter
+without a check mark has no key and shows its `default` or engine value. The `Graph` tab shows the
+same inputs, mixers and outputs as nodes (imnodes); nodes that no output uses are red.
+
+- The editor changes the keys of the bank file (`KVSection`) and gives them to
+  `CSoundEmitterSystem::UpdateScriptBank`. Changes are heard at once, a running sound starts again
+  only when its samples or `loop` are changed. `channel` and `is2d` work for new sounds.
+- An open bank stays in memory with its changes and undo steps when another sound is selected or the
+  game loads the bank again (`SoundScriptEditorGetBank`).
+- **Save bank** writes again only the changed scripts, comments inside them are lost. The rest of the
+  file is not changed. A read-only file is not saved, the editor offers the `p4 edit` command.
+- **Play** plays a 2D test sound with the input values from the `Test value` column; an emitter of
+  the game can be selected instead of it.
+- An input without a range in the script shows a guessed one (gray): it is taken from the curves and the
+  numbers of the mixers that use the input. The range only sets how fast `Test value` is dragged.
+- Nodes are placed in columns automatically. The places of the nodes that were moved are saved in the
+  script, the game does not read them:
+
+```
+editorNodes
+{
+	rpmNorm 190 40;
+	out_volume 600 0;
+}
+```
 
 The graph is evaluated per emitter when an input changed. The comment block in `eqSoundScript.h`
 has more examples, but its `fade` lines use an outdated argument order (`fade value N`); the parser
@@ -320,7 +345,7 @@ Used directly for global control and by the emitter system internally:
   `g_imGuiHost->AddDebugMenu("ENGINE/SOUND/SCRIPT EDITOR UI", SoundScriptEditorUIDraw)` — the
   samples and the `sysLib` Lua bindings do this): browse scripts, edit waves and the parameter graph
   (see [above](#parameter-graph-inputs-and-mixers)), play / pause / stop with live input values,
-  isolate one sound, apply changes to running emitters and copy the script text to the clipboard.
+  isolate one sound and save the changed scripts to the bank file.
 - Lua: `sounds` (`CSoundEmitterSystem`), `EmitParams`, `CSoundingObject` and the `EMITSOUND_FLAG_*`
   constants are bound in `shared/sys/scripting/sys_esl_engine.cpp` (see
   [scripting_esl_overview.md](scripting_esl_overview.md)).

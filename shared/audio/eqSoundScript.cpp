@@ -76,6 +76,15 @@ uint8 SoundNodeDesc::PackInputIdArrIdx(uint id, uint arrayIdx)
 	return (id & (MAX_SOUND_NODES - 1)) | ((arrayIdx & (MAX_ARRAY_IDX - 1)) << NODE_ID_BITS);
 }
 
+bool SoundNodeDesc::IsNumber(const char* valueStr)
+{
+	if (*valueStr == '-' || *valueStr == '+')
+		++valueStr;
+	if (*valueStr == '.')
+		++valueStr;
+	return *valueStr >= '0' && *valueStr <= '9';
+}
+
 const ISoundSource* SoundScriptDesc::GetBestSample(int sampleId /*= -1*/)
 {
 	const int numSamples = samples.numElem();
@@ -110,7 +119,7 @@ const ISoundSource* SoundScriptDesc::GetBestSample(int sampleId /*= -1*/)
 
 uint8 SoundScriptDesc::FindVariableIndex(const char* varName) const
 {
-	if (*varName >= '0' && *varName <= '9')
+	if (SoundNodeDesc::IsNumber(varName))
 	{
 		ASSERT_FAIL("constant value %s passed, use findInputVarOrMakeConst\n", varName);
 		return SOUND_VAR_INVALID;
@@ -229,7 +238,7 @@ void SoundScriptDesc::ParseDesc(SoundScriptDesc& scriptDesc, const KVSection& sc
 
 	auto findInputVarOrMakeConst = [&scriptDesc](SoundNodeDesc& node, int inputIdx, const char* valName)
 	{
-		if (*valName >= '0' && *valName <= '9')
+		if (SoundNodeDesc::IsNumber(valName))
 		{
 			node.inputConst[inputIdx] = atof(valName);
 			return SOUND_VAR_INVALID;// SoundNodeDesc::PackInputIdArrIdx(31, inputIdx);
@@ -355,16 +364,17 @@ void SoundScriptDesc::ParseDesc(SoundScriptDesc& scriptDesc, const KVSection& sc
 			// parse format for each type
 			switch ((ESoundFuncType)funcType)
 			{
+				case SOUND_FUNC_COPY:
 				case SOUND_FUNC_ABS:
 				{
 					// N args
 					int nArg = 0;
-					for (int v = 2; v < valKey.ValueCount(); ++v)
+					for (int v = 2; v < valKey.ValueCount() && nArg < SoundNodeDesc::MAX_ARRAY_IDX; ++v, ++nArg)
 					{
 						const char* valName = KV_GetValueString(&valKey, v, nullptr);
 						ASSERT(valName);
 
-						funcDesc.func.inputIds[nArg++] = findInputVarOrMakeConst(funcDesc, v, valName);
+						funcDesc.func.inputIds[nArg] = findInputVarOrMakeConst(funcDesc, nArg, valName);
 					}
 					funcDesc.func.inputCount = nArg;
 
@@ -399,12 +409,12 @@ void SoundScriptDesc::ParseDesc(SoundScriptDesc& scriptDesc, const KVSection& sc
 				{
 					// N args
 					int nArg = 0;
-					for (int v = 2; v < valKey.ValueCount(); ++v)
+					for (int v = 2; v < valKey.ValueCount() && nArg < SoundNodeDesc::MAX_ARRAY_IDX; ++v, ++nArg)
 					{
 						const char* valName = KV_GetValueString(&valKey, v, nullptr);
 						ASSERT(valName);
 
-						funcDesc.func.inputIds[nArg++] = findInputVarOrMakeConst(funcDesc, v, valName);
+						funcDesc.func.inputIds[nArg] = findInputVarOrMakeConst(funcDesc, nArg, valName);
 					}
 					funcDesc.func.inputCount = nArg;
 					funcDesc.func.outputCount = 1;
@@ -447,7 +457,7 @@ void SoundScriptDesc::ParseDesc(SoundScriptDesc& scriptDesc, const KVSection& sc
 				{
 					// outputCount input x0 y0 x1 y1 ... xN yN
 					const int numOutputs = KV_GetValueInt(&valKey, 2, 0);
-					if (!numOutputs)
+					if (numOutputs <= 0)
 					{
 						MsgError("sound script '%s' mixer %s: no outputs for fade\n", scriptDesc.name.ToCString(), funcDesc.name);
 						continue;
@@ -534,26 +544,4 @@ void SoundScriptDesc::ParseDesc(SoundScriptDesc& scriptDesc, const KVSection& sc
 			nodeDesc.func.inputIds[0] = nodeId;
 		}
 	}
-}
-
-void SoundScriptDesc::ReloadDesc(SoundScriptDesc& scriptDesc, const KVSection& scriptSection)
-{
-	for (int i = 0; i < scriptDesc.samples.numElem(); ++i)
-	{
-		// that will stop all sources that playing that sample
-		g_audioSystem->OnSampleDeleted(scriptDesc.samples[i]);
-	}
-
-	scriptDesc.samples.clear();
-	scriptDesc.nodeDescs.clear();
-	scriptDesc.soundFileNames.clear();
-	scriptDesc.splineDescs.clear();
-
-	// output parameters are not here, the editor skips the ones that have the default value
-	KVSection defaultsSec;
-	defaultsSec.SetKey("maxDistance", scriptDesc.maxDistance);
-	defaultsSec.SetKey("loop", scriptDesc.loop);
-	defaultsSec.SetKey("is2d", scriptDesc.is2d);
-
-	ParseDesc(scriptDesc, scriptSection, &defaultsSec);
 }
