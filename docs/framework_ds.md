@@ -206,7 +206,12 @@ CWeakPtr<CMyResource> weak(res.Ptr());
 ## Callables, events, futures
 
 - `EqFunction<R(Args...)>` (`function.h`) — callable wrapper with small-buffer storage; use instead
-  of `std::function`.
+  of `std::function`. A callable larger than the buffer (32 bytes, a lambda with more than 4 captured
+  references) is allocated on the heap each time it is wrapped.
+- `EqFunctionObject<R(Args...)>` (`function.h`) — base of a callable structure for callbacks that are
+  only called during the function they are passed to (`const EqFunctionObject<...>&`). The derived
+  structure holds the state and passes its const method to the constructor. It never allocates, use
+  it in frequently called code (`CEqPhysicsBroadphase::ObjectQuery`).
 - `Event<void(Args...)>` (`event.h`) — multicast event. `Subscribe(func, runOnce)` / `operator+=`
   return a subscription; keep it in `Event<...>::Sub` to unsubscribe automatically when `Sub` is
   destroyed. Raise with `operator()(args...)`.

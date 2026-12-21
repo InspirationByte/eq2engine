@@ -344,20 +344,16 @@ static int UserTypeCompareBoxedPointers(lua_State* L)
 	return 1;
 }
 
-struct UserTypeIndexFunc
+struct UserTypeIndexFunc : public EqFunctionObject<bool(void* thisPtr, const Member* mem)>
 {
-	using Func = bool(UserTypeIndexFunc::*)(void*, const Member*) const;
-
-	UserTypeIndexFunc(Func func, lua_State* L, const char* className)
-		: func(func)
+	template<typename T>
+	UserTypeIndexFunc(bool(T::*method)(void*, const Member*) const, lua_State* L, const char* className)
+		: EqFunctionObject(method)
 		, state(L)
 		, className(className)
 	{
 	}
 
-	bool operator()(void* thisPtr, const Member* mem) const { return (this->*func)(thisPtr, mem); }
-
-	Func		func;
 	lua_State*	state;
 	const char* className;
 };
@@ -423,7 +419,7 @@ static bool UserTypeIndexImplBasic(lua_State* L, void* thisPtr, const UserTypeIn
 struct UserTypeIndex : public UserTypeIndexFunc
 {
 	UserTypeIndex(lua_State* L, const char* className)
-		: UserTypeIndexFunc(static_cast<Func>(&UserTypeIndex::Index), L, className)
+		: UserTypeIndexFunc(&UserTypeIndex::Index, L, className)
 	{
 	}
 
@@ -474,7 +470,7 @@ struct UserTypeNewIndex : public UserTypeIndexFunc
 	bool isConstRef;
 
 	UserTypeNewIndex(lua_State* L, const char* className, bool isConstRef)
-		: UserTypeIndexFunc(static_cast<Func>(&UserTypeNewIndex::NewIndex), L, className)
+		: UserTypeIndexFunc(&UserTypeNewIndex::NewIndex, L, className)
 		, isConstRef(isConstRef)
 	{
 	}

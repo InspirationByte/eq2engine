@@ -408,6 +408,10 @@ physics->TestConvexSweepCollision(shape, rotation, start, end, coll, mask, &filt
   `EQPHYS_FILTER_TYPE_EXCLUDE` (default) or `EQPHYS_FILTER_TYPE_INCLUDE_ONLY`, `flags` to choose
   static and / or dynamic objects, `EQPHYS_FILTER_FLAG_BY_USERDATA` to compare user data
   instead of object pointers, `EQPHYS_FILTER_FLAG_FORCE_RAYCAST`, and `ignoreContentsMask`.
+- `TestLinesCollision` tests an array of lines (`eqPhysLine`) with the same results as separate
+  tests. It takes the objects around each group of 128 lines with one broadphase query and one read
+  lock, so use it for many lines that are near each other (rain and snow of the game); for lines far
+  from each other the box of the group collects too many objects. `eqCollisionInfo::fract` 1 is no hit.
 - `TestLineSingleObject` / `TestConvexSweepSingleObject` test one object.
 - Tests take a read lock and can be called from several threads, including from `PreSimulate`
   callbacks.

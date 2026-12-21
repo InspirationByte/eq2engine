@@ -1675,6 +1675,35 @@ void CEqPhysicsWorld::SetupCollisionObjectBroadphase( CEqCollisionObject* collOb
 	collObj->m_flags &= ~COLLOBJ_BROADPHASE_DIRTY;
 }
 
+// Detects the collisions of a body with the objects around it
+struct CEqPhysicsWorld::BodyCollisionQuery : public CEqPhysicsBroadphase::ObjectQuery
+{
+	CEqPhysicsWorld&	world;
+	CEqRigidBody*		body;
+	const maBox&		bodyBox;
+	PhysMeshContacts&	staticMeshContacts;
+
+	BodyCollisionQuery(CEqPhysicsWorld& world, CEqRigidBody* body, const maBox& bodyBox, PhysMeshContacts& staticMeshContacts)
+		: EqFunctionObject(&BodyCollisionQuery::Process)
+		, world(world)
+		, body(body)
+		, bodyBox(bodyBox)
+		, staticMeshContacts(staticMeshContacts)
+	{
+	}
+
+	void Process(CEqCollisionObject* collObj) const
+	{
+		if (collObj == body)
+			return;
+
+		if (collObj->IsDynamic())
+			world.DetectBodyCollisions(body, static_cast<CEqRigidBody*>(collObj), world.m_fDt);
+		else // purpose for triggers
+			world.DetectStaticVsBodyCollision(collObj, body, bodyBox, staticMeshContacts, world.m_fDt);
+	}
+};
+
 void CEqPhysicsWorld::DetectCollisionsSingle(CEqRigidBody* body)
 {
 	const bool disabledCollisionChecks = (body->m_flags & COLLOBJ_DISABLE_COLLISION_CHECK);
@@ -1687,23 +1716,9 @@ void CEqPhysicsWorld::DetectCollisionsSingle(CEqRigidBody* body)
 	// the triangles and the triangle contacts of all static objects of the body
 	PhysMeshContacts staticMeshContacts;
 
-	auto broadphaseCb = [this, body, &bodyBox, &staticMeshContacts](CEqCollisionObject* collObj) {
-		if (collObj == body)
-			return;
-
-		if (collObj->IsDynamic())
-		{
-			DetectBodyCollisions(body, static_cast<CEqRigidBody*>(collObj), m_fDt);
-		}
-		else // purpose for triggers
-		{
-			DetectStaticVsBodyCollision(collObj, body, bodyBox, staticMeshContacts, m_fDt);
-		}
-	};
-
 	{
 		Threading::CScopedReadLocker m(s_eqPhysDynamicRWLock);
-		m_broadphase->BoxTest(bodyBox, broadphaseCb, objectTypeTesting);
+		m_broadphase->BoxTest(bodyBox, BodyCollisionQuery(*this, body, bodyBox, staticMeshContacts), objectTypeTesting);
 		FinishStaticMeshContacts(body, staticMeshContacts);
 	}
 }
@@ -2995,6 +3010,109 @@ void CEqPhysicsWorld::SimulateStep(float deltaTime, int iteration)
 	m_numRayQueries = 0;
 }
 
+// lines of TestLinesCollision tested under one lock, the physics step waits for it to move bodies
+static constexpr int PHYSICS_LINE_GROUP_SIZE = 128;
+
+static int physGetCastObjectTypes(const eqPhysCollisionFilter* filterParams)
+{
+	constexpr int allTypes = EQPHYS_FILTER_FLAG_STATICOBJECTS | EQPHYS_FILTER_FLAG_DYNAMICOBJECTS;
+	return filterParams ? (filterParams->flags & allTypes) : allTypes;
+}
+
+// Finds the closest hit of a line or a convex sweep, the broadphase passes each object once
+struct CEqPhysicsWorld::ClosestHitQuery : public CEqPhysicsBroadphase::ObjectQuery
+{
+	using TestObjectFunc = decltype(&CEqPhysicsWorld::TestLineSingleObject);
+
+	CEqPhysicsWorld&				world;
+	TestObjectFunc					testObject;
+	void*							testArgs;
+	const maFixVec3&				start;
+	const maFixVec3&				end;
+	maBox							rayBox;
+	eqCollisionInfo&				coll;
+	int								rayMask;
+	const eqPhysCollisionFilter*	filterParams;
+
+	ClosestHitQuery(CEqPhysicsWorld& world, TestObjectFunc testObject, void* testArgs, const maFixVec3& start, const maFixVec3& end,
+		const maVec3& boxExtents, eqCollisionInfo& coll, int rayMask, const eqPhysCollisionFilter* filterParams)
+		: EqFunctionObject(&ClosestHitQuery::Process)
+		, world(world)
+		, testObject(testObject)
+		, testArgs(testArgs)
+		, start(start)
+		, end(end)
+		, coll(coll)
+		, rayMask(rayMask)
+		, filterParams(filterParams)
+	{
+		rayBox.AddVertex(start - boxExtents);
+		rayBox.AddVertex(end + boxExtents);
+
+		coll.fract = COM_FLT_MAX;
+	}
+
+	void Process(CEqCollisionObject* collObj) const
+	{
+		if (!world.CheckAllowCastTest(filterParams, collObj, rayMask))
+			return;
+
+		if (!rayBox.Intersects(collObj->GetWorldAABB()))
+			return;
+
+		eqCollisionInfo tempColl;
+		if ((world.*testObject)(collObj, start, end, rayBox, tempColl, coll.fract, rayMask, filterParams, testArgs) && tempColl.fract < coll.fract)
+			coll = tempColl;
+	}
+};
+
+// Finds the closest hits of a group of lines, the broadphase passes each object around them once
+struct CEqPhysicsWorld::LineGroupQuery : public CEqPhysicsBroadphase::ObjectQuery
+{
+	CEqPhysicsWorld&				world;
+	ArrayCRef<eqPhysLine>			lines;
+	eqCollisionInfo*				results;
+	int								rayMask;
+	const eqPhysCollisionFilter*	filterParams;
+	maBox							lineBoxes[PHYSICS_LINE_GROUP_SIZE];
+	maBox							groupBox;
+
+	LineGroupQuery(CEqPhysicsWorld& world, ArrayCRef<eqPhysLine> lines, eqCollisionInfo* results, int rayMask, const eqPhysCollisionFilter* filterParams)
+		: EqFunctionObject(&LineGroupQuery::Process)
+		, world(world)
+		, lines(lines)
+		, results(results)
+		, rayMask(rayMask)
+		, filterParams(filterParams)
+	{
+		ASSERT(lines.numElem() <= PHYSICS_LINE_GROUP_SIZE);
+		for (int i = 0; i < lines.numElem(); ++i)
+		{
+			lineBoxes[i].AddVertex(lines[i].start);
+			lineBoxes[i].AddVertex(lines[i].end);
+			groupBox.Merge(lineBoxes[i]);
+		}
+	}
+
+	void Process(CEqCollisionObject* collObj) const
+	{
+		if (!world.CheckAllowCastTest(filterParams, collObj, rayMask))
+			return;
+
+		const maBox objectBox = collObj->GetWorldAABB();
+		for (int i = 0; i < lines.numElem(); ++i)
+		{
+			if (!lineBoxes[i].Intersects(objectBox))
+				continue;
+
+			eqCollisionInfo& coll = results[i];
+			eqCollisionInfo tempColl;
+			if (world.TestLineSingleObject(collObj, lines[i].start, lines[i].end, lineBoxes[i], tempColl, coll.fract, rayMask, filterParams) && tempColl.fract < coll.fract)
+				coll = tempColl;
+		}
+	}
+};
+
 //----------------------------------------------------------------------------------------------------
 //
 //	TestLineCollision
@@ -3011,68 +3129,43 @@ bool CEqPhysicsWorld::TestLineCollision(
 	if (!m_broadphase)
 		return false;
 
-	int objectTypeTesting = EQPHYS_FILTER_FLAG_STATICOBJECTS | EQPHYS_FILTER_FLAG_DYNAMICOBJECTS;
-	if (filterParams)
-		objectTypeTesting = filterParams->flags & (EQPHYS_FILTER_FLAG_STATICOBJECTS | EQPHYS_FILTER_FLAG_DYNAMICOBJECTS);
-
-	static thread_local Set<CEqCollisionObject*> skipObjects(PP_SL);
-	skipObjects.clear();
-
-	coll.fract = COM_FLT_MAX;
-	float closest = coll.fract;
-
-	maBox rayBox;
-	rayBox.AddVertex(start);
-	rayBox.AddVertex(end);
-
-	bool processed = false;
-	auto broadphaseCb = [&](CEqCollisionObject* collObj) {
-		processed = true;
-		const bool isDynamic = collObj->IsDynamic();
-		if (!isDynamic && !(objectTypeTesting & EQPHYS_FILTER_FLAG_STATICOBJECTS))
-			return;
-
-		if (isDynamic && !(objectTypeTesting & EQPHYS_FILTER_FLAG_DYNAMICOBJECTS))
-			return;
-
-		const bool forceRaycast = (filterParams && (filterParams->flags & EQPHYS_FILTER_FLAG_FORCE_RAYCAST));
-		if (!forceRaycast && (collObj->m_flags & COLLOBJ_NO_RAYCAST))
-			return;
-
-		if (!(rayMask & collObj->GetContents()))
-			return;
-
-		if (!CheckAllowContactTest(filterParams, collObj))
-			return;
-
-		if (!collObj->m_collObject)
-			return;
-
-		if (skipObjects.contains(collObj))
-			return;
-		skipObjects.insert(collObj);
-
-		if (!rayBox.Intersects(collObj->GetWorldAABB()))
-			return;
-
-		eqCollisionInfo tempColl;
-		if (TestLineSingleObject(collObj, start, end, rayBox, tempColl, closest, rayMask, filterParams, nullptr))
-		{
-			if (tempColl.fract < closest)
-			{
-				closest = tempColl.fract;
-				coll = tempColl;
-			}
-		}
-	};
-
+	const ClosestHitQuery query(*this, &CEqPhysicsWorld::TestLineSingleObject, nullptr, start, end, vec3_zero, coll, rayMask, filterParams);
 	{
 		Threading::CScopedReadLocker m(s_eqPhysDynamicRWLock);
-		m_broadphase->RayTest(start, end, broadphaseCb, objectTypeTesting);
+		m_broadphase->RayTest(start, end, query, physGetCastObjectTypes(filterParams));
 	}
 
 	coll.fract = maMin(coll.fract, 1.0f);
 	return coll.fract < 1.0f;
+}
+
+//----------------------------------------------------------------------------------------------------
+//
+//	TestLinesCollision
+//		- Casts many lines in the physics world
+//
+//----------------------------------------------------------------------------------------------------
+void CEqPhysicsWorld::TestLinesCollision(
+	ArrayCRef<eqPhysLine> lines, ArrayRef<eqCollisionInfo> results,
+	int rayMask, const eqPhysCollisionFilter* filterParams)
+{
+	ASSERT(results.numElem() >= lines.numElem());
+
+	// fract 1.0 is no hit
+	for (int i = 0; i < lines.numElem(); ++i)
+		results[i] = eqCollisionInfo{};
+
+	if (!m_broadphase)
+		return;
+
+	for (int first = 0; first < lines.numElem(); first += PHYSICS_LINE_GROUP_SIZE)
+	{
+		const int count = maMin(PHYSICS_LINE_GROUP_SIZE, lines.numElem() - first);
+		const LineGroupQuery query(*this, ArrayCRef(lines.ptr() + first, count), results.ptr() + first, rayMask, filterParams);
+
+		Threading::CScopedReadLocker m(s_eqPhysDynamicRWLock);
+		m_broadphase->BoxTest(query.groupBox, query, physGetCastObjectTypes(filterParams));
+	}
 }
 
 //----------------------------------------------------------------------------------------------------
@@ -3094,19 +3187,9 @@ bool CEqPhysicsWorld::TestConvexSweepCollision(
 	if (!m_broadphase)
 		return false;
 
-	int objectTypeTesting = EQPHYS_FILTER_FLAG_STATICOBJECTS | EQPHYS_FILTER_FLAG_DYNAMICOBJECTS;
-	if (filterParams)
-		objectTypeTesting = filterParams->flags & (EQPHYS_FILTER_FLAG_STATICOBJECTS | EQPHYS_FILTER_FLAG_DYNAMICOBJECTS);
-
-	static thread_local Set<CEqCollisionObject*> skipObjects(PP_SL);
-	skipObjects.clear();
-
 	SweptTestParams params;
 	params.rotation = rotation;
 	params.shape = shape;
-
-	coll.fract = COM_FLT_MAX;
-	float closest = coll.fract;
 
 	btTransform startTrans;
 	ConvertMatrix4ToBullet(startTrans, rotation);
@@ -3118,59 +3201,11 @@ bool CEqPhysicsWorld::TestConvexSweepCollision(
 	ConvertBulletToDKVectors(shapeBox.minPoint, shapeMins);
 	ConvertBulletToDKVectors(shapeBox.maxPoint, shapeMaxs);
 
-	const maVec3 sBoxSize = shapeBox.GetSize();
-	maBox rayBox;
-	rayBox.AddVertex(start - sBoxSize);
-	rayBox.AddVertex(end + sBoxSize);
-
-	bool processed = false;
-	auto broadphaseCb = [&](CEqCollisionObject* collObj) {
-		processed = true;
-		const bool isDynamic = collObj->IsDynamic();
-		if (!isDynamic && !(objectTypeTesting & EQPHYS_FILTER_FLAG_STATICOBJECTS))
-			return;
-
-		if (isDynamic && !(objectTypeTesting & EQPHYS_FILTER_FLAG_DYNAMICOBJECTS))
-			return;
-
-		const bool forceRaycast = (filterParams && (filterParams->flags & EQPHYS_FILTER_FLAG_FORCE_RAYCAST));
-		if (!forceRaycast && (collObj->m_flags & COLLOBJ_NO_RAYCAST))
-			return;
-
-		if (!(rayMask & collObj->GetContents()))
-			return;
-
-		if (!collObj->m_collObject)
-			return;
-
-		if (!CheckAllowContactTest(filterParams, collObj))
-			return;
-
-		if (skipObjects.contains(collObj))
-			return;
-		skipObjects.insert(collObj);
-
-		if (!rayBox.Intersects(collObj->GetWorldAABB()))
-			return;
-
-		eqCollisionInfo tempColl;
-		if (TestConvexSweepSingleObject(collObj, start, end, rayBox, tempColl, closest, rayMask, filterParams, &params))
-		{
-			if (tempColl.fract < closest)
-			{
-				closest = tempColl.fract;
-				coll = tempColl;
-			}
-		}
-	};
+	const ClosestHitQuery query(*this, &CEqPhysicsWorld::TestConvexSweepSingleObject, &params, start, end, shapeBox.GetSize(), coll, rayMask, filterParams);
 
 	{
-		btVector3 rayStart, rayEnd;
-		ConvertDKToBulletVectors(rayStart, start);
-		ConvertDKToBulletVectors(rayEnd, end);
-
 		Threading::CScopedReadLocker m(s_eqPhysDynamicRWLock);
-		m_broadphase->RayTest(start, end, broadphaseCb, objectTypeTesting, shapeBox);
+		m_broadphase->RayTest(start, end, query, physGetCastObjectTypes(filterParams), shapeBox);
 	}
 
 	coll.fract = maMin(coll.fract, 1.0f);
@@ -3274,6 +3309,18 @@ bool CEqPhysicsWorld::CheckAllowContactTest(const eqPhysCollisionFilter* filterP
 	}
 
 	return true;
+}
+
+bool CEqPhysicsWorld::CheckAllowCastTest(const eqPhysCollisionFilter* filterParams, const CEqCollisionObject* object, int rayMask)
+{
+	const bool forceRaycast = filterParams && (filterParams->flags & EQPHYS_FILTER_FLAG_FORCE_RAYCAST);
+	if (!forceRaycast && (object->m_flags & COLLOBJ_NO_RAYCAST))
+		return false;
+
+	if (!(rayMask & object->GetContents()))
+		return false;
+
+	return object->m_collObject && CheckAllowContactTest(filterParams, object);
 }
 
 bool CEqPhysicsWorld::TestLineSingleObject(

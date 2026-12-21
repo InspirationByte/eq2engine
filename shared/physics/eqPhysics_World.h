@@ -66,6 +66,10 @@ class CEqPhysicsWorld
 		const btCollisionShape*	shape;
 	};
 
+	struct ClosestHitQuery;
+	struct LineGroupQuery;
+	struct BodyCollisionQuery;
+
 public:
 	CEqPhysicsWorld(CEqJobManager& jobMng);
 	~CEqPhysicsWorld();
@@ -114,6 +118,13 @@ public:
 														int rayMask = COLLISION_MASK_ALL, 
 														const eqPhysCollisionFilter* filterParams = nullptr);
 
+	//< Performs line tests of many lines, each result is the same as of TestLineCollision.
+	//< Lines that are near each other are faster to test together: the objects are searched once per group of lines
+	void							TestLinesCollision(	ArrayCRef<eqPhysLine> lines,
+														ArrayRef<eqCollisionInfo> results,
+														int rayMask = COLLISION_MASK_ALL,
+														const eqPhysCollisionFilter* filterParams = nullptr);
+
 	///< Pushes convex in the world for closest collision
 	bool							TestConvexSweepCollision(const btCollisionShape* shape,
 																const maQuat& rotation,
@@ -157,6 +168,9 @@ public:
 
 	// checks collision (made especially for rays, but could be used in other situations)
 	bool							CheckAllowContactTest(const eqPhysCollisionFilter* filterParams, const CEqCollisionObject* object);
+
+	// checks that line and sweep tests can hit the object
+	bool							CheckAllowCastTest(const eqPhysCollisionFilter* filterParams, const CEqCollisionObject* object, int rayMask);
 
 	void							SetDebugRaycast(bool enable) {m_debugRaycast = enable;}
 

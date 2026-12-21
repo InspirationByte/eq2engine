@@ -40,6 +40,13 @@ struct eqCollisionInfo
 	int					pad{ 0 };
 };
 
+// a line of the batched line tests
+struct eqPhysLine
+{
+	maFixVec3			start;
+	maFixVec3			end;
+};
+
 struct eqContactPair
 {
 	CEqCollisionObject* GetOppositeTo(CEqCollisionObject* obj) const;

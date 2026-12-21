@@ -78,37 +78,22 @@ void CEqPhysicsBroadphase::SetAabb(Unit* unit, const maBox& bbox)
 	}
 }
 
-struct CEqPhysicsBroadphase::RayTester : btDbvt::ICollide
+struct CEqPhysicsBroadphase::ObjectTester : btDbvt::ICollide
 {
-	const ProcessObjectFunc& processFunc;
+	const ObjectQuery& query;
 
-	RayTester(const ProcessObjectFunc& processFunc)
-		: processFunc(processFunc)
+	ObjectTester(const ObjectQuery& query)
+		: query(query)
 	{
 	}
 	void Process(const btDbvtNode* leaf)
 	{
 		Unit* unit = (Unit*)leaf->data;
-		processFunc(unit->object);
+		query(unit->object);
 	}
 };
 
-struct CEqPhysicsBroadphase::AABBTester : btDbvt::ICollide
-{
-	const ProcessObjectFunc& processFunc;
-
-	AABBTester(const ProcessObjectFunc& processFunc)
-		: processFunc(processFunc)
-	{
-	}
-	void Process(const btDbvtNode* leaf)
-	{
-		Unit* unit = (Unit*)leaf->data;
-		processFunc(unit->object);
-	}
-};
-
-void CEqPhysicsBroadphase::RayTest(const maVec3& rayFrom, const maVec3& rayTo, const EqFunction<void(CEqCollisionObject* collObj)>& processFunc, int physFilterFlags, const maBox& shapeBox)
+void CEqPhysicsBroadphase::RayTest(const maVec3& rayFrom, const maVec3& rayTo, const ObjectQuery& query, int physFilterFlags, const maBox& shapeBox)
 {
 	if (!physFilterFlags)
 		return;
@@ -139,7 +124,7 @@ void CEqPhysicsBroadphase::RayTest(const maVec3& rayFrom, const maVec3& rayTo, c
 	ConvertDKToBulletVectors(to, rayTo);
 
 	static thread_local btAlignedObjectArray<const btDbvtNode*> stack;
-	RayTester rayTester(processFunc);
+	ObjectTester rayTester(query);
 
 	if (physFilterFlags & EQPHYS_FILTER_FLAG_STATICOBJECTS)
 	{
@@ -170,7 +155,7 @@ void CEqPhysicsBroadphase::RayTest(const maVec3& rayFrom, const maVec3& rayTo, c
 	}
 }
 
-void CEqPhysicsBroadphase::BoxTest(const maBox& bbox, const EqFunction<void(CEqCollisionObject* collObj)>& processFunc, int physFilterFlags)
+void CEqPhysicsBroadphase::BoxTest(const maBox& bbox, const ObjectQuery& query, int physFilterFlags)
 {
 	using namespace EqBulletUtils;
 
@@ -181,7 +166,7 @@ void CEqPhysicsBroadphase::BoxTest(const maBox& bbox, const EqFunction<void(CEqC
 	ConvertDKToBulletVectors(dbvtBox.tMins(), bbox.minPoint);
 	ConvertDKToBulletVectors(dbvtBox.tMaxs(), bbox.maxPoint);
 
-	AABBTester aabbTester(processFunc);
+	ObjectTester aabbTester(query);
 
 	// process all children, that overlap with  the given AABB bounds
 	if (physFilterFlags & EQPHYS_FILTER_FLAG_STATICOBJECTS)
