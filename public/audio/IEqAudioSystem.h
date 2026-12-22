@@ -17,7 +17,6 @@ using AudioEffectId = uint;
 
 #define EQSND_EFFECT_SLOTS			(6)
 #define EQSND_MIXER_CHANNELS		(16)
-#define EQSND_STREAM_BUFFER_COUNT	(4)
 #define EQSND_SAMPLE_COUNT			(8)
 
 //-----------------------------------------------------------------

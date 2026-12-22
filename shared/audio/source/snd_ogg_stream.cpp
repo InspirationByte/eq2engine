@@ -31,7 +31,16 @@ bool CSoundSource_OggStream::Load()
 
 	ParseData(&m_oggStream);
 
-	return m_numSamples > 0;
+	if (m_numSamples <= 0)
+		return false;
+
+	const int stride = m_format.GetStride();
+	const int headSamples = maMin(m_numSamples, SOUND_SOURCE_STREAM_HEAD_SIZE / stride);
+	m_cacheSize = headSamples * stride;
+	m_dataCache = (ubyte*)PPAlloc(m_cacheSize);
+	GetSamples(m_dataCache, headSamples, 0, false);
+
+	return true;
 }
 
 void CSoundSource_OggStream::Unload()
@@ -42,14 +51,13 @@ void CSoundSource_OggStream::Unload()
 	}
 
 	m_oggFile = nullptr;
-	m_numSamples = 0;
+	CSoundSource_OggCache::Unload();
 }
 
 void CSoundSource_OggStream::ParseData(OggVorbis_File* file)
 {
 	// only get number of samples
 	m_numSamples = (uint)ov_pcm_total(file, -1);
-	m_dataSize = m_numSamples * m_format.channels * sizeof(short); // Ogg Vorbis is always 16 bit
 }
 
 int CSoundSource_OggStream::GetSamples(void* out, int samplesToRead, int startOffset, bool loop) const
@@ -84,13 +92,18 @@ int CSoundSource_OggStream::GetSamples(void* out, int samplesToRead, int startOf
 int CSoundSource_OggStream::ReadData(void* out, int offset, int count) const
 {
 	const int sampleSize = m_format.channels * (m_format.bitwidth >> 3);
-	ov_pcm_seek(const_cast<OggVorbis_File*>(&m_oggStream), offset / sampleSize);
+	OggVorbis_File* oggStream = const_cast<OggVorbis_File*>(&m_oggStream);
+
+	// seek is slow, it reads and decodes again
+	const int samplePos = offset / sampleSize;
+	if (ov_pcm_tell(oggStream) != samplePos)
+		ov_pcm_seek(oggStream, samplePos);
 
 	int totalBytes = 0;
 	while(totalBytes < count)
 	{
 		char* dest = ((char*)out) + totalBytes;
-		const int readBytes = ov_read(const_cast<OggVorbis_File*>(&m_oggStream), dest, count - totalBytes, 0, 2, 1, nullptr);
+		const int readBytes = ov_read(oggStream, dest, count - totalBytes, 0, 2, 1, nullptr);
 
 		if (readBytes <= 0)
 			break;

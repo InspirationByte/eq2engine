@@ -17,10 +17,26 @@
 struct KVSection;
 class CEqAudioSourceAL;
 
+// Samples of a streamed sound read ahead for one voice: written by the stream thread, read by the OpenAL mixer
+struct AudioStreamRing
+{
+	const ISoundSource*	sample{ nullptr };
+	ubyte*				data{ nullptr };
+	int					capacity{ 0 };		// all of these are in samples
+	int					readPos{ 0 };
+	int					count{ 0 };
+	int					fillPos{ 0 };		// position in the sound to read next
+	int					restartCount{ 0 };	// changes when the samples being read are not needed anymore
+	bool				looping{ false };
+	bool				ended{ false };		// nothing more to read
+	bool				released{ false };	// the stream thread deletes it
+};
+
 // Audio system, controls voices
 class CEqAudioSystemAL : public IEqAudioSystem
 {
 	friend class CEqAudioSourceAL;
+	friend class CEqAudioStreamThread;
 public:
 	CEqAudioSystemAL();
 	~CEqAudioSystemAL();
@@ -92,6 +108,12 @@ private:
 	bool			CreateALEffect(const char* pszName, const KVSection& section, EffectInfo& effect);
 	void			SuspendSourcesWithSample(ISoundSource* sample);
 
+	AudioStreamRing* CreateStreamRing(const ISoundSource* sample);
+	void			ReleaseStreamRing(AudioStreamRing* ring);
+	void			RestartStreamRing(AudioStreamRing* ring, int samplePos, bool looping);
+	int				ReadStreamRing(AudioStreamRing* ring, void* out, int numSamples, bool& starved);
+	bool			FillNextStreamRing();
+
 	void			GetContextParams(ContextParamsList& paramsList) const;
 
 	bool			InitContext();
@@ -106,6 +128,7 @@ private:
 	SourceList				m_sources{ PP_SL };	// tracked sources
 	SampleList				m_samples{ PP_SL };
 	EffectsList				m_effects{ PP_SL };
+	Array<AudioStreamRing*>	m_streamRings{ PP_SL };
 
 	struct Listener
 	{

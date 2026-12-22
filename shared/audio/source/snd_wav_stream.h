@@ -6,13 +6,12 @@
 //////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
-#include "snd_wav_source.h"
+#include "snd_wav_cache.h"
 
-class CSoundSource_WaveStream : public CSoundSource_Wave
+class CSoundSource_WaveStream : public CSoundSource_WaveCache
 {
 public:
 	int				GetSamples(void* out, int samplesToRead, int startOffset, bool loop) const;
-	void*			GetDataPtr(int& dataSize) const { dataSize = 0; return nullptr; }
 
 	bool			Load();
 	void			Unload();
@@ -25,7 +24,6 @@ private:
 	int             ReadData(void* out, int offset, int count) const;
 
 	int				m_dataOffset;   // data chunk
-	int				m_dataSize;     // in bytes
 
-	CRIFF_Parser*	m_reader;
+	CRIFF_Parser*	m_reader{ nullptr };
 };

@@ -21,22 +21,29 @@ bool CSoundSource_WaveStream::Load()
 		m_reader->ChunkNext();
 	}
 
-	return m_numSamples > 0;
+	if (m_numSamples <= 0)
+		return false;
+
+	const int stride = m_format.GetStride();
+	const int headSamples = maMin(m_numSamples, SOUND_SOURCE_STREAM_HEAD_SIZE / stride);
+	m_cacheSize = headSamples * stride;
+	m_dataCache = (ubyte*)PPAlloc(m_cacheSize);
+	GetSamples(m_dataCache, headSamples, 0, false);
+
+	return true;
 }
 
 void CSoundSource_WaveStream::Unload()
 {
 	m_reader->ChunkClose();
 	delete m_reader;
-	m_numSamples = 0;
+	CSoundSource_WaveCache::Unload();
 }
 
 void CSoundSource_WaveStream::ParseData(CRIFF_Parser &chunk)
 {
 	m_dataOffset = chunk.GetPos();
-	m_dataSize = chunk.GetSize();
-
-	m_numSamples = m_dataSize / (m_format.channels * (m_format.bitwidth >> 3));
+	m_numSamples = chunk.GetSize() / (m_format.channels * (m_format.bitwidth >> 3));
 }
 
 int CSoundSource_WaveStream::GetSamples(void* out, int samplesToRead, int startOffset, bool loop) const

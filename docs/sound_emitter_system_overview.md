@@ -113,8 +113,9 @@ music.menu
 | `svolume <idx> <value>`, `spitch <idx> <value>` | Per-sample volume / pitch of the layers |
 | `default <key> <value>` | (bank level) default for the scripts that follow |
 
-WAV and OGG files are supported (PCM, 8/16 bit, mono or stereo). Files larger than 1 MB are
-streamed, smaller ones are cached in memory. Samples are loaded by `PrecacheSound`; a sound that
+WAV and OGG files are supported (PCM, 8/16 bit, mono or stereo). WAV files larger than 3 MB and OGG
+files larger than 1 MB are streamed (see [Streamed samples](#streamed-samples)), smaller ones are
+cached in memory. Samples are loaded by `PrecacheSound`; a sound that
 was not precached does not play (`EMITSOUND_FLAG_FORCE_CACHED` loads it on emit, debug only).
 
 ### Banks from memory
@@ -336,6 +337,29 @@ Used directly for global control and by the emitter system internally:
 - ConVars: `snd_device` (device index), `snd_hrtf`, `snd_debug`,
   `snd_effectRolloff` (how fast the sound in the effect slot fades with the distance, a fraction of the source
   `rollOff`; 0 — it does not fade).
+
+### Streamed samples
+
+The first 128 KB of samples of a streamed sound are decoded when it is loaded and stay in memory
+(`ISoundSource::GetDataPtr`). Each voice has a ring of samples read ahead (`AudioStreamRing`, 512 KB,
+2.7 s of 48 kHz stereo) for every streamed sample it plays:
+
+```
+game / job thread                AudioStream thread                OpenAL mixer thread
+-----------------                ------------------                -------------------
+Setup, rewind, seek,             FillNextStreamRing:               GetSampleBuffer:
+looping change                     GetSamples (file, decoding)       ReadStreamRing
+  → RestartStreamRing:             → append a chunk to the ring      → mix, silence when
+    copy the beginning                                                 the ring is empty
+```
+
+- Only the `AudioStream` thread reads the file after loading, so long frames and slow disk are not
+  heard while the ring has samples. Opening the file and decoding its beginning is done by the thread that
+  calls `PrecacheSound`.
+- `s_streamRingMutex` protects the rings and is locked by the mixer: do not read files or decode
+  under it. `s_streamReadMutex` is held while a chunk is read; deleting a streamed sample waits for it.
+- A seek beyond the beginning kept in memory plays silence until the first chunk is read.
+- Streamed samples need `AL_SOFT_callback_buffer`, like multi-sample voices.
 
 ## Tools and debugging
 
