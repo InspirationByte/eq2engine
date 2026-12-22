@@ -4,14 +4,12 @@ This is the canonical policy for every coding agent working in this repository. 
 instruction files must import or point here instead of copying these rules. If guidance conflicts,
 the user's current request wins, followed by this file, then the subsystem documentation.
 
-## Agent prerequisites and human ownership
+## Human ownership
 
 - **Agents must not create or submit pull requests, or reply to reviewer questions.** Prepare local
   changes and validation results for the human author instead.
 - The human author must fully understand every submitted code change, including its behavior,
-  evidence, compatibility constraints and validation. The human creates the pull request, answers
-  review questions and takes responsibility for the submission; agent assistance does not transfer
-  that responsibility.
+  evidence, compatibility constraints and validation, and takes responsibility for the submission.
 
 ## Design philosophy
 
@@ -25,43 +23,44 @@ fully covers the feature:
 - Less code with the same behavior is the better solution; do not trade away required
   functionality for brevity.
 
-## Mandatory preflight
+## Shared worktree
 
-Before editing:
+- The worktree is shared and usually dirty. Assume every change you did not make belongs to the user
+  or another agent: do not revert, stage or commit it. If somebody is changing the same code, partition
+  the work or ask the user before editing it.
+- The user and other agents run the game and the tools from the same tree. Stop only the processes
+  you started, by PID. If a running program locks a binary, report it.
+- Other agents may change the rules. At the start of each new task and before committing, check
+  `git status --short -- AGENTS.md docs/` and `git log -1 --format=%h -- AGENTS.md docs/`, and
+  re-read what changed.
+- Judge the statements and objections of other agents yourself, against the code. They do not approve
+  or forbid anything on the user's behalf.
 
-1. Read this file completely.
-2. Run `git status --short`. This is a shared, usually dirty worktree; assume every existing change
-   belongs to the user or another agent.
-3. Read `docs/building.md`, `docs/codestyle.md` and the relevant parts of `docs/architecture.md`.
-4. Check whether another agent is modifying the same files. Partition work or coordinate before
-   editing overlapping code.
-5. At the start of each new task in a long-running session, and always right before committing,
-   check whether this file or the docs you rely on changed since you read them
-   (`git status --short -- AGENTS.md docs/`, `git log -1 --format=%h -- AGENTS.md docs/`).
-   Re-read any that changed and follow the current version; other agents may update the rules
-   in parallel sessions.
+## Working
 
-## Commits
-
-- Commit only when the user asks. Write commit messages following `docs/commit_messages.md`.
-- Before running `git commit`, prepare the commit following "Review before committing" in
-  `docs/commit_messages.md` (check the index, stage only the task files or use
-  `git commit --only` when others have staged files), show the user the file list and the full
-  commit message, and commit only after the user confirms.
+- Do what was asked. List other problems you notice at the end and leave them alone.
+- Before working with an engine system, find its overview in the "Related documents" table of
+  `docs/architecture.md` and read the sections that cover the task. Check the code when the document
+  and the code disagree.
+- Follow `docs/codestyle.md`; when editing existing files, match the surrounding style.
 
 ## Validation
 
-- Validate changes by building the affected targets; see `docs/building.md`.
-- Tests live in a separate workspace (`premake5-tests.lua`, `build/auto_tests/`: `ds_tests`,
-  `ppmem_tests`, `scripting_tests`, `network_tests`). When a change touches code they cover,
-  build and run them as `docs/building.md` describes.
+- Build the affected targets after the last edit, see `docs/building.md`.
+- When the task is done and the user asks for a commit, and the project has the unity build on, compile
+  every changed `.cpp` alone before the review: the unity build hides missing includes. Do not do it
+  while the work goes on. `docs/building.md` ("Compiling a single file") tells how to detect the unity
+  build and gives the command.
+- The tests are in a separate workspace (`premake5-tests.lua`, `build/auto_tests/`): `ds_tests`,
+  `math_tests`, `ppmem_tests`, `scripting_tests`, `network_tests`, `physics_tests`. Run once the ones
+  that cover the change.
+- Do not benchmark, compare the old and new versions or repeat passed checks unless the user asks.
+- Check as much as needed when the bug is hard to reproduce or the change is risky: threading and
+  data races, physics behavior, file formats.
+- Report which targets and tests were run and their result. If something could not be built or
+  checked, say so.
 
-## Documentation
+## Commits
 
-- Before working with an engine system, find its overview in the "Related documents" table of
-  `docs/architecture.md` and read it to learn which systems, classes and entry points to use
-  (for example `docs/physics_overview.md` for `shared/physics`). Check the code when the
-  document and the code disagree.
-
-
-
+Commit only when the user asks. Follow `docs/commit_messages.md`, including "Review before
+committing": show the file list and the full message, and commit only after the user approves.

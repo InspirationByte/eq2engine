@@ -38,7 +38,8 @@ lines:
 - `<change>` — short description starting with a lowercase verb: `fix ...`, `add ...`,
   `rename A -> B`, `remove ...`, `optimize ...`, `implement ...`, `refactor ...`. Code
   identifiers keep their original case (`fix KVSection traits for RemoveSection`).
-- One line per logical change; keep lines short (about 100 characters at most).
+- One line per logical change, about 100 characters at most. Name what changed; leave out
+  explanations and minor details.
 - No trailing period.
 - Omit the scope only for changes that do not belong to one module (`- fix compile error`,
   `- update readme`).

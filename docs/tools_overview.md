@@ -1,7 +1,7 @@
 # Tools overview — `tools/`
 
 Content tools of the engine. The C++ tools are built when `ENABLE_TOOLS` is on (Windows and Linux;
-`egfMan2` only on Windows with `ENABLE_GUI_TOOLS`) and are not built in `Profile` / `Retail`
+`egfMan2` needs `ENABLE_GUI_TOOLS`) and are not built in `Profile` / `Retail`
 configurations (see [architecture.md](architecture.md)).
 
 All C++ tools initialize `e2Core` like a regular application: they read `E2.CONFIG` and use the

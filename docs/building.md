@@ -46,6 +46,22 @@ a configuration and platform `x64` and build. From the command line:
 msbuild /m /p:Configuration=Release /p:Platform=x64 build\auto_tests\auto_tests.sln
 ```
 
+### Compiling a single file
+
+A unity build compiles several `.cpp` files as one, so a file can use an include of its neighbour and
+break when the files are grouped differently or built without unity (Linux, `BUILD_SINGLE_FILE`). The
+unity build is on when the generated project has `<EnableUnitySupport>true</EnableUnitySupport>` in
+its `.vcxproj`; the makefiles always compile the files separately. Compile a changed file alone (agents do it once,
+before a commit):
+
+```
+msbuild <project>.vcxproj /t:ClCompile /p:SelectedFiles=<file> /p:Configuration=Release /p:Platform=x64
+```
+
+`<file>` is one path, exactly as in the `ClCompile Include` of the project (relative to the `.vcxproj`,
+with backslashes). A list of files or a path that does not match compiles the whole project file by
+file, so run the command once per file.
+
 ## Linux
 
 ### Prerequisites
