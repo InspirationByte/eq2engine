@@ -575,7 +575,7 @@ void CEGFPhysicsGenerator::CreateCompoundObject(ArrayCRef<DSVertex> vertices, Ar
 			break;
 		}
 
-		object.shapeIndex[object.numShapes++] = AddShape(vertices, ArrayCRef(&tris[0].x, tris.numElem() * 3), PHYSSHAPE_TYPE_CONVEX);
+		object.shapeIndex[object.numShapes++] = AddShape(vertices, ArrayCRef(&tris[0].x, tris.numElem() * 3), m_physicsParams->margin, PHYSSHAPE_TYPE_CONVEX);
 	}
 }
 
