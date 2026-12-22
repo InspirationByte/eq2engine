@@ -139,6 +139,9 @@ them after freeing the shaders.
   object and the cache entry keep that future, and `EnsureRenderPipeline` polls it on the next
   lookup. Nothing points back into the shader or material, so they may be freed (level unload,
   release of unused materials, material reload) while pipelines are still being created.
+- Compute pipelines are not a part of this cache: `CreateComputePipeline` of the NVRHI renderer returns the
+  already created pipeline for the same shader, query, layout and entry point. They live until the shader
+  package is reloaded or freed. Pipelines with a custom binding layout are created every time.
 
 ## Bind groups
 

@@ -155,6 +155,10 @@ protected:
 	mutable CEqMutex				m_rhiFramebuffersMutex;
 
 	Map<int, ShaderInfo>		m_shaderCache{ PP_SL };
+
+	// created compute pipelines of every shader, they do not depend on any render state.
+	// Dropped with the shader package
+	mutable Map<int, Array<CRefPtr<CNVRHIComputePipeline>>>	m_computePipelines{ PP_SL };
 	nvrhi::DeviceHandle			m_rhiDevice{ nullptr };
 	ENVRHIBackendType			m_rhiBackendType;
 

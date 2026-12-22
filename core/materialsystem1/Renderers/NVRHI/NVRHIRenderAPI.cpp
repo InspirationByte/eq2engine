@@ -59,6 +59,7 @@ static Threading::CEqMutex s_transientHeapsMutex;
 static Threading::CEqMutex s_cmdListMutex;
 // shader modules are created lazily from parallel job threads (async pipeline creation)
 static Threading::CEqMutex s_shaderModuleMutex;
+static Threading::CEqMutex s_computePipelinesMutex;
 
 CNVRHIRenderAPI CNVRHIRenderAPI::Instance;
 ShaderAPI_Base& ShaderAPI_Base::Instance = CNVRHIRenderAPI::Instance;
@@ -141,11 +142,14 @@ void CNVRHIRenderAPI::FreeShaderPackage(int id)
 	}
 
 	DevMsg(DEVMSG_RENDER, "Freed shader package %s\n", it->shaderName.ToCString());
+	m_computePipelines.remove(id);
 	m_shaderCache.remove(it);
 }
 
 void CNVRHIRenderAPI::ClearShaderPackages()
 {
+	m_computePipelines.clear(true);
+
 	for (auto it = m_shaderCache.begin(); !it.atEnd(); ++it)
 	{
 		for (ShaderInfo::Module module : it->modules)
@@ -241,6 +245,7 @@ int CNVRHIRenderAPI::ReloadShaderPackage(int id)
 	}
 
 	// re-initialize shader info
+	m_computePipelines.remove(id);
 	shaderInfo = {};
 
 	int filesFound = 0;
@@ -1303,6 +1308,19 @@ IGPUComputePipelinePtr CNVRHIRenderAPI::CreateComputePipeline(const ComputePipel
 	if (shaderInfo.vertexLayouts[layoutIdx].aliasOf != -1)
 		layoutIdx = shaderInfo.vertexLayouts[layoutIdx].aliasOf;
 
+	const uint pipelineId = ShaderInfo::PackShaderModuleId(queryStrHash, layoutIdx, 0, StringId24(pipelineDesc.shaderEntryPoint));
+
+	// pipelines with a custom binding layout are not shared
+	if (!bindingLayout)
+	{
+		CScopedMutex m(s_computePipelinesMutex);
+		for (const CRefPtr<CNVRHIComputePipeline>& computePipeline : m_computePipelines[shaderNameHash])
+		{
+			if (computePipeline->m_pipelineId == pipelineId)
+				return IGPUComputePipelinePtr(computePipeline);
+		}
+	}
+
 	const ShaderInfo::Module* computeShaderModule = nullptr;
 	int computeShaderModuleIdx = -1;
 	{
@@ -1349,10 +1367,16 @@ IGPUComputePipelinePtr CNVRHIRenderAPI::CreateComputePipeline(const ComputePipel
 		computePipeline->m_dbgName = std::move(pipelineName);
 #endif
 		computePipeline->m_computeShaderModuleIdx = computeShaderModuleIdx;
-		computePipeline->m_pipelineId = ShaderInfo::PackShaderModuleId(queryStrHash, layoutIdx, 0, StringId24(pipelineDesc.shaderEntryPoint));
+		computePipeline->m_pipelineId = pipelineId;
 
 		for(int i = 0; i < rhiComputePipelineDesc.bindingLayouts.size(); ++i)
 			computePipeline->m_rhiBindingLayout.append(rhiComputePipelineDesc.bindingLayouts[i]);
+
+		if (!bindingLayout)
+		{
+			CScopedMutex m(s_computePipelinesMutex);
+			m_computePipelines[shaderNameHash].append(computePipeline);
+		}
 
 		return IGPUComputePipelinePtr(computePipeline);
 	}
