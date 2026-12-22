@@ -254,7 +254,7 @@ float CEqAudioSourceAL::GetSamplePlaybackPosition(int sourceIdx) const
 	{
 		const SourceStream& stream = m_streams[sourceIdx];
 		const ISoundSource::Format& fmt = stream.sample->GetFormat();
-		return stream.curPos / fmt.frequency;
+		return static_cast<float>(stream.curPos) / fmt.frequency;
 	}
 	return 0.0f;
 }
@@ -297,7 +297,7 @@ void CEqAudioSourceAL::SetSamplePitch(int sourceIdx, float pitch)
 float CEqAudioSourceAL::GetSamplePitch(int sourceIdx) const
 {
 	if (m_streams.inRange(sourceIdx))
-		return m_streams[sourceIdx].volume;
+		return m_streams[sourceIdx].pitch;
 	return 0.0f;
 }
 
