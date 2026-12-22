@@ -52,6 +52,9 @@ public:
 	void		SetProps(const maMat3& rotate, const maVec3& pos);
 	void		SetProps(const maTransform& transform);
 
+	// moves the gizmo with its drag from the space of the transform to the world, to draw it
+	void		ApplyTransform(const maTransform& transform);
+
 	// the mode and the axes (EAxisSelectionFlags) HandleMouse drags and Draw draws; rotation is around one
 	// axis, translation also along the planes of two available axes
 	void		SetMode(EGizmoMode mode, int axes = AXIS_ALL);

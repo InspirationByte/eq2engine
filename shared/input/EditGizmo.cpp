@@ -104,6 +104,13 @@ void CEditGizmo::SetProps(const maTransform& transform)
 	m_transform = transform;
 }
 
+void CEditGizmo::ApplyTransform(const maTransform& transform)
+{
+	SetProps(maTransform(maTransformPoint(m_transform.t, transform), transform.r * m_transform.r));
+	m_dragStart = maRotateVector(m_dragStart, transform.r);
+	m_dragDirCur = maRotateVector(m_dragDirCur, transform.r);
+}
+
 void CEditGizmo::SetMode(EGizmoMode mode, int axes)
 {
 	m_mode = mode;

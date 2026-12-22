@@ -297,23 +297,30 @@ frame; game code only submits primitives.
 
 ### Move gizmo in scripts
 
-`EditGizmo` is the move mode of `CEditGizmo` (`shared/input/EditGizmo.h`) for Lua tools. It has no drag
-handlers: `HandleMouse` moves the gizmo and the script takes its position. The position and the ray are
-in the space of the object that is edited, the axes of this space are the axes of the gizmo.
+`EditGizmo` is the move and rotate modes of `CEditGizmo` (`shared/input/EditGizmo.h`) for Lua tools. It has no
+drag handlers: `HandleMouse` moves or rotates the gizmo and the script takes its position or rotation. The
+position, the rotation and the ray are in the space of the object that is edited. Without `SetRotation` the
+axes of this space are the axes of the gizmo.
 
 ```lua
+gizmo:SetMode(GIZMO_TRANSLATE)			-- default, or GIZMO_ROTATE
 gizmo:SetAxes(AXIS_ALL)					-- AXIS_X, AXIS_Y, AXIS_Z
 gizmo:SetPosition(point)				-- not while it is dragged
+gizmo:SetRotation(rotation)				-- Matrix3x3, its rows are the axes, right-handed; not while it is dragged
 gizmo:HandleMouse(event, rayStart, rayDir, distance)	-- GIZMO_MOUSE_MOVE, _DOWN, _UP, every frame
 if gizmo:IsDragging() then
 	point = gizmo:GetPosition()
+	rotation = gizmo:GetRotation()
 end
 gizmo:Draw(transform, distance)			-- transform of the object, distance to the camera
 ```
 
+The mode translates along the axes of the rotation too. `r1`..`r3` of the matrix are references to it: keep the
+matrix while they are used.
+
 `HandleMouse` returns true when the gizmo takes the mouse, `GetHighlightAxes()` is not 0 when the cursor
-is over it. `Cancel()` stops the drag, the script restores the position. `Draw` is needed every frame and
-goes through `Draw3DFunc`, so there is no gizmo in `Retail`.
+is over it. `Cancel()` stops the drag, the script restores the position and the rotation. `Draw` is
+needed every frame and goes through `Draw3DFunc`, so there is no gizmo in `Retail`.
 
 ## Fonts — `public/font/IFont.h`, `IFontCache.h`
 

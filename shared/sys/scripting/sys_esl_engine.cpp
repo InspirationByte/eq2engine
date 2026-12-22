@@ -214,11 +214,18 @@ EQSCRIPT_TYPE_BEGIN(DDPoly)
 EQSCRIPT_TYPE_END
 
 //---------------------------------------------------------------------------------------
-// Move gizmo
+// Move / rotate gizmo
 //---------------------------------------------------------------------------------------
 
 static bool S_CEditGizmo_HandleMouse(CEditGizmo& self, int event, const maVec3& rayStart, const maVec3& rayDir, float camDist)
 {
+	if (event == GIZMO_MOUSE_DOWN && !self.IsDragging())
+	{
+		const maQuat startRotation = self.m_transform.r;
+		self.SetDragHandlers(nullptr, nullptr, [&self, startRotation](const maMat3& rotation) {
+			self.m_transform.r = maQuat(maTranspose(rotation)) * startRotation;
+		}, nullptr);
+	}
 	return self.HandleMouse(static_cast<EGizmoMouseEvent>(event), rayStart, rayDir, camDist);
 }
 
@@ -227,14 +234,14 @@ static void S_CEditGizmo_Draw(const CEditGizmo& self, const maTransform& transfo
 {
 	// drawn later in this frame, the Lua object can be deleted before
 	CEditGizmo gizmo = self;
-	gizmo.SetProps(maTransform(maTransformPoint(self.m_transform.t, transform), transform.r));
+	gizmo.ApplyTransform(transform);
 	debugoverlay->Draw3DFunc([gizmo, camDist](IGPURenderPassRecorder* rendPassRecorder) {
 		gizmo.Draw(camDist, rendPassRecorder);
 		return true;
 	});
 }
 
-// there are no drag handlers, scripts take the position after HandleMouse
+// there are no drag handlers, scripts take the position or the rotation after HandleMouse
 EQSCRIPT_TYPE_BEGIN(CEditGizmo)
 	EQSCRIPT_BIND_CONSTRUCTOR()
 
@@ -242,9 +249,12 @@ EQSCRIPT_TYPE_BEGIN(CEditGizmo)
 	EQSCRIPT_BIND_FUNC(IsDragging)
 	EQSCRIPT_BIND_FUNC(GetHighlightAxes)
 
-	EQSCRIPT_BIND_STATIC_FUNC("SetAxes", +[](CEditGizmo& self, int axes) { self.SetMode(EGizmoMode::TRANSLATE, axes); })
+	EQSCRIPT_BIND_STATIC_FUNC("SetAxes", +[](CEditGizmo& self, int axes) { self.SetMode(self.GetMode(), axes); })
+	EQSCRIPT_BIND_STATIC_FUNC("SetMode", +[](CEditGizmo& self, int mode) { self.SetMode(static_cast<EGizmoMode>(mode), self.GetAxes()); })
 	EQSCRIPT_BIND_STATIC_FUNC("GetPosition", +[](const CEditGizmo& self) { return self.m_transform.t; })
-	EQSCRIPT_BIND_STATIC_FUNC("SetPosition", +[](CEditGizmo& self, const maVec3& position) { self.SetProps(maTransform(position, qidentity)); })
+	EQSCRIPT_BIND_STATIC_FUNC("SetPosition", +[](CEditGizmo& self, const maVec3& position) { self.m_transform.t = position; })
+	EQSCRIPT_BIND_STATIC_FUNC("GetRotation", +[](const CEditGizmo& self) { return maMat3(self.m_transform.right(), self.m_transform.up(), self.m_transform.forward()); })
+	EQSCRIPT_BIND_STATIC_FUNC("SetRotation", +[](CEditGizmo& self, const maMat3& rotation) { self.SetProps(rotation, self.m_transform.t); })
 	EQSCRIPT_BIND_STATIC_FUNC("HandleMouse", S_CEditGizmo_HandleMouse)
 	EQSCRIPT_BIND_STATIC_FUNC("Draw", S_CEditGizmo_Draw)
 EQSCRIPT_TYPE_END
@@ -857,6 +867,8 @@ bool eslSysDebugDrawingInit(const esl::ScriptState& state)
 	LUA_SET_GLOBAL_CONST(state, AXIS_Z);
 	LUA_SET_GLOBAL_CONST(state, AXIS_ALL);
 
+	state.SetGlobal("GIZMO_TRANSLATE", static_cast<int>(EGizmoMode::TRANSLATE));
+	state.SetGlobal("GIZMO_ROTATE", static_cast<int>(EGizmoMode::ROTATE));
 	LUA_SET_GLOBAL_CONST(state, GIZMO_MOUSE_MOVE);
 	LUA_SET_GLOBAL_CONST(state, GIZMO_MOUSE_DOWN);
 	LUA_SET_GLOBAL_CONST(state, GIZMO_MOUSE_UP);
