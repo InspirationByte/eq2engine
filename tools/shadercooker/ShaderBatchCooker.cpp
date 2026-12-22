@@ -97,7 +97,7 @@ private:
 											ArrayRef<CompileTargetData> targetData, 
 											Array<ShaderInfo::Binding>& bindings, Array<ShaderInfo::VertexAttrib>& vertexAttribs);
 
-	void				AddOrReferenceCompilationResult(ShaderInfo& shaderInfo, ShaderInfo::Result& outResult, CompileTargetData& targetData, int entryPointIdx, int vertLayoutIdx, EqStringRef queryStr);
+	void				AddOrReferenceCompilationResult(ShaderInfo& shaderInfo, ShaderInfo::Result& outResult, ArrayRef<CompileTargetData> targetData);
 
 	struct BatchConfig
 	{
@@ -1209,39 +1209,44 @@ bool CShaderCooker::CompileShaderSlang(
 
 static Threading::CEqMutex s_resultsMutex;
 
-void CShaderCooker::AddOrReferenceCompilationResult(ShaderInfo& shaderInfo, ShaderInfo::Result& outResult, CompileTargetData& targetData, int entryPointIdx, int vertLayoutIdx, EqStringRef queryStr)
+void CShaderCooker::AddOrReferenceCompilationResult(ShaderInfo& shaderInfo, ShaderInfo::Result& outResult, ArrayRef<CompileTargetData> targetData)
 {
-	using namespace Threading;
+	const ShaderInfo::EntryPoint& entryPoint = shaderInfo.entryPoints[outResult.entryPointIdx];
+	const ShaderInfo::VertLayout& vertexLayout = shaderInfo.vertexLayouts[outResult.vertLayoutIdx];
 
-	const ShaderInfo::EntryPoint& entryPoint = shaderInfo.entryPoints[entryPointIdx];
-	const ShaderInfo::VertLayout& vertexLayout = shaderInfo.vertexLayouts[vertLayoutIdx];
-
-	uint32 resultCRC = 0;
-	CRC32_InitChecksum(resultCRC); 
-	CRC32_UpdateChecksum(resultCRC, &entryPoint.kind, sizeof(entryPoint.kind));
-	CRC32_UpdateChecksum(resultCRC, vertexLayout.name.ToCString(), vertexLayout.name.Length());
-	CRC32_UpdateChecksum(resultCRC, targetData.resultData.GetBasePointer(), targetData.resultData.GetSize());
-	CRC32_FinishChecksum(resultCRC);
+	uint32 resultCRC[SHADERMODULE_TYPES]{ 0 };
+	for (CompileTargetData& tgtData : targetData)
+	{
+		uint32& crc = resultCRC[tgtData.type];
+		CRC32_InitChecksum(crc);
+		CRC32_UpdateChecksum(crc, &entryPoint.kind, sizeof(entryPoint.kind));
+		CRC32_UpdateChecksum(crc, vertexLayout.name.ToCString(), vertexLayout.name.Length());
+		CRC32_UpdateChecksum(crc, tgtData.resultData.GetBasePointer(), tgtData.resultData.GetSize());
+		CRC32_FinishChecksum(crc);
+	}
 
 	{
 		Threading::CScopedMutex m(s_resultsMutex);
 
-		// Reference shaders if they have same output
-		const int refIdx = arrayFindIndexF(shaderInfo.results, [&targetData, resultCRC](const ShaderInfo::Result& result) {
-			return resultCRC == result.crc32[targetData.type];
+		// Reference the result which has the same output for all targets.
+		// References and unfinished results have no CRC, so they are never found here
+		const int refIdx = arrayFindIndexF(shaderInfo.results, [&resultCRC](const ShaderInfo::Result& result) {
+			return memcmp(result.crc32, resultCRC, sizeof(resultCRC)) == 0;
 		});
 
-		if (refIdx == -1)
-		{
-			outResult.data[targetData.type].Open(FS_OPEN_WRITE | FS_OPEN_READ);
-			targetData.resultData.WriteToStream(&outResult.data[targetData.type]);
-			outResult.crc32[targetData.type] = resultCRC;
-		}
-		else
+		if (refIdx != -1)
 		{
 			ASSERT_MSG(entryPoint.kind == shaderInfo.results[refIdx].kindFlag, "Referenced shader kind is invalid (checksum collision?)");
 			outResult.refResult = refIdx;
+			return;
 		}
+		memcpy(outResult.crc32, resultCRC, sizeof(resultCRC));
+	}
+
+	for (CompileTargetData& tgtData : targetData)
+	{
+		outResult.data[tgtData.type].Open(FS_OPEN_WRITE | FS_OPEN_READ);
+		tgtData.resultData.WriteToStream(&outResult.data[tgtData.type]);
 	}
 }
 
@@ -1503,8 +1508,8 @@ void CShaderCooker::ProcessShader(ShaderInfo& shaderInfo, SyncJob& syncJob)
 
 		const int totalVariantCount = 1 << compileData->switchDefines.numElem();
 
-		// reserve variant count * (vertex + fragment)
-		shaderInfo.results.reserve(shaderInfo.vertexLayouts.numElem() * totalVariantCount * 2);
+		// jobs keep references to the results, so the array must never be reallocated
+		shaderInfo.results.reserve(shaderInfo.vertexLayouts.numElem() * totalVariantCount * shaderInfo.entryPoints.numElem());
 
 		for (int vertLayoutIdx = 0; vertLayoutIdx < shaderInfo.vertexLayouts.numElem(); ++vertLayoutIdx)
 		{
@@ -1595,8 +1600,7 @@ void CShaderCooker::ProcessShader(ShaderInfo& shaderInfo, SyncJob& syncJob)
 						break;
 					}
 
-					for (CompileTargetData& tgtData : compileTargets)
-						_this->AddOrReferenceCompilationResult(shaderInfo, result, tgtData, entryPointIdx, vertLayoutIdx, queryStr);
+					_this->AddOrReferenceCompilationResult(shaderInfo, result, compileTargets);
 				}
 
 				//if(!stopCompilation)

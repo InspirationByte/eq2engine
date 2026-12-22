@@ -492,6 +492,9 @@ shadercooker [-set <PARAMETER> <VALUE>] [-filter <shader name>] -target <target 
 - `-filter` compiles only matching shaders; unchanged shaders are skipped.
 - `-set` defines config variables, like in `fcompress`.
 - Compilation runs in parallel on a job manager.
+- Equal permutations are stored once: a `ref` entry of `FileList` points to a `blob` entry of the same
+  kind and vertex layout, when the code is equal for all `blobs` targets. The order of the entries
+  depends on the compilation threads.
 
 ## TexCooker — batch texture converter and atlas builder (`tools/texcooker`)
 
