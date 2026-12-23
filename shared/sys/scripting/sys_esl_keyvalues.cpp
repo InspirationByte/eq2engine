@@ -90,6 +90,15 @@ EQSCRIPT_TYPE_BEGIN(KVSection)
 	EQSCRIPT_BIND_FUNC_NAMED_OVERLOAD("SetValueBoolAt", SetValue, void, (bool, int))
 EQSCRIPT_TYPE_END
 
+static EqString KV_GetSectionText(const KVSection& base)
+{
+	CMemoryStream stream(PP_SL);
+	stream.Open(FS_OPEN_WRITE, nullptr, 2048);
+	KeyValues::WriteText(&stream, base, 0, true);
+
+	return EqString(reinterpret_cast<const char*>(stream.GetBasePointer()), static_cast<int>(stream.Tell()));
+}
+
 // This class only left as lua wrapper
 class LuaKeyValues
 {
@@ -119,6 +128,15 @@ public:
 		return true;
 	}
 
+	// false when the text has an error, nothing is read then
+	bool ParseText(EqStringRef text)
+	{
+		m_root.Clear();
+		return KeyValues::IsTextValid(text.ToCString(), text.Length()) && KeyValues::ParseText(text.ToCString(), text.Length(), m_root);
+	}
+
+	EqString GetText() const { return KV_GetSectionText(m_root); }
+
 	KVSection& GetRoot() { return m_root; }
 private:
 	KVSection				m_root;
@@ -128,20 +146,15 @@ EQSCRIPT_TYPE_BEGIN(LuaKeyValues)
 	EQSCRIPT_BIND_CONSTRUCTOR()
 	EQSCRIPT_BIND_FUNC(LoadFile)
 	EQSCRIPT_BIND_FUNC(SaveFile)
+	EQSCRIPT_BIND_FUNC(ParseText)
+	EQSCRIPT_BIND_FUNC(GetText)
 	EQSCRIPT_BIND_FUNC(GetRoot)
 	EQSCRIPT_BIND_FUNC(Reset)
 EQSCRIPT_TYPE_END
 
 static void KV_PrintSection(const KVSection& base)
 {
-	CMemoryStream stream(PP_SL);
-	stream.Open(FS_OPEN_WRITE, nullptr, 2048);
-	KeyValues::WriteText(&stream, base, 0, true);
-
-	char nullChar = '\0';
-	stream.Write(&nullChar, 1, 1);
-
-	Msg("%s\n", stream.GetBasePointer());
+	Msg("%s\n", KV_GetSectionText(base).ToCString());
 }
 
 bool eslSysKeyValuesInit(const esl::ScriptState& state)

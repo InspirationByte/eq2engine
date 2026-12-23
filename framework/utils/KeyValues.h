@@ -424,6 +424,10 @@ public:
 	//
 	static bool	Tokenizer(const char* buffer, VSSize bufferSize, const char* fileName, int startLine, const KVTokenFunc tokenFunc);
 
+	// false when the text has an error: a missing bracket, quote or name of a section. The parse functions only print
+	// such errors and read the rest of the text. Not for KV3 and multi-line strings
+	static bool	IsTextValid(const char* pszBuffer, VSSize bufferSize);
+
 	static bool	Parse(IFileStream* stream, KVSection& outSection);
 	static bool	ParseText(const char* pszBuffer, VSSize bufferSize, KVSection& outSection, const char* pszFileName = nullptr, int startLine = 1);
 	static bool	ParseBinary(IFileStream* stream, KVSection& outSection);

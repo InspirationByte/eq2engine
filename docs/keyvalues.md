@@ -114,6 +114,7 @@ if (!file || !KeyValues::Parse(file, root))
 
 // from a memory buffer
 KeyValues::ParseText(buffer, bufferSize, root, fileName);
+KeyValues::IsTextValid(buffer, bufferSize);	// ParseText only prints the errors of the text, this returns false
 
 // writing
 KeyValues::WriteText(outStream, root);

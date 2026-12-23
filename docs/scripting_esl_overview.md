@@ -249,7 +249,7 @@ State setup:
 | File | Lua globals and classes |
 |---|---|
 | `sys_esl_core.cpp` | `core` (`GetConfig`), `localize`, `StringId`, `StringId24`; `Msg*`, `MsgBox*`, `print`; `console` (find / create / execute commands and ConVars), `cmdline`, `ConVar`, `ConCommand`; `fileSystem` (see [public_filesystem.md](public_filesystem.md#lua)), `fnmPath*` path helpers |
-| `sys_esl_keyvalues.cpp` | `KeyValues`, `KVSection`, `KVPairValue`, `KV_GetValue*`, `KV_GetVector*D`, `KV_PrintSection` |
+| `sys_esl_keyvalues.cpp` | `KeyValues` (`LoadFile`, `SaveFile`; `ParseText` returns false for a text with an error, `GetText`), `KVSection`, `KVPairValue`, `KV_GetValue*`, `KV_GetVector*D`, `KV_PrintSection` |
 | `sys_esl_math.cpp` | `Vector2D/3D/4D`, `IVector2D`, `MColor`, `Quaternion`, `Matrix3x3/4x4`, `Transform3D`, `Plane`, `BoundingBox`, `Rectangle`, `IRectangle`, random generators; `f_*` scalar helpers, `q*` quaternion functions, `AngleVectors`, `VectorAngles` |
 | `sys_esl_math_utils.cpp` | `Spline3D`, 2D intersection tests, `AngleDiff`, `AnglesDiff` |
 | `sys_esl_engine.cpp` | `debugoverlay` and `Dbg*` debug shapes, `eqImGui` (ImGui handlers and debug menus), `input`, `sounds` (`CSoundEmitterSystem`, `EmitParams`), `EqStateMgr`, `host` (frame time, video modes, text input), `buildInfo` |

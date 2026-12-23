@@ -995,6 +995,36 @@ bool KeyValues::ParseText(const char* pszBuffer, VSSize bufferSize, KVSection& o
 	return result;
 }
 
+bool KeyValues::IsTextValid(const char* pszBuffer, VSSize bufferSize)
+{
+	int depth = 0;
+	bool hasName = false;
+	const bool result = Tokenizer(pszBuffer, bufferSize, nullptr, 0, [&](int line, const char* dataPtr, const char* sig, va_list& args) {
+		switch (*sig)
+		{
+		case 't':
+			hasName = true;
+			break;
+		case 'b':
+			hasName = false;
+			break;
+		case 's':
+			if (sig[1] == '+')
+			{
+				if (!hasName)
+					return KV_PARSE_ERROR;
+				++depth;
+			}
+			else if (dataPtr - pszBuffer < bufferSize)	// not the end of the text, where the tokenizer closes a section
+				--depth;
+			hasName = false;
+			break;
+		}
+		return KV_PARSE_RESUME;
+	});
+	return result && depth == 0;
+}
+
 bool KeyValues::Tokenizer(const char* buffer, VSSize bufferSize, const char* fileName, int startLine, const KVTokenFunc tokenFunc)
 {
 	enum EParserMode
