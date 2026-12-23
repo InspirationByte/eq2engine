@@ -149,10 +149,10 @@ public:
 
 	// static triangle mesh; internalEdges builds the internal edge info, the mesh collides on the front
 	// side then, like level models
-	CEqCollisionObject* AddStaticMesh(ArrayCRef<maVec3> verts, ArrayCRef<uint16> indices, bool internalEdges = false, int numSubparts = 1, const int* subpartMaterials = nullptr)
+	CEqCollisionObject* AddStaticMesh(ArrayCRef<maVec3> verts, ArrayCRef<uint16> indices, bool internalEdges = false, int numSubparts = 1, const int* subpartMaterials = nullptr, bool groupTriangles = false)
 	{
 		CEqCollisionObject* obj = PPNew CEqCollisionObject();
-		obj->Initialize(CreateMesh(verts, indices, numSubparts, subpartMaterials), internalEdges);
+		obj->Initialize(CreateMesh(verts, indices, numSubparts, subpartMaterials), internalEdges, groupTriangles);
 		obj->SetTransform(maTransform(vec3_zero, qidentity));
 		m_world.AddStaticObject(obj);
 		m_statics.append(obj);
@@ -1746,6 +1746,104 @@ TEST(PHYSICS_SOLVER, MeshMaterialFilter)
 	ASSERT_TRUE(scene.GetWorld().TestLineCollision(maFixVec3(15.0f, 5.0f, 0.0f), maFixVec3(15.0f, -5.0f, 0.0f), coll, 2));
 	EXPECT_NEAR(coll.position.y, -2.0f, 0.01f);
 	EXPECT_EQ(coll.materialIndex, groundSurface);
+}
+
+// The internal edge info of a closed box and of an open floor with a separate triangle
+TEST(PHYSICS_SOLVER, MeshTriangleEdges)
+{
+	CPhysicsTestScene scene;
+
+	// the diagonal of a side is flat, its other edges are convex
+	const CEqCollisionObject* box = scene.AddStaticBoxMesh(maVec3(-1.0f), maVec3(1.0f));
+	for (int i = 0; i < box->GetMesh()->GetNumTriangles(); ++i)
+	{
+		const int edges = box->GetTriangleEdges(0, i);
+		int numFlat = 0;
+		int numConvex = 0;
+		for (int j = 0; j < 3; ++j)
+		{
+			numFlat += (edges & (PHYS_TRI_EDGE_FLAT << j)) != 0;
+			numConvex += (edges & (PHYS_TRI_EDGE_CONVEX << j)) != 0;
+		}
+		EXPECT_EQ(numFlat, 1);
+		EXPECT_EQ(numConvex, 2);
+		EXPECT_TRUE(edges & PHYS_TRI_HAS_NEIGHBOR);
+	}
+
+	// two triangles share the edge 0 - 2 (the vertices are not shared), a concave ramp goes from the edge 2 - 3
+	const maVec3 verts[] = {
+		maVec3(0.0f, 0.0f, 0.0f), maVec3(1.0f, 0.0f, 0.0f), maVec3(1.0f, 0.0f, 1.0f),
+		maVec3(0.0f, 0.0f, 0.0f), maVec3(1.0f, 0.0f, 1.0f), maVec3(0.0f, 0.0f, 1.0f),
+		maVec3(0.0f, 1.0f, 2.0f), maVec3(5.0f, 0.0f, 0.0f), maVec3(6.0f, 0.0f, 0.0f), maVec3(6.0f, 0.0f, 1.0f),
+	};
+	const uint16 indices[] = { 0, 2, 1, 3, 5, 4, 5, 6, 4, 7, 9, 8 };
+	const CEqCollisionObject* floor = scene.AddStaticMesh(ArrayCRef<maVec3>(verts, elementsOf(verts)), ArrayCRef<uint16>(indices, elementsOf(indices)), true);
+	EXPECT_EQ(floor->GetTriangleEdges(0, 0), PHYS_TRI_HAS_NEIGHBOR | (PHYS_TRI_EDGE_FLAT << 0));
+	EXPECT_EQ(floor->GetTriangleEdges(0, 1), PHYS_TRI_HAS_NEIGHBOR | (PHYS_TRI_EDGE_FLAT << 2));
+	EXPECT_EQ(floor->GetTriangleEdges(0, 2), PHYS_TRI_HAS_NEIGHBOR);
+	EXPECT_EQ(floor->GetTriangleEdges(0, 3), 0);
+
+	// without the internal edges
+	const CEqCollisionObject* wall = scene.AddStaticMesh(ArrayCRef<maVec3>(verts, elementsOf(verts)), ArrayCRef<uint16>(indices, elementsOf(indices)), false);
+	EXPECT_EQ(wall->GetTriangleEdges(0, 0), 0);
+}
+
+// Grouped triangles make the BVH smaller, the hits and the motion of the bodies stay the same
+TEST(PHYSICS_SOLVER, GroupedMeshTriangles)
+{
+	constexpr const int GRID_SIZE = 16;
+
+	Array<maVec3> verts(PP_SL);
+	Array<uint16> indices(PP_SL);
+	for (int z = 0; z <= GRID_SIZE; ++z)
+	{
+		for (int x = 0; x <= GRID_SIZE; ++x)
+			verts.append(maVec3(x - GRID_SIZE * 0.5f, sinf(x * 1.3f) * cosf(z * 0.7f) * 0.3f, z - GRID_SIZE * 0.5f));
+	}
+	for (int z = 0; z < GRID_SIZE; ++z)
+	{
+		for (int x = 0; x < GRID_SIZE; ++x)
+		{
+			const uint16 v = z * (GRID_SIZE + 1) + x;
+			const uint16 quad[] = { v, uint16(v + GRID_SIZE + 2), uint16(v + 1), v, uint16(v + GRID_SIZE + 1), uint16(v + GRID_SIZE + 2) };
+			indices.append(quad, elementsOf(quad));
+		}
+	}
+
+	CPhysicsTestScene scenes[2];
+	CEqRigidBody* bodies[2];
+	int numNodes[2];
+	for (int i = 0; i < 2; ++i)
+	{
+		KVSection surfaceKV;
+		scenes[i].GetWorld().AddSurfaceParamFromKV("first", surfaceKV);
+		scenes[i].GetWorld().AddSurfaceParamFromKV("second", surfaceKV);
+		const int subpartMaterials[] = { scenes[i].GetWorld().FindSurfaceParamID("first"), scenes[i].GetWorld().FindSurfaceParamID("second") };
+
+		const CEqCollisionObject* mesh = scenes[i].AddStaticMesh(verts, indices, true, 2, subpartMaterials, i == 1);
+		numNodes[i] = static_cast<btBvhTriangleMeshShape*>(mesh->GetCompoundBulletShape())->getOptimizedBvh()->getQuantizedNodeArray().size();
+
+		bodies[i] = scenes[i].AddBox(maVec3(0.5f, 0.2f, 0.3f), maVec3(-3.0f, 1.0f, 0.2f), 10.0f);
+		bodies[i]->SetLinearVelocity(maVec3(4.0f, 0.0f, 0.5f));
+	}
+	EXPECT_LT(numNodes[1] * 2, numNodes[0]);
+
+	for (int i = 0; i < 200; ++i)
+	{
+		const maVec3 position(fmodf(i * 1.37f, 14.0f) - 7.0f, 2.0f, fmodf(i * 2.71f, 14.0f) - 7.0f);
+		eqCollisionInfo hits[2];
+		for (int j = 0; j < 2; ++j)
+			ASSERT_TRUE(scenes[j].GetWorld().TestLineCollision(maFixVec3(position), maFixVec3(position + maVec3(1.0f, -4.0f, -1.0f)), hits[j]));
+
+		EXPECT_EQ(hits[0].fract, hits[1].fract);
+		EXPECT_EQ(hits[0].normal, hits[1].normal);
+		EXPECT_EQ(hits[0].materialIndex, hits[1].materialIndex);
+	}
+
+	for (int i = 0; i < 2; ++i)
+		scenes[i].Run(3.0f);
+	EXPECT_EQ(maVec3(bodies[0]->GetPosition()), maVec3(bodies[1]->GetPosition()));
+	EXPECT_EQ(bodies[0]->GetLinearVelocity(), bodies[1]->GetLinearVelocity());
 }
 
 // Height field tiles of different heights without walls: the upper tile is a single-sided face with an

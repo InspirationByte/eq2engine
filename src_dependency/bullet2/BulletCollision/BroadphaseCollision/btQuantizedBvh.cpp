@@ -43,25 +43,22 @@ void btQuantizedBvh::buildInternal()
 	{
 		//now we have an array of leafnodes in m_leafNodes
 		numLeafNodes = m_quantizedLeafNodes.size();
+		btAssert(numLeafNodes > 0);
 
-		m_quantizedContiguousNodes.resize(2 * numLeafNodes);
+		m_quantizedContiguousNodes.resize(2 * numLeafNodes - 1);
 	}
 
 	m_curNodeIndex = 0;
 
-	buildTree(0, numLeafNodes);
+	//the centers are moved together with the leaf nodes
+	btAlignedObjectArray<btVector3> leafCenters;
+	leafCenters.resizeNoInitialize(numLeafNodes);
+	for (int i = 0; i < numLeafNodes; i++)
+		leafCenters[i] = btScalar(0.5) * (getAabbMax(i) + getAabbMin(i));
 
-	///if the entire tree is small then subtree size, we need to create a header info for the tree
-	if (m_useQuantization && !m_SubtreeHeaders.size())
-	{
-		btBvhSubtreeInfo& subtree = m_SubtreeHeaders.expand();
-		subtree.setAabbFromQuantizeNode(m_quantizedContiguousNodes[0]);
-		subtree.m_rootNodeIndex = 0;
-		subtree.m_subtreeSize = m_quantizedContiguousNodes[0].isLeafNode() ? 1 : m_quantizedContiguousNodes[0].getEscapeIndex();
-	}
+	buildQuantizedTree(&leafCenters[0], 0, numLeafNodes);
 
-	//PCK: update the copy of the size
-	m_subtreeHeaderCount = m_SubtreeHeaders.size();
+	finishSubtreeHeaders();
 
 	//PCK: clear m_quantizedLeafNodes and m_leafNodes, they are temporary
 	m_quantizedLeafNodes.clear();
@@ -195,6 +192,155 @@ void btQuantizedBvh::buildTree(int startIndex, int endIndex)
 	}
 
 	setInternalNodeEscapeIndex(internalNodeIndex, escapeIndex);
+}
+
+//The same tree as buildTree makes, the nodes are merged from their children
+void btQuantizedBvh::buildQuantizedTree(btVector3* leafCenters, int startIndex, int endIndex)
+{
+	const int numIndices = endIndex - startIndex;
+	const int nodeIndex = m_curNodeIndex++;
+
+	btAssert(numIndices > 0);
+
+	if (numIndices == 1)
+	{
+		assignInternalNodeFromLeafNode(nodeIndex, startIndex);
+		return;
+	}
+
+	btVector3 means(btScalar(0.), btScalar(0.), btScalar(0.));
+	for (int i = startIndex; i < endIndex; i++)
+		means += leafCenters[i];
+	means *= (btScalar(1.) / (btScalar)numIndices);
+
+	btVector3 variance(btScalar(0.), btScalar(0.), btScalar(0.));
+	for (int i = startIndex; i < endIndex; i++)
+	{
+		const btVector3 diff = leafCenters[i] - means;
+		variance += diff * diff;
+	}
+	variance *= (btScalar(1.) / ((btScalar)numIndices - 1));
+
+	const int splitAxis = variance.maxAxis();
+	const btScalar splitValue = means[splitAxis];
+
+	int splitIndex = startIndex;
+	for (int i = startIndex; i < endIndex; i++)
+	{
+		if (leafCenters[i][splitAxis] > splitValue)
+		{
+			swapLeafNodes(i, splitIndex);
+			const btVector3 tmp = leafCenters[i];
+			leafCenters[i] = leafCenters[splitIndex];
+			leafCenters[splitIndex] = tmp;
+			splitIndex++;
+		}
+	}
+
+	//see sortAndCalcSplittingIndex
+	const int rangeBalancedIndices = numIndices / 3;
+	if (splitIndex <= startIndex + rangeBalancedIndices || splitIndex >= endIndex - 1 - rangeBalancedIndices)
+		splitIndex = startIndex + (numIndices >> 1);
+
+	const int leftChildIndex = m_curNodeIndex;
+	buildQuantizedTree(leafCenters, startIndex, splitIndex);
+
+	const int rightChildIndex = m_curNodeIndex;
+	buildQuantizedTree(leafCenters, splitIndex, endIndex);
+
+	const btQuantizedBvhNode& leftChild = m_quantizedContiguousNodes[leftChildIndex];
+	const btQuantizedBvhNode& rightChild = m_quantizedContiguousNodes[rightChildIndex];
+	btQuantizedBvhNode& node = m_quantizedContiguousNodes[nodeIndex];
+	for (int i = 0; i < 3; i++)
+	{
+		node.m_quantizedAabbMin[i] = btMin(leftChild.m_quantizedAabbMin[i], rightChild.m_quantizedAabbMin[i]);
+		node.m_quantizedAabbMax[i] = btMax(leftChild.m_quantizedAabbMax[i], rightChild.m_quantizedAabbMax[i]);
+	}
+
+	finishInternalNode(nodeIndex, leftChildIndex, rightChildIndex);
+}
+
+void btQuantizedBvh::groupLeafNodes(btAlignedObjectArray<btAlignedObjectArray<int> >& partTriangles)
+{
+	btAssert(m_useQuantization);
+
+	//the nodes are moved to the front of the same array, a node never goes after its old place
+	m_SubtreeHeaders.clear();
+	m_curNodeIndex = 0;
+	groupLeafNodes(0, partTriangles);
+	finishSubtreeHeaders();
+
+	//free the rest of the array
+	m_quantizedContiguousNodes.resize(m_curNodeIndex);
+	const QuantizedNodeArray nodes(m_quantizedContiguousNodes);
+	m_quantizedContiguousNodes.clear();
+	m_quantizedContiguousNodes.copyFromArray(nodes);
+}
+
+//returns the old index of the node that follows the subtree
+int btQuantizedBvh::groupLeafNodes(int nodeIndex, btAlignedObjectArray<btAlignedObjectArray<int> >& partTriangles)
+{
+	const btQuantizedBvhNode node = m_quantizedContiguousNodes[nodeIndex];
+	const int endNodeIndex = nodeIndex + (node.isLeafNode() ? 1 : node.getEscapeIndex());
+	const int numTriangles = (endNodeIndex - nodeIndex + 1) / 2;
+	const int newNodeIndex = m_curNodeIndex++;
+
+	//the last node of a subtree is always a leaf
+	const int partId = m_quantizedContiguousNodes[endNodeIndex - 1].getPartId();
+	bool isLeaf = numTriangles <= (1 << MAX_LEAF_TRIANGLES_IN_BITS);
+	for (int i = nodeIndex; i < endNodeIndex && isLeaf; i++)
+		isLeaf = !m_quantizedContiguousNodes[i].isLeafNode() || m_quantizedContiguousNodes[i].getPartId() == partId;
+
+	if (!isLeaf)
+	{
+		m_quantizedContiguousNodes[newNodeIndex] = node;
+
+		const int leftChildIndex = m_curNodeIndex;
+		const int rightNodeIndex = groupLeafNodes(nodeIndex + 1, partTriangles);
+		const int rightChildIndex = m_curNodeIndex;
+		groupLeafNodes(rightNodeIndex, partTriangles);
+
+		finishInternalNode(newNodeIndex, leftChildIndex, rightChildIndex);
+		return endNodeIndex;
+	}
+
+	btAlignedObjectArray<int>& triangles = partTriangles[partId];
+	const int firstTriangle = triangles.size();
+	for (int i = nodeIndex; i < endNodeIndex; i++)
+	{
+		if (m_quantizedContiguousNodes[i].isLeafNode())
+			triangles.push_back(m_quantizedContiguousNodes[i].getTriangleIndex());
+	}
+
+	btQuantizedBvhNode& newNode = m_quantizedContiguousNodes[newNodeIndex];
+	newNode = node;
+	newNode.m_escapeIndexOrTriangleIndex = (partId << (31 - MAX_NUM_PARTS_IN_BITS)) | ((numTriangles - 1) << MAX_TRIANGLES_IN_BITS) | firstTriangle;
+	return endNodeIndex;
+}
+
+//all children of the node are written
+void btQuantizedBvh::finishInternalNode(int nodeIndex, int leftChildIndex, int rightChildIndex)
+{
+	const int escapeIndex = m_curNodeIndex - nodeIndex;
+	if (escapeIndex * static_cast<int>(sizeof(btQuantizedBvhNode)) > MAX_SUBTREE_SIZE_IN_BYTES)
+		updateSubtreeHeaders(leftChildIndex, rightChildIndex);
+
+	setInternalNodeEscapeIndex(nodeIndex, escapeIndex);
+}
+
+void btQuantizedBvh::finishSubtreeHeaders()
+{
+	///if the entire tree is small then subtree size, we need to create a header info for the tree
+	if (!m_SubtreeHeaders.size())
+	{
+		btBvhSubtreeInfo& subtree = m_SubtreeHeaders.expand();
+		subtree.setAabbFromQuantizeNode(m_quantizedContiguousNodes[0]);
+		subtree.m_rootNodeIndex = 0;
+		subtree.m_subtreeSize = m_quantizedContiguousNodes[0].isLeafNode() ? 1 : m_quantizedContiguousNodes[0].getEscapeIndex();
+	}
+
+	//PCK: update the copy of the size
+	m_subtreeHeaderCount = m_SubtreeHeaders.size();
 }
 
 void btQuantizedBvh::updateSubtreeHeaders(int leftChildNodexIndex, int rightChildNodexIndex)
@@ -408,6 +554,15 @@ void	btQuantizedBvh::walkTree(btOptimizedBvhNode* rootNode,btNodeOverlapCallback
 }
 */
 
+static SIMD_FORCE_INLINE void processLeafNode(btNodeOverlapCallback* nodeCallback, const btQuantizedBvhNode& node)
+{
+	const int partId = node.getPartId();
+	const int firstTriangle = node.getTriangleIndex();
+	const int numTriangles = node.getNumTriangles();
+	for (int i = 0; i < numTriangles; i++)
+		nodeCallback->processNode(partId, firstTriangle + i);
+}
+
 void btQuantizedBvh::walkRecursiveQuantizedTreeAgainstQueryAabb(const btQuantizedBvhNode* currentNode, btNodeOverlapCallback* nodeCallback, unsigned short int* quantizedQueryAabbMin, unsigned short int* quantizedQueryAabbMax) const
 {
 	btAssert(m_useQuantization);
@@ -425,7 +580,7 @@ void btQuantizedBvh::walkRecursiveQuantizedTreeAgainstQueryAabb(const btQuantize
 	{
 		if (isLeafNode)
 		{
-			nodeCallback->processNode(currentNode->getPartId(), currentNode->getTriangleIndex());
+			processLeafNode(nodeCallback, *currentNode);
 		}
 		else
 		{
@@ -632,7 +787,7 @@ void btQuantizedBvh::walkStacklessQuantizedTreeAgainstRay(btNodeOverlapCallback*
 
 		if (isLeafNode && rayBoxOverlap)
 		{
-			nodeCallback->processNode(rootNode->getPartId(), rootNode->getTriangleIndex());
+			processLeafNode(nodeCallback, *rootNode);
 		}
 
 		//PCK: unsigned instead of bool
@@ -694,7 +849,7 @@ void btQuantizedBvh::walkStacklessQuantizedTree(btNodeOverlapCallback* nodeCallb
 
 		if (isLeafNode && aabbOverlap)
 		{
-			nodeCallback->processNode(rootNode->getPartId(), rootNode->getTriangleIndex());
+			processLeafNode(nodeCallback, *rootNode);
 		}
 
 		//PCK: unsigned instead of bool

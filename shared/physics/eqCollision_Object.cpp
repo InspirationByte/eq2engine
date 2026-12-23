@@ -6,7 +6,6 @@
 //////////////////////////////////////////////////////////////////////////////////
 
 #include <btBulletCollisionCommon.h>
-#include <BulletCollision/CollisionDispatch/btInternalEdgeUtility.h>
 
 #include "core/core_common.h"
 #include "core/ConVar.h"
@@ -28,14 +27,15 @@ CEqCollisionObject::~CEqCollisionObject()
 
 void CEqCollisionObject::Destroy()
 {
-	SAFE_DELETE(m_trimap);
 	SAFE_DELETE(m_collObject);
 	if (m_shapeOwning & OWNS_SHAPE)
 	{
 		SAFE_DELETE(m_shape);
+		SAFE_DELETE_ARRAY(m_triangleEdges);
 	}
 
 	m_shape = nullptr;
+	m_triangleEdges = nullptr;
 
 	m_mesh = nullptr;
 	m_broadphaseUnit = nullptr;
@@ -107,7 +107,12 @@ bool CEqCollisionObject::Initialize(const StudioPhyObjData& physObject)
 	return true;
 }
 
-bool CEqCollisionObject::Initialize( CEqBulletIndexedMesh* mesh, bool internalEdges )
+int CEqCollisionObject::GetTriangleEdges(int subpart, int subpartTriangle) const
+{
+	return m_triangleEdges ? m_triangleEdges[m_mesh->GetTriangleIndex(subpart, subpartTriangle)] : 0;
+}
+
+bool CEqCollisionObject::Initialize(CEqBulletIndexedMesh* mesh, bool internalEdges, bool groupTriangles)
 {
 	ASSERT(!m_shape);
 	ASSERT(mesh);
@@ -126,11 +131,13 @@ bool CEqCollisionObject::Initialize( CEqBulletIndexedMesh* mesh, bool internalEd
 	m_shapeOwning = OWNS_SHAPE;
 	m_shape->setMargin(ph_margin.GetFloat());
 
+	if (groupTriangles)
+		m_mesh->GroupTriangles(*meshShape->getOptimizedBvh());
+
 	if (internalEdges)
 	{
-		// WARNING: this is slow!
-		m_trimap = PPNew btTriangleInfoMap();
-		btGenerateInternalEdgeInfo(meshShape, m_trimap);
+		m_triangleEdges = PPNew ubyte[m_mesh->GetNumTriangles()];
+		m_mesh->BuildTriangleEdges(*meshShape->getOptimizedBvh(), ArrayRef<ubyte>(m_triangleEdges, m_mesh->GetNumTriangles()));
 	}
 
 	InitAABB();
@@ -156,6 +163,7 @@ bool CEqCollisionObject::Initialize(const CEqCollisionObject& shapeSource)
 	// they are only read during collision tests
 	m_mesh = shapeSource.m_mesh;
 	m_shape = shapeSource.m_shape;
+	m_triangleEdges = shapeSource.m_triangleEdges;
 	m_surfParamId = shapeSource.m_surfParamId;
 	m_center = shapeSource.m_center;
 	m_shapeOwning = 0;

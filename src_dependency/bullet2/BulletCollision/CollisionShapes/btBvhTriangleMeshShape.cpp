@@ -87,167 +87,87 @@ btBvhTriangleMeshShape::~btBvhTriangleMeshShape()
 	}
 }
 
+//gives the triangles of the BVH nodes to the triangle callback
+struct btTriangleNodeOverlapCallback : public btNodeOverlapCallback
+{
+	btStridingMeshInterface* m_meshInterface;
+	btTriangleCallback* m_callback;
+
+	//the mesh data of the last subpart, nodes of one subpart mostly go one after another
+	int m_subPart;
+	const unsigned char* m_vertexBase;
+	const unsigned char* m_indexBase;
+	int m_vertexStride;
+	int m_indexStride;
+	int m_numFaces;
+	PHY_ScalarType m_vertexType;
+	PHY_ScalarType m_indexType;
+
+	btTriangleNodeOverlapCallback(btTriangleCallback* callback, btStridingMeshInterface* meshInterface)
+		: m_meshInterface(meshInterface),
+		  m_callback(callback),
+		  m_subPart(-1)
+	{
+	}
+
+	virtual ~btTriangleNodeOverlapCallback()
+	{
+		if (m_subPart != -1)
+			m_meshInterface->unLockReadOnlyVertexBase(m_subPart);
+	}
+
+	virtual void processNode(int nodeSubPart, int nodeTriangleIndex)
+	{
+		if (nodeSubPart != m_subPart)
+		{
+			if (m_subPart != -1)
+				m_meshInterface->unLockReadOnlyVertexBase(m_subPart);
+			m_subPart = nodeSubPart;
+
+			int numVerts;
+			m_meshInterface->getLockedReadOnlyVertexIndexBase(&m_vertexBase, numVerts, m_vertexType, m_vertexStride,
+				&m_indexBase, m_indexStride, m_numFaces, m_indexType, nodeSubPart);
+		}
+
+		if (m_numFaces == 0)
+			return;
+
+		btAssert(m_indexType == PHY_INTEGER || m_indexType == PHY_SHORT || m_indexType == PHY_UCHAR);
+
+		const unsigned char* indices = m_indexBase + nodeTriangleIndex * m_indexStride;
+		const btVector3& meshScaling = m_meshInterface->getScaling();
+
+		btVector3 triangle[3];
+		for (int j = 0; j < 3; j++)
+		{
+			const int index = m_indexType == PHY_SHORT ? ((const unsigned short*)indices)[j] : m_indexType == PHY_INTEGER ? ((const int*)indices)[j] : indices[j];
+			const unsigned char* vertex = m_vertexBase + index * m_vertexStride;
+			if (m_vertexType == PHY_FLOAT)
+			{
+				const float* position = (const float*)vertex;
+				triangle[j].setValue(position[0] * meshScaling.getX(), position[1] * meshScaling.getY(), position[2] * meshScaling.getZ());
+			}
+			else
+			{
+				const double* position = (const double*)vertex;
+				triangle[j].setValue(btScalar(position[0]) * meshScaling.getX(), btScalar(position[1]) * meshScaling.getY(), btScalar(position[2]) * meshScaling.getZ());
+			}
+		}
+
+		m_callback->processTriangle(triangle, nodeSubPart, nodeTriangleIndex);
+	}
+};
+
 void btBvhTriangleMeshShape::performRaycast(btTriangleCallback* callback, const btVector3& raySource, const btVector3& rayTarget)
 {
-	struct MyNodeOverlapCallback : public btNodeOverlapCallback
-	{
-		btStridingMeshInterface* m_meshInterface;
-		btTriangleCallback* m_callback;
-
-		MyNodeOverlapCallback(btTriangleCallback* callback, btStridingMeshInterface* meshInterface)
-			: m_meshInterface(meshInterface),
-			  m_callback(callback)
-		{
-		}
-
-		virtual void processNode(int nodeSubPart, int nodeTriangleIndex)
-		{
-			const unsigned char* vertexbase;
-			int numverts;
-			PHY_ScalarType type;
-			int stride;
-			const unsigned char* indexbase;
-			int indexstride;
-			int numfaces;
-			PHY_ScalarType indicestype;
-
-			m_meshInterface->getLockedReadOnlyVertexIndexBase(
-				&vertexbase,
-				numverts,
-				type,
-				stride,
-				&indexbase,
-				indexstride,
-				numfaces,
-				indicestype,
-				nodeSubPart);
-
-			if (numfaces == 0)
-			{
-				m_meshInterface->unLockReadOnlyVertexBase(nodeSubPart);
-				return;
-			}
-
-			btAssert(indicestype == PHY_INTEGER || indicestype == PHY_SHORT || indicestype == PHY_UCHAR);
-
-			const unsigned int* gfxbase = (unsigned int*)(indexbase + nodeTriangleIndex * indexstride);
-			const btVector3& meshScaling = m_meshInterface->getScaling();
-
-			btVector3 m_triangle[3];
-			for (int j = 2; j >= 0; j--)
-			{
-				int graphicsindex;
-                switch (indicestype) {
-                    case PHY_INTEGER: 
-						graphicsindex = gfxbase[j]; break;
-                    case PHY_SHORT: 
-						graphicsindex = ((unsigned short*)gfxbase)[j]; break;
-                    case PHY_UCHAR: 
-						graphicsindex = ((unsigned char*)gfxbase)[j]; break;
-                    default: btAssert(0);
-                }
-
-				if (type == PHY_FLOAT)
-				{
-					const float* graphicsbase = (float*)(vertexbase + graphicsindex * stride);
-					m_triangle[j] = btVector3(graphicsbase[0] * meshScaling.getX(), graphicsbase[1] * meshScaling.getY(), graphicsbase[2] * meshScaling.getZ());
-				}
-				else
-				{
-					const double* graphicsbase = (double*)(vertexbase + graphicsindex * stride);
-					m_triangle[j] = btVector3(btScalar(graphicsbase[0]) * meshScaling.getX(), btScalar(graphicsbase[1]) * meshScaling.getY(), btScalar(graphicsbase[2]) * meshScaling.getZ());
-				}
-			}
-
-			/* Perform ray vs. triangle collision here */
-			m_callback->processTriangle(m_triangle, nodeSubPart, nodeTriangleIndex);
-			m_meshInterface->unLockReadOnlyVertexBase(nodeSubPart);
-		}
-	};
-
-	MyNodeOverlapCallback myNodeCallback(callback, m_meshInterface);
+	btTriangleNodeOverlapCallback myNodeCallback(callback, m_meshInterface);
 
 	m_bvh->reportRayOverlappingNodex(&myNodeCallback, raySource, rayTarget);
 }
 
 void btBvhTriangleMeshShape::performConvexcast(btTriangleCallback* callback, const btVector3& raySource, const btVector3& rayTarget, const btVector3& aabbMin, const btVector3& aabbMax)
 {
-	struct MyNodeOverlapCallback : public btNodeOverlapCallback
-	{
-		btStridingMeshInterface* m_meshInterface;
-		btTriangleCallback* m_callback;
-
-		MyNodeOverlapCallback(btTriangleCallback* callback, btStridingMeshInterface* meshInterface)
-			: m_meshInterface(meshInterface),
-			  m_callback(callback)
-		{
-		}
-
-		virtual void processNode(int nodeSubPart, int nodeTriangleIndex)
-		{
-			const unsigned char* vertexbase;
-			int numverts;
-			PHY_ScalarType type;
-			int stride;
-			const unsigned char* indexbase;
-			int indexstride;
-			int numfaces;
-			PHY_ScalarType indicestype;
-
-			m_meshInterface->getLockedReadOnlyVertexIndexBase(
-				&vertexbase,
-				numverts,
-				type,
-				stride,
-				&indexbase,
-				indexstride,
-				numfaces,
-				indicestype,
-				nodeSubPart);
-
-			if (numfaces == 0)
-			{
-				m_meshInterface->unLockReadOnlyVertexBase(nodeSubPart);
-				return;
-			}
-
-			btAssert(indicestype == PHY_INTEGER || indicestype == PHY_SHORT || indicestype == PHY_UCHAR);
-
-			const unsigned int* gfxbase = (unsigned int*)(indexbase + nodeTriangleIndex * indexstride);
-			const btVector3& meshScaling = m_meshInterface->getScaling();
-
-			btVector3 m_triangle[3];
-			for (int j = 2; j >= 0; j--)
-			{
-				int graphicsindex;
-                                switch (indicestype) {
-                                        case PHY_INTEGER: graphicsindex = gfxbase[j]; break;
-                                        case PHY_SHORT: graphicsindex = ((unsigned short*)gfxbase)[j]; break;
-                                        case PHY_UCHAR: graphicsindex = ((unsigned char*)gfxbase)[j]; break;
-                                        default: btAssert(0);
-                                }
-
-				if (type == PHY_FLOAT)
-				{
-					float* graphicsbase = (float*)(vertexbase + graphicsindex * stride);
-
-					m_triangle[j] = btVector3(graphicsbase[0] * meshScaling.getX(), graphicsbase[1] * meshScaling.getY(), graphicsbase[2] * meshScaling.getZ());
-				}
-				else
-				{
-					double* graphicsbase = (double*)(vertexbase + graphicsindex * stride);
-
-					m_triangle[j] = btVector3(btScalar(graphicsbase[0]) * meshScaling.getX(), btScalar(graphicsbase[1]) * meshScaling.getY(), btScalar(graphicsbase[2]) * meshScaling.getZ());
-				}
-			}
-
-			/* Perform ray vs. triangle collision here */
-			m_callback->processTriangle(m_triangle, nodeSubPart, nodeTriangleIndex);
-			m_meshInterface->unLockReadOnlyVertexBase(nodeSubPart);
-		}
-	};
-
-	MyNodeOverlapCallback myNodeCallback(callback, m_meshInterface);
+	btTriangleNodeOverlapCallback myNodeCallback(callback, m_meshInterface);
 
 	m_bvh->reportBoxCastOverlappingNodex(&myNodeCallback, raySource, rayTarget, aabbMin, aabbMax);
 }
@@ -262,91 +182,7 @@ void btBvhTriangleMeshShape::processAllTriangles(btTriangleCallback* callback, c
 
 	//first get all the nodes
 
-	struct MyNodeOverlapCallback : public btNodeOverlapCallback
-	{
-		btStridingMeshInterface* m_meshInterface;
-		btTriangleCallback* m_callback;
-		btVector3 m_triangle[3];
-		int m_numOverlap;
-
-		MyNodeOverlapCallback(btTriangleCallback* callback, btStridingMeshInterface* meshInterface)
-			: m_meshInterface(meshInterface),
-			  m_callback(callback),
-			  m_numOverlap(0)
-		{
-		}
-
-		virtual void processNode(int nodeSubPart, int nodeTriangleIndex)
-		{
-			m_numOverlap++;
-
-			const unsigned char* vertexbase;
-			int numverts;
-			PHY_ScalarType type;
-			int stride;
-			const unsigned char* indexbase;
-			int indexstride;
-			int numfaces;
-			PHY_ScalarType indicestype;
-
-			m_meshInterface->getLockedReadOnlyVertexIndexBase(
-				&vertexbase,
-				numverts,
-				type,
-				stride,
-				&indexbase,
-				indexstride,
-				numfaces,
-				indicestype,
-				nodeSubPart);
-
-			if (numfaces == 0)
-			{
-				m_meshInterface->unLockReadOnlyVertexBase(nodeSubPart);
-				return;
-			}
-
-			btAssert(indicestype == PHY_INTEGER || indicestype == PHY_SHORT || indicestype == PHY_UCHAR);
-
-			const unsigned int* gfxbase = (unsigned int*)(indexbase + nodeTriangleIndex * indexstride);
-			const btVector3& meshScaling = m_meshInterface->getScaling();
-
-			for (int j = 2; j >= 0; j--)
-			{
-				const int graphicsindex = indicestype == PHY_SHORT ? ((unsigned short*)gfxbase)[j] : indicestype == PHY_INTEGER ? gfxbase[j] : ((unsigned char*)gfxbase)[j];
-
-#ifdef DEBUG_TRIANGLE_MESH
-				printf("%d ,", graphicsindex);
-#endif  //DEBUG_TRIANGLE_MESH
-				if (type == PHY_FLOAT)
-				{
-					float* graphicsbase = (float*)(vertexbase + graphicsindex * stride);
-
-					m_triangle[j] = btVector3(
-						graphicsbase[0] * meshScaling.getX(),
-						graphicsbase[1] * meshScaling.getY(),
-						graphicsbase[2] * meshScaling.getZ());
-				}
-				else
-				{
-					double* graphicsbase = (double*)(vertexbase + graphicsindex * stride);
-
-					m_triangle[j] = btVector3(
-						btScalar(graphicsbase[0]) * meshScaling.getX(),
-						btScalar(graphicsbase[1]) * meshScaling.getY(),
-						btScalar(graphicsbase[2]) * meshScaling.getZ());
-				}
-#ifdef DEBUG_TRIANGLE_MESH
-				printf("triangle vertices:%f,%f,%f\n", triangle[j].x(), triangle[j].y(), triangle[j].z());
-#endif  //DEBUG_TRIANGLE_MESH
-			}
-
-			m_callback->processTriangle(m_triangle, nodeSubPart, nodeTriangleIndex);
-			m_meshInterface->unLockReadOnlyVertexBase(nodeSubPart);
-		}
-	};
-
-	MyNodeOverlapCallback myNodeCallback(callback, m_meshInterface);
+	btTriangleNodeOverlapCallback myNodeCallback(callback, m_meshInterface);
 
 	m_bvh->reportAabbOverlappingNodex(&myNodeCallback, aabbMin, aabbMax);
 

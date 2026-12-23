@@ -10,7 +10,6 @@
 
 class btCollisionShape;
 class btCollisionObject;
-struct btTriangleInfoMap;
 struct eqPhysBroadphaseUnit;
 class btBroadphaseInterface;
 
@@ -69,7 +68,7 @@ public:
 	// objects that will be created
 	bool					Initialize(const StudioPhysData& physData, int objIdx);				///< Studio data with physics object id
 	bool					Initialize(const StudioPhyObjData& physObject);						///< Studio physics object
-	bool					Initialize(CEqBulletIndexedMesh* mesh, bool internalEdges);			///< Triangle mesh shape TODO: different container
+	bool					Initialize(CEqBulletIndexedMesh* mesh, bool internalEdges, bool groupTriangles = false);	///< Triangle mesh shape, see CEqBulletIndexedMesh::GroupTriangles TODO: different container
 	bool					Initialize(const CEqCollisionObject& shapeSource);					///< Shares the shapes of an initialized object, which must outlive this one
 	bool					Initialize(const maVec3& boxMins, const maVec3& boxMaxs);		///< bounding box
 	bool					Initialize(ArrayCRef<maVec3> points, float margin = 0.0f);				///< convex shape
@@ -80,6 +79,7 @@ public:
 
 	btCollisionShape*		GetCompoundBulletShape() const { return m_shape; }					///< returns bullet physics shape (compound variant if multiple)
 	CEqBulletIndexedMesh*	GetMesh() const { return m_mesh; }									///< returns indexed shape
+	int						GetTriangleEdges(int subpart, int subpartTriangle) const;			///< returns EPhysTriangleEdges flags, 0 if the mesh has no internal edge info
 
 	const maVec3&			GetShapeCenter() const { return m_center; }
 
@@ -155,7 +155,7 @@ protected:
 	eqPhysBroadphaseUnit*	m_broadphaseUnit{ nullptr };
 
 	CEqBulletIndexedMesh*	m_mesh{ nullptr };
-	btTriangleInfoMap*		m_trimap{ nullptr };
+	ubyte*					m_triangleEdges{ nullptr };	///< internal edge info, EPhysTriangleEdges of every mesh triangle
 
 	btCollisionShape*		m_shape{ nullptr };
 	int						m_surfParamId{ 0 };		///< surface parameters if no CEqBulletIndexedMesh defined

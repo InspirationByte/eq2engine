@@ -15,7 +15,6 @@
 
 #include <btBulletCollisionCommon.h>
 #include <BulletCollision/CollisionShapes/btTriangleShape.h>
-#include <BulletCollision/CollisionDispatch/btInternalEdgeUtility.h>
 #include <BulletCollision/CollisionDispatch/btCollisionDispatcherMt.h>
 #include <BulletCollision/NarrowPhaseCollision/btRaycastCallback.h>
 #include <BulletCollision/NarrowPhaseCollision/btGjkPairDetector.h>
@@ -84,65 +83,30 @@ static void eqBtFree(void* ptr)
 	PPFree(ptr);
 }
 
-static inline int btInternalGetHash(int partId, int triangleIndex)
+// EPhysTriangleEdges of the triangle. Triangles of meshes with the internal edge info collide only on the
+// front side, 0 is a triangle without it
+static int physGetTriangleEdges(const btCollisionObjectWrapper* triWrap, int partId, int index)
 {
-	return (partId << (31 - MAX_NUM_PARTS_IN_BITS)) | triangleIndex;
+	if (triWrap->getCollisionShape()->getShapeType() != TRIANGLE_SHAPE_PROXYTYPE)
+		return 0;
+
+	const CEqCollisionObject* object = reinterpret_cast<const CEqCollisionObject*>(triWrap->getCollisionObject()->getUserPointer());
+	return object ? object->GetTriangleEdges(partId, index) : 0;
 }
 
 /// Adjusts collision for using single side, ignoring internal triangle edges
-/// If this info map is missing, or the triangle is not store in this map, nothing will be done
-static void AdjustSingleSidedContact(btManifoldPoint& cp, const btCollisionObjectWrapper* colObj0Wrap, int partId0, int index0)
+/// If the triangle has no internal edge info, nothing will be done
+static void AdjustSingleSidedContact(btManifoldPoint& cp, const btCollisionObjectWrapper* triWrap, int partId, int index)
 {
-	const btCollisionShape* shape = colObj0Wrap->getCollisionShape();
-
-	if (shape->getShapeType() != TRIANGLE_SHAPE_PROXYTYPE)
+	if (!physGetTriangleEdges(triWrap, partId, index))
 		return;
-
-	const btCollisionObject* obj = colObj0Wrap->getCollisionObject();
-	const btCollisionShape* collObjShape = obj->getCollisionShape();
-
-	btBvhTriangleMeshShape* trimesh = nullptr;
-
-	if (shape->getShapeType() == SCALED_TRIANGLE_MESH_SHAPE_PROXYTYPE)
-		trimesh = ((btScaledBvhTriangleMeshShape*)collObjShape)->getChildShape();
-	else
-		trimesh = (btBvhTriangleMeshShape*)collObjShape;
-
-	btTriangleInfoMap* triangleInfoMapPtr = trimesh->getTriangleInfoMap();
-	if (!triangleInfoMapPtr)
-		return;
-
-	if (triangleInfoMapPtr->findIndex(btInternalGetHash(partId0, index0)) == BT_HASH_NULL)
-		return;
-
-	const btTriangleShape* tri_shape = static_cast<const btTriangleShape*>(shape);
 
 	btVector3 tri_normal;
-	tri_shape->calcNormal(tri_normal);
+	static_cast<const btTriangleShape*>(triWrap->getCollisionShape())->calcNormal(tri_normal);
 
-	cp.m_normalWorldOnB = obj->getWorldTransform().getBasis() * tri_normal;
+	cp.m_normalWorldOnB = triWrap->getCollisionObject()->getWorldTransform().getBasis() * tri_normal;
 }
 
-// internal edge info of the triangle, triangles of meshes with it collide only on the front side
-// (see AdjustSingleSidedContact)
-static const btTriangleInfo* physFindTriangleInfo(const btCollisionObjectWrapper* triWrap, int partId, int index)
-{
-	const btCollisionShape* collObjShape = triWrap->getCollisionObject()->getCollisionShape();
-
-	const btBvhTriangleMeshShape* trimesh = nullptr;
-	if (collObjShape->getShapeType() == SCALED_TRIANGLE_MESH_SHAPE_PROXYTYPE)
-		trimesh = static_cast<const btScaledBvhTriangleMeshShape*>(collObjShape)->getChildShape();
-	else if (collObjShape->getShapeType() == TRIANGLE_MESH_SHAPE_PROXYTYPE)
-		trimesh = static_cast<const btBvhTriangleMeshShape*>(collObjShape);
-
-	if (!trimesh)
-		return nullptr;
-
-	const btTriangleInfoMap* triangleInfoMap = trimesh->getTriangleInfoMap();
-	return triangleInfoMap ? triangleInfoMap->find(btInternalGetHash(partId, index)) : nullptr;
-}
-
-static constexpr const float CONTACT_CONVEX_EDGE_ANGLE		= 0.35f;	// radians, convex mesh edges bent more are real edges
 static constexpr const float CONTACT_CAST_TOLERANCE			= 0.0001f;	// distance the speculative contact cast treats as a hit
 static constexpr const int CONTACT_CAST_MAX_ITERATIONS			= 32;
 static constexpr const float CONTACT_DEGENERATE_TRIANGLE_AREA2	= 1e-12f;	// squared doubled area, triangles below have no normal
@@ -158,18 +122,15 @@ enum EPhysOutsideEdge
 // The edge of the face the point projected to the face is outside of:
 // - a flat edge: the point is on the neighbor face. The neighbor is closer to the point than the face,
 //   it has its own contact, which also knows if the neighbor ends at a convex edge;
-// - a convex edge of the mesh bent more than CONTACT_CONVEX_EDGE_ANGLE: the corner of a box or a pole.
+// - a convex edge of the mesh bent enough (PHYS_TRI_EDGE_CONVEX): the corner of a box or a pole.
 // Slightly bent, concave and open edges continue the surface (open edges in the next object).
-static EPhysOutsideEdge physFindOutsideEdge(const btTriangleInfo& info, const btVector3 (&vertices)[3], const btVector3& faceNormal, const btVector3& point)
+static EPhysOutsideEdge physFindOutsideEdge(int triangleEdges, const btVector3 (&vertices)[3], const btVector3& faceNormal, const btVector3& point)
 {
-	const btScalar edgeAngles[3] = { info.m_edgeV0V1Angle, info.m_edgeV1V2Angle, info.m_edgeV2V0Angle };
-	const int convexFlags[3] = { TRI_INFO_V0V1_CONVEX, TRI_INFO_V1V2_CONVEX, TRI_INFO_V2V0_CONVEX };
-
 	EPhysOutsideEdge result = PHYS_OUTSIDE_NONE;
 	for (int i = 0; i < 3; ++i)
 	{
-		const bool flatEdge = (edgeAngles[i] == btScalar(0));
-		const bool convexEdge = (info.m_flags & convexFlags[i]) && edgeAngles[i] != SIMD_2_PI && btFabs(edgeAngles[i]) >= CONTACT_CONVEX_EDGE_ANGLE;
+		const bool flatEdge = triangleEdges & (PHYS_TRI_EDGE_FLAT << i);
+		const bool convexEdge = triangleEdges & (PHYS_TRI_EDGE_CONVEX << i);
 		if (!flatEdge && !convexEdge)
 			continue;
 
@@ -237,8 +198,8 @@ static EPhysTriangleContact physAdjustTriangleEdgeContact(btManifoldPoint& cp, c
 
 	// meshes without internal edge info (walls) collide on both sides,
 	// the face looks to the side of the contact
-	const btTriangleInfo* triInfo = physFindTriangleInfo(triWrap, cp.m_partId1, cp.m_index1);
-	if (!triInfo)
+	const int triangleEdges = physGetTriangleEdges(triWrap, cp.m_partId1, cp.m_index1);
+	if (!triangleEdges)
 	{
 		const btScalar normalDot = faceNormal.dot(cp.m_normalWorldOnB);
 		const btScalar centerSide = faceNormal.dot(convexWrap->getWorldTransform().getOrigin() - triTrans * triangle->m_vertices1[0]);
@@ -252,10 +213,10 @@ static EPhysTriangleContact physAdjustTriangleEdgeContact(btManifoldPoint& cp, c
 		return PHYS_TRI_CONTACT_FACE;
 
 	const btVector3 pointOnConvex = cp.m_positionWorldOnA;
-	if (triInfo)
+	if (triangleEdges)
 	{
 		const btVector3 vertices[3] = { triTrans * triangle->m_vertices1[0], triTrans * triangle->m_vertices1[1], triTrans * triangle->m_vertices1[2] };
-		const EPhysOutsideEdge outsideEdge = physFindOutsideEdge(*triInfo, vertices, faceNormal, pointOnConvex);
+		const EPhysOutsideEdge outsideEdge = physFindOutsideEdge(triangleEdges, vertices, faceNormal, pointOnConvex);
 		if (outsideEdge == PHYS_OUTSIDE_FLAT)
 			return PHYS_TRI_CONTACT_DROP;
 
@@ -276,7 +237,7 @@ static EPhysTriangleContact physAdjustTriangleEdgeContact(btManifoldPoint& cp, c
 		// penetrating contact (AdjustSingleSidedContact), onto the upper tile. The speculative edge
 		// contact held the body like a wall. Walls without the internal edge info collide on both sides,
 		// their edges are real
-		if (triInfo)
+		if (triangleEdges)
 			return PHYS_TRI_CONTACT_DROP;
 
 		return PHYS_TRI_CONTACT_EDGE;
@@ -418,7 +379,7 @@ struct PhysMeshContacts
 		tri.object = object;
 		tri.partId = partId;
 		tri.index = index;
-		tri.singleSided = (physFindTriangleInfo(triWrap, partId, index) != nullptr);
+		tri.singleSided = (physGetTriangleEdges(triWrap, partId, index) != 0);
 		tri.touched = false;
 		return triangles.numElem() - 1;
 	}
@@ -570,10 +531,9 @@ void PhysMeshContacts::Finish(const btCollisionObject* object, FixedArray<eqColl
 struct CEqManifoldResult : public btManifoldResult
 {
 	// meshContacts collects the triangles and the triangle contacts, the static objects of a body share it
-	CEqManifoldResult(const btCollisionObjectWrapper* obj0Wrap, const btCollisionObjectWrapper* obj1Wrap, bool singleSided, const maVec3& center, PhysMeshContacts& meshContacts)
+	CEqManifoldResult(const btCollisionObjectWrapper* obj0Wrap, const btCollisionObjectWrapper* obj1Wrap, const maVec3& center, PhysMeshContacts& meshContacts)
 		: btManifoldResult(obj0Wrap, obj1Wrap)
 		, m_center(center)
-		, m_singleSided(singleSided)
 		, m_meshContacts(&meshContacts)
 	{
 		m_closestPointDistanceThreshold = 0.0f;
@@ -654,13 +614,8 @@ struct CEqManifoldResult : public btManifoldResult
 		// the closest direction and distance: with the face normal and the distance to the closest edge it
 		// stopped bodies that pass over or beside the edge (physAdjustTriangleEdgeContact turns edge contacts
 		// on the surface into face contacts with the distance to the face plane)
-		if (m_singleSided)
-		{
-			if (cp.getDistance() < 0.0f)
-				AdjustSingleSidedContact(cp, colObj1Wrap, cp.m_partId1, cp.m_index1);
-		}
-		else
-			btAdjustInternalEdgeContacts(cp, colObj1Wrap, colObj0Wrap, cp.m_partId1, cp.m_index1);
+		if (cp.getDistance() < 0.0f)
+			AdjustSingleSidedContact(cp, colObj1Wrap, cp.m_partId1, cp.m_index1);
 
 		btVector3 faceNormal(0.0f, 0.0f, 0.0f);
 		const EPhysTriangleContact triContact = physAdjustTriangleEdgeContact(cp, colObj0Wrap, colObj1Wrap, faceNormal);
@@ -745,7 +700,6 @@ struct CEqManifoldResult : public btManifoldResult
 
 	FixedArray<eqCollisionInfo, 256>	m_collisions;
 	maVec3						m_center;
-	bool							m_singleSided;
 	bool							m_swapped{ false };	// the manifold order of the current point is not the pair order
 
 	// skips the mesh triangles of the surfaces that do not collide with the contents and the mask
@@ -1410,7 +1364,7 @@ void CEqPhysicsWorld::DetectBodyCollisions(CEqRigidBody* bodyA, CEqRigidBody* bo
 	btCollisionObjectWrapper obB(nullptr, bodyB->m_shape, objB, transB, -1, -1);
 
 	PhysMeshContacts meshContacts;
-	CEqManifoldResult cbResult(&obA, &obB, true, centerOffset, meshContacts);
+	CEqManifoldResult cbResult(&obA, &obB, centerOffset, meshContacts);
 	cbResult.m_closestPointDistanceThreshold = speculativeDistance;
 	{
 		maVec3 linearVelocity, angularVelocity;
@@ -1528,7 +1482,7 @@ void CEqPhysicsWorld::DetectStaticVsBodyCollision(CEqCollisionObject* staticObj,
 	btCollisionObjectWrapper obA(nullptr, staticObj->m_shape, objA, transA, -1, -1);
 	btCollisionObjectWrapper obB(nullptr, bodyB->m_shape, objB, transB, -1, -1);
 
-	CEqManifoldResult cbResult(&obA, &obB, /*(bodyB->m_flags & BODY_ISCAR)*/true, center, meshContacts);
+	CEqManifoldResult cbResult(&obA, &obB, center, meshContacts);
 	cbResult.m_closestPointDistanceThreshold = speculativeDistance;
 	{
 		maVec3 linearVelocity, angularVelocity;

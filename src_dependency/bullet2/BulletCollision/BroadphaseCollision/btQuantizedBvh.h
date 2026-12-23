@@ -50,6 +50,10 @@ class btSerializer;
 // actually) triangles each (since the sign bit is reserved
 #define MAX_NUM_PARTS_IN_BITS 10
 
+// Leaf nodes made by groupLeafNodes have several triangles that go one after another in the part
+#define MAX_LEAF_TRIANGLES_IN_BITS 2
+#define MAX_TRIANGLES_IN_BITS (31 - MAX_NUM_PARTS_IN_BITS - MAX_LEAF_TRIANGLES_IN_BITS)
+
 ///btQuantizedBvhNode is a compressed aabb node, 16 bytes.
 ///Node can be used for leafnode or internal node. Leafnodes can point to 32-bit triangle index (non-negative range).
 ATTRIBUTE_ALIGNED16(struct)
@@ -76,10 +80,13 @@ btQuantizedBvhNode
 	int getTriangleIndex() const
 	{
 		btAssert(isLeafNode());
-		unsigned int x = 0;
-		unsigned int y = (~(x & 0)) << (31 - MAX_NUM_PARTS_IN_BITS);
 		// Get only the lower bits where the triangle index is stored
-		return (m_escapeIndexOrTriangleIndex & ~(y));
+		return (m_escapeIndexOrTriangleIndex & ((1 << MAX_TRIANGLES_IN_BITS) - 1));
+	}
+	int getNumTriangles() const
+	{
+		btAssert(isLeafNode());
+		return ((m_escapeIndexOrTriangleIndex >> MAX_TRIANGLES_IN_BITS) & ((1 << MAX_LEAF_TRIANGLES_IN_BITS) - 1)) + 1;
 	}
 	int getPartId() const
 	{
@@ -284,6 +291,8 @@ protected:
 protected:
 	void buildTree(int startIndex, int endIndex);
 
+	void buildQuantizedTree(btVector3 * leafCenters, int startIndex, int endIndex);
+
 	int calcSplittingAxis(int startIndex, int endIndex);
 
 	int sortAndCalcSplittingIndex(int startIndex, int endIndex, int splitAxis);
@@ -305,6 +314,12 @@ protected:
 
 	void updateSubtreeHeaders(int leftChildNodexIndex, int rightChildNodexIndex);
 
+	int groupLeafNodes(int nodeIndex, btAlignedObjectArray<btAlignedObjectArray<int> >& partTriangles);
+
+	void finishInternalNode(int nodeIndex, int leftChildIndex, int rightChildIndex);
+
+	void finishSubtreeHeaders();
+
 public:
 	BT_DECLARE_ALIGNED_ALLOCATOR();
 
@@ -317,6 +332,11 @@ public:
 	QuantizedNodeArray& getLeafNodeArray() { return m_quantizedLeafNodes; }
 	///buildInternal is expert use only: assumes that setQuantizationValues and LeafNodeArray are initialized
 	void buildInternal();
+
+	///Merges neighbour leaf nodes of one part into nodes with up to 4 triangles, the tree becomes about 3 times smaller.
+	///The triangles of every part have to be reordered after it: partTriangles has an empty array for every part and
+	///returns the old triangle indices in the new order. The queries report the triangles in the same order as before.
+	void groupLeafNodes(btAlignedObjectArray<btAlignedObjectArray<int> >& partTriangles);
 	///***************************************** expert/internal use only *************************
 
 	void reportAabbOverlappingNodex(btNodeOverlapCallback * nodeCallback, const btVector3& aabbMin, const btVector3& aabbMax) const;

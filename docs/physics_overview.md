@@ -122,8 +122,10 @@ physics->AddStaticObject(obj);
   `Initialize(physModel, objIdx)` asserts if `CEqCollisionObject::GetSurfaceParamId` is not set.
 - **Triangle meshes:** `CEqBulletIndexedMesh` wraps existing vertex and index buffers (they are not
   copied and must stay alive). `AddSubpart(firstIndex, numIndices, firstVertex, numVerts, materialId)`
-  adds a batch with a surface param ID. `internalEdges = true` builds the Bullet internal edge
-  info, which is slow to build; such meshes (level models) collide on the front side, penetrating
+  adds a batch with a surface param ID. `internalEdges = true` builds the internal edge info
+  (`CEqBulletIndexedMesh::BuildTriangleEdges`): one byte of `EPhysTriangleEdges` flags per triangle,
+  the edges that continue the plane of the triangle and the convex edges, found by a hash of the
+  welded vertices. Such meshes (level models) collide on the front side, penetrating
   contacts of a triangle use its face normal, speculative contacts keep the closest direction and
   distance. An edge contact of a triangle becomes a face contact (the face normal and the distance
   to the face plane) when the body is in front of the face (`physAdjustTriangleEdgeContact`), so
@@ -166,6 +168,11 @@ physics->AddStaticObject(obj);
   closer than 0.1 mm is kept without the test: the GJK axis of touching shapes is random, and a sliding
   hull lost some of its points for a step. The contact cache brings back only points that had an impulse
   in the last step; a speculative point without one is up to the narrow-phase.
+- **Size of the mesh BVH:** `groupTriangles = true` puts up to 4 triangles of a subpart into one leaf
+  of the BVH (`btQuantizedBvh::groupLeafNodes`), the tree is about 3 times smaller. This reorders the
+  triangles in the index buffer of the mesh, so it is for the first shape of the mesh only and for
+  buffers that are not saved. The queries give the same triangles in the same order. Code that reads
+  the nodes itself handles `btQuantizedBvhNode::getNumTriangles()` triangles of a leaf.
 - **Shared shapes:** `Initialize(mesh, internalEdges)` builds the BVH of the mesh (and the internal
   edge info) for the object. For many objects with the same mesh, initialize one object as the
   shape source and the others with `Initialize(shapeSource)`: they use its shapes, mesh, bounds and

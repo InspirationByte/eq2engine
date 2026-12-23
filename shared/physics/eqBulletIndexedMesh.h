@@ -8,6 +8,17 @@
 #pragma once
 #include <BulletCollision/CollisionShapes/btStridingMeshInterface.h>
 
+class btQuantizedBvh;
+
+// Edges of a mesh triangle against its neighbors, one byte per triangle. The bits of the edges V0V1, V1V2
+// and V2V0 go one after another
+enum EPhysTriangleEdges : ubyte
+{
+	PHYS_TRI_EDGE_FLAT		= (1 << 0),		// the neighbor continues the plane of the triangle
+	PHYS_TRI_EDGE_CONVEX	= (1 << 3),		// convex edge that is bent enough to be a real edge
+	PHYS_TRI_HAS_NEIGHBOR	= (1 << 6),		// at least one edge is shared with another triangle
+};
+
 // Triangle mesh over vertex and index buffers kept by the owner. Subparts are the material batches,
 // the BVH of the mesh shape reports the subpart of every triangle (the part id of the contacts and hits)
 class CEqBulletIndexedMesh : public btStridingMeshInterface
@@ -17,6 +28,17 @@ public:
 	
 	void			AddSubpart(int firstIndex, int numIndices, int firstVertex, int numVerts, int materialId);
 	int				GetSubpartMaterialIdx(int subpart) const;
+
+	int				GetTriangleIndex(int subpart, int subpartTriangle) const;	// index in the whole mesh
+	int				GetNumTriangles() const { return m_numTriangles; }
+
+	// makes the BVH of the mesh about 3 times smaller, reorders the triangles inside of the subparts in the index
+	// buffer. Other shapes of the mesh must not exist yet
+	void			GroupTriangles(btQuantizedBvh& bvh);
+
+	// fills EPhysTriangleEdges of every triangle of the mesh. If more than two triangles share an edge,
+	// the last one in the order of the BVH gives the angle
+	void			BuildTriangleEdges(btQuantizedBvh& bvh, ArrayRef<ubyte> triangleEdges) const;
 
 	int				getNumSubParts() const { return m_subparts.numElem(); }
 
@@ -31,6 +53,7 @@ protected:
 	struct MeshSubPart
 	{
 		ubyte*	indexData{ nullptr };
+		int		firstTriangle{ 0 };
 		int		numTriangles{ 0 };
 		int		materialId{ -1 };
 	};
