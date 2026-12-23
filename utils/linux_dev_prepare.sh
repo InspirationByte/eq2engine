@@ -2,7 +2,7 @@
 set -e
 set -x
 
-SLANG_VER="2025.19.1"
+SLANG_VER="2026.24.2"
 DAV1D_VER="1.5.4"
 
 # TODO: openal-soft, SDL2, X11, Wayland packages

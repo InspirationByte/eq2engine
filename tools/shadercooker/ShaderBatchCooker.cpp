@@ -82,6 +82,7 @@ private:
 
 	void				SearchFolderForShaders(const char* wildcard);
 	bool				HasMatchingCRC(uint32 crc);
+	void				AddNewCRC(const ShaderInfo& shaderInfo);
 
 	bool				ParseShaderInfo(const char* shaderDefFileName, const KVSection& shaderSection, bool isExt = false);
 	bool				ParseShaderExtensionInfo(const char* shaderDefFileName, const KVSection& shaderSection);
@@ -124,6 +125,7 @@ private:
 	CEqJobManager&		m_jobMng;
 	BatchConfig			m_batchConfig;
 	TargetProperties	m_targetProps;
+	Threading::CEqMutex	m_newCRCMutex;		// shaders are completed in parallel
 
 	EqString			m_filter;
 
@@ -149,6 +151,7 @@ struct ShaderPackageCompileData
 	CMemoryStream		shaderSourceString;
 	Array<EqString>		switchDefines{ PP_SL };
 	Map<uint64, int>	preprocessedResults{ PP_SL };	// preprocessed source hash to index in shaderInfo.results
+	SlangFileCache		fileCache;
 	int					numCompiled{ 0 };
 	volatile uint		compileErrors{ false };
 };
@@ -605,6 +608,12 @@ bool CShaderCooker::HasMatchingCRC(uint32 crc)
 	return false;
 }
 
+void CShaderCooker::AddNewCRC(const ShaderInfo& shaderInfo)
+{
+	Threading::CScopedMutex m(m_newCRCMutex);
+	m_batchConfig.newCRCSec.SetKey(EqString::Format("%u", shaderInfo.crc32), shaderInfo.name);
+}
+
 void CShaderCooker::InitShaderVariants(ShaderInfo& shaderInfo, int baseVariantIdx, const KVSection& section)
 {
 	bool hasVariantsThisLevel = false;
@@ -931,11 +940,8 @@ Slang::ComPtr<SlangCompileRequest> CShaderCooker::CreateCompileRequestSlang(
 		// vertex layouts without a header only select a shader variant (e.g. SMAA passes),
 		// such shaders must not import VertexLayout
 		const EqString vertexLayoutFileName = fnmPathCombine("VertexLayouts", vertexLayout.name + ".h");
-		const bool hasVertexLayoutFile = arrayFindIndexF(m_targetProps.includePaths, [&](const EqString& path) {
-			return g_fileSystem->FileExist(fnmPathCombine(path, vertexLayoutFileName), SP_ROOT);
-		}) != -1;
-
-		if (hasVertexLayoutFile)
+		ComPtr<ISlangBlob> vertexLayoutFile;
+		if (SLANG_SUCCEEDED(includer.loadFile(vertexLayoutFileName, vertexLayoutFile.writeRef())))
 		{
 			slangAddSourceFile("IVertex", fnmPathCombine("VertexLayouts", "IVertex.h"));
 			slangAddSourceFile("VertexLayout", vertexLayoutFileName);
@@ -959,7 +965,7 @@ uint64 CShaderCooker::GetPreprocessedHashSlang(
 	int entryPointIdx, int vertLayoutIdx, EqStringRef queryStr)
 {
 	// must outlive the request
-	SlangFileSystemIncluder includer(compileData.shaderInfo, m_targetProps.includePaths);
+	SlangFileSystemIncluder includer(compileData.shaderInfo, m_targetProps.includePaths, compileData.fileCache);
 	includer.AddRef();
 	SlangHashWriter hashWriter;
 	hashWriter.AddRef();
@@ -996,7 +1002,7 @@ bool CShaderCooker::CompileShaderSlang(
 	const ShaderInfo::EntryPoint& entryPoint = shaderInfo.entryPoints[entryPointIdx];
 	const ShaderInfo::VertLayout& vertexLayout = shaderInfo.vertexLayouts[vertLayoutIdx];
 
-	SlangFileSystemIncluder includer(shaderInfo, m_targetProps.includePaths);
+	SlangFileSystemIncluder includer(shaderInfo, m_targetProps.includePaths, compileData.fileCache);
 	includer.AddRef();
 
 	ComPtr<SlangCompileRequest> slangCompileRequest = CreateCompileRequestSlang(compileData, entryPointIdx, vertLayoutIdx, queryStr, targetData, includer);
@@ -1463,8 +1469,7 @@ void CShaderCooker::ProcessShader(ShaderInfo& shaderInfo, SyncJob& syncJob)
 	// now check CRC from loaded file
 	if (HasMatchingCRC(shaderInfo.crc32) && g_fileSystem->FileExist(targetFileName, SP_ROOT))
 	{
-		// store new CRC
-		m_batchConfig.newCRCSec.SetKey(EqString::Format("%u", shaderInfo.crc32), shaderInfo.name);
+		AddNewCRC(shaderInfo);
 
 		MsgInfo("Skipping shader '%s' (no changes made)\n", shaderInfo.name.ToCString());
 		return;
@@ -1472,6 +1477,11 @@ void CShaderCooker::ProcessShader(ShaderInfo& shaderInfo, SyncJob& syncJob)
 
 	FunctionJob* completeJob = PPNew FunctionJob("ShaderCompleteJob", [this, compileData](void*, int) {
 		ShaderInfo& shaderInfo = compileData->shaderInfo;
+
+		// the code of all shaders takes hundreds of megabytes, do not keep it until the end of cooking
+		defer {
+			shaderInfo.results.clear(true);
+		};
 
 		// a permutation with equal source can refer to a result which became a reference itself after the compilation
 		int storedCount = 0;
@@ -1499,8 +1509,7 @@ void CShaderCooker::ProcessShader(ShaderInfo& shaderInfo, SyncJob& syncJob)
 				return;
 			}
 
-			// store new CRC
-			m_batchConfig.newCRCSec.SetKey(EqString::Format("%u", shaderInfo.crc32), shaderInfo.name);
+			AddNewCRC(shaderInfo);
 
 			// Store shader info
 			KVSection shaderInfoKvs;

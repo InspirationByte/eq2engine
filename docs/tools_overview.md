@@ -483,7 +483,7 @@ compiled shader blobs and their `ShaderInfo` description; the renderers open the
 `g_fileSystem->OpenPackage`.
 
 ```
-shadercooker [-set <PARAMETER> <VALUE>] [-filter <shader name>] -target <target name>
+shadercooker [-maxMemory <megabytes>] [-set <PARAMETER> <VALUE>] [-filter <shader name>] -target <target name>
 ```
 
 - `ShaderCooker.CONFIG` defines `Targets` (`SourcePath`, `SourceExt`, `includePath`, `blobs`,
@@ -491,8 +491,14 @@ shadercooker [-set <PARAMETER> <VALUE>] [-filter <shader name>] -target <target 
   its source (`SourceFile` / `SourceText`), `SourceKind` entry points, `VertexLayouts`, `FileList`,
   `DebugInfo`, `SkipOptimize`.
 - `-filter` compiles only matching shaders; unchanged shaders are skipped.
+  Changes are found by the CRC of the sources (`shaders_crc.txt` in the output folder). It does not have
+  the versions of the cooker and Slang: remove the file to cook everything again after their update.
 - `-set` defines config variables, like in `fcompress`.
-- Compilation runs in parallel on a job manager.
+- Compilation runs in parallel on a job manager, one thread per logical processor.
+- `-maxMemory` limits the memory by the number of threads: every thread has its own Slang session of about
+  256 MB, 512 MB more are for the compiled code that waits to be written. Use it on build servers. The minimum
+  is one thread (768 MB). The log ends with the number of threads and the peak memory of the process.
+- The source files of a shader are read once and kept in memory for all its permutations (`SlangFileCache`).
 - Every permutation is preprocessed first (Slang `-E`, all modules of the request). Permutations of one
   entry point and vertex layout with the same preprocessed source are compiled once, the others refer to
   the first one. A module that is not a part of the request (`import` of anything except `ShaderCooker`,
