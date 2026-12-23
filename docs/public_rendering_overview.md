@@ -59,11 +59,11 @@ Main responsibilities:
   requested changes.
 - **Unused material release:** `ApplyDeferredChanges(true)`, or the next call after the
   `mat_releaseUnused` console command, flushes loaded materials not drawn for
-  `MaterialsInitSettings::materialFlushThresh` frames (`CMaterial::Flush`: the shader and its
-  textures are freed, vars and proxies are kept; a newly queued material counts as drawn, a material
-  set up with a zero proxy delta time (pause) too, as is a material passed to `MarkMaterialUsed` in this frame)
-  and drops
-  the pipeline caches of shader classes no shader object uses. A flushed material is queued for
+  `MaterialsInitSettings::materialFlushThresh` frames (`CMaterial::Flush`: the shader is
+  detached with its textures, vars and proxies are kept) and drops the pipeline caches of shader
+  classes no shader object uses. The material loader thread deletes the detached shaders with their
+  GPU resources. A newly queued material counts as drawn, a material set up with a zero proxy delta
+  time (pause) too, as is a material passed to `MarkMaterialUsed` in this frame. A flushed material is queued for
   loading again by its next `SetupMaterialPipeline` (that draw is skipped) or `GetBaseTexture`.
 - **Shaders:** `LoadShaderLibrary`, `RegisterShader`, `RegisterShaderOverride`, `ReloadShader`.
 - **Reload:** `mat_reload` reloads shader packages and all materials (`ReloadAllMaterials`);

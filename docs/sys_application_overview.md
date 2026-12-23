@@ -167,7 +167,8 @@ frame the loop sleeps `sys_sleep` ms (default 0, no sleep).
 
 `CGameHost` owns a worker thread (`HostRenderThread`) that presents the frame of a state that
 uses it while the main thread runs the next frame: `Update`, Lua and spawns stay on the main
-thread. The frame uses the render thread when `sys_renderThread` is on (default), the current state
+thread. Both run with `TP_ABOVE_NORMAL`: the frame goes before the loading jobs, and the threads which the main
+thread wakes do not take its core. The frame uses the render thread when `sys_renderThread` is on (default), the current state
 returns `UsesRenderThread()`, no state change is pending, no state viewport is shown, no screenshot
 is requested and no ImGui debug menu or window is shown (they run in `BeginScene`, before
 `BeginRender`, and may record rendering, like the EqUI scheme editor); otherwise it is drawn inline

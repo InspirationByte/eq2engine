@@ -125,6 +125,7 @@ class CBaseShader : public IMatSystemShader
 public:
 	CBaseShader(IMaterial* material);
 
+	// detaches the shader from its material, the GPU resources are freed by the destructor
 	virtual void				Unload();
 
 	virtual void				Init(IShaderAPI* renderAPI);
@@ -222,6 +223,7 @@ protected:
 	MatIntProxy					m_baseTextureFrame;
 
 	Array<MatTextureProxy>		m_usedTextures{ PP_SL };
+	Array<ITexturePtr>			m_unloadedTextures{ PP_SL };	// taken from the material by Unload
 
 	ETexAddressMode				m_texAddressMode{ TEXADDRESS_WRAP };
 	ETexFilterMode				m_texFilter{ TEXFILTER_TRILINEAR_ANISO };

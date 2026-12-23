@@ -143,6 +143,18 @@ void SetThreadName(uintptr_t threadID, const char* name)
 	SetThreadNameOLD(threadID, name);
 }
 
+static int GetSystemThreadPriority(ThreadPriority_e priority)
+{
+	switch (priority)
+	{
+	case TP_LOWEST:			return THREAD_PRIORITY_LOWEST;
+	case TP_BELOW_NORMAL:	return THREAD_PRIORITY_BELOW_NORMAL;
+	case TP_ABOVE_NORMAL:	return THREAD_PRIORITY_ABOVE_NORMAL;
+	case TP_HIGHEST:		return THREAD_PRIORITY_HIGHEST;
+	default:				return THREAD_PRIORITY_NORMAL;
+	}
+}
+
 uintptr_t ThreadCreate( threadfunc_t fnThread, void* pThreadParams, ThreadPriority_e nPriority,
 								  const char* pszThreadName, int nStackSize, bool bSuspended )
 {
@@ -161,22 +173,8 @@ uintptr_t ThreadCreate( threadfunc_t fnThread, void* pThreadParams, ThreadPriori
 		return (uintptr_t)0;
 	}
 
-	if( nPriority == TP_HIGHEST )
-	{
-		SetThreadPriority( (HANDLE)handle, THREAD_PRIORITY_HIGHEST );		//  we better sleep enough to do this
-	}
-	else if( nPriority == TP_ABOVE_NORMAL )
-	{
-		SetThreadPriority( (HANDLE)handle, THREAD_PRIORITY_ABOVE_NORMAL );
-	}
-	else if( nPriority == TP_BELOW_NORMAL )
-	{
-		SetThreadPriority( (HANDLE)handle, THREAD_PRIORITY_BELOW_NORMAL );
-	}
-	else if ( nPriority == TP_LOWEST )
-	{
-		SetThreadPriority( (HANDLE)handle, THREAD_PRIORITY_LOWEST );
-	}
+	if( nPriority != TP_NORMAL )
+		SetThreadPriority( (HANDLE)handle, GetSystemThreadPriority(nPriority) );
 
 	SetThreadName(threadId, pszThreadName);
 
@@ -193,6 +191,11 @@ uintptr_t GetCurrentThreadID()
 void SetCurrentThreadName(const char* name)
 {
 	SetThreadName(GetCurrentThreadID(), name);
+}
+
+void SetCurrentThreadPriority(ThreadPriority_e priority)
+{
+	SetThreadPriority(GetCurrentThread(), GetSystemThreadPriority(priority));
 }
 
 void SetCurrentThreadAffinity(uintptr_t affinityMask)
@@ -435,6 +438,11 @@ uintptr_t GetCurrentThreadID()
 void SetCurrentThreadName(const char* name)
 {
 	SetThreadName(GetCurrentThreadID(), name);
+}
+
+void SetCurrentThreadPriority(ThreadPriority_e priority)
+{
+	// threads are created with the default priority too
 }
 
 void SetCurrentThreadAffinity(uintptr_t affinityMask)

@@ -71,6 +71,7 @@ public:
 	int						Run();
 protected:
 	CEqJobManager&      	m_jobManager;
+	volatile int			m_executing{ 0 };
 };
 
 CEqJobManager::WorkerThread::WorkerThread(CEqJobManager& jobMng) 
@@ -85,7 +86,9 @@ int CEqJobManager::WorkerThread::Run()
 	if (!job)
 		return 0;
 
+	Atomic::Exchange(m_executing, 1);
 	m_jobManager.ExecuteJob(*job);
+	Atomic::Exchange(m_executing, 0);
 
 	if(m_jobManager.m_jobAvailability)
 		SignalWork();
@@ -112,7 +115,7 @@ CEqJobManager::~CEqJobManager()
 	} while (job);
 }
 
-CEqJobManager::CEqJobManager(const char* name, int numThreads, int queueSize, int stackSize)
+CEqJobManager::CEqJobManager(const char* name, int numThreads, int queueSize, int stackSize, ThreadPriority_e priority)
 	: m_jobQueue(queueSize)
 {
 	numThreads = maMin(numThreads, MAX_JOB_MANAGER_THREADS);
@@ -122,7 +125,7 @@ CEqJobManager::CEqJobManager(const char* name, int numThreads, int queueSize, in
 	for (int i = 0; i < numThreads; ++i)
 	{
 		new (&m_workerThreads[i]) WorkerThread(*this);
-		m_workerThreads[i].StartWorkerThread(EqString::Format("%s_%d", name, i), TP_NORMAL, stackSize);
+		m_workerThreads[i].StartWorkerThread(EqString::Format("%s_%d", name, i), priority, stackSize);
 	}
 }
 
@@ -214,6 +217,7 @@ void CEqJobManager::ExecuteJob(IParallelJob& job)
 				++batchs[j].count;
 				break;
 			}
+			++j;
 		}
 		if(j == numBatchs)
 		{
@@ -248,7 +252,13 @@ bool CEqJobManager::Submit(int numWorkers)
 			return true;
 		
 		if(!thread.IsWorkDone())
+		{
+			// The thread may have found the queue empty just before the job came and is about to sleep.
+			// A thread that executes a job checks m_jobAvailability after it
+			if(!thread.m_executing)
+				thread.SignalWork();
 			continue;
+		}
 
 		thread.SignalWork();
 		--count;

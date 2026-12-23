@@ -26,7 +26,7 @@ public:
 	void		Init(RenderWorkerHandler* workHandler, REND_FUNC_TYPE loopFunc, int workPoolSize = 32);
 	void		Shutdown();
 
-	// syncronous execution
+	// syncronous execution, after the work queued before it
 	int			WaitForExecute(const char* name, REND_FUNC_TYPE f);
 
 	// asyncronous execution
@@ -35,16 +35,10 @@ protected:
 
 	int			Run() override;
 
-	enum EWorkStatus : int
-	{
-		WORK_PENDING			= -10000,
-		WORK_WAIT_FOR_COMPLETE	= -5000,
-	};
-
 	struct Work 
 	{
+		const char*		name{ nullptr };	// profiler zone, not copied
 		REND_FUNC_TYPE	func;
-		volatile int	result = WORK_PENDING;
 	};
 	List<Work>				m_asyncJobList{ PP_SL };
 	RenderWorkerHandler*	m_workHandler{ nullptr };

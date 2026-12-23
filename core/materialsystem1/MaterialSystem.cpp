@@ -127,7 +127,11 @@ public:
 		}
 
 		if (!nextMaterial)
+		{
+			// loading goes first
+			DeleteUnusedShaders();
 			return 0;
+		}
 
 		CMaterial* matSysMaterial = static_cast<CMaterial*>(nextMaterial);
 
@@ -139,6 +143,7 @@ public:
 			// switch state back
 			Atomic::CompareExchange(matSysMaterial->m_state, MATERIAL_LOAD_INQUEUE, MATERIAL_LOAD_NEED_LOAD);
 			matSysMaterial->Ref_Drop();
+			SignalWork();
 			return 0;
 		}
 
@@ -148,7 +153,7 @@ public:
 		matSysMaterial->DoLoadShaderAndTextures();
 
 		// try load text
-		if(m_newMaterials.size())
+		if(m_newMaterials.size() || m_unusedShaders.numElem())
 			SignalWork();
 
 		return 0;
@@ -185,13 +190,45 @@ public:
 		SignalWork();
 	}
 
+	// takes the shaders detached from their materials
+	void AddUnusedShaders(Array<IMatSystemShader*>& shaders)
+	{
+		{
+			CScopedMutex m(s_matSystemMutex);
+			m_unusedShaders.append(shaders);
+		}
+
+		if (IsRunning())
+			SignalWork();
+		else
+			DeleteUnusedShaders();
+	}
+
+	// deletes the shaders with their textures, bind groups and buffers
+	void DeleteUnusedShaders()
+	{
+		Array<IMatSystemShader*> shaders(PP_SL);
+		{
+			CScopedMutex m(s_matSystemMutex);
+			shaders.swap(m_unusedShaders);
+		}
+
+		if (!shaders.numElem())
+			return;
+
+		PROF_EVENT("Delete Unused Shaders");
+		for (IMatSystemShader* shader : shaders)
+			delete shader;
+	}
+
 	int GetCount() const
 	{
 		return m_newMaterials.size();
 	}
 
 protected:
-	Set<IMaterial*>		m_newMaterials{ PP_SL };
+	Set<IMaterial*>				m_newMaterials{ PP_SL };
+	Array<IMatSystemShader*>	m_unusedShaders{ PP_SL };
 };
 
 static CEqMatSystemThreadedLoader s_threadedMaterialLoader;
@@ -436,6 +473,7 @@ void CMaterialSystem::Shutdown()
 
 	// shutdown thread first
 	s_threadedMaterialLoader.StopThread(true);
+	s_threadedMaterialLoader.DeleteUnusedShaders();
 
 	m_globalMaterialVars.variableMap.clear(true);
 	m_globalMaterialVars.variables.clear(true);
@@ -724,7 +762,8 @@ void CMaterialSystem::ReleaseUnusedMaterials()
 {
 	CScopedMutex m(s_matSystemMutex);
 
-	int flushedCount = 0;
+	// the loader thread deletes them, it takes milliseconds
+	Array<IMatSystemShader*> unusedShaders(PP_SL);
 	for (auto it = m_loadedMaterials.begin(); !it.atEnd(); ++it)
 	{
 		CMaterial* material = (CMaterial*)*it;
@@ -740,8 +779,8 @@ void CMaterialSystem::ReleaseUnusedMaterials()
 		if(framesDiff < (uint)m_config.materialFlushThresh)
 			continue;
 
-		material->Flush();
-		++flushedCount;
+		if (IMatSystemShader* shader = material->Flush())
+			unusedShaders.append(shader);
 	}
 
 	// drop pipeline caches (pipelines, layouts, shared bind groups) of shader classes without materials.
@@ -762,7 +801,10 @@ void CMaterialSystem::ReleaseUnusedMaterials()
 		droppedCaches = unusedCaches.numElem();
 	}
 
-	DevMsg(DEVMSG_MATSYSTEM, "ReleaseUnusedMaterials: %d materials flushed, %d pipeline caches dropped\n", flushedCount, droppedCaches);
+	DevMsg(DEVMSG_MATSYSTEM, "ReleaseUnusedMaterials: %d materials flushed, %d pipeline caches dropped\n", unusedShaders.numElem(), droppedCaches);
+
+	if (unusedShaders.numElem())
+		s_threadedMaterialLoader.AddUnusedShaders(unusedShaders);
 }
 
 // Reloads materials

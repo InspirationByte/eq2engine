@@ -88,7 +88,7 @@ finishes their last dependency.
 ## CEqJobManager
 
 ```cpp
-CEqJobManager jobMng("MyPool", numThreads, queueSize);
+CEqJobManager jobMng("MyPool", numThreads, queueSize);	// + stackSize, thread priority
 ```
 
 - `StartJob(job, submit = true)` — starts a job in `JOB_INIT` phase. With `submit = false` the job
@@ -97,6 +97,7 @@ CEqJobManager jobMng("MyPool", numThreads, queueSize);
 - `Wait(timeout)` — waits until every worker thread has run out of work (the timeout applies to
   each worker in turn).
 - `AllJobsCompleted()`, `GetJobThreadsCount()`.
+- Jobs of one manager may wait for jobs of another one (`AddWait`); each job runs on the manager that started it.
 - `queueSize` limits the number of jobs queued at the same time; overflowing it asserts.
 
 ## BatchedJob

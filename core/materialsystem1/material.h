@@ -45,8 +45,9 @@ public:
 
 	void					Cleanup(bool dropVars = true, bool dropShader = true);
 
-	// unloads shader and its GPU resources but keeps vars and proxies; material is loaded again on next use
-	void					Flush();
+	// drops the shader but keeps vars and proxies; material is loaded again on next use.
+	// Returns the detached shader, its GPU resources are freed when it is deleted (on any thread)
+	IMatSystemShader*		Flush();
 
 	bool					LoadShaderAndTextures();
 	void					WaitForLoading() const;

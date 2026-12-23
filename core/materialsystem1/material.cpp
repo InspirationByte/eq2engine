@@ -457,21 +457,21 @@ void CMaterial::Cleanup(bool dropVars, bool dropShader)
 	Atomic::Exchange(m_state, MATERIAL_LOAD_NEED_LOAD);
 }
 
-void CMaterial::Flush()
+IMatSystemShader* CMaterial::Flush()
 {
 	WaitForLoading();
 
-	if (m_shader)
-	{
-		m_shader->Unload();
-		SAFE_DELETE(m_shader);
-	}
+	IMatSystemShader* shader = m_shader;
+	m_shader = nullptr;
+	if (shader)
+		shader->Unload();
 
 	// shader data stored by shaders
 	m_storage.clear(true);
 	m_needUpdateGPUProxies = true;
 
 	Atomic::Exchange(m_state, MATERIAL_LOAD_NEED_LOAD);
+	return shader;
 }
 
 void CMaterial::OnMatVarChanged(int varIdx, void* userData)

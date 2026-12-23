@@ -89,7 +89,8 @@ thread.WaitForThread();		// wait until Run() finished
   the thread once in the initialization of its owner (`CMaterialSystem::Init`) instead of on first use.
 - `StopThread(wait = true)`, `IsRunning()`, `IsTerminating()` (check it in long loops inside
   `Run()`), `IsWorkDone()`, `GetName()`, `GetThreadID()`.
-- Priorities: `TP_LOWEST` … `TP_HIGHEST`; default stack size `DEFAULT_THREAD_STACK_SIZE` (3 MB).
+- Priorities: `TP_LOWEST` … `TP_HIGHEST` (Windows only), `SetCurrentThreadPriority` changes the one of the calling
+  thread; default stack size `DEFAULT_THREAD_STACK_SIZE` (3 MB).
 - For many short tasks use the job manager instead of own threads.
 
 ### Thread-local storage

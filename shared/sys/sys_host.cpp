@@ -589,6 +589,9 @@ bool CGameHost::InitSystems()
 	if (!LoadModules())
 		return false;
 
+	// the frame goes before the loading jobs. The main thread has the priority of the render threads it wakes,
+	// a thread with a higher one would take its core
+	Threading::SetCurrentThreadPriority(Threading::TP_ABOVE_NORMAL);
 	s_hostRenderThread.StartWorkerThread("HostRenderThread", Threading::TP_ABOVE_NORMAL);
 
 	// init game states and proceed

@@ -747,10 +747,10 @@ void CBaseShader::Unload()
 		g_matSystem->ReleaseRenderPipelineCache(GetNameHash());
 	m_pipelineCache = nullptr;
 	m_lastPipelineInfo = nullptr;
-	m_renderPipelines.clear(true);
 	for (int i = 0; i < m_usedTextures.numElem(); ++i)
 	{
 		MatTextureProxy& texProxy = m_usedTextures[i];
+		m_unloadedTextures.append(texProxy.Get());
 		texProxy.Set(nullptr);
 	}
 	m_usedTextures.clear(true);
