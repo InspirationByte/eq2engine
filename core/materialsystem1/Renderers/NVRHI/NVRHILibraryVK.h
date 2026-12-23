@@ -12,6 +12,7 @@
 
 #include "../IRenderLibrary.h"
 #include "../RenderWorker.h"
+#include "NVRHIBackend.h"	// NVRHI_WITH_VALIDATION, it changes the size of the class
 #include "NVRHISwapChainVK.h"
 
 class CNVRHISwapChainVK;

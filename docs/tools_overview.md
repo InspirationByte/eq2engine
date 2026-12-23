@@ -492,6 +492,11 @@ shadercooker [-set <PARAMETER> <VALUE>] [-filter <shader name>] -target <target 
 - `-filter` compiles only matching shaders; unchanged shaders are skipped.
 - `-set` defines config variables, like in `fcompress`.
 - Compilation runs in parallel on a job manager.
+- Every permutation is preprocessed first (Slang `-E`, all modules of the request). Permutations of one
+  entry point and vertex layout with the same preprocessed source are compiled once, the others refer to
+  the first one. A module that is not a part of the request (`import` of anything except `ShaderCooker`,
+  `IVertex` and `VertexLayout`) is not in the preprocessed source, so it must not depend on the defines.
+- The log has the number of permutations, compiled and stored results of every shader.
 - Equal permutations are stored once: a `ref` entry of `FileList` points to a `blob` entry of the same
   kind and vertex layout, when the code is equal for all `blobs` targets. The order of the entries
   depends on the compilation threads.

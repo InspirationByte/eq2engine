@@ -1003,38 +1003,39 @@ IGPURenderPipelinePtr CNVRHIRenderAPI::CreateRenderPipeline(const RenderPipeline
 
 		FixedArray<nvrhi::VertexAttributeDesc, 48> rhiVertexAttribList;
 		FixedArray<int, MAX_VERTEXSTREAM> numBufferAttribs;	// attributes the vertex shader reads from each buffer
-		int bufferIndex = 0;
-		for (const VertexLayoutDesc& vertexLayout : pipelineDesc.vertex.vertexLayout)
-		{
+		for (int i = 0; i < pipelineDesc.vertex.vertexLayout.numElem(); ++i)
 			numBufferAttribs.append(0);
-			for (const VertexLayoutDesc::AttribDesc& attrib : vertexLayout.attributes)
-			{
-				if (attrib.format == ATTRIBUTEFORMAT_NONE)
-					continue;
 
-				const int attribIdIdx = arrayFindIndexF(vertexAttribIds, [&](const int attribIdx) {
-					const ShaderInfo::VertexAttrib& shaderAttrib = shaderInfo.vertexAttribs[attribIdx];
-					return shaderAttrib.nameId == attrib.nameId;
+		// NVRHI numbers the Vulkan input locations by the order of this list,
+		// so it has the order of the shader inputs and not of the buffer attributes
+		for (int i = 0; i < vertexAttribIds.numElem(); ++i)
+		{
+			const ShaderInfo::VertexAttrib& shaderAttrib = shaderInfo.vertexAttribs[vertexAttribIds[i]];
+			for (int bufferIndex = 0; bufferIndex < pipelineDesc.vertex.vertexLayout.numElem(); ++bufferIndex)
+			{
+				const VertexLayoutDesc& vertexLayout = pipelineDesc.vertex.vertexLayout[bufferIndex];
+				const int attribIdx = arrayFindIndexF(vertexLayout.attributes, [&](const VertexLayoutDesc::AttribDesc& attrib) {
+					return attrib.format != ATTRIBUTEFORMAT_NONE && attrib.nameId == shaderAttrib.nameId;
 				});
 
-				if (attribIdIdx == -1)
-					continue;	// not used, check later
+				if (attribIdx == -1)
+					continue;	// not in this buffer, check later
 
-				const ShaderInfo::VertexAttrib& shaderAttrib = shaderInfo.vertexAttribs[vertexAttribIds[attribIdIdx]];
-				usedVertexAttribs.setTrue(attribIdIdx);
+				const VertexLayoutDesc::AttribDesc& attrib = vertexLayout.attributes[attribIdx];
+				usedVertexAttribs.setTrue(i);
 				++numBufferAttribs[bufferIndex];
 
 				ASSERT_MSG(!rhiVertexAttribList.isFull(), "Too many vertex attributes");
 
-				auto rhiVertAttr = rhiVertexAttribList.append()
+				rhiVertexAttribList.append()
 					.setName(shaderAttrib.semantic.ToCString())
 					.setFormat(g_nvrhiVertexFormats[attrib.format][attrib.count - 1])
 					.setOffset(attrib.offset)
-					.setBufferIndex(bufferIndex)	// TODO
+					.setBufferIndex(bufferIndex)
 					.setIsInstanced(vertexLayout.stepMode == VERTEX_STEPMODE_INSTANCE)
 					.setElementStride(vertexLayout.stride);
+				break;
 			}
-			++bufferIndex;
 		}
 		// A buffer without attributes gets no input binding, it is read with stride 0. When the vertex
 		// shader also has attributes no buffer provides, the pipeline was created for another vertex layout.

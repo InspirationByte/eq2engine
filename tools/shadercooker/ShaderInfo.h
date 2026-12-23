@@ -98,6 +98,7 @@ struct ShaderInfo
 		int					index{ -1 };
 		EBindingRangeType	rangeType{};
 		int					registerIdx{ 0 };
+		int					structStride{ 0 };		// D3D element size of StructuredBuffer
 	};
 	struct VertLayout
 	{

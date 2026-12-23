@@ -182,6 +182,13 @@ GPU side bindings use the same group and binding indices; ShaderCooker defines
 [[vk::binding(2, BINDGROUP_CONSTANT)]]   Texture2D BaseTexture;
 ```
 
+Storage buffers are `StructuredBuffer<T>` or `ByteAddressBuffer`. A D3D12 view of a structured buffer
+has the size of `T`, and AMD takes it from the view, not from the shader. ShaderCooker writes it to
+the binding (`ShaderInfo::Binding::structStride`, from the DXIL layout), and the NVRHI renderer
+creates the view for every binding by it, so one buffer can be read as different structures. The
+offset of `GPUBufferView` must be a multiple of this size. Packages without the size (cooked before
+it was added) get raw views, which work only on NVIDIA: cook them again.
+
 ## GPU shader — `.def` and Slang source
 
 ```

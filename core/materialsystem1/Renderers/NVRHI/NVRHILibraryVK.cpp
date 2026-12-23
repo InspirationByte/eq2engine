@@ -1003,11 +1003,14 @@ void CNVRHIRenderLibVK::ExitAPI()
 	}
 #endif
 
-	CNVRHIRenderAPI::Instance.m_rhiDevice = nullptr;
-	m_nvrhiDevice = nullptr;
+	// NVRHI resources use the device when they are destroyed, so it goes last
+	m_defaultSwapChain = nullptr;
+	m_currentSwapChain = nullptr;
 	m_nvrhiFrameWaitQuery = nullptr;
 	m_nvrhiFramePresentCmdList = nullptr;
 	m_framePresentSemaphore = nullptr;
+	CNVRHIRenderAPI::Instance.m_rhiDevice = nullptr;
+	m_nvrhiDevice = nullptr;
 
 	for (VkSemaphore& semaphore : m_framePresentSemaphores)
 	{
@@ -1020,9 +1023,6 @@ void CNVRHIRenderLibVK::ExitAPI()
 
 	if (m_vkDebugReportCallback)
 		m_vkInstance.destroyDebugReportCallbackEXT(m_vkDebugReportCallback);
-
-	m_defaultSwapChain = nullptr;
-	m_currentSwapChain = nullptr;
 
 	if (m_vkDevice)
 	{

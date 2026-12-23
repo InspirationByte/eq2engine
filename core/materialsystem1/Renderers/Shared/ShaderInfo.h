@@ -90,6 +90,7 @@ struct ShaderInfo
 		int					index{ -1 };
 		EBindingRangeType	rangeType{};
 		int					registerIdx{ 0 };
+		int					structStride{ 0 };	// D3D12: element size of StructuredBuffer, 0 for other buffers
 	};
 
 	struct Module
