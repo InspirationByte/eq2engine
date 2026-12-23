@@ -87,6 +87,15 @@ spl.name = "road"
   `EQSCRIPT_CLONE_FUNC()` (`obj:Clone()`), `EQSCRIPT_BIND_EVENT`.
 - Member names must be unique per class: bind overloads under different names with the
   `_NAMED_OVERLOAD` variants.
+- Types are checked at run time, a mismatch is a Lua error:
+  - arguments of functions; a number with a fraction passed as an integer loses the fraction as in C++, a number
+    out of the integer range is an error;
+  - `self` of a method: its class must be the class of the method or derived from it (`Spline.Load(otherObject)`);
+  - values set to member variables. `nil` is allowed only for pointers (`T*`, `CRefPtr`, `CWeakPtr`), functions and
+    tables, it resets them.
+- Writing a field that the class does not have, or that is a function, is ignored with a warning in the console, once
+  per field. It is not an error, because released scripts and addons do that. Reading an unknown field is an error.
+- The base class may be at any offset in the derived one (multiple inheritance in C++), but only one base can be bound.
 - `EQSCRIPT_PUBLIC_BINDER(Class)` inside a class gives the binder access to private members.
 - A bound function may take `esl::ScriptState` (or `const esl::ScriptState&`) as its first
   parameter; it receives the calling state and is not a Lua argument.

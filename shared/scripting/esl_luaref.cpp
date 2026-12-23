@@ -69,6 +69,7 @@ LuaRawRef& LuaRawRef::operator=(LuaRawRef&& other) noexcept
 	if (&other == this)
 		return *this;
 
+	Unref();
 	m_state = other.m_state;
 	m_ref = other.m_ref;
 

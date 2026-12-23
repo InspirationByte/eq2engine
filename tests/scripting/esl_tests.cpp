@@ -1901,3 +1901,240 @@ TEST(EQSCRIPT_TESTS, ThreadAccess)
 	EXPECT_TRUE(IsLuaAccessFree());
 }
 #endif // USE_ASSERTS
+
+//---------------------------------------------------
+// Type checks
+
+struct CheckedObject
+{
+	int			GetNumber() const { return number; }
+
+	maVec3					vec{ 1.0f, 2.0f, 3.0f };
+	int						number{ 7 };
+	bool					flag{ true };
+	EqString				str{ "text" };
+	esl::LuaFunctionRef		func;
+	CRefPtr<TestRefPtr>		refPtr;
+	TestRefPtr*				rawPtr{ nullptr };
+};
+
+struct CheckedOtherObject
+{
+	int			values[32]{ 0 };
+};
+
+EQSCRIPT_BIND_TYPE_NO_PARENT(CheckedObject, "CheckedObject", esl::BY_REF)
+EQSCRIPT_TYPE_BEGIN(CheckedObject)
+	EQSCRIPT_BIND_CONSTRUCTOR()
+	EQSCRIPT_BIND_FUNC(GetNumber)
+	EQSCRIPT_BIND_VAR(vec)
+	EQSCRIPT_BIND_VAR(number)
+	EQSCRIPT_BIND_VAR(flag)
+	EQSCRIPT_BIND_VAR(str)
+	EQSCRIPT_BIND_VAR(func)
+	EQSCRIPT_BIND_VAR(refPtr)
+	EQSCRIPT_BIND_VAR(rawPtr)
+EQSCRIPT_TYPE_END
+
+EQSCRIPT_BIND_TYPE_NO_PARENT(CheckedOtherObject, "CheckedOtherObject", esl::BY_REF)
+EQSCRIPT_TYPE_BEGIN(CheckedOtherObject)
+	EQSCRIPT_BIND_CONSTRUCTOR()
+EQSCRIPT_TYPE_END
+
+TEST(EQSCRIPT_TESTS, ShouldFailToSetVariableOfWrongType)
+{
+	LuaStateTest stateTest;
+	esl::ScriptState state(stateTest);
+	state.RegisterClass<CheckedObject>();
+	state.RegisterClass<CheckedOtherObject>();
+	state.RegisterClass<TestRefPtr>();
+
+	CheckedObject object;
+	state.SetGlobal("obj", &object);
+
+	LUA_GTEST_CHUNK_FAIL("obj.vec = 5");
+	LUA_GTEST_CHUNK_FAIL("obj.vec = nil");
+	LUA_GTEST_CHUNK_FAIL("obj.vec = CheckedOtherObject.new()");
+	LUA_GTEST_CHUNK_FAIL("obj.number = 'abc'");
+	LUA_GTEST_CHUNK_FAIL("obj.number = nil");
+	LUA_GTEST_CHUNK_FAIL("obj.flag = 1");
+	LUA_GTEST_CHUNK_FAIL("obj.str = 5");
+	LUA_GTEST_CHUNK_FAIL("obj.func = 5");
+	LUA_GTEST_CHUNK_FAIL("obj.refPtr = CheckedOtherObject.new()");
+	LUA_GTEST_CHUNK_FAIL("obj.rawPtr = 5");
+
+	// the values are not changed
+	EXPECT_EQ(object.vec, maVec3(1.0f, 2.0f, 3.0f));
+	EXPECT_EQ(object.number, 7);
+	EXPECT_TRUE(object.flag);
+	EXPECT_EQ(object.str, "text");
+
+	// the error tells the field and the types
+	LUA_GTEST_CHUNK("ok, err = pcall(function() obj.number = 'abc' end) EXPECT_TRUE(not ok)");
+	LUA_GTEST_CHUNK("EXPECT_TRUE(err:find('CheckedObject.number', 1, true) and err:find('expected number, got string', 1, true))");
+
+	LUA_GTEST_CHUNK("obj.vec = Vector3D.new(4) obj.number = 8 obj.flag = false obj.str = 'new'");
+	EXPECT_EQ(object.vec, maVec3(4.0f));
+	EXPECT_EQ(object.number, 8);
+	EXPECT_FALSE(object.flag);
+	EXPECT_EQ(object.str, "new");
+
+	// nil resets pointers and functions
+	LUA_GTEST_CHUNK("ref = TestRefPtr.new() obj.refPtr = ref obj.rawPtr = ref obj.func = print");
+	EXPECT_TRUE(object.refPtr);
+	EXPECT_EQ(object.rawPtr, object.refPtr.Ptr());
+	EXPECT_TRUE(object.func.IsValid());
+	LUA_GTEST_CHUNK("obj.refPtr = nil obj.rawPtr = nil obj.func = nil");
+	EXPECT_FALSE(object.refPtr);
+	EXPECT_EQ(object.rawPtr, nullptr);
+	EXPECT_FALSE(object.func.IsValid());
+}
+
+static int s_ignoredWriteWarnings = 0;
+static void CountIgnoredWrites(ESpewType type, const char* msg)
+{
+	if (type == SPEW_WARNING && strstr(msg, "is ignored"))
+		++s_ignoredWriteWarnings;
+}
+
+TEST(EQSCRIPT_TESTS, ShouldWarnAboutIgnoredWrite)
+{
+	LuaStateTest stateTest;
+	esl::ScriptState state(stateTest);
+	state.RegisterClass<CheckedObject>();
+
+	s_ignoredWriteWarnings = 0;
+	SetSpewFunction(CountIgnoredWrites);
+
+	// scripts continue, the warning is shown once per field
+	LUA_GTEST_CHUNK("obj = CheckedObject.new() for i=1,3 do obj.unknownField = i end");
+	EXPECT_EQ(s_ignoredWriteWarnings, 1);
+
+	LUA_GTEST_CHUNK("obj.GetNumber = function() return 5 end EXPECT_EQ(obj:GetNumber(), 7)");
+	EXPECT_EQ(s_ignoredWriteWarnings, 2);
+
+	SetSpewFunction(nullptr);
+
+	LUA_GTEST_CHUNK_FAIL("print(obj.unknownField)");
+}
+
+TEST(EQSCRIPT_TESTS, ShouldFailCallingMethodWithWrongSelf)
+{
+	LuaStateTest stateTest;
+	esl::ScriptState state(stateTest);
+	state.RegisterClass<CheckedObject>();
+	state.RegisterClass<CheckedOtherObject>();
+
+	LUA_GTEST_CHUNK("EXPECT_EQ(CheckedObject.GetNumber(CheckedObject.new()), 7)");
+
+	LUA_GTEST_CHUNK("ok, err = pcall(CheckedObject.GetNumber, CheckedOtherObject.new()) EXPECT_TRUE(not ok)");
+	LUA_GTEST_CHUNK("EXPECT_TRUE(err:find('CheckedObject expected for self, got CheckedOtherObject', 1, true))");
+
+	LUA_GTEST_CHUNK_FAIL("CheckedObject.GetNumber(Vector3D.new(0))");
+	LUA_GTEST_CHUNK_FAIL("CheckedObject.GetNumber(io.stdout)");		// userdata of another library
+	LUA_GTEST_CHUNK_FAIL("CheckedObject.GetNumber({})");
+	LUA_GTEST_CHUNK_FAIL("CheckedObject.GetNumber('text')");
+	LUA_GTEST_CHUNK_FAIL("CheckedObject.GetNumber(5)");
+	LUA_GTEST_CHUNK_FAIL("CheckedObject.GetNumber(nil)");
+	LUA_GTEST_CHUNK_FAIL("CheckedObject.GetNumber()");
+}
+
+static int64 TestFuncWithInteger(int64 value)
+{
+	return value;
+}
+
+TEST(EQSCRIPT_TESTS, FractionalNumberToInteger)
+{
+	LuaStateTest stateTest;
+	esl::ScriptState state(stateTest);
+	state.SetGlobal("func", EQSCRIPT_CFUNC(TestFuncWithInteger));
+
+	// the fraction is dropped as in C++
+	LUA_GTEST_CHUNK("EXPECT_EQ(func(1.5), 1) EXPECT_EQ(func(-1.5), -1) EXPECT_EQ(func(0.9), 0)");
+	LUA_GTEST_CHUNK("EXPECT_EQ(func(5.0), 5) EXPECT_EQ(func(5), 5) EXPECT_EQ(func(math.mininteger), math.mininteger)");
+
+	LUA_GTEST_CHUNK_FAIL("func(1e30)");
+	LUA_GTEST_CHUNK_FAIL("func(math.huge)");
+	LUA_GTEST_CHUNK_FAIL("func(0 / 0)");
+}
+
+// every class is at a non-zero offset in the next one
+struct OffsetPadding1 { virtual ~OffsetPadding1() = default; int padding[4]{ 1, 1, 1, 1 }; };
+struct OffsetPadding2 { virtual ~OffsetPadding2() = default; int padding[8]{ 2, 2, 2, 2, 2, 2, 2, 2 }; };
+
+struct OffsetBase
+{
+	int			GetValue() const { return value; }
+
+	int			value{ 42 };
+};
+
+struct OffsetMiddle : public OffsetPadding1, public OffsetBase
+{
+	int			middleValue{ 43 };
+};
+
+struct OffsetDerived : public OffsetPadding2, public OffsetMiddle
+{
+};
+
+EQSCRIPT_BIND_TYPE_NO_PARENT(OffsetBase, "OffsetBase", esl::BY_REF)
+EQSCRIPT_TYPE_BEGIN(OffsetBase)
+	EQSCRIPT_BIND_FUNC(GetValue)
+	EQSCRIPT_BIND_VAR(value)
+EQSCRIPT_TYPE_END
+
+EQSCRIPT_BIND_TYPE_WITH_PARENT(OffsetMiddle, OffsetBase, "OffsetMiddle")
+EQSCRIPT_TYPE_BEGIN(OffsetMiddle)
+	EQSCRIPT_BIND_VAR(middleValue)
+EQSCRIPT_TYPE_END
+
+EQSCRIPT_BIND_TYPE_WITH_PARENT(OffsetDerived, OffsetMiddle, "OffsetDerived")
+EQSCRIPT_TYPE_BEGIN(OffsetDerived)
+	EQSCRIPT_BIND_CONSTRUCTOR()
+EQSCRIPT_TYPE_END
+
+static int TestFuncWithOffsetBase(const OffsetBase& object)
+{
+	return object.value;
+}
+
+TEST(EQSCRIPT_TESTS, OffsetsOfBaseClasses)
+{
+	LuaStateTest stateTest;
+	esl::ScriptState state(stateTest);
+	state.RegisterClass<OffsetBase>();
+	state.RegisterClass<OffsetMiddle>();
+	state.RegisterClass<OffsetDerived>();
+	state.SetGlobal("func", EQSCRIPT_CFUNC(TestFuncWithOffsetBase));
+
+	LUA_GTEST_CHUNK("obj = OffsetDerived.new()");
+	LUA_GTEST_CHUNK("EXPECT_EQ(obj.middleValue, 43)");
+	LUA_GTEST_CHUNK("EXPECT_EQ(obj.value, 42)");
+	LUA_GTEST_CHUNK("EXPECT_EQ(obj:GetValue(), 42)");
+	LUA_GTEST_CHUNK("EXPECT_EQ(func(obj), 42)");
+
+	LUA_GTEST_CHUNK("obj.value = 50 EXPECT_EQ(obj:GetValue(), 50)");
+	EXPECT_EQ((*state.GetGlobal<OffsetBase*>("obj"))->value, 50);
+	EXPECT_EQ((*state.GetGlobal<OffsetDerived*>("obj"))->value, 50);
+}
+
+TEST(EQSCRIPT_TESTS, LuaRefMoveReleasesOldValue)
+{
+	LuaStateTest stateTest;
+	esl::ScriptState state(stateTest);
+
+	LUA_GTEST_CHUNK("weak = setmetatable({}, { __mode = 'v' }) weak.value = {} strong = weak.value");
+	esl::LuaTable ref = *state.GetGlobal<esl::LuaTable>("strong");
+	LUA_GTEST_CHUNK("strong = nil");
+
+	state.GCCollect();
+	LUA_GTEST_CHUNK("EXPECT_TRUE(weak.value ~= nil)");
+
+	ref = state.CreateTable();
+	EXPECT_TRUE(ref.IsValid());
+
+	state.GCCollect();
+	LUA_GTEST_CHUNK("EXPECT_TRUE(weak.value == nil)");
+}

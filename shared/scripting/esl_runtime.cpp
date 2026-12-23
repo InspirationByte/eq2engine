@@ -273,11 +273,32 @@ StackGuard::~StackGuard()
 	EndLuaAccess();
 }
 
-bool CheckUserdataCanBeUpcasted(lua_State* L, int index, const char* targetClassName)
+bool ToInteger(lua_State* L, int index, lua_Integer& value)
+{
+	int isInteger = 0;
+	value = lua_tointegerx(L, index, &isInteger);
+	if (isInteger)
+		return true;
+
+	// lua_tointeger gives 0 for a number with fraction, drop the fraction as C++ does
+	const lua_Number number = lua_tonumber(L, index);
+	return lua_numbertointeger(number < 0 ? ceil(number) : floor(number), &value);
+}
+
+bool CheckUserdataCanBeUpcasted(lua_State* L, int index, const char* targetClassName, intptr_t* outOffset)
 {
 	using CLS = bindings::BaseClassStorage;
 
+	if (outOffset)
+		*outOffset = 0;
+
+	if (lua_type(L, index) != LUA_TUSERDATA)
+		return false;
+
 	const int type = luaL_getmetafield(L, index, "__name");
+	if (type == LUA_TNIL) // nothing is pushed
+		return false;
+
 	defer{
 		lua_pop(L, 1);
 	};
@@ -291,6 +312,8 @@ bool CheckUserdataCanBeUpcasted(lua_State* L, int index, const char* targetClass
 		return true;
 
 	CLS::Info baseInfo = CLS::GetUpcastingBaseClassInfo(className, targetClassName);
+	if (outOffset)
+		*outOffset = baseInfo.offset;
 	return baseInfo.IsValid();
 }
 
@@ -391,11 +414,17 @@ static int UserTypeCallConstructor(lua_State* L)
 
 static int UserTypeCallMemberFunc(lua_State* L)
 {
-	using CLS = bindings::BaseClassStorage;
-
 	ThisGetterFunc thisGetter = reinterpret_cast<ThisGetterFunc>(lua_touserdata(L, lua_upvalueindex(1)));
 	const char* className = lua_tostring(L, lua_upvalueindex(2));
 	esl::Member* mem = static_cast<esl::Member*>(lua_touserdata(L, lua_upvalueindex(3)));
+
+	// self must match the class before it's accessed, the same check as for the objects in a call signature
+	intptr_t baseOffset = 0;
+	if (!lua_isnoneornil(L, 1) && !CheckUserdataCanBeUpcasted(L, 1, className, &baseOffset))
+	{
+		const char* selfTypeName = luaL_getmetafield(L, 1, "__name") == LUA_TSTRING ? lua_tostring(L, -1) : luaL_typename(L, 1);
+		return luaL_error(L, "Error calling %s::%s - %s expected for self, got %s", className, mem->name, className, selfTypeName);
+	}
 
 	bool isConstThis = false;
 	void* thisPtr = thisGetter(L, isConstThis);
@@ -411,19 +440,10 @@ static int UserTypeCallMemberFunc(lua_State* L)
 		return -1;
 	}
 
-	const char* thisClassName = nullptr;
-	{
-		const int type = luaL_getmetafield(L, 1, "__name");
-		thisClassName = lua_tostring(L, -1);
-		lua_pop(L, 1);
-	}
-
 	ESL_VERBOSE_LOG("call member %s:%s(%s) [%p]", className, mem->name, mem->signature, mem->func);
 
 	// apply offset for base class
-	BaseClassInfo baseInfo = CLS::GetUpcastingBaseClassInfo(thisClassName, className);
-	if (baseInfo.IsValid())
-		thisPtr = reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(thisPtr) + baseInfo.offset);
+	thisPtr = reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(thisPtr) + baseOffset);
 
 	esl::ScriptBind bindObj{ thisPtr };
 	return (bindObj.*(mem->func))(L);
@@ -449,21 +469,9 @@ static int UserTypeCompareBoxedPointers(lua_State* L)
 	return 1;
 }
 
-struct UserTypeIndexFunc : public EqFunctionObject<bool(void* thisPtr, const Member* mem)>
-{
-	template<typename T>
-	UserTypeIndexFunc(bool(T::*method)(void*, const Member*) const, lua_State* L, const char* className)
-		: EqFunctionObject(method)
-		, state(L)
-		, className(className)
-	{
-	}
-
-	lua_State*	state;
-	const char* className;
-};
-
-static bool UserTypeIndexImplBasic(lua_State* L, void* thisPtr, const UserTypeIndexFunc& onUserDataIndex)
+// Finds the member variable for the key at index 2 in the class and its bases, thisPtr is moved to the class that has it.
+// Returns nullptr if it's not a variable and pushes the function or nil
+static const Member* UserTypeFindVariable(lua_State* L, const char* className, void*& thisPtr)
 {
 	using CLS = bindings::BaseClassStorage;
 
@@ -473,76 +481,45 @@ static bool UserTypeIndexImplBasic(lua_State* L, void* thisPtr, const UserTypeIn
 		lua_rawget(L, lua_upvalueindex(1)); // fields[key]
 		const int type = lua_type(L, -1);
 		if (type == LUA_TFUNCTION)
-		{
-			return true;
-		}
-		else if (type == LUA_TLIGHTUSERDATA)
-		{
-			const Member* memberVar = static_cast<const Member*>(lua_touserdata(L, -1));
-			lua_pop(L, 1);
-			return onUserDataIndex(thisPtr, memberVar);
-		}
+			return nullptr;
 
+		const Member* memberVar = type == LUA_TLIGHTUSERDATA ? static_cast<const Member*>(lua_touserdata(L, -1)) : nullptr;
 		lua_pop(L, 1);
+		if (memberVar)
+			return memberVar;
 	}
 
-	const char* className = luaL_checkstring(L, lua_upvalueindex(2));
-
 	// lookup in base classes
+	intptr_t offset = 0;
 	for (BaseClassInfo baseInfo = CLS::Get(className); baseInfo.IsValid(); baseInfo = CLS::Get(baseInfo.name))
 	{
+		offset += baseInfo.offset;
+
 		lua_getglobal(L, baseInfo.name); // _G[className]
 		ASSERT(!lua_isnil(L, -1));
 
 		lua_pushvalue(L, 2);
 		lua_rawget(L, -2); // parentFields[key]
+		lua_remove(L, -2);
 
-		// pop global and field name
 		const int type = lua_type(L, -1);
 		if (type == LUA_TFUNCTION)
-		{
-			lua_insert(L, -3);
-			lua_pop(L, 2);
-			return true;
-		}
-		else if (type == LUA_TLIGHTUSERDATA)
-		{
-			const Member* memberVar = static_cast<const Member*>(lua_touserdata(L, -1));
+			return nullptr;
 
+		const Member* memberVar = type == LUA_TLIGHTUSERDATA ? static_cast<const Member*>(lua_touserdata(L, -1)) : nullptr;
+		lua_pop(L, 1);
+		if (memberVar)
+		{
 			// apply offset for base class
-			thisPtr = reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(thisPtr) + baseInfo.offset);
-			lua_pop(L, 2);
-			return onUserDataIndex(thisPtr, memberVar);
+			if (thisPtr)
+				thisPtr = reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(thisPtr) + offset);
+			return memberVar;
 		}
-		lua_pop(L, 2);
 	}
 
 	lua_pushnil(L);
-	return false;
+	return nullptr;
 }
-
-struct UserTypeIndex : public UserTypeIndexFunc
-{
-	UserTypeIndex(lua_State* L, const char* className)
-		: UserTypeIndexFunc(&UserTypeIndex::Index, L, className)
-	{
-	}
-
-	bool Index(void* thisPtr, const esl::Member* mem) const
-	{
-		ASSERT(mem->type == esl::MEMB_VAR);
-		if (!thisPtr)
-		{
-			luaL_error(state, "self is 'nil' while accessing %s.%s", className, mem->name);
-			return false;
-		}
-
-		lua_settop(state, 1);
-		esl::ScriptBind bindObj{ thisPtr };
-		(bindObj.*(mem->getFunc))(state);
-		return true;
-	}
-};
 
 static int UserTypeIndexImpl(lua_State* L)
 {
@@ -557,51 +534,41 @@ static int UserTypeIndexImpl(lua_State* L)
 
 	bool isConstRef = false;
 	void* thisPtr = thisGetter(L, isConstRef);
+	const bool isNull = !thisPtr;
 
-	if (!UserTypeIndexImplBasic(L, thisPtr, UserTypeIndex(L, className)))
+	const Member* mem = UserTypeFindVariable(L, className, thisPtr);
+	if (!mem)
 	{
-		if (thisPtr)
-		{
-			const char* key = luaL_checkstring(L, 2);
-			luaL_error(L, "object of type '%s' does not have field '%s'", className, key);
-		}
+		if (lua_isnil(L, -1) && !isNull)
+			luaL_error(L, "object of type '%s' does not have field '%s'", className, luaL_checkstring(L, 2));
+		return 1;
 	}
 
+	ASSERT(mem->type == esl::MEMB_VAR);
+	if (isNull)
+		return luaL_error(L, "self is 'nil' while accessing %s.%s", className, mem->name);
+
+	lua_settop(L, 1);
+	esl::ScriptBind bindObj{ thisPtr };
+	(bindObj.*(mem->getFunc))(L);
 	return 1;
 }
 
-struct UserTypeNewIndex : public UserTypeIndexFunc
+// The write is ignored. It's not an error because released scripts and addons do that; reported once per field
+static void UserTypeReportIgnoredWrite(lua_State* L, const char* className, const char* reason)
 {
-	bool isConstRef;
+	static Map<int, bool> reportedFields{ PP_SL };
 
-	UserTypeNewIndex(lua_State* L, const char* className, bool isConstRef)
-		: UserTypeIndexFunc(&UserTypeNewIndex::NewIndex, L, className)
-		, isConstRef(isConstRef)
-	{
-	}
+	const char* key = luaL_checkstring(L, 2);
+	const int fieldId = StringId24(EqString::Format("%s.%s", className, key));
+	if (!reportedFields.find(fieldId).atEnd())
+		return;
+	reportedFields.insert(fieldId, true);
 
-	bool NewIndex(void* thisPtr, const esl::Member* mem) const
-	{
-		ASSERT(mem->type == esl::MEMB_VAR);
-		if (!thisPtr)
-		{
-			luaL_error(state, "self is nil while accessing property %s.%s", className, mem->name);
-			return false;
-		}
-
-		if (isConstRef)
-		{
-			luaL_error(state, "trying to set %s.%s on constant reference", className, mem->name);
-			return false;
-		}
-
-		// ensure that value is at index 2.
-		lua_replace(state, 2);
-		esl::ScriptBind bindObj{ thisPtr };
-		(bindObj.*(mem->func))(state);
-		return true;
-	}
-};
+	luaL_where(L, 1);
+	MsgWarning("%swrite to %s.%s is ignored - %s\n", lua_tostring(L, -1), className, key, reason);
+	lua_pop(L, 1);
+}
 
 static int UserTypeNewIndexImpl(lua_State* L)
 {
@@ -618,8 +585,26 @@ static int UserTypeNewIndexImpl(lua_State* L)
 	bool isConstRef = false;
 	void* thisPtr = thisGetter(L, isConstRef);
 
-	UserTypeIndexImplBasic(L, thisPtr, UserTypeNewIndex(L, className, isConstRef));
-	return 1;
+	const Member* mem = UserTypeFindVariable(L, className, thisPtr);
+	if (!mem)
+	{
+		UserTypeReportIgnoredWrite(L, className, lua_isnil(L, -1) ? "no such field" : "it is a function");
+		return 0;
+	}
+
+	ASSERT(mem->type == esl::MEMB_VAR);
+	if (!thisPtr)
+		return luaL_error(L, "self is nil while accessing property %s.%s", className, mem->name);
+
+	if (isConstRef)
+		return luaL_error(L, "trying to set %s.%s on constant reference", className, mem->name);
+
+	// ensure that value is at index 2.
+	lua_replace(L, 2);
+	esl::ScriptBind bindObj{ thisPtr };
+	if ((bindObj.*(mem->func))(L) < 0)
+		return luaL_error(L, "cannot set %s.%s - %s", className, mem->name, lua_tostring(L, -1));
+	return 0;
 }
 
 // iterator for type info
