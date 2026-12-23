@@ -187,7 +187,7 @@ static AssertHandlerFn s_coreAssertHandler = DefaultAssertHandler;
 
 static int DbgAssertHandler(PPSourceLine sl, const char* expression, const char* message, bool skipOnly)
 {
-	if(!Platform_IsDebuggerPresent() && IsLuaDebuggerPresent())
+	if(!Platform_IsDebuggerPresent() && IsLuaDebuggerPresent() && g_luaState.CheckCurrentThreadIsValid())
 	{
 		// try assert in Lua
 		esl::ScriptState state(g_luaState.GetInstancePtr());
@@ -359,8 +359,11 @@ static lua_State* AllocLuaState()
 
 static void FreeLuaState(lua_State* state)
 {
-	lua_gc(state, LUA_GCCOLLECT, 0);
-	lua_close(state);
+	{
+		ESL_ACCESS();
+		lua_gc(state, LUA_GCCOLLECT, 0);
+		lua_close(state);
+	}
 
 	SetAssertHandler(s_coreAssertHandler);
 	s_coreAssertHandler = DefaultAssertHandler;

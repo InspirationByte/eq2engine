@@ -1,7 +1,7 @@
 # framework/core/platform — multithreading
 
 Threads, synchronization primitives, thread-local storage and atomics from
-`framework/core/platform/` (`coreLib`). `eqthread.h` and `eqatomic.h` are included by
+`framework/core/platform/` (`coreLib`). `eqthread.h`, `eqaccess.h` and `eqatomic.h` are included by
 `core/core_common.h`. Use them instead of `std::thread`, `std::mutex`, `std::condition_variable`,
 `std::atomic` and OS APIs in engine code. For running many short tasks in parallel use the job
 manager (`framework_job_manager.md`).
@@ -50,6 +50,33 @@ The context pointer lives in the lock object (`m_tracyCtx`) and is deleted in th
 - `Wait(timeout = WAIT_INFINITE)` returns `true` when signalled and `false` on timeout (milliseconds).
   An auto-reset signal (`manualReset = false`) clears itself when a wait succeeds; a manual-reset
   signal stays raised until `Clear()`.
+
+### Race detection — `eqaccess.h`
+
+Markers for data that must not be changed while another thread uses it. They are not locks: they assert when a write
+overlaps with an access of another thread, and are compiled out together with the asserts (`Profile`, `Retail`).
+
+```cpp
+MT_ACCESS_DETECTOR(m_itemsAccess);	// member next to the data, or a global
+
+void CMyCache::Update()
+{
+	MT_WRITE(m_itemsAccess);		// until the end of the scope
+	...
+}
+
+int CMyCache::GetCount() const
+{
+	MT_READ(m_itemsAccess);
+	return m_items.numElem();
+}
+```
+
+- Many threads may read, one may write. Accesses of one thread can be nested, but a write inside of a read asserts:
+  the outer code still walks the data.
+- Only a real overlap in time is found, so mark the whole work with the data rather than single operations.
+- The assert names the functions on both sides, the call stack is the one of the thread that came second.
+- ESL marks every use of Lua this way, see `scripting_esl_overview.md`.
 
 ### Threads
 

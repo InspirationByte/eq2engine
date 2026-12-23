@@ -5,31 +5,54 @@
 
 #include "esl.h"
 #include "esl_luaref.h"
+#include "esl_runtime.h"
 
 namespace esl
 {
 void ScriptState::GCStop() const
 {
+	ESL_ACCESS();
+	runtime::DestroyCollectedObjects(m_state);
 	lua_gc(m_state, LUA_GCSTOP);
 }
 
 void ScriptState::GCRestart() const
 {
+	ESL_ACCESS();
+	runtime::DestroyCollectedObjects(m_state);
 	lua_gc(m_state, LUA_GCRESTART);
 }
 
 void ScriptState::GCStep(int stepSize) const
 {
+	ESL_ACCESS();
+	runtime::DestroyCollectedObjects(m_state);
 	lua_gc(m_state, LUA_GCSTEP, stepSize);
+}
+
+void ScriptState::GCStepInThread(int stepSize) const
+{
+	ESL_ACCESS();
+	runtime::SetDeferObjectDestroy(m_state, true);
+
+	// restart drops the debt of the allocations made while the collector was stopped, the step is only stepSize
+	lua_gc(m_state, LUA_GCRESTART);
+	lua_gc(m_state, LUA_GCSTEP, stepSize);
+	lua_gc(m_state, LUA_GCSTOP);
+
+	runtime::SetDeferObjectDestroy(m_state, false);
 }
 
 void ScriptState::GCCollect() const
 {
+	ESL_ACCESS();
+	runtime::DestroyCollectedObjects(m_state);
 	lua_gc(m_state, LUA_GCCOLLECT);
 }
 
 int ScriptState::LoadFileBuffer(IFileStream* virtStream, const char* name, const char* mode) const
 {
+	ESL_ACCESS();
 	if (!virtStream)
 	{
 		lua_pushfstring(m_state, "Cannot load script %s", name);
@@ -61,6 +84,7 @@ int ScriptState::LoadFileBuffer(IFileStream* virtStream, const char* name, const
 
 bool ScriptState::RunFileBuffer(IFileStream* virtStream, const char* name, const char* mode) const
 {
+	ESL_ACCESS();
 	const int loadStatus = LoadFileBuffer(virtStream, name, mode);
 	if (loadStatus != LUA_OK)
 	{
@@ -121,6 +145,7 @@ void ScriptState::ThrowError(const char* fmt, ...) const
 
 esl::LuaTable ScriptState::CreateTable() const
 {
+	ESL_ACCESS();
 	lua_newtable(m_state);
 	const int tableIdx = lua_gettop(m_state);
 	esl::LuaTable result = esl::LuaTable(m_state, tableIdx);

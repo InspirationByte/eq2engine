@@ -31,7 +31,9 @@ In engine code `shared/sys/scripting/sys_esl.h` includes the first three and add
     `GetClassStatic<T, V>(key)`;
   - values: `PushValue(value)`, `GetValue<T>(index)`, `CreateTable()`, `MakeObject<T>(args...)`;
   - calls: `CallFunction<R>(globalName, args...)`;
-  - GC control: `GCStop`, `GCRestart`, `GCStep`, `GCCollect`; `ThrowError(fmt, ...)`.
+  - GC control: `GCStop`, `GCRestart`, `GCStep`, `GCCollect`; `GCStepInThread` does the step in another thread while no
+    scripts run, the collected C++ objects are destroyed by the next call of any other GC function or when the state is
+    closed. Objects bound `BY_VALUE` are destroyed by the step itself, so their destructors must be thread-safe; `ThrowError(fmt, ...)`.
 - `esl::LuaRawRef` / `esl::LuaRef<LUA_T...>` — registry reference that keeps a Lua value alive from
   C++. Aliases: `LuaFunctionRef`, `LuaTableRef`, `LuaUserRef`.
 - `esl::LuaTable` — table reference with `Get<V>(key)`, `SafeGet(key, default)`, `Set(key, value)`,
@@ -204,6 +206,9 @@ more rules (`WorldEnvConfig.Parse`), bind and use that one.
 
 - `eslSys::GetScriptState()` — creates the state on first use and returns it. The state may be
   used only from the thread that created it (asserted).
+- `ScriptState`, references, tables and function calls mark the use of Lua with `ESL_ACCESS()`: it asserts when two
+  threads use Lua at the same time (`MT_WRITE`, see `framework_multithreading.md`). Put it in the code that calls
+  the Lua API directly. This includes copying and releasing a reference: a job must not do it while scripts run.
 - `eslSys::DestroyScriptState()` — runs a full GC and closes the state.
 - `eslSysInit(state)` — registers all engine bindings and runs `scripts/lua/engine.lua`; called by
   the application, not by the engine. `eslSysTerm()` removes Lua console commands, input bindings

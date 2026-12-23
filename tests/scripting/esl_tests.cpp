@@ -1749,3 +1749,155 @@ TEST(EQSCRIPT_TESTS, KVDesc)
 	EXPECT_EQ(diff.KeyCount(), 1);
 	LUA_GTEST_CHUNK("a:WriteDescDiff(section, b)");
 }
+
+static int s_gcRefAlive = 0;
+static int s_gcOwnedAlive = 0;
+
+struct GCRefObject : public RefCountedObject<GCRefObject>
+{
+	GCRefObject() { ++s_gcRefAlive; }
+	~GCRefObject() { --s_gcRefAlive; }
+};
+
+struct GCOwnedObject
+{
+	GCOwnedObject() { ++s_gcOwnedAlive; }
+	~GCOwnedObject() { --s_gcOwnedAlive; }
+};
+
+struct GCTrivialValue
+{
+	int value{ 5 };
+};
+
+EQSCRIPT_BIND_TYPE_NO_PARENT(GCRefObject, "GCRefObject", esl::REF_PTR)
+EQSCRIPT_TYPE_BEGIN(GCRefObject)
+	EQSCRIPT_BIND_CONSTRUCTOR()
+EQSCRIPT_TYPE_END
+
+EQSCRIPT_BIND_TYPE_NO_PARENT(GCOwnedObject, "GCOwnedObject", esl::BY_REF)
+EQSCRIPT_TYPE_BEGIN(GCOwnedObject)
+	EQSCRIPT_BIND_CONSTRUCTOR()
+EQSCRIPT_TYPE_END
+
+EQSCRIPT_BIND_TYPE_NO_PARENT(GCTrivialValue, "GCTrivialValue", esl::BY_VALUE)
+EQSCRIPT_TYPE_BEGIN(GCTrivialValue)
+	EQSCRIPT_BIND_CONSTRUCTOR()
+	EQSCRIPT_BIND_VAR(value)
+EQSCRIPT_TYPE_END
+
+// makes garbage and collects it in another thread
+static void CollectGarbageInThread(const esl::ScriptState& state)
+{
+	class CGCThread : public Threading::CEqThread
+	{
+	public:
+		CGCThread(const esl::ScriptState& state) : m_state(state) {}
+		int Run() override
+		{
+			// enough for several cycles
+			for (int i = 0; i < 100; ++i)
+				m_state.GCStepInThread(1024);
+			return 0;
+		}
+		const esl::ScriptState& m_state;
+	};
+
+	state.RegisterClass<GCRefObject>();
+	state.RegisterClass<GCOwnedObject>();
+	state.RegisterClass<GCTrivialValue>();
+
+	state.GCStop();
+	LUA_GTEST_CHUNK("keep = GCRefObject.new() for i=1,100 do local a, b, c = GCRefObject.new(), GCOwnedObject.new(), GCTrivialValue.new() assert(c.value == 5) end");
+	EXPECT_EQ(s_gcRefAlive, 101);
+	EXPECT_EQ(s_gcOwnedAlive, 100);
+
+	CGCThread thread(state);
+	thread.StartThread("LuaGC");
+	thread.StopThread();
+
+	// collected, but not destroyed by the other thread
+	EXPECT_EQ(s_gcRefAlive, 101);
+	EXPECT_EQ(s_gcOwnedAlive, 100);
+}
+
+TEST(EQSCRIPT_TESTS, GCStepInThread)
+{
+	LuaStateTest stateTest;
+	esl::ScriptState state(stateTest);
+	CollectGarbageInThread(state);
+
+	// any other GC function destroys them
+	state.GCStop();
+	EXPECT_LE(s_gcRefAlive, 2);		// the last object may still be on the stack of Lua
+	EXPECT_LE(s_gcOwnedAlive, 1);
+
+	// the usual collection destroys at once
+	LUA_GTEST_CHUNK("keep = nil");
+	state.GCCollect();
+	state.GCCollect();
+	EXPECT_EQ(s_gcRefAlive, 0);
+	EXPECT_EQ(s_gcOwnedAlive, 0);
+}
+
+TEST(EQSCRIPT_TESTS, GCStepInThreadCloseState)
+{
+	{
+		LuaStateTest stateTest;
+		CollectGarbageInThread(esl::ScriptState(stateTest));
+	}
+	EXPECT_EQ(s_gcRefAlive, 0);
+	EXPECT_EQ(s_gcOwnedAlive, 0);
+}
+
+#ifdef USE_ASSERTS
+// true if no thread uses Lua, checked by another thread
+static bool IsLuaAccessFree()
+{
+	class CCheckThread : public Threading::CEqThread
+	{
+	public:
+		int Run() override
+		{
+			Threading::CEqScopedWriteAccess access(esl::runtime::g_luaAccess, "CCheckThread");
+			isFree = access.GetConflict() == nullptr;
+			return 0;
+		}
+		bool isFree{ false };
+	};
+
+	CCheckThread thread;
+	thread.StartThread("CheckLuaAccess");
+	thread.StopThread();
+	return thread.isFree;
+}
+
+static void FailWithLuaAccess(const esl::ScriptState& state)
+{
+	esl::runtime::StackGuard g(state);
+	state.ThrowError("test error");
+}
+
+TEST(EQSCRIPT_TESTS, ThreadAccess)
+{
+	LuaStateTest stateTest;
+	esl::ScriptState state(stateTest);
+	EXPECT_TRUE(IsLuaAccessFree());
+
+	state.SetGlobal("isAccessFree", EQSCRIPT_CFUNC(IsLuaAccessFree));
+	EXPECT_TRUE(state.RunChunk("assert(isAccessFree() == false)"));
+	EXPECT_TRUE(IsLuaAccessFree());
+
+	{
+		esl::runtime::StackGuard g(state);
+		EXPECT_FALSE(IsLuaAccessFree());
+	}
+	EXPECT_TRUE(IsLuaAccessFree());
+
+	// an error leaves the native function without return
+	state.SetGlobal("failFunc", EQSCRIPT_CFUNC(FailWithLuaAccess));
+	EXPECT_FALSE(state.CallFunction<void>("failFunc"));
+	EXPECT_FALSE(state.RunChunk("failFunc()"));
+	EXPECT_TRUE(IsLuaAccessFree());
+}
+#endif // USE_ASSERTS

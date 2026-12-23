@@ -21,6 +21,12 @@ struct PushGet
 
 bool	CheckUserdataCanBeUpcasted(lua_State* L, int index, const char* typeName);
 
+// called by __gc: destroys the object now, or later in DestroyCollectedObjects while the destruction is deferred.
+// The deferred objects belong to the state, closing it destroys them too
+void	DestroyCollectedObject(lua_State* L, void* objPtr, void (*destroyFunc)(void* objPtr));
+void	DestroyCollectedObjects(lua_State* L);
+void	SetDeferObjectDestroy(lua_State* L, bool enable);
+
 void	Init(lua_State* L);
 BoxUD*	AllocBoxUD(lua_State* L, void* objPtr, int flags, const char* metaType);
 

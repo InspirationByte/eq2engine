@@ -8,6 +8,107 @@
 
 namespace esl::runtime 
 {
+#ifdef USE_ASSERTS
+Threading::CEqAccessDetector g_luaAccess;
+#endif
+
+static void BeginLuaAccess()
+{
+#ifdef USE_ASSERTS
+	const char* conflict = g_luaAccess.BeginWrite("StackGuard");
+	ASSERT_MSG(conflict == nullptr, "Data race: Lua is used while another thread uses it in %s", conflict);
+#endif
+}
+
+static void EndLuaAccess()
+{
+#ifdef USE_ASSERTS
+	g_luaAccess.EndWrite();
+#endif
+}
+
+struct CollectedObject
+{
+	void*	objPtr{ nullptr };
+	void	(*destroyFunc)(void* objPtr){ nullptr };
+};
+
+// Objects collected by ScriptState::GCStepInThread. Kept in the registry, so it is freed together with the state
+struct CollectedObjects
+{
+	Array<CollectedObject>	objects{ PP_SL };
+	bool					isDeferring{ false };
+};
+
+static const char s_collectedObjectsKey = 0;
+
+static CollectedObjects* GetCollectedObjects(lua_State* L)
+{
+	lua_rawgetp(L, LUA_REGISTRYINDEX, &s_collectedObjectsKey);
+	CollectedObjects* collected = static_cast<CollectedObjects*>(lua_touserdata(L, -1));
+	lua_pop(L, 1);
+	return collected;
+}
+
+static void DestroyCollectedObjects(CollectedObjects& collected)
+{
+	// destructors may run scripts and the collector
+	Array<CollectedObject> objects(PP_SL);
+	objects.swap(collected.objects);
+	for (const CollectedObject& obj : objects)
+		obj.destroyFunc(obj.objPtr);
+}
+
+// __gc of the list, called when the state is closed
+static int FreeCollectedObjects(lua_State* L)
+{
+	CollectedObjects* collected = static_cast<CollectedObjects*>(lua_touserdata(L, 1));
+
+	// the objects finalized after it are destroyed at once
+	lua_pushnil(L);
+	lua_rawsetp(L, LUA_REGISTRYINDEX, &s_collectedObjectsKey);
+
+	DestroyCollectedObjects(*collected);
+	collected->~CollectedObjects();
+	return 0;
+}
+
+static CollectedObjects* CreateCollectedObjects(lua_State* L)
+{
+	CollectedObjects* collected = new(lua_newuserdatauv(L, sizeof(CollectedObjects), 0)) CollectedObjects();
+
+	lua_newtable(L);
+	lua_pushcfunction(L, FreeCollectedObjects);
+	lua_setfield(L, -2, "__gc");
+	lua_setmetatable(L, -2);
+
+	lua_rawsetp(L, LUA_REGISTRYINDEX, &s_collectedObjectsKey);
+	return collected;
+}
+
+void SetDeferObjectDestroy(lua_State* L, bool enable)
+{
+	CollectedObjects* collected = GetCollectedObjects(L);
+	if (!collected)
+		collected = CreateCollectedObjects(L);
+	collected->isDeferring = enable;
+}
+
+void DestroyCollectedObject(lua_State* L, void* objPtr, void (*destroyFunc)(void* objPtr))
+{
+	CollectedObjects* collected = GetCollectedObjects(L);
+	if (collected && collected->isDeferring)
+		collected->objects.append({ objPtr, destroyFunc });
+	else
+		destroyFunc(objPtr);
+}
+
+void DestroyCollectedObjects(lua_State* L)
+{
+	if (CollectedObjects* collected = GetCollectedObjects(L))
+		DestroyCollectedObjects(*collected);
+}
+
 static void PushErrorIdStr(lua_State* vm)
 {
 	char const lastErrStr[] = { "EqScriptLib_LastError" };
@@ -142,6 +243,9 @@ StackGuard::StackGuard(StackGuard&& other) noexcept
 
 StackGuard& StackGuard::operator=(StackGuard&& other) noexcept
 {
+	if (m_state)
+		EndLuaAccess();
+
 	m_state = other.m_state;
 	m_pos = other.m_pos;
 	other.m_state = nullptr;
@@ -153,6 +257,7 @@ StackGuard::StackGuard(lua_State* L, int offset)
 {
 	if (!L)
 		return;
+	BeginLuaAccess();
 	m_pos = lua_gettop(L) + offset;
 	//PPDCheck(L->stack.p);
 }
@@ -163,9 +268,9 @@ StackGuard::~StackGuard()
 
 	//PPDCheck(m_state->stack.p);
 	const int currentTop = lua_gettop(m_state);
-	if (currentTop == m_pos)
-		return;
-	lua_settop(m_state, m_pos);
+	if (currentTop != m_pos)
+		lua_settop(m_state, m_pos);
+	EndLuaAccess();
 }
 
 bool CheckUserdataCanBeUpcasted(lua_State* L, int index, const char* targetClassName)
@@ -807,6 +912,10 @@ void RegisterType(lua_State* L, esl::TypeInfo typeInfo)
 		}
 		else if (mem.type == esl::MEMB_DTOR)
 		{
+			// trivially destructible values do not have it
+			if (!mem.staticFunc)
+				continue;
+
 			lua_pushstring(L, mem.name);
 			lua_pushcclosure(L, mem.staticFunc, 0);
 			lua_rawset(L, mt);

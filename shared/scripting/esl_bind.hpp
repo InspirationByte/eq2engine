@@ -139,6 +139,7 @@ static int DestroyImpl(lua_State* L)
 	using BaseUType = BaseType<UT>;
 
 	// destructor is safe to use statically-compiled ByVal
+	// BY_VALUE objects live in the memory of Lua, they are always destroyed here
 	if constexpr (GetPushType<T>() == BY_VALUE)
 	{
 		ESL_VERBOSE_LOG("destroy val %s", LuaBaseTypeAlias<T>::value);
@@ -165,14 +166,14 @@ static int DestroyImpl(lua_State* L)
 		if constexpr (GetPushType<BaseUType>() == REF_PTR)
 		{
 			ESL_VERBOSE_LOG("deref obj %s", LuaBaseTypeAlias<T>::value);
-			static_cast<T*>(ud->objPtr)->Ref_Drop();
+			DestroyCollectedObject(L, ud->objPtr, [](void* objPtr) { static_cast<T*>(objPtr)->Ref_Drop(); });
 		}
 		else
 		{
 			if (ud->flags & BOX_UD_FLAG_OWNED)
 			{
 				ESL_VERBOSE_LOG("destroy owned obj %s", LuaBaseTypeAlias<T>::value);
-				delete static_cast<T*>(ud->objPtr);
+				DestroyCollectedObject(L, ud->objPtr, [](void* objPtr) { delete static_cast<T*>(objPtr); });
 				ud->flags &= ~BOX_UD_FLAG_OWNED;
 				ud->objPtr = nullptr;
 			}
@@ -1272,7 +1273,11 @@ Member ClassBinder<T>::MakeDestructor()
 		Member m;
 		m.type = MEMB_DTOR;
 		m.name = "__gc";
-		m.staticFunc = &runtime::DestroyImpl<T>;
+		// Lua frees the memory of values itself, objects without __gc are cheaper to collect
+		if constexpr (GetPushType<T>() == BY_VALUE && std::is_trivially_destructible_v<T>)
+			m.staticFunc = nullptr;
+		else
+			m.staticFunc = &runtime::DestroyImpl<T>;
 		return m;
 	}
 }

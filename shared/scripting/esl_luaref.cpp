@@ -20,6 +20,7 @@ LuaRawRef::LuaRawRef(lua_State* L)
 LuaRawRef::LuaRawRef(lua_State* L, int idx, int type)
 	: m_state(L)
 {
+	ESL_ACCESS();
 	if (lua_gettop(L) == 0)
 		return;
 	const int itmType = lua_type(L, idx);
@@ -35,6 +36,7 @@ LuaRawRef::LuaRawRef(const LuaRawRef& other)
 {
 	if (!other.IsValid())
 		return;
+	ESL_ACCESS();
 	other.Push();
 	m_ref = luaL_ref(m_state, LUA_REGISTRYINDEX);
 }
@@ -56,6 +58,7 @@ LuaRawRef& LuaRawRef::operator=(const LuaRawRef& other)
 	if (!other.IsValid())
 		return *this;
 
+	ESL_ACCESS();
 	other.Push();
 	m_ref = luaL_ref(m_state, LUA_REGISTRYINDEX);
 	return *this;
@@ -88,6 +91,7 @@ bool LuaRawRef::operator==(LuaRawRef const& rhs) const
 	
 	if (m_state == rhs.m_state)
 	{
+		ESL_ACCESS();
 		lua_rawgeti(m_state, LUA_REGISTRYINDEX, m_ref);
 		lua_rawgeti(m_state, LUA_REGISTRYINDEX, rhs.m_ref);
 		const bool result = lua_rawequal(m_state, -1, -2);
@@ -108,6 +112,7 @@ void LuaRawRef::Release()
 void LuaRawRef::Push() const
 {
 	ASSERT_MSG(IsValid(), "Lua ref is not valid, consider addinh IsValid check");
+	ESL_ACCESS();
 	lua_rawgeti(m_state, LUA_REGISTRYINDEX, m_ref);
 }
 
@@ -120,6 +125,7 @@ void LuaRawRef::Unref()
 {
 	if (!IsValid())
 		return;
+	ESL_ACCESS();
 	luaL_unref(m_state, LUA_REGISTRYINDEX, m_ref);
 	m_ref = LUA_NOREF;
 }
@@ -141,6 +147,7 @@ LuaTable::IPairsIterator::IPairsIterator(const esl::LuaTable& table)
 	if (!table.IsValid())
 		return;
 
+	ESL_ACCESS();
 	L = table.GetState();
 	lua_checkstack(L, 2);
 	table.Push();
@@ -160,6 +167,7 @@ LuaTable::IPairsIterator::~IPairsIterator()
 
 LuaTable::IPairsIterator& LuaTable::IPairsIterator::operator++()
 {
+	ESL_ACCESS();
 	lua_settop(L, tableIndex);
 	lua_rawgeti(L, tableIndex, ++arrayIndex);
 	return *this;
