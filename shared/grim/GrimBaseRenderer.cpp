@@ -1466,9 +1466,21 @@ static float memBytesToKB(size_t byteCnt)
 	return byteCnt / 1024.0f;
 }
 
+static void WaitDrawInvocationsReadback(const GRIMRenderState& renderState)
+{
+	while (renderState.drawInvocationsReadbackFuture && !renderState.drawInvocationsReadbackFuture.Wait(0))
+	{
+		g_renderAPI->Flush();
+		Threading::YieldCurrentThread();
+	}
+}
+
 void GRIMBaseRenderer::PrepareDraw(IGPUCommandRecorder* cmdRecorder, GRIMRenderState& renderState, int maxNumberOfObjects)
 {
 	PROF_EVENT_F();
+
+	// the state may have been prepared before but not drawn
+	WaitDrawInvocationsReadback(renderState);
 
 	DbgValidate();
 
@@ -1772,11 +1784,7 @@ void GRIMBaseRenderer::Draw(GRIMRenderState& renderState, const RenderPassContex
 	PROF_EVENT_F();
 
 	// last chance to wait for draw
-	while (renderState.drawInvocationsReadbackFuture && !renderState.drawInvocationsReadbackFuture.Wait(0))
-	{
-		g_renderAPI->Flush();
-		Threading::YieldCurrentThread();
-	}
+	WaitDrawInvocationsReadback(renderState);
 
 	const ShaderAPICapabilities& caps = g_renderAPI->GetCaps();
 	const bool useMultiDraw = caps.multiDrawIndexedIndirectSupport && !grim_dbgMultiDrawOff.GetBool();

@@ -1531,6 +1531,7 @@ void CNVRHIRenderAPI::WaitForDeviceIdle()
 
 	g_renderWorker.WaitForExecute(__func__, [this]() {
 		m_rhiDevice->waitForIdle();
+		g_renderWorker.ExecuteReadyWork();	// the buffer locks that waited for the GPU
 		return 0;
 	});
 }

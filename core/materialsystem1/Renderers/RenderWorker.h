@@ -31,6 +31,10 @@ public:
 
 	// asyncronous execution
 	void		Execute(const char* name, REND_FUNC_TYPE f);
+
+	// Only for the worker thread: executes the work when isReady returns true, the queued work goes on meanwhile
+	void		ExecuteWhenReady(const char* name, EqFunction<bool()> isReady, REND_FUNC_TYPE f);
+	bool		ExecuteReadyWork();
 protected:
 
 	int			Run() override;
@@ -40,7 +44,12 @@ protected:
 		const char*		name{ nullptr };	// profiler zone, not copied
 		REND_FUNC_TYPE	func;
 	};
+	struct WaitingWork : Work
+	{
+		EqFunction<bool()>	isReady;
+	};
 	List<Work>				m_asyncJobList{ PP_SL };
+	Array<WaitingWork>		m_waitingWork{ PP_SL };		// used only by the worker thread
 	RenderWorkerHandler*	m_workHandler{ nullptr };
 
 	REND_FUNC_TYPE			m_loopFunc;

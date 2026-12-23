@@ -27,6 +27,7 @@ void CRenderWorker::Init(RenderWorkerHandler* workHandler, REND_FUNC_TYPE loopFu
 void CRenderWorker::Shutdown()
 {
 	StopThread();
+	m_waitingWork.clear(true);
 }
 
 int CRenderWorker::WaitForExecute(const char* name, REND_FUNC_TYPE f)
@@ -67,8 +68,42 @@ void CRenderWorker::Execute(const char* name, REND_FUNC_TYPE f)
 	SignalWork();
 }
 
+void CRenderWorker::ExecuteWhenReady(const char* name, EqFunction<bool()> isReady, REND_FUNC_TYPE f)
+{
+	ASSERT(GetThreadID() == Threading::GetCurrentThreadID());
+
+	WaitingWork& work = m_waitingWork.append();
+	work.name = name;
+	work.func = std::move(f);
+	work.isReady = std::move(isReady);
+}
+
+bool CRenderWorker::ExecuteReadyWork()
+{
+	bool executed = false;
+	for (int i = 0; i < m_waitingWork.numElem();)
+	{
+		if (!m_waitingWork[i].isReady())
+		{
+			++i;
+			continue;
+		}
+
+		// the work may add another one
+		const WaitingWork work = std::move(m_waitingWork[i]);
+		m_waitingWork.removeIndex(i);
+
+		PROF_EVENT(work.name);
+		work.func();
+		executed = true;
+	}
+	return executed;
+}
+
 int CRenderWorker::Run()
 {
+	bool executed = ExecuteReadyWork();
+
 	Work work;
 	{
 		CScopedMutex m(s_renderWorkerMutex);
@@ -83,14 +118,18 @@ int CRenderWorker::Run()
 	{
 		PROF_EVENT(work.name);
 		work.func();
+		executed = true;
 	}
 
 	if (m_loopFunc)
 		m_loopFunc();
 
 	// more work available
-	if (m_asyncJobList.getCount())
+	if (m_asyncJobList.getCount() || m_waitingWork.numElem())
 		SignalWork();
+
+	if (!executed && m_waitingWork.numElem())
+		YieldCurrentThread();
 
 	return 0;
 }

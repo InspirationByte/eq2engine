@@ -292,7 +292,8 @@ debug UI.
 
 - `PostPrepareDraw` maps the copy of the indirect commands back to the CPU and marks the draw
   invocations with `instanceCount > 0`. Until then every invocation is drawn; `Draw` waits for the
-  readback if it is still in flight.
+  readback if it is still in flight, `PrepareDraw` too if the state was not drawn. The render worker executes other
+  work while the GPU has not finished the copy.
 - `Draw` skips inactive invocations, hidden archetypes and archetypes with no instances. It groups
   the rest by material, vertex format and topology, sets up each material pipeline once and draws
   the batches of the group (see [Multi-draw](#multi-draw)). `RenderPassContext::beforeMaterialSetup` may replace or drop
