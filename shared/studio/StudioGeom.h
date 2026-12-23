@@ -31,7 +31,7 @@ enum EModelLoadingState
 };
 
 #define EGF_LOADING_CRITICAL_SECTION(m)	\
-	if(m) { m->GetLoadingFuture().Wait(); }
+	if(m && m->GetLoadingState() == MODEL_LOAD_IN_PROGRESS) { m->GetLoadingFuture().Wait(); }
 
 // streams in studio models used exclusively in interpolation
 class CEqStudioGeom : public RefCountedObject<CEqStudioGeom>
