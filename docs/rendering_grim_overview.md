@@ -296,7 +296,8 @@ debug UI.
   work while the GPU has not finished the copy.
 - `Draw` skips inactive invocations, hidden archetypes and archetypes with no instances. It groups
   the rest by material, vertex format and topology, sets up each material pipeline once and draws
-  the batches of the group (see [Multi-draw](#multi-draw)). `RenderPassContext::beforeMaterialSetup` may replace or drop
+  the batches of the group (see [Multi-draw](#multi-draw)). The groups are drawn in the order of their
+  pipeline (`IMaterial::GetPipelineKey` and the vertex format), a pipeline change costs more than several draws. `RenderPassContext::beforeMaterialSetup` may replace or drop
   materials (e.g. for a depth pass); `GRIMRenderState::drawCallMaterialGroupByFlags` selects whether
   grouping uses the original or the replaced material.
 - Group masks: an instance is drawn when `(mask & include) != 0` and `(mask & exclude) == 0`, with

@@ -127,6 +127,7 @@ public:
 
 	virtual CTextureAtlas*			GetAtlas() const = 0;		
 	virtual int						GetFlags() const = 0;
+	virtual uint					GetPipelineKey() const = 0;	// equal for materials that use the same render pipelines (0 if the shader is not loaded)
 
 	virtual EMaterialLoadingState	GetState() const = 0;	// EMaterialLoadingState
 	virtual bool					IsError() const = 0;

@@ -32,6 +32,7 @@ public:
 	EMaterialLoadingState	GetState() const {return (EMaterialLoadingState)m_state;}
 	bool					IsError() const {return (m_state == MATERIAL_LOAD_ERROR);}
 	int						GetFlags() const;
+	uint					GetPipelineKey() const;
 
 	uint					GetLastBoundFrameId() const { return m_frameBound; }
 

@@ -133,6 +133,7 @@ public:
 
 	bool						IsInitialized() const { return m_isInit; }
 	int							GetFlags() const { return m_flags; }
+	uint						GetPipelineKey() const override { return ((GetNameHash() * 31u + m_shaderQueryId) * 31u + m_flags) * 31u + m_blendMode; }
 
 	virtual void				UpdateProxy(IGPUCommandRecorder* cmdRecorder) const {}
 

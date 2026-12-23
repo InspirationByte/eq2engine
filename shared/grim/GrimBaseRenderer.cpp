@@ -1814,12 +1814,14 @@ void GRIMBaseRenderer::Draw(GRIMRenderState& renderState, const RenderPassContex
 	}
 #endif
 
+	GRIMArchetype countedArchetype = GRIM_INVALID_ARCHETYPE;
+	bool hasInstances = false;
 	for (int i = 0; i < numDrawCmds; ++i)
 	{
-		if (!IsValidDrawInfo(i))
+		if (!renderState.activeDrawInvocations[i])
 			continue;
 
-		if (!renderState.activeDrawInvocations[i])
+		if (!IsValidDrawInfo(i))
 			continue;
 
 		const DrawInfo& drawInfo = m_drawInfos[i];
@@ -1827,7 +1829,13 @@ void GRIMBaseRenderer::Draw(GRIMRenderState& renderState, const RenderPassContex
 			continue;
 
 		// do not draw anything if no instances referencing this archetype
-		if (m_instAllocator.GetInstanceCount(drawInfo.ownerArchetype) == 0)
+		// (commands of one archetype are contiguous)
+		if (countedArchetype != drawInfo.ownerArchetype)
+		{
+			countedArchetype = drawInfo.ownerArchetype;
+			hasInstances = m_instAllocator.GetInstanceCount(countedArchetype) > 0;
+		}
+		if (!hasInstances)
 			continue;
 
 #ifdef GRIM_INSTANCES_DEBUG_ENABLED
@@ -1863,20 +1871,28 @@ void GRIMBaseRenderer::Draw(GRIMRenderState& renderState, const RenderPassContex
 		}
 #endif
 
+		const MeshInstanceFormatRef& meshInstFormat = drawInfo.archetypeInfo->meshInstFormat;
+
+		// groups are drawn in the order of the key: its upper bits keep the groups with the same
+		// pipeline together, the change of the pipeline is the most expensive part of the draw
+		uint pipelineKey = material->GetPipelineKey();
+		pipelineKey = pipelineKey * 31 + meshInstFormat.formatId;
+		pipelineKey = pipelineKey * 31 + meshInstFormat.usedLayoutBits;
+		pipelineKey = pipelineKey * 31 + drawInfo.primTopology;
+		pipelineKey ^= pipelineKey >> 16;
+
 		uint64 materialId = 0;
 		if (renderState.drawCallMaterialGroupByFlags == 0 || (renderState.drawCallMaterialGroupByFlags & originalMaterial->GetFlags()))
 			materialId += reinterpret_cast<uint64>(originalMaterial);
 		else
 			materialId += reinterpret_cast<uint64>(material);
 		materialId *= 31;
-		{
-			const ArchetypeInfo& archetypeInfo = drawInfo.archetypeInfo.Ref();
-			materialId += archetypeInfo.meshInstFormat.formatId;
-			materialId *= 31;
-			materialId += archetypeInfo.meshInstFormat.usedLayoutBits;
-		}
+		materialId += meshInstFormat.formatId;
+		materialId *= 31;
+		materialId += meshInstFormat.usedLayoutBits;
 		materialId *= 31;
 		materialId += drawInfo.primTopology;
+		materialId = (static_cast<uint64>(pipelineKey) << 48) | (materialId & 0xffffffffffffull);
 
 		auto it = drawInfosByMaterial.find(materialId);
 		if (it.atEnd())

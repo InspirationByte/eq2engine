@@ -72,6 +72,7 @@ public:
     nvrhi::Viewport				m_rhiViewport;
 	nvrhi::Rect					m_rhiScissor;
 	EIndexFormat				m_indexFormat;
+	nvrhi::GraphicsState		m_rhiGraphicsState;			// last committed state, holds no references
 
 	ETextureFormat				m_renderTargetsFormat[MAX_RENDERTARGETS]{ FORMAT_NONE };
 	ETextureFormat				m_depthTargetFormat{ FORMAT_NONE };
@@ -91,6 +92,8 @@ public:
 	mutable FixedArray<CNVRHITracyGpuScope*, 16>	m_tracyGroupScopes;
 
 	mutable bool				m_graphicsStateDirty{ true };
+	bool						m_buffersDirty{ true };		// vertex and index buffers
+	bool						m_bindingsDirty{ true };	// pipeline and bind groups
 
 	// strides the vertex buffers were set with (D3D11, D3D12), unknown until the first draw
 	uint16						m_committedVertexStrides[MAX_VERTEXSTREAM]{ 0 };

@@ -393,6 +393,11 @@ const ITexturePtr& CMaterial::GetBaseTexture(int stage)
 	return g_matSystem->GetErrorCheckerboardTexture();
 }
 
+uint CMaterial::GetPipelineKey() const
+{
+	return m_shader ? m_shader->GetPipelineKey() : 0;
+}
+
 int CMaterial::GetFlags() const
 {
 	if(!m_shader)

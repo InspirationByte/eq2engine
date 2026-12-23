@@ -108,6 +108,7 @@ public:
 	virtual int					GetNameHash() const = 0;
 
 	virtual int					GetFlags() const = 0;
+	virtual uint				GetPipelineKey() const { return GetNameHash(); }
 
 	virtual const ITexturePtr&	GetBaseTexture(int stage = 0) const = 0;
 	virtual const ITexturePtr&	GetBumpTexture(int stage = 0) const = 0;
