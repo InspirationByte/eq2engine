@@ -243,6 +243,32 @@ updated each frame while an ImGui item is shown. Code checks keys with `ImGuiKey
 `resources/imgui/style.txt` (E2Base): the `Colors` section by `ImGuiCol_` names and the
 `ImGuiStyle` fields.
 
+The places and sizes of the windows are kept in `imgui_<application name>.ini` of the working directory
+(`imgui_DrvSyn.ini`, `imgui_LevelEditor.ini`, `imgui_egfMan2.ini`). If it has no windows yet, they are
+taken from `imgui.ini`, which was common for all programs.
+
+Tools (LevelEditor, egfMan2) turn on the interface scale with `g_imGuiHost->EnableScale()` in
+`InitAppStates`, before the user configuration is loaded. In the game and other programs there is no
+scale: it is always 1 and the ConVar below is not registered.
+
+The archived ConVar `imgui_scale` is the scale of the ImGui interface: `0` (default) is the scale of
+the display the window is on (the process is per-monitor DPI aware, `sysHostInit`), other values are
+the own scale of the user, up to 4 and not less than 0.5. The scale of the display is known on Windows
+only, it is 1 on other systems. The host checks it before each frame, so a changed value and a window
+moved to a display with another scale are applied at once:
+
+- the fonts are drawn at the scaled size (`ImGuiStyle::FontScaleDpi`), so they stay sharp; the style of
+  `style.txt` is scaled with `ScaleAllSizes` (above the scale 1 only). The ImNodes style is not scaled;
+- the sizes of the windows are multiplied by the change of the scale, their positions are kept.
+  The scale they were made for is in the ini file (`[EqScale][Windows]`), so sizes saved at another
+  scale are converted at the start. Tables rescale their columns themselves.
+
+ImGui coordinates stay window pixels: the mouse, host viewports and render targets need no conversion.
+Sizes written in the code of the tools are made for the scale 1 and go through `imgui_backend/imgui_scale.h`:
+`ImGuiScaled(size)` / `ImGuiScaled(x, y)` for sizes in whole pixels and `ImGuiScale()` as a factor
+for line thickness and radiuses. Sizes kept in ConVars or files are stored at the scale 1. Sizes made
+of the font and the style (`GetFontSize`, `GetFrameHeight`, `ItemSpacing`) are scaled already.
+
 The Lua bindings of ImGui (`src_dependency/imgui_lua`) are generated from `imgui.h`: run
 `perl generate_imgui_bindings.pl < ../imgui/imgui.h > imgui_iterator.inl` in that directory after
 updating ImGui.

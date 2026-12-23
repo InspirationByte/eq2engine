@@ -9,6 +9,9 @@ IMGUI_IMPL_API bool ImGui_ImplEq_InitForSDL(SDL_Window* window);
 IMGUI_IMPL_API void ImGui_ImplEq_Shutdown();
 IMGUI_IMPL_API void ImGui_ImplEq_NewFrame();
 
+// scale of the display with the window, as set in the system. Known on Windows only, 1 elsewhere
+IMGUI_IMPL_API float ImGui_ImplEq_GetSystemScale();
+
 IMGUI_IMPL_API void ImGui_ImplEq_UpdateMousePos();
 
 IMGUI_IMPL_API bool ImGui_ImplEq_AnyItemShown();

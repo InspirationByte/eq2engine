@@ -16,6 +16,7 @@
 #include "studio/StudioCache.h"
 #include "render/IDebugOverlay.h"
 #include "utils/SpiralIterator.h"
+#include "imgui_backend/imgui_scale.h"
 #include "GrimBaseRenderer.h"
 #include "GrimInstanceAllocator.h"
 #include "materialsystem1/IMaterialSystem.h"
@@ -2209,7 +2210,7 @@ void GRIMInstanceDebug::DrawUI(GRIMBaseRenderer& renderer)
 	}
 
 	static char archetypeFilter[128] = {0};
-	ImGui::SetNextItemWidth(170);
+	ImGui::SetNextItemWidth(ImGuiScaled(170));
 	ImGui::InputText("Filter", archetypeFilter, sizeof(archetypeFilter));
 	ImGui::SameLine();
 

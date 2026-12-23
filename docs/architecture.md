@@ -92,7 +92,7 @@ Public interfaces are declared in `public/` and implemented in `core/` or `share
 | `shared/audio/` | Audio system on OpenAL, sound emitters/scripts/mixer; `source/` holds WAV/OGG sources |
 | `shared/physics/` | EqPhysics engine on top of Bullet collision — see [physics_overview.md](physics_overview.md) |
 | `shared/equi/` | EqUI interface library: manager, controls, scheme — see [equi_overview.md](equi_overview.md) |
-| `shared/imgui_backend/` | ImGui host (`g_imGuiHost`), SDL platform backend and material-system renderer backend |
+| `shared/imgui_backend/` | ImGui host (`g_imGuiHost`), SDL platform backend and material-system renderer backend, interface scale of tools (`imgui_scale.h`) |
 | `shared/scripting/` | ESL — Lua binding library |
 | `shared/movie/` | WebM movie player: AV1 video (dav1d), Vorbis audio, YUV to RGBA conversion on GPU (`MovieYUV` shader) |
 | `shared/network/` | message transports, RPC, socket definitions, network property variables (`NetObject.h`) |

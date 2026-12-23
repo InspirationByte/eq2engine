@@ -17,6 +17,7 @@
 #include "core/ConVar.h"
 #include "utils/KeyValues.h"
 #include "math/Utility.h"
+#include "imgui_backend/imgui_scale.h"
 
 #include "sys/sys_host.h"
 #include "input/in_keys_ident.h"
@@ -42,6 +43,7 @@
 
 #include "egfman2_viewer.h"
 
+// sizes at the scale 1, see ImGuiScaled
 static constexpr const float s_panelMinWidth = 150.0f;
 static constexpr const float s_sceneMinWidth = 200.0f;
 static constexpr const float s_splitterThickness = 4.0f;
@@ -69,8 +71,8 @@ DECLARE_CVAR(egfman_wireframe, "0", "Draw the scene in wireframe", CV_ARCHIVE);
 DECLARE_CVAR(egfman_drawImpostorSlices, "0", "Show slice quads of the drawn impostor LOD", CV_ARCHIVE);
 DECLARE_CVAR(egfman_showBrowser, "1", "Show the model browser", CV_ARCHIVE);
 DECLARE_CVAR(egfman_showImpostorBaker, "0", "Show the impostor baker window", CV_ARCHIVE);
-DECLARE_CVAR(egfman_browserWidth, "260", "Width of the model browser, changed by dragging its edge", CV_ARCHIVE);
-DECLARE_CVAR(egfman_inspectorWidth, "420", "Width of the inspector, changed by dragging its edge", CV_ARCHIVE);
+DECLARE_CVAR(egfman_browserWidth, "260", "Width of the model browser at the scale 1, changed by dragging its edge", CV_ARCHIVE);
+DECLARE_CVAR(egfman_inspectorWidth, "420", "Width of the inspector at the scale 1, changed by dragging its edge", CV_ARCHIVE);
 
 CStaticAutoPtr<CState_EGFViewer> g_stateViewer;
 
@@ -101,9 +103,9 @@ static void viewerToggleConVar(ConVar& cvar)
 // strip at the scene viewport edge, dragging it changes the panel width (dragSign 1 for a panel on the left)
 static void viewerPanelSplitter(const char* id, float height, ConVar& widthVar, float width, float dragSign)
 {
-	ImGui::InvisibleButton(id, ImVec2(s_splitterThickness, height));
+	ImGui::InvisibleButton(id, ImVec2(ImGuiScaled(s_splitterThickness), height));
 	if (ImGui::IsItemActive())
-		widthVar.SetFloat(width + ImGui::GetIO().MouseDelta.x * dragSign);
+		widthVar.SetFloat((width + ImGui::GetIO().MouseDelta.x * dragSign) / ImGuiScale());
 
 	if (!ImGui::IsItemActive() && !ImGui::IsItemHovered())
 		return;
@@ -1339,8 +1341,10 @@ void CState_EGFViewer::DrawUI(bool& visible)
 
 	// panel widths leave room for the scene viewport
 	const float workWidth = viewport->WorkSize.x;
-	const float inspectorWidth = maClamp(egfman_inspectorWidth.GetFloat(), s_panelMinWidth, maMax(workWidth - s_sceneMinWidth - (showBrowser ? s_panelMinWidth : 0.0f), s_panelMinWidth));
-	const float browserWidth = showBrowser ? maClamp(egfman_browserWidth.GetFloat(), s_panelMinWidth, maMax(workWidth - s_sceneMinWidth - inspectorWidth, s_panelMinWidth)) : 0.0f;
+	const float panelMinWidth = ImGuiScaled(s_panelMinWidth);
+	const float sceneMinWidth = ImGuiScaled(s_sceneMinWidth);
+	const float inspectorWidth = maClamp(ImGuiScaled(egfman_inspectorWidth.GetFloat()), panelMinWidth, maMax(workWidth - sceneMinWidth - (showBrowser ? panelMinWidth : 0.0f), panelMinWidth));
+	const float browserWidth = showBrowser ? maClamp(ImGuiScaled(egfman_browserWidth.GetFloat()), panelMinWidth, maMax(workWidth - sceneMinWidth - inspectorWidth, panelMinWidth)) : 0.0f;
 
 	if (showBrowser)
 		DrawModelBrowser(viewport->WorkPos.y, panelsHeight, browserWidth);
@@ -1370,12 +1374,12 @@ void CState_EGFViewer::DrawSceneViewport(const ImVec2& pos, const ImVec2& size, 
 	if (ImGui::Begin("##egfman2Scene", nullptr, s_panelFlags | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
 	{
 		// splitters are the scene window edges, the panels next to them are resized
-		float viewportWidth = size.x - s_splitterThickness;
+		float viewportWidth = size.x - ImGuiScaled(s_splitterThickness);
 		if (browserWidth > 0.0f)
 		{
 			viewerPanelSplitter("##browserSplitter", size.y, egfman_browserWidth, browserWidth, 1.0f);
 			ImGui::SameLine();
-			viewportWidth -= s_splitterThickness;
+			viewportWidth -= ImGuiScaled(s_splitterThickness);
 		}
 
 		m_viewport.DrawImGui(maVec2(maMax(viewportWidth, 1.0f), size.y));

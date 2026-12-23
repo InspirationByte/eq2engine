@@ -343,6 +343,18 @@ void ImGui_ImplEq_UpdateMousePos()
     ImGui_ImplEq_UpdateMouseCursor();
 }
 
+float ImGui_ImplEq_GetSystemScale()
+{
+#ifdef _WIN32
+    // SDL gives the physical DPI of the monitor on other systems, not the scale set by the user
+    ImGui_ImplEq_Data* bd = ImGui_ImplEq_GetBackendData();
+    float dpi = 0.0f;
+    if (bd && SDL_GetDisplayDPI(SDL_GetWindowDisplayIndex(bd->Window), &dpi, nullptr, nullptr) == 0 && dpi > 0.0f)
+        return dpi / 96.0f;
+#endif
+    return 1.0f;
+}
+
 void ImGui_ImplEq_NewFrame()
 {
     ImGui_ImplEq_Data* bd = ImGui_ImplEq_GetBackendData();

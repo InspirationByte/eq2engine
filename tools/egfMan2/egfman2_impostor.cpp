@@ -12,6 +12,7 @@
 #include "core/ICommandLine.h"
 #include "core/ConVar.h"
 #include "utils/KeyValues.h"
+#include "imgui_backend/imgui_scale.h"
 #include "imaging/ImageLoader.h"
 
 #include "studio/StudioCache.h"
@@ -964,7 +965,7 @@ void CImpostorBaker::DrawWindow(bool& open, const char* currentModel)
 	if (!m_groupsLoaded)
 		LoadGroups();
 
-	ImGui::SetNextWindowSize(ImVec2(1000, 560), ImGuiCond_FirstUseEver);
+	ImGui::SetNextWindowSize(ImGuiScaled(1000, 560), ImGuiCond_FirstUseEver);
 	if (!ImGui::Begin("Impostor baker", &open))
 	{
 		ImGui::End();

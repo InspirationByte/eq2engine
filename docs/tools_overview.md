@@ -455,7 +455,8 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   given. The View menu toggles (`egfman_draw*`, `egfman_wireframe`, `egfman_showBrowser`,
   `egfman_showImpostorBaker`), the panel widths and the impostor baker settings are archived there.
 - The model browser and the inspector are resized by dragging the edges of the scene viewport
-  (`egfman_browserWidth`, `egfman_inspectorWidth`); the scene keeps at least 200 pixels.
+  (`egfman_browserWidth`, `egfman_inspectorWidth`, at the scale 1 of `imgui_scale`); the scene keeps at least 200 pixels
+  (scaled too).
 
 ## FCompress — package builder (`tools/fcompress`)
 

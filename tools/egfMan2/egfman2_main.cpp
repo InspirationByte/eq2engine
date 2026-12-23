@@ -72,6 +72,8 @@ bool InitAppStates()
 	if (g_cmdLine->Find("-user_cfg") == -1)
 		user_cfg.SetValue(EGFMAN2_USER_CFG);
 
+	g_imGuiHost->EnableScale();
+
 	// the window starts maximized by default, the user configuration (executed after) overrides it
 	g_consoleCommands->AppendToCommandBuffer("vid_maximized 1\n");
 	g_consoleCommands->ExecuteCommandBuffer();

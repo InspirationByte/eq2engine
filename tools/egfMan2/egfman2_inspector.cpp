@@ -10,6 +10,7 @@
 
 #include "core/core_common.h"
 #include "core/ConVar.h"
+#include "imgui_backend/imgui_scale.h"
 #include "studio/StudioCache.h"
 #include "studio/StudioGeom.h"
 #include "materialsystem1/IMaterialSystem.h"
@@ -329,7 +330,7 @@ void CState_EGFViewer::DrawModelTab()
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextUnformatted("LOD");
 		ImGui::SameLine();
-		ImGui::SetNextItemWidth(90.0f);
+		ImGui::SetNextItemWidth(ImGuiScaled(90.0f));
 		if (ImGui::InputInt("##lod", &m_lod))
 			m_lod = maClamp(m_lod, 0, MAX_MODEL_LODS - 1);
 		ImGui::SameLine();
@@ -786,7 +787,7 @@ void CState_EGFViewer::DrawMotionTab()
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextUnformatted("FPS");
 		ImGui::TableNextColumn();
-		ImGui::SetNextItemWidth(60.0f);
+		ImGui::SetNextItemWidth(ImGuiScaled(60.0f));
 		ImGui::InputText("##fps", motionTimer.framerate, sizeof(motionTimer.framerate), ImGuiInputTextFlags_CharsDecimal);
 		ImGui::SameLine();
 		if (ImGui::Button("Play"))

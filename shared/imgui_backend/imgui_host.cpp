@@ -1,4 +1,5 @@
 #include "core/core_common.h"
+#include "core/IDkCore.h"
 #include "core/IFileSystem.h"
 #include "core/IConsoleCommands.h"
 #include "core/ConVar.h"
@@ -22,6 +23,15 @@ static CEqImGuiHost s_imGuiHost;
 CEqImGuiHost* g_imGuiHost = &s_imGuiHost;
 
 #ifdef IMGUI_ENABLED
+
+static constexpr const float s_imguiMinScale = 0.5f;
+static constexpr const float s_imguiMaxScale = 4.0f;
+
+DECLARE_CVAR_CLAMP(imgui_scale, "0", 0.0f, s_imguiMaxScale, "Scale of ImGui interfaces. 0 - scale of the display set in the system, other values are the own scale", CV_UNREGISTERED | CV_ARCHIVE);
+
+static EqString s_imguiIniFilename;			// ImGui keeps the pointer
+static ImGuiStyle s_imguiBaseStyle;			// the style at the scale 1
+static float s_imguiWindowsScale = 1.0f;	// the scale the window sizes were made for, kept in the ini file
 
 static ImVec4 imguiParseColorValue(const KVSection& key)
 {
@@ -238,6 +248,64 @@ static void imguiLoadStyle(const char* fileName)
 	KeyValues::ParseDesc(styleDesc, styleKvs);
 }
 
+static void* imguiScaleSettingsReadOpen(ImGuiContext*, ImGuiSettingsHandler*, const char*)
+{
+	return &s_imguiWindowsScale;
+}
+
+static void imguiScaleSettingsReadLine(ImGuiContext*, ImGuiSettingsHandler*, void*, const char* line)
+{
+	float scale = 1.0f;
+	if (sscanf(line, "Scale=%f", &scale) == 1)
+		s_imguiWindowsScale = maClamp(scale, s_imguiMinScale, s_imguiMaxScale);
+}
+
+static void imguiScaleSettingsWriteAll(ImGuiContext*, ImGuiSettingsHandler* handler, ImGuiTextBuffer* buf)
+{
+	buf->appendf("[%s][Windows]\nScale=%g\n\n", handler->TypeName, s_imguiWindowsScale);
+}
+
+// Window sizes follow the scale, also of the windows that are in the ini file and not opened yet.
+// The positions are kept, so windows don't leave the screen. Tables rescale their columns themselves.
+static void imguiScaleWindows(float scale)
+{
+	ImGuiContext& ctx = *ImGui::GetCurrentContext();
+	for (ImGuiWindow* window : ctx.Windows)
+	{
+		window->Size = ImTrunc(ImVec2(window->Size.x * scale, window->Size.y * scale));
+		window->SizeFull = ImTrunc(ImVec2(window->SizeFull.x * scale, window->SizeFull.y * scale));
+		window->ContentSize = ImTrunc(ImVec2(window->ContentSize.x * scale, window->ContentSize.y * scale));
+	}
+
+	for (ImGuiWindowSettings* settings = ctx.SettingsWindows.begin(); settings; settings = ctx.SettingsWindows.next_chunk(settings))
+		settings->Size = ImVec2ih(ImVec2(settings->Size.x * scale, settings->Size.y * scale));
+}
+
+// must be called between frames
+static void imguiUpdateScale()
+{
+	const float userScale = imgui_scale.GetFloat();
+	const float scale = maClamp(userScale > 0.0f ? userScale : ImGui_ImplEq_GetSystemScale(), s_imguiMinScale, s_imguiMaxScale);
+
+	ImGuiStyle& style = ImGui::GetStyle();
+	if (style.FontScaleDpi != scale)
+	{
+		const float fontSizeBase = style.FontSizeBase;
+		style = s_imguiBaseStyle;
+		if (scale > 1.0f)
+			style.ScaleAllSizes(scale);	// truncates, a smaller scale would remove the lines and borders
+		style.FontSizeBase = fontSizeBase;
+		style.FontScaleDpi = scale;
+	}
+
+	if (s_imguiWindowsScale != scale)
+	{
+		imguiScaleWindows(scale / s_imguiWindowsScale);
+		s_imguiWindowsScale = scale;
+		ImGui::MarkIniSettingsDirty();
+	}
+}
+
 static void ImGuiBeginMenuPath(const char* path, bool& selected)
 {
 	char tmpName[128] = { 0 };
@@ -277,6 +345,14 @@ static void ImGuiBeginMenuPath(const char* path, bool& selected)
 }
 #endif // IMGUI_ENABLED
 
+void CEqImGuiHost::EnableScale()
+{
+#ifdef IMGUI_ENABLED
+	g_consoleCommands->RegisterCommand(&imgui_scale);
+	m_scaleEnabled = true;
+#endif // IMGUI_ENABLED
+}
+
 void CEqImGuiHost::Init(EQWNDHANDLE window)
 {
 #ifdef IMGUI_ENABLED
@@ -307,6 +383,29 @@ void CEqImGuiHost::Init(EQWNDHANDLE window)
 	}
 
 	imguiLoadStyle("resources/imgui/style.txt");
+
+	if (m_scaleEnabled)
+	{
+		s_imguiBaseStyle = ImGui::GetStyle();
+
+		// must be added before the ini file is loaded
+		ImGuiSettingsHandler scaleSettings;
+		scaleSettings.TypeName = "EqScale";
+		scaleSettings.TypeHash = ImHashStr(scaleSettings.TypeName);
+		scaleSettings.ReadOpenFn = imguiScaleSettingsReadOpen;
+		scaleSettings.ReadLineFn = imguiScaleSettingsReadLine;
+		scaleSettings.WriteAllFn = imguiScaleSettingsWriteAll;
+		ImGui::AddSettingsHandler(&scaleSettings);
+	}
+
+	// every application has its own windows, the first start takes them from the file that was common
+	ImGuiIO& io = ImGui::GetIO();
+	const char* commonIniFilename = io.IniFilename;
+	s_imguiIniFilename = EqString::Format("imgui_%s.ini", g_eqCore->GetApplicationName());
+	io.IniFilename = s_imguiIniFilename;
+	ImGui::LoadIniSettingsFromDisk(io.IniFilename);
+	if (ImGui::GetCurrentContext()->SettingsWindows.empty())
+		ImGui::LoadIniSettingsFromDisk(commonIniFilename);
 
 	// TODO: ImGui networked console port (for Android)
 	if(window)
@@ -399,6 +498,9 @@ void CEqImGuiHost::BeginFrame(bool menuVisible)
 			ImGui_ImplEq_UpdateMousePos();
 		}
 	}
+
+	if (m_scaleEnabled)
+		imguiUpdateScale();
 
 	ImGui_ImplMatSystem_NewFrame();
 	ImGui::NewFrame();
@@ -513,6 +615,15 @@ bool CEqImGuiHost::IsTextInputActive() const
 	return ImGui::GetIO().WantTextInput;
 #endif
 	return false;
+}
+
+float CEqImGuiHost::GetSystemScale() const
+{
+#ifdef IMGUI_ENABLED
+	if (GImGui)
+		return ImGui_ImplEq_GetSystemScale();
+#endif
+	return 1.0f;
 }
 
 void CEqImGuiHost::AddDebugHandler(const char* name, IMGUI_HANDLER func)
