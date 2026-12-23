@@ -135,6 +135,8 @@ them after freeing the shaders.
   `false`) until the pipeline is ready. `RenderPassContext::waitForPipelines` or device
   validation create them synchronously. `r_showPipelineCacheMisses` logs pipelines created during
   rendering; `r_pipelineCacheDisable` disables the shared cache.
+- `CreateRenderPipeline` of the NVRHI renderer compiles on the thread that called it, not on the render
+  worker: the driver may take tens of milliseconds and `BeginFrame` waits for the worker.
 - The job owns its inputs (description, binding layout) and only resolves a future. The shader
   object and the cache entry keep that future, and `EnsureRenderPipeline` polls it on the next
   lookup. Nothing points back into the shader or material, so they may be freed (level unload,

@@ -1229,11 +1229,9 @@ IGPURenderPipelinePtr CNVRHIRenderAPI::CreateRenderPipeline(const RenderPipeline
 #if 1
 	{
 		PROF_EVENT(EqString::Format("CreateRenderPipeline for %s", pipelineName.ToCString()));
-		nvrhi::GraphicsPipelineHandle rhiRenderPipeline;
-		g_renderWorker.WaitForExecute(__func__, [&]() {
-			rhiRenderPipeline = m_rhiDevice->createGraphicsPipeline(rhiGraphicsPipelineDesc, rhiFramebufferInfo);
-			return 0;
-		});
+
+		// not on the render worker: the driver may compile for tens of milliseconds, BeginFrame waits for the worker
+		nvrhi::GraphicsPipelineHandle rhiRenderPipeline = m_rhiDevice->createGraphicsPipeline(rhiGraphicsPipelineDesc, rhiFramebufferInfo);
 		if (!rhiRenderPipeline)
 		{
 			ASSERT_FAIL("Render pipeline %s creation failed", pipelineName.ToCString());
