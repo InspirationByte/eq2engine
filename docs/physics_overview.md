@@ -173,6 +173,12 @@ physics->AddStaticObject(obj);
   triangles in the index buffer of the mesh, so it is for the first shape of the mesh only and for
   buffers that are not saved. The queries give the same triangles in the same order. Code that reads
   the nodes itself handles `btQuantizedBvhNode::getNumTriangles()` triangles of a leaf.
+- **Baked mesh shapes:** `GetBakedShape` gives the BVH nodes, the internal edge info and the bounds of a
+  triangle mesh shape as data to keep in a file, `Initialize(mesh, bakedShape)` copies them instead of
+  building. The mesh must have the same subparts, vertices and triangle order as after the build, so save
+  its index buffer after `Initialize` with `groupTriangles`. It returns `false` and leaves the object empty
+  when the data have another `BAKED_MESH_SHAPE_VERSION` or number of triangles, then build the shape.
+  Change the version when the BVH nodes, `EPhysTriangleEdges` or the way they are built change.
 - **Shared shapes:** `Initialize(mesh, internalEdges)` builds the BVH of the mesh (and the internal
   edge info) for the object. For many objects with the same mesh, initialize one object as the
   shape source and the others with `Initialize(shapeSource)`: they use its shapes, mesh, bounds and

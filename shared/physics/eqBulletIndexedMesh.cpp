@@ -74,6 +74,19 @@ void CEqBulletIndexedMesh::getLockedReadOnlyVertexIndexBase(const unsigned char*
 	numfaces = part.numTriangles;
 }
 
+void CEqBulletIndexedMesh::setPremadeAabb(const btVector3& aabbMin, const btVector3& aabbMax) const
+{
+	m_premadeAabbMin = aabbMin;
+	m_premadeAabbMax = aabbMax;
+	m_hasPremadeAabb = true;
+}
+
+void CEqBulletIndexedMesh::getPremadeAabb(btVector3* aabbMin, btVector3* aabbMax) const
+{
+	*aabbMin = m_premadeAabbMin;
+	*aabbMax = m_premadeAabbMax;
+}
+
 int CEqBulletIndexedMesh::GetTriangleIndex(int subpart, int subpartTriangle) const
 {
 	return m_subparts[subpart].firstTriangle + subpartTriangle;

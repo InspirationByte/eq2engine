@@ -213,6 +213,17 @@ void btBvhTriangleMeshShape::buildOptimizedBvh()
 	m_ownsBvh = true;
 }
 
+void btBvhTriangleMeshShape::loadOptimizedBvh(const void* nodes, int numNodes)
+{
+	btAssert(!m_bvh);
+	btAssert(m_useQuantizedAabbCompression);
+
+	void* mem = btAlignedAlloc(sizeof(btOptimizedBvh), 16);
+	m_bvh = new (mem) btOptimizedBvh();
+	m_bvh->setQuantizedNodes(m_localAabbMin, m_localAabbMax, nodes, numNodes);
+	m_ownsBvh = true;
+}
+
 void btBvhTriangleMeshShape::setOptimizedBvh(btOptimizedBvh* bvh, const btVector3& scaling)
 {
 	btAssert(!m_bvh);

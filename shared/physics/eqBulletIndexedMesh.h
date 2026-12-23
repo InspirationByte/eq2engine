@@ -49,6 +49,11 @@ public:
 	void			preallocateVertices(int numverts) {};
 	void			preallocateIndices(int numindices) {};
 
+	// bounds of the triangles for the new shapes, without them every shape goes through all triangles
+	bool			hasPremadeAabb() const { return m_hasPremadeAabb; }
+	void			setPremadeAabb(const btVector3& aabbMin, const btVector3& aabbMax) const;
+	void			getPremadeAabb(btVector3* aabbMin, btVector3* aabbMax) const;
+
 protected:
 	struct MeshSubPart
 	{
@@ -67,4 +72,8 @@ protected:
 	int			m_triangleIndexStride{ 0 };
 	int			m_numTriangles{ 0 };
 	int			m_numVerts{ 0 };
+
+	mutable btVector3	m_premadeAabbMin;
+	mutable btVector3	m_premadeAabbMax;
+	mutable bool		m_hasPremadeAabb{ false };
 };

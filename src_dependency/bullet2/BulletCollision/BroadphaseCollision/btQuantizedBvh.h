@@ -337,6 +337,9 @@ public:
 	///The triangles of every part have to be reordered after it: partTriangles has an empty array for every part and
 	///returns the old triangle indices in the new order. The queries report the triangles in the same order as before.
 	void groupLeafNodes(btAlignedObjectArray<btAlignedObjectArray<int> >& partTriangles);
+
+	///Copies the nodes of a saved tree (getQuantizedNodeArray, any alignment) instead of building it, the AABB is the one the tree was built with
+	void setQuantizedNodes(const btVector3& bvhAabbMin, const btVector3& bvhAabbMax, const void* nodes, int numNodes);
 	///***************************************** expert/internal use only *************************
 
 	void reportAabbOverlappingNodex(btNodeOverlapCallback * nodeCallback, const btVector3& aabbMin, const btVector3& aabbMax) const;

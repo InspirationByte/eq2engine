@@ -159,6 +159,21 @@ public:
 		return obj;
 	}
 
+	// shape of a mesh made from the baked data
+	CEqCollisionObject* AddBakedMesh(CEqBulletIndexedMesh* mesh, ArrayCRef<ubyte> bakedShape)
+	{
+		CEqCollisionObject* obj = PPNew CEqCollisionObject();
+		if (!obj->Initialize(mesh, bakedShape))
+		{
+			delete obj;
+			return nullptr;
+		}
+		obj->SetTransform(maTransform(vec3_zero, qidentity));
+		m_world.AddStaticObject(obj);
+		m_statics.append(obj);
+		return obj;
+	}
+
 	// closed box mesh with internal edge info, front faces look out
 	CEqCollisionObject* AddStaticBoxMesh(const maVec3& mins, const maVec3& maxs)
 	{
@@ -1844,6 +1859,66 @@ TEST(PHYSICS_SOLVER, GroupedMeshTriangles)
 		scenes[i].Run(3.0f);
 	EXPECT_EQ(maVec3(bodies[0]->GetPosition()), maVec3(bodies[1]->GetPosition()));
 	EXPECT_EQ(bodies[0]->GetLinearVelocity(), bodies[1]->GetLinearVelocity());
+}
+
+// A shape made from the baked data is the same as the built one, data of another mesh are refused
+TEST(PHYSICS_SOLVER, BakedMeshShape)
+{
+	constexpr const int GRID_SIZE = 40;
+
+	Array<maVec3> verts(PP_SL);
+	Array<uint16> indices(PP_SL);
+	for (int z = 0; z <= GRID_SIZE; ++z)
+	{
+		for (int x = 0; x <= GRID_SIZE; ++x)
+			verts.append(maVec3(x * 0.4f - 8.0f, sinf(x * 0.5f) * cosf(z * 0.3f) * 0.3f, z * 0.4f - 8.0f));
+	}
+	for (int z = 0; z < GRID_SIZE; ++z)
+	{
+		for (int x = 0; x < GRID_SIZE; ++x)
+		{
+			const uint16 v = z * (GRID_SIZE + 1) + x;
+			const uint16 quad[] = { v, uint16(v + GRID_SIZE + 2), uint16(v + 1), v, uint16(v + GRID_SIZE + 1), uint16(v + GRID_SIZE + 2) };
+			indices.append(quad, elementsOf(quad));
+		}
+	}
+
+	for (int internalEdges = 0; internalEdges < 2; ++internalEdges)
+	{
+		CPhysicsTestScene scenes[2];
+		CEqCollisionObject* built = scenes[0].AddStaticMesh(verts, indices, internalEdges != 0, 2, nullptr, true);
+
+		Array<ubyte> bakedShape(PP_SL);
+		built->GetBakedShape(bakedShape);
+
+		// the mesh has the triangle order of the shape already
+		CEqCollisionObject* baked = scenes[1].AddBakedMesh(built->GetMesh(), bakedShape);
+		ASSERT_TRUE(baked);
+		EXPECT_EQ(built->GetLocalAABB().minPoint, baked->GetLocalAABB().minPoint);
+		EXPECT_EQ(built->GetLocalAABB().maxPoint, baked->GetLocalAABB().maxPoint);
+
+		Array<ubyte> bakedAgain(PP_SL);
+		baked->GetBakedShape(bakedAgain);
+		ASSERT_EQ(bakedShape.numElem(), bakedAgain.numElem());
+		EXPECT_EQ(memcmp(bakedShape.ptr(), bakedAgain.ptr(), bakedShape.numElem()), 0);
+
+		CEqRigidBody* bodies[2];
+		for (int i = 0; i < 2; ++i)
+		{
+			bodies[i] = scenes[i].AddBox(maVec3(0.5f, 0.2f, 0.3f), maVec3(-3.0f, 1.0f, 0.2f), 10.0f);
+			bodies[i]->SetLinearVelocity(maVec3(4.0f, 0.0f, 0.5f));
+			scenes[i].Run(3.0f);
+		}
+		EXPECT_EQ(maVec3(bodies[0]->GetPosition()), maVec3(bodies[1]->GetPosition()));
+		EXPECT_EQ(bodies[0]->GetLinearVelocity(), bodies[1]->GetLinearVelocity());
+
+		// another number of triangles, cut data, no data
+		CEqBulletIndexedMesh* otherMesh = scenes[1].CreateMesh(verts, ArrayCRef<uint16>(indices.ptr(), indices.numElem() / 2));
+		CEqCollisionObject refused;
+		EXPECT_FALSE(refused.Initialize(otherMesh, bakedShape));
+		EXPECT_FALSE(refused.Initialize(built->GetMesh(), ArrayCRef<ubyte>(bakedShape.ptr(), bakedShape.numElem() - 1)));
+		EXPECT_FALSE(refused.Initialize(built->GetMesh(), ArrayCRef<ubyte>(nullptr)));
+	}
 }
 
 // Height field tiles of different heights without walls: the upper tile is a single-sided face with an

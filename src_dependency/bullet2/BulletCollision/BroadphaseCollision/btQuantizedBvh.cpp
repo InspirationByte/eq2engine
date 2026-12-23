@@ -277,6 +277,21 @@ void btQuantizedBvh::groupLeafNodes(btAlignedObjectArray<btAlignedObjectArray<in
 	m_quantizedContiguousNodes.copyFromArray(nodes);
 }
 
+void btQuantizedBvh::setQuantizedNodes(const btVector3& bvhAabbMin, const btVector3& bvhAabbMax, const void* nodes, int numNodes)
+{
+	btAssert(numNodes > 0);
+
+	setQuantizationValues(bvhAabbMin, bvhAabbMax);
+
+	m_quantizedContiguousNodes.resizeNoInitialize(numNodes);
+	memcpy(static_cast<void*>(&m_quantizedContiguousNodes[0]), nodes, numNodes * sizeof(btQuantizedBvhNode));
+	m_curNodeIndex = numNodes;
+
+	//one header for the whole tree
+	m_SubtreeHeaders.clear();
+	finishSubtreeHeaders();
+}
+
 //returns the old index of the node that follows the subtree
 int btQuantizedBvh::groupLeafNodes(int nodeIndex, btAlignedObjectArray<btAlignedObjectArray<int> >& partTriangles)
 {

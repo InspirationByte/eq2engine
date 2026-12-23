@@ -18,6 +18,19 @@ DECLARE_CVAR(ph_margin, "0.0001", nullptr, CV_CHEAT | CV_UNREGISTERED);
 
 static constexpr const float EQPHYSICS_AABB_EXPAND = 0.15f;
 
+// Baked triangle mesh shape: the header, btQuantizedBvhNode of the BVH, EPhysTriangleEdges of the triangles.
+// Change the version when the nodes, the edge flags or the way they are built change
+static constexpr const int BAKED_MESH_SHAPE_VERSION = 1;
+
+struct BakedMeshShapeHdr
+{
+	int		version{ BAKED_MESH_SHAPE_VERSION };
+	int		numTriangles{ 0 };
+	int		numNodes{ 0 };
+	int		numTriangleEdges{ 0 };		// 0 without the internal edge info
+	maBox	bounds;						// of the triangles, the nodes are quantized by them
+};
+
 CEqCollisionObject::GetSurfaceParamIdFunc CEqCollisionObject::GetSurfaceParamId = nullptr;
 
 CEqCollisionObject::~CEqCollisionObject()
@@ -149,6 +162,81 @@ bool CEqCollisionObject::Initialize(CEqBulletIndexedMesh* mesh, bool internalEdg
 
 
 	return true;
+}
+
+bool CEqCollisionObject::Initialize(CEqBulletIndexedMesh* mesh, ArrayCRef<ubyte> bakedShape)
+{
+	using namespace EqBulletUtils;
+
+	ASSERT(!m_shape);
+	ASSERT(mesh);
+
+	// the data have any alignment
+	BakedMeshShapeHdr hdr;
+	if (bakedShape.numElem() < static_cast<int>(sizeof(hdr)))
+		return false;
+	memcpy(&hdr, bakedShape.ptr(), sizeof(hdr));
+
+	if (hdr.version != BAKED_MESH_SHAPE_VERSION || hdr.numTriangles != mesh->GetNumTriangles())
+		return false;
+
+	const int nodesSize = hdr.numNodes * sizeof(btQuantizedBvhNode);
+	if (bakedShape.numElem() != static_cast<int>(sizeof(hdr)) + nodesSize + hdr.numTriangleEdges)
+		return false;
+
+	const ubyte* nodes = bakedShape.ptr() + sizeof(hdr);
+
+	btVector3 boundsMin, boundsMax;
+	ConvertDKToBulletVectors(boundsMin, hdr.bounds.minPoint);
+	ConvertDKToBulletVectors(boundsMax, hdr.bounds.maxPoint);
+	mesh->setPremadeAabb(boundsMin, boundsMax);
+
+	m_mesh = mesh;
+
+	btBvhTriangleMeshShape* meshShape = new btBvhTriangleMeshShape(m_mesh, true, false);
+	meshShape->loadOptimizedBvh(nodes, hdr.numNodes);
+	m_shape = meshShape;
+	m_shapeOwning = OWNS_SHAPE;
+	m_shape->setMargin(ph_margin.GetFloat());
+
+	if (hdr.numTriangleEdges)
+	{
+		m_triangleEdges = PPNew ubyte[hdr.numTriangleEdges];
+		memcpy(m_triangleEdges, nodes + nodesSize, hdr.numTriangleEdges);
+	}
+
+	InitAABB();
+
+	m_collObject = new btCollisionObject();
+	m_collObject->setCollisionShape(m_shape);
+	m_collObject->setUserPointer(this);
+
+	return true;
+}
+
+void CEqCollisionObject::GetBakedShape(Array<ubyte>& bakedShape) const
+{
+	using namespace EqBulletUtils;
+
+	ASSERT(m_mesh && m_shape);
+
+	btBvhTriangleMeshShape* meshShape = static_cast<btBvhTriangleMeshShape*>(m_shape);
+	const QuantizedNodeArray& nodes = meshShape->getOptimizedBvh()->getQuantizedNodeArray();
+	const int nodesSize = nodes.size() * sizeof(btQuantizedBvhNode);
+
+	BakedMeshShapeHdr hdr;
+	hdr.numTriangles = m_mesh->GetNumTriangles();
+	hdr.numNodes = nodes.size();
+	hdr.numTriangleEdges = m_triangleEdges ? hdr.numTriangles : 0;
+	ConvertBulletToDKVectors(hdr.bounds.minPoint, meshShape->getLocalAabbMin());
+	ConvertBulletToDKVectors(hdr.bounds.maxPoint, meshShape->getLocalAabbMax());
+
+	bakedShape.setNum(sizeof(hdr) + nodesSize + hdr.numTriangleEdges);
+	ubyte* dest = bakedShape.ptr();
+	memcpy(dest, &hdr, sizeof(hdr));
+	memcpy(dest + sizeof(hdr), &nodes[0], nodesSize);
+	if (m_triangleEdges)
+		memcpy(dest + sizeof(hdr) + nodesSize, m_triangleEdges, hdr.numTriangleEdges);
 }
 
 bool CEqCollisionObject::Initialize(const CEqCollisionObject& shapeSource)
