@@ -55,6 +55,7 @@ public:
 
 	// thread safe: the instance is placed again by the next Sync
 	void			MarkUpdated(int instanceId);
+	void			MarkUpdated(ArrayCRef<int> instanceIds);
 
 	// removes all instances and cells
 	void			Reset();

@@ -67,12 +67,18 @@ void GRIMSpatialGrid::SetCellSize(float cellSize)
 
 void GRIMSpatialGrid::MarkUpdated(int instanceId)
 {
+	MarkUpdated(ArrayCRef<int>(&instanceId, 1));
+}
+
+void GRIMSpatialGrid::MarkUpdated(ArrayCRef<int> instanceIds)
+{
 	// the cell size changes only in Sync, which also places every instance when the grid is turned on
 	if (!IsEnabled())
 		return;
 
 	CScopedMutex m(m_mutex);
-	m_updated.insert(instanceId);
+	for (const int instanceId : instanceIds)
+		m_updated.insert(instanceId);
 }
 
 void GRIMSpatialGrid::Reset()

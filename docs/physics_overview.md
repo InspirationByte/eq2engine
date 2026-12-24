@@ -58,6 +58,8 @@ physics->DestroyWorld();			// clears lists, objects are not deleted
   `InitGrid` ignores its bounding box: the broadphase is a dynamic AABB tree, not a grid.
 - The world never owns objects. The game creates and deletes bodies, collision objects,
   constraints and controllers, and removes them from the world before deleting.
+- Many static objects (a region that is unloaded) are removed with one `RemoveStaticObjects(objects)`:
+  one broadphase lock and one pass over the contact cache for all of them.
 
 ### Surface params
 

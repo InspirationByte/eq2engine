@@ -101,6 +101,7 @@ public:
 
 	void							AddStaticObject( CEqCollisionObject* object );		///< adds collision object as static body
 	bool							RemoveStaticObject( CEqCollisionObject* object );	///< removes static object
+	void							RemoveStaticObjects( ArrayCRef<CEqCollisionObject*> objects );	///< removes many static objects at once, faster than one by one
 
     bool                            IsValidStaticObject( CEqCollisionObject* obj ) const;
 	bool                            IsValidBody( CEqCollisionObject* body ) const;
@@ -179,8 +180,8 @@ protected:
 	///< assigns stable index to the object
 	void							AssignPhysIndex(CEqCollisionObject* object);
 
-	///< removes cached contacts of the object
-	void							RemoveCachedContacts(const CEqCollisionObject* object);
+	///< removes cached contacts of the objects removed from the broadphase
+	void							RemoveCachedContacts();
 
 	///< returns AABB of the body extended by motion in this step
 	maBox						GetBodySweptAABB(const CEqRigidBody* body) const;

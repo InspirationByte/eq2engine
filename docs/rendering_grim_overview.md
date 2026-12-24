@@ -86,7 +86,8 @@ Allocator API (`GRIMInstanceAllocator<...>`):
   `memcmp`) are not uploaded again. Components the instance does not have are skipped.
 - `Add<TComp>(id)`, `Remove<TComp>(id)`, `Has<TComp>(id)`.
 - `SetArchetype(id, archetype)` (body group changes etc.), `SetGroupMask(id, mask)`,
-  `FreeInstance(id)`, `FreeAll(dealloc, reserve)`.
+  `FreeInstance(id)`, `FreeInstances(ids)` (many at once under one lock, all ids must be valid),
+  `FreeAll(dealloc, reserve)`.
 - `SyncInstances(cmdRecorder)` — uploads changes: grows GPU buffers when needed and runs the
   update pipelines for the changed items, updates the [spatial grid](#spatial-grid). Call it once
   per frame before drawing.

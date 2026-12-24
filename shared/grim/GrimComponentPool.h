@@ -14,6 +14,7 @@ public:
 	virtual void		Clear(bool dealloc) = 0;
 	virtual void		SetUpdated(int idx) = 0;
 	virtual void		Remove(int idx) = 0;
+	virtual void		RemoveItems(ArrayCRef<int> idxs) = 0;	// under one lock
 
 	virtual int			NumSlots() const = 0;
 	virtual int			NumElem() const = 0;
@@ -73,6 +74,7 @@ public:
 	void			Clear(bool dealloc) override { POOL_WRITE; DataPool::Clear(dealloc); }
 	void			SetUpdated(int idx) override { POOL_WRITE; DataPool::SetUpdated(idx); }
 	void			Remove(int idx) override { POOL_WRITE; DataPool::Remove(idx); }
+	void			RemoveItems(ArrayCRef<int> idxs) override { POOL_WRITE; for (const int idx : idxs) DataPool::Remove(idx); }
 
 	int				NumSlots() const override { return DataPool::NumSlots(); }
 	int				NumElem() const override { return DataPool::NumElem(); }
@@ -116,6 +118,7 @@ public:
 	void			Clear(bool dealloc) override { POOL_WRITE; DataPool::Clear(dealloc); }
 	void			SetUpdated(int idx) override { POOL_WRITE; DataPool::SetUpdated(idx); }
 	void			Remove(int idx) override { POOL_WRITE; DataPool::Remove(idx); }
+	void			RemoveItems(ArrayCRef<int> idxs) override { POOL_WRITE; for (const int idx : idxs) DataPool::Remove(idx); }
 
 	int				NumSlots() const override { return DataPool::NumSlots(); }
 	int				NumElem() const override { return DataPool::NumElem(); }
@@ -158,6 +161,7 @@ public:
 	void			Clear(bool dealloc) override { POOL_WRITE; DataPool::clear(dealloc); }
 	void			SetUpdated(int idx) override {}
 	void			Remove(int idx) override { POOL_WRITE; DataPool::remove(idx); }
+	void			RemoveItems(ArrayCRef<int> idxs) override { POOL_WRITE; for (const int idx : idxs) DataPool::remove(idx); }
 
 	int				NumSlots() const override { return DataPool::numSlots(); }
 	int				NumElem() const override { return DataPool::numElem(); }

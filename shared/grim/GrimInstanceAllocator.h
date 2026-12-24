@@ -114,6 +114,7 @@ public:
 
 	// destroys instance and it's components
 	void			FreeInstance(GRIMInstanceRef instanceRef);
+	void			FreeInstances(ArrayCRef<GRIMInstanceRef> instanceRefs);	// all must be valid, faster than one by one
 
 	// spatial grid of the instances, item ids are instance ids. The allocator marks changed instances,
 	// the renderer gives the bounds and synchronizes it with SyncGrid
@@ -176,6 +177,7 @@ protected:
 	Array<Instance>			m_instances;
 	int						m_syncedSlotsCount{ 0 };
 	Array<int>				m_freeIndices;
+	Array<int>				m_freeComponents{ PP_SL };		// used by FreeInstances
 	Set<int>				m_updated{ PP_SL };
 	BitArray				m_syncInstances{ PP_SL };
 

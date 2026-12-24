@@ -1064,7 +1064,7 @@ bool CEqPhysicsWorld::RemoveBody( CEqRigidBody* body )
 	if (result)
 		RemoveFromMoveableList(body);
 
-	RemoveCachedContacts(body);
+	RemoveCachedContacts();
 
 	return result;
 }
@@ -1109,28 +1109,42 @@ void CEqPhysicsWorld::AddStaticObject( CEqCollisionObject* object )
 		return;
 
 	AssignPhysIndex(object);
-	m_staticObjects.append(object);
+	object->m_staticIdx = m_staticObjects.append(object);
 	SetupCollisionObjectBroadphase( object );
 }
 
 bool CEqPhysicsWorld::RemoveStaticObject( CEqCollisionObject* object )
 {
-	if(!object)
+	if (!object || !IsValidStaticObject(object))
 		return false;
 
-	if (!m_staticObjects.fastRemove(object))
-		return false;
+	RemoveStaticObjects(ArrayCRef<CEqCollisionObject*>(&object, 1));
+	return true;
+}
 
-	RemoveCachedContacts(object);
-
-	if (object->m_broadphaseUnit)
+void CEqPhysicsWorld::RemoveStaticObjects( ArrayCRef<CEqCollisionObject*> objects )
+{
 	{
 		Threading::CScopedWriteLocker m(s_eqPhysDynamicRWLock);
-		m_broadphase->DestroyUnit(object->m_broadphaseUnit);
-	}
-	object->m_broadphaseUnit = nullptr;
+		for (CEqCollisionObject* object : objects)
+		{
+			if (!IsValidStaticObject(object))
+				continue;
 
-	return true;
+			// the last object takes the place of the removed one
+			const int staticIdx = object->m_staticIdx;
+			m_staticObjects.fastRemoveIndex(staticIdx);
+			if (m_staticObjects.inRange(staticIdx))
+				m_staticObjects[staticIdx]->m_staticIdx = staticIdx;
+			object->m_staticIdx = -1;
+
+			if (object->m_broadphaseUnit)
+				m_broadphase->DestroyUnit(object->m_broadphaseUnit);
+			object->m_broadphaseUnit = nullptr;
+		}
+	}
+
+	RemoveCachedContacts();
 }
 
 bool CEqPhysicsWorld::IsValidStaticObject( CEqCollisionObject* obj ) const
@@ -1138,7 +1152,7 @@ bool CEqPhysicsWorld::IsValidStaticObject( CEqCollisionObject* obj ) const
     if(obj->IsDynamic())
         return false;
 
-    return arrayFindIndex(m_staticObjects, obj ) != -1;
+    return m_staticObjects.inRange(obj->m_staticIdx) && m_staticObjects[obj->m_staticIdx] == obj;
 }
 
 bool CEqPhysicsWorld::IsValidBody( CEqCollisionObject* body ) const
@@ -1262,14 +1276,21 @@ void CEqPhysicsWorld::AssignPhysIndex(CEqCollisionObject* object)
 		object->m_physIdx = m_nextPhysIdx++;
 }
 
-void CEqPhysicsWorld::RemoveCachedContacts(const CEqCollisionObject* object)
+void CEqPhysicsWorld::RemoveCachedContacts()
 {
-	for (int i = m_contactCache.numElem() - 1; i >= 0; --i)
+	// contacts are found only for the objects of the broadphase. The order is kept, the entries are sorted by the key
+	int numKept = 0;
+	for (int i = 0; i < m_contactCache.numElem(); ++i)
 	{
 		const eqPhysContactCacheEntry& entry = m_contactCache[i];
-		if (entry.objA == object || entry.objB == object)
-			m_contactCache.removeIndex(i);
+		if (!entry.objA->m_broadphaseUnit || !entry.objB->m_broadphaseUnit)
+			continue;
+
+		if (numKept != i)
+			m_contactCache[numKept] = entry;
+		++numKept;
 	}
+	m_contactCache.removeRange(numKept, m_contactCache.numElem() - numKept);
 }
 
 const eqPhysContactCacheEntry* CEqPhysicsWorld::FindCachedContacts(uint64 key) const

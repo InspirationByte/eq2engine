@@ -164,6 +164,7 @@ protected:
 	int						m_surfParamId{ 0 };		///< surface parameters if no CEqBulletIndexedMesh defined
 
 	int						m_flags{ 0 };			///< collision object flags, ECollisionObjectFlags and EBodyFlags
+	int						m_staticIdx{ -1 };		///< index in the list of static objects of the world
 	uint					m_physIdx{ 0 };			///< stable index in the world, orders pairs and solver work; 0 when not in the world
 
 	int						m_contents{ (int)COM_UINT_MAX };

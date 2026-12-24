@@ -294,35 +294,44 @@ void GRIMBaseInstanceAllocator::FreeInstance(GRIMInstanceRef instanceRef)
 {
 	if (!m_instances.inRange(instanceRef))
 		return;
-	
+
+	FreeInstances(ArrayCRef<GRIMInstanceRef>(&instanceRef, 1));
+}
+
+void GRIMBaseInstanceAllocator::FreeInstances(ArrayCRef<GRIMInstanceRef> instanceRefs)
+{
 	CScopedWriteLocker m(m_rwLock);
-
-	Instance& inst = m_instances[instanceRef];
-	InstRoot& root = inst.root;
-	m_freeIndices.append(instanceRef);
-
-	inst.archetype = GRIM_INVALID_ARCHETYPE;
-	inst.updateFlags |= Instance::UPD_ARCHETYPE;
 
 	for (int i = 0; i < GRIM_INSTANCE_MAX_COMPONENTS; ++i)
 	{
-		// skip invalid or defaults
-		if (root.components[i] == COM_UINT_MAX)
-			continue;
+		m_freeComponents.clear();
+		for (const GRIMInstanceRef instanceRef : instanceRefs)
+		{
+			// skip invalid or defaults
+			uint32& component = m_instances[instanceRef].root.components[i];
+			if (component != 0 && component != COM_UINT_MAX)
+				m_freeComponents.append(component);
 
-		// add this instance to freed list and invalidate ID
-		if(root.components[i] > 0)
-			m_componentPools[i]->Remove(root.components[i]);
+			// invalidate ID
+			component = COM_UINT_MAX;
+		}
 
-		root.components[i] = COM_UINT_MAX;
+		if (m_freeComponents.numElem())
+			m_componentPools[i]->RemoveItems(m_freeComponents);
 	}
 
 	// update roots and archetypes
+	for (const GRIMInstanceRef instanceRef : instanceRefs)
 	{
+		Instance& inst = m_instances[instanceRef];
+		inst.archetype = GRIM_INVALID_ARCHETYPE;
+		inst.updateFlags |= Instance::UPD_ARCHETYPE;
+
+		m_freeIndices.append(instanceRef);
 		m_updated.insert(instanceRef);
 		m_syncInstances.setFalse(instanceRef);
 	}
-	m_grid.MarkUpdated(instanceRef);
+	m_grid.MarkUpdated(instanceRefs);
 }
 
 void GRIMBaseInstanceAllocator::SyncInstances(IGPUCommandRecorder* cmdRecorder)
@@ -480,9 +489,7 @@ void GRIMBaseInstanceAllocator::SyncInstances(IGPUCommandRecorder* cmdRecorder)
 			buffersUpdatedThisFrame = true;
 	}
 
-	for (int tempInstIdx : m_tempInstances)
-		FreeInstance(tempInstIdx);
-
+	FreeInstances(m_tempInstances);
 	m_tempInstances.clear();
 
 	// the draw reads the slots of the GPU buffers, instances can be added while it runs

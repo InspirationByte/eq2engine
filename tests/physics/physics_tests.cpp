@@ -456,6 +456,50 @@ TEST(PHYSICS_SOLVER, BoxRestsOnMesh)
 	EXPECT_TRUE(box->IsFrozen());
 }
 
+TEST(PHYSICS_SOLVER, RemoveStaticObjectsAtOnce)
+{
+	CPhysicsTestScene scene;
+	CEqPhysicsWorld& world = scene.GetWorld();
+
+	const int numPlatforms = 9;
+	CEqCollisionObject* platforms[numPlatforms];
+	CEqRigidBody* boxes[numPlatforms];
+	Array<CEqCollisionObject*> removed(PP_SL);
+	for (int i = 0; i < numPlatforms; ++i)
+	{
+		const float x = i * 4.0f;
+		platforms[i] = scene.AddStaticBox(maVec3(x - 1.0f, -1.0f, -1.0f), maVec3(x + 1.0f, 0.0f, 1.0f));
+		boxes[i] = scene.AddBox(maVec3(0.5f), maVec3(x, 0.6f, 0.0f), 10.0f);
+
+		// the first, the last and some of the middle
+		if (i % 4 == 0 || i == 5)
+			removed.append(platforms[i]);
+	}
+	scene.Run(1.0f);
+
+	world.RemoveStaticObjects(removed);
+	for (int i = 0; i < numPlatforms; ++i)
+	{
+		EXPECT_EQ(world.IsValidStaticObject(platforms[i]), arrayFindIndex(removed, platforms[i]) == -1) << "platform " << i;
+		boxes[i]->Wake();
+	}
+	EXPECT_FALSE(world.RemoveStaticObject(platforms[0]));
+
+	// the boxes fall only where the platform is removed, cached contacts do not hold them
+	scene.Run(1.0f);
+	for (int i = 0; i < numPlatforms; ++i)
+	{
+		if (world.IsValidStaticObject(platforms[i]))
+			EXPECT_NEAR(boxes[i]->GetPosition().y, 0.5f, 0.02f) << "box " << i;
+		else
+			EXPECT_LT(boxes[i]->GetPosition().y, -1.0f) << "box " << i;
+	}
+
+	// the rest can be removed one by one
+	for (int i = 0; i < numPlatforms; ++i)
+		EXPECT_EQ(world.RemoveStaticObject(platforms[i]), arrayFindIndex(removed, platforms[i]) == -1) << "platform " << i;
+}
+
 TEST(PHYSICS_SOLVER, BoxStackSettles)
 {
 	CPhysicsTestScene scene;
