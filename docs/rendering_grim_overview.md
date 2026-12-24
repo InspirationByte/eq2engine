@@ -104,8 +104,12 @@ Reserved values:
 - Group mask `0` means "always drawn"; the default mask is `COM_UINT_MAX`.
 
 The allocator and the pools guard their data with read-write locks, so instances can be added and
-updated from worker threads. `SyncInstances` records GPU commands and should not overlap with
-other changes.
+updated from worker threads, also while `SyncInstances` runs: a pool holds its write lock for its
+entire `Sync`, a change made after that is uploaded by the next one. `SyncInstances` itself runs in
+one thread at a time, temporary instances must not be added while it runs.
+Every pool marks its changes and its `Sync` with `MT_WRITE`
+([framework_multithreading.md](framework_multithreading.md)): using a pool from two threads without
+a lock asserts.
 
 ## Spatial grid
 

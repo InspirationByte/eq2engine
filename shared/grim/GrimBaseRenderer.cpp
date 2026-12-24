@@ -642,7 +642,12 @@ void GRIMBaseRenderer::DestroyArchetypeData(GRIMArchetype slot)
 	int firstCmdIdx = COM_INT_MAX;
 	int numCmds = 0;
 
-	const GPULodList lodList = m_drawLodsList[slot];
+	GPULodList lodList;
+	{
+		// other threads reserve slots, the data can be reallocated
+		CScopedMutex m(s_grimRendererMutex);
+		lodList = m_drawLodsList[slot];
+	}
 	for (int lodIdx = lodList.firstLodInfo; lodIdx != -1; lodIdx = m_drawLodInfos[lodIdx].next)
 	{
 		const GPULodInfo lodInfo = m_drawLodInfos[lodIdx];

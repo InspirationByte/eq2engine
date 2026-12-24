@@ -213,7 +213,7 @@ void GRIMBaseSyncrhronizedPool::SetPipeline(IGPUComputePipelinePtr updatePipelin
 	m_updatePipeline = updatePipeline;
 }
 
-bool GRIMBaseSyncrhronizedPool::SyncImpl(IGPUCommandRecorder* cmdRecorder, const void* dataPtr, int stride, GRIMLock& lock, IGPUBufferPtr& updDataBuffer, IGPUBufferPtr& updIdxsBuffer)
+bool GRIMBaseSyncrhronizedPool::SyncImpl(IGPUCommandRecorder* cmdRecorder, const void* dataPtr, int stride, IGPUBufferPtr& updDataBuffer, IGPUBufferPtr& updIdxsBuffer)
 {
 	if (!m_updatePipeline)
 	{
@@ -221,6 +221,7 @@ bool GRIMBaseSyncrhronizedPool::SyncImpl(IGPUCommandRecorder* cmdRecorder, const
 		return false;
 	}
 
+	MT_WRITE(m_access);
 	const int currentNumSlots = NumSlots();
 	int oldInstElems = m_gpuData ? m_gpuData.GetSize() : 0;
 	if (m_gpuData.GetType() == GRIMResource::BUFFER)
@@ -253,11 +254,8 @@ bool GRIMBaseSyncrhronizedPool::SyncImpl(IGPUCommandRecorder* cmdRecorder, const
 			{
 				// don't waste time on running pipeline and upload everything directly to GPU
 				// since buffer is brand new.
-				// The write lock spans the copy and the clear: an element set in between would lose its upload
-				lock.LockWrite();
 				cmdRecorder->WriteBuffer(newBuffer, dataPtr, currentNumSlots * stride, 0);
 				m_updated.clear();
-				lock.UnlockWrite();
 
 				return true;
 			}
@@ -283,21 +281,18 @@ bool GRIMBaseSyncrhronizedPool::SyncImpl(IGPUCommandRecorder* cmdRecorder, const
 		buffersUpdated = true;
 	}
 
-	// the write lock spans the copy of the updated elements and the clear:
-	// an element set in between would lose its upload
-	lock.LockWrite();
 	if (m_updated.size())
 	{
 		PrepareBuffers(cmdRecorder, m_updated, m_syncElementIds, reinterpret_cast<const ubyte*>(dataPtr), stride, stride, updIdxsBuffer, updDataBuffer);
 		RunUpdatePipeline(cmdRecorder, m_updatePipeline, updIdxsBuffer, m_updated.size(), updDataBuffer, m_gpuData);
 	}
 	m_updated.clear();
-	lock.UnlockWrite();
 
 	return buffersUpdated;
 }
 
 void GRIMBaseSyncrhronizedPool::SetUpdated(int idx)
 {
+	MT_WRITE(m_access);
 	m_updated.insert(idx);
 }
