@@ -963,6 +963,41 @@ const GPUBufferView& CEqStudioGeom::GetVertexBuffer(EGFHwVertex::VertexStreamId 
 	return m_vertexBuffers[vertStream];
 }
 
+void CEqStudioGeom::GetMorphVertexBuffers(const CEqStudioGeom& morphGeom, GPUBufferView& posUvs, GPUBufferView& tbns) const
+{
+	posUvs = morphGeom.GetVertexBuffer(EGFHwVertex::VERT_POS_UV);
+	tbns = morphGeom.GetVertexBuffer(EGFHwVertex::VERT_TBN);
+
+	const GPUBufferView& ownPosUvs = GetVertexBuffer(EGFHwVertex::VERT_POS_UV);
+	if (!posUvs || !tbns || posUvs.size >= ownPosUvs.size)
+		return;
+
+	const int numVertices = ownPosUvs.size / sizeof(EGFHwVertex::PositionUV);
+	Array<EGFHwVertex::PositionUV> posUvList(PP_SL);
+	Array<EGFHwVertex::TBN> tbnList(PP_SL);
+	posUvList.setNum(numVertices);
+	tbnList.setNum(numVertices);
+
+	// morphGeom goes over the vertices of this model
+	maBox tmpBox;
+	for (const studioHdr_t* studio : { m_studio, morphGeom.m_studio })
+	{
+		int vertexCount = 0;
+		for (int i = 0; i < studio->numMeshGroups; ++i)
+		{
+			const studioMeshGroupDesc_t* meshGroup = studio->pMeshGroupDesc(i);
+			for (int j = 0; j < meshGroup->numMeshes; ++j)
+				vertexCount += CopyGroupVertexDataToHWList(posUvList.ptr(), tbnList.ptr(), nullptr, nullptr, vertexCount, meshGroup->pMesh(j), tmpBox);
+		}
+	}
+
+	const BufferInfo infos[] = { { posUvList.ptr(), numVertices }, { tbnList.ptr(), numVertices } };
+	GPUBufferView views[elementsOf(infos)];
+	g_renderAPI->CreateSharedBuffer(infos, views, BUFFERUSAGE_VERTEX, "EGFMorphBuf");
+	posUvs = views[0];
+	tbns = views[1];
+}
+
 void CEqStudioGeom::Draw(const DrawProps& drawProperties, const MeshInstanceData& instData, const RenderPassContext& passContext) const
 {
 	if (!drawProperties.bodyGroupFlags)

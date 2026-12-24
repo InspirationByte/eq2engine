@@ -92,6 +92,10 @@ public:
 	const GPUBufferView&	GetVertexBuffer(EGFHwVertex::VertexStreamId vertStream) const;
 	const GPUBufferView&	GetIndexBuffer() const { return m_indexBuffer; }
 	int						GetIndexFormat() const { return m_indexFmt; }
+
+	// vertex streams of morphGeom to interpolate the vertices of this model to. The vertices which morphGeom
+	// doesn't have (it is usually made without LODs) are taken from this model, both models must be loaded
+	void					GetMorphVertexBuffers(const CEqStudioGeom& morphGeom, GPUBufferView& posUvs, GPUBufferView& tbns) const;
 	int						ConvertBoneMatricesToQuaternions(const maMat4* boneMatrices, RenderBoneTransform* bquats) const;
 
 	void					Draw(const DrawProps& drawProperties, const MeshInstanceData& instData, const RenderPassContext& passContext) const;

@@ -341,18 +341,19 @@ void GRIMInstanceAllocator<Ts...>::Add(int instanceId)
 	if (instanceId == -1)
 		return;
 
-	Instance& inst = m_instances[instanceId];
-	InstRoot& root = inst.root;
+	// other threads add instances, m_instances can be reallocated when it is not locked
 	{
 		Threading::CScopedReadLocker m(m_rwLock);
-		if (root.components[TComp::COMPONENT_ID] > 0 && root.components[TComp::COMPONENT_ID] != COM_UINT_MAX)
+		const uint32 inPoolIdx = m_instances[instanceId].root.components[TComp::COMPONENT_ID];
+		if (inPoolIdx > 0 && inPoolIdx != COM_UINT_MAX)
 			return;
 	}
 
 	Pool& compPool = GetComponentPool<TComp>();
 	{
 		Threading::CScopedWriteLocker m(m_rwLock);
-		root.components[TComp::COMPONENT_ID] = compPool.Add(TComp{});
+		Instance& inst = m_instances[instanceId];
+		inst.root.components[TComp::COMPONENT_ID] = compPool.Add(TComp{});
 
 		inst.updateFlags |= Instance::UPD_ROOT;
 		m_updated.insert(instanceId);
@@ -371,19 +372,19 @@ void GRIMInstanceAllocator<Ts...>::Remove(int instanceId)
 	if (instanceId == -1)
 		return;
 
-	Instance& inst = m_instances[instanceId];
-	InstRoot& root = inst.root;
 	{
 		Threading::CScopedReadLocker m(m_rwLock);
-		if (root.components[TComp::COMPONENT_ID] == 0 || root.components[TComp::COMPONENT_ID] == COM_UINT_MAX)
+		const uint32 inPoolIdx = m_instances[instanceId].root.components[TComp::COMPONENT_ID];
+		if (inPoolIdx == 0 || inPoolIdx == COM_UINT_MAX)
 			return;
 	}
 
 	Pool& compPool = GetComponentPool<TComp>();
 	{
 		Threading::CScopedWriteLocker m(m_rwLock);
-		compPool.Remove(root.components[TComp::COMPONENT_ID]);
-		root.components[TComp::COMPONENT_ID] = 0; // change to default
+		Instance& inst = m_instances[instanceId];
+		compPool.Remove(inst.root.components[TComp::COMPONENT_ID]);
+		inst.root.components[TComp::COMPONENT_ID] = 0; // change to default
 
 		inst.updateFlags |= Instance::UPD_ROOT;
 		m_updated.insert(instanceId);

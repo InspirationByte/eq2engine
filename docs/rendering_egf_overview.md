@@ -79,6 +79,11 @@ Accessors: `GetName`, `GetNameHash`, `GetCacheIdx`, `GetStudioHdr` (raw EGF data
 
 All vertex streams and indices of a model are in one GPU buffer: `GetVertexBuffer` and
 `GetIndexBuffer` return a `GPUBufferView`, bind it with `SetVertexBufferView` / `SetIndexBufferView`.
+Only the offset of the view is bound: a vertex index past the end of a stream reads the next stream.
+
+To interpolate a model to another one (car body to its damaged model), take the streams from
+`GetMorphVertexBuffers`: the second model is usually made without LODs, its missing vertices are taken
+from the first one.
 
 Also: `CheckIntersectionWithRay(start, dir, bodyGroupFlags, lod, ignoreMaterialFlags)`; meshes whose material has
 any of `ignoreMaterialFlags` (`MATERIAL_FLAG_*`) are not hit.
