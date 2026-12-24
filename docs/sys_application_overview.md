@@ -210,6 +210,9 @@ EqUI, before the debug overlay, console and ImGui. It is skipped while a state v
   SMAA ones for 2).
 - `PreRender(cmdRecorder)` records the copy and, for SMAA, the edge and weight passes;
   `Render(rendPassRecorder)` draws the final pass inside the host's back buffer render pass.
+- `PreRender(cmdRecorder, source)` takes another texture instead of the back buffer (it needs `TEXFLAG_STORAGE`),
+  for example an offscreen image. Such an instance is created with its own name suffix. SMAA keeps the alpha of
+  the target.
 - SMAA tuning: `r_smaaThreshold` (0.1), `r_smaaMaxSearchSteps` (16), `r_smaaMaxSearchStepsDiag` (8),
   `r_smaaCornerRounding` (25) — the defaults are the SMAA `HIGH` preset, `0.05` / `32` / `16` / `25`
   is `ULTRA`. They are written into the `SMAAParams` uniform buffer every frame.

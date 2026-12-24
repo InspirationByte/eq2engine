@@ -27,6 +27,9 @@ enum EEdgeAAMode : int
 class CRenderFullScreenEdgeAA
 {
 public:
+	// the resources of several instances need different names
+	CRenderFullScreenEdgeAA(const char* nameSuffix = "") : m_nameSuffix(nameSuffix) {}
+
 	bool			Init(EEdgeAAMode mode);
 	void			Shutdown();
 
@@ -34,21 +37,23 @@ public:
 	void			SetMode(EEdgeAAMode mode);
 	bool			IsEnabled() const;
 
-	void			PreRender(IGPUCommandRecorder* cmdRecorder);
+	// source is the back buffer by default, other textures need TEXFLAG_STORAGE. It can be the target of Render
+	void			PreRender(IGPUCommandRecorder* cmdRecorder, ITexture* source = nullptr);
 	void			Render(IGPURenderPassRecorder* rendPassRecorder);
 
 protected:
 	EEdgeAAMode		GetMode() const;
 
-	maIntVec2		CopyBackbuffer(IGPUCommandRecorder* cmdRecorder);
+	maIntVec2		CopySource(IGPUCommandRecorder* cmdRecorder, ITexture* source);
 
-	void			PreRenderFXAA(IGPUCommandRecorder* cmdRecorder);
+	void			PreRenderFXAA(IGPUCommandRecorder* cmdRecorder, ITexture* source);
 	void			RenderFXAA(IGPURenderPassRecorder* rendPassRecorder);
 
 	bool			InitSMAA(const maIntVec2& screenSize);
-	void			PreRenderSMAA(IGPUCommandRecorder* cmdRecorder);
+	void			PreRenderSMAA(IGPUCommandRecorder* cmdRecorder, ITexture* source);
 	void			RenderSMAA(IGPURenderPassRecorder* rendPassRecorder);
 
+	const char*				m_nameSuffix;
 	EEdgeAAMode				m_mode{ EDGEAA_NONE };
 	bool					m_initialized{ false };
 

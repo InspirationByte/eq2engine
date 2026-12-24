@@ -13,6 +13,7 @@
 #undef GetParent
 #endif //GetParent
 
+class CMeshBuilder;
 class IGPURenderPassRecorder;
 struct KVSection;
 struct FontStyleParam;
@@ -67,6 +68,14 @@ struct ControlRenderContext : public RenderContextAbstract
 
 	TransformStack transformStackStorage;
 };
+
+// Adds a convex polygon to PRIM_TRIANGLE_STRIP mesh of DrawSelf. The edges that are slanted on the screen
+// (by the points or the control transform) fade out in one pixel, the material must blend by the vertex color alpha.
+// The points go around the polygon. The fading edges need CULL_NONE.
+void MeshAddSmoothPolygon(CMeshBuilder& meshBuilder, ArrayCRef<maVec2> points, ArrayCRef<maVec2> texCoords, const ColorRGBA& color);
+
+// same for a rectangle
+void MeshAddSmoothRectangle(CMeshBuilder& meshBuilder, const maRect& rect, const maRect& uvRect, const ColorRGBA& color);
 
 template <class T>
 inline T* DynamicCast(IUIControl* control);

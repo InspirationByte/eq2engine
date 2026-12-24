@@ -254,6 +254,11 @@ or the state viewport). Each control:
    other control.
 4. Renders children, earliest first.
 
+The edges of images, masks, panels and progress bars that are slanted on the screen (rotation, skew) fade out in one
+pixel, the edges along the pixels stay sharp. `MeshAddSmoothPolygon` / `MeshAddSmoothRectangle` make the geometry, use
+them in `DrawSelf` of own controls. The alpha of the vertex color makes the fade, so the material needs
+`vertexcolor 1` and blending. Adjacent rotated images get a thin seam between them, use one image or let them overlap.
+
 `Mask` renders its children to a render target (`_ui_<name>_masked`) and draws it with the
 `UIOverlayMask` shader and the mask texture. It must be `selfVisible`.
 
@@ -309,6 +314,7 @@ end
 | `ui_listpanels` | List top-level panels and their visibility |
 | `ui_showpanel <name>`, `ui_hidepanel <name>` | Show / hide a panel |
 | `equi_debug <depth>` | Draw control rectangles and names at the given tree depth (`-1` for all) |
+| `equi_smoothEdges 0` | Turn off the smoothing of slanted edges |
 | `equi_debugMaskClear 1` | Clear mask render targets to red |
 
 ## Layout editor

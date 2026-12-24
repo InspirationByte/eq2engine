@@ -21,6 +21,8 @@
 #include "EqUI_Manager.h"
 #include "EqUI_Panel.h"
 
+DECLARE_CVAR(equi_smoothEdges, "1", "Smooth the slanted edges of images and shapes", CV_ARCHIVE);
+
 namespace equi
 {
 /*
@@ -749,6 +751,111 @@ inline void DebugDrawRectangle(const maRect &rect, const ColorRGBA &color1, cons
 		g_matSystem->SetupDrawCommand(drawCmd, RenderPassContext(rendPassRecorder, &defaultRenderPass));
 }
 #endif // ENABLE_DEBUG_DRAWING
+
+void MeshAddSmoothPolygon(CMeshBuilder& meshBuilder, ArrayCRef<maVec2> points, ArrayCRef<maVec2> texCoords, const ColorRGBA& color)
+{
+	constexpr const int maxPoints = 8;
+	constexpr const float edgeHalfWidth = 0.5f;
+	constexpr const float alignedEdgeEpsilon = 0.05f;	// pixels
+	constexpr const float maxCornerOffset = 2.0f;		// sharp corners
+
+	const int numPoints = points.numElem();
+	ASSERT(numPoints >= 3 && numPoints <= maxPoints);
+	ASSERT(texCoords.numElem() == 0 || texCoords.numElem() == numPoints);
+
+	maMat4 transform;
+	g_matSystem->GetMatrix(MATRIXMODE_WORLD2, transform);
+
+	const maVec2 rowX = transform.rows[0].xy();
+	const maVec2 rowY = transform.rows[1].xy();
+	const float det = rowX.x * rowY.y - rowX.y * rowY.x;
+
+	maVec2 screenPoints[maxPoints];
+	float area = 0.0f;
+	for (int i = 0; i < numPoints; ++i)
+		screenPoints[i] = maVec2(maDot(rowX, points[i]), maDot(rowY, points[i]));
+	for (int i = 0; i < numPoints; ++i)
+	{
+		const maVec2& a = screenPoints[i];
+		const maVec2& b = screenPoints[(i + 1) % numPoints];
+		area += a.x * b.y - a.y * b.x;
+	}
+
+	// screen normals of the edges to the outside, the half width is zero for the edges along the pixels
+	maVec2 normals[maxPoints];
+	float widths[maxPoints];
+	bool isSmooth = false;
+	for (int i = 0; i < numPoints; ++i)
+	{
+		const maVec2 edge = screenPoints[(i + 1) % numPoints] - screenPoints[i];
+		const float len = maLength(edge);
+		const float invLen = len > F_EPS ? 1.0f / len : 0.0f;
+		normals[i] = maVec2(edge.y, -edge.x) * (area > 0.0f ? invLen : -invLen);
+		widths[i] = maMin(maAbs(edge.x), maAbs(edge.y)) > alignedEdgeEpsilon ? edgeHalfWidth : 0.0f;
+		isSmooth = isSmooth || widths[i] > 0.0f;
+	}
+	isSmooth = isSmooth && maAbs(det) > F_EPS && equi_smoothEdges.GetBool();
+
+	// from the corner of the polygon to the corner of the faded one, in the control space
+	maVec2 offsets[maxPoints];
+	for (int i = 0; i < numPoints; ++i)
+	{
+		offsets[i] = vec2_zero;
+		if (!isSmooth)
+			continue;
+
+		const int prev = (i + numPoints - 1) % numPoints;
+		const maVec2& n0 = normals[prev];
+		const maVec2& n1 = normals[i];
+		const float cross = n0.x * n1.y - n0.y * n1.x;
+		if (maAbs(cross) < F_EPS)
+			continue;
+
+		const float invCross = 1.0f / cross;
+		maVec2 offset = maVec2(widths[prev] * n1.y - widths[i] * n0.y, widths[i] * n0.x - widths[prev] * n1.x) * invCross;
+		const float offsetLen = maLength(offset);
+		if (offsetLen > maxCornerOffset)
+			offset *= maxCornerOffset / offsetLen;
+
+		const float invDet = 1.0f / det;
+		offsets[i] = maVec2(rowY.y * offset.x - rowX.y * offset.y, rowX.x * offset.y - rowY.x * offset.x) * invDet;
+	}
+
+	auto addVertex = [&](int i, float side, float alpha) {
+		if (texCoords.numElem())
+			meshBuilder.TexCoord2fv(texCoords[i]);
+		meshBuilder.Color4f(color.x, color.y, color.z, color.w * alpha);
+		meshBuilder.Position2fv(points[i] + offsets[i] * side);
+		meshBuilder.AdvanceVertexIndex();
+	};
+
+	// 0, 1, last, 2, last - 1 ...
+	meshBuilder.AdvanceVertexIndex(0xffff);
+	addVertex(0, -1.0f, 1.0f);
+	for (int first = 1, last = numPoints - 1; first <= last; ++first, --last)
+	{
+		addVertex(first, -1.0f, 1.0f);
+		if (first != last)
+			addVertex(last, -1.0f, 1.0f);
+	}
+
+	if (!isSmooth)
+		return;
+
+	meshBuilder.AdvanceVertexIndex(0xffff);
+	for (int i = 0; i <= numPoints; ++i)
+	{
+		addVertex(i % numPoints, -1.0f, 1.0f);
+		addVertex(i % numPoints, 1.0f, 0.0f);
+	}
+}
+
+void MeshAddSmoothRectangle(CMeshBuilder& meshBuilder, const maRect& rect, const maRect& uvRect, const ColorRGBA& color)
+{
+	const maVec2 points[] = { rect.GetLeftBottom(), rect.GetLeftTop(), rect.GetRightTop(), rect.GetRightBottom() };
+	const maVec2 texCoords[] = { uvRect.GetLeftBottom(), uvRect.GetLeftTop(), uvRect.GetRightTop(), uvRect.GetRightBottom() };
+	MeshAddSmoothPolygon(meshBuilder, ArrayCRef(points), ArrayCRef(texCoords), color);
+}
 
 // rendering function
 void IUIControl::Render(int depth, RenderContextAbstract& context)

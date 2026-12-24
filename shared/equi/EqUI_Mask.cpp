@@ -137,10 +137,7 @@ void Mask::RenderChilds(int depth, RenderContextAbstract& context)
 		defaultRenderPass.cullMode = CULL_NONE;
 
 		meshBuilder.Begin(PRIM_TRIANGLE_STRIP);
-		meshBuilder.Color4fv(m_color);
-		meshBuilder.TexturedQuad2(
-			m_renderRect.GetLeftBottom(), m_renderRect.GetLeftTop(), m_renderRect.GetRightBottom(), m_renderRect.GetRightTop(),
-			uvRect.GetLeftBottom(), uvRect.GetLeftTop(), uvRect.GetRightBottom(), uvRect.GetRightTop());
+		MeshAddSmoothRectangle(meshBuilder, m_renderRect, uvRect, m_color);
 		if (meshBuilder.End(drawCmd))
 			g_matSystem->SetupDrawCommand(drawCmd, RenderPassContext(context.rendPassRecorder, &defaultRenderPass));
 	}

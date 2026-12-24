@@ -44,15 +44,20 @@ static ETextureFormat fsaaGetTextureFormat()
 }
 
 // passLayoutId is the SMAA shader vertex layout that selects the pass, see shadersSRC/SMAA.def
-static IGPURenderPipelinePtr smaaCreatePipeline(int passLayoutId, ETextureFormat targetFormat)
+static IGPURenderPipelinePtr smaaCreatePipeline(int passLayoutId, ETextureFormat targetFormat, int writeMask = COLORMASK_ALL)
 {
+	FragmentPipelineDesc::ColorTargetDesc colorTarget;
+	colorTarget.name = "Target";
+	colorTarget.format = targetFormat;
+	colorTarget.writeMask = writeMask;
+
 	return g_renderAPI->CreateRenderPipeline(
 		Builder<RenderPipelineDesc>()
 		.ShaderName("SMAA")
 		.ShaderVertexLayoutId(passLayoutId)
 		.FragmentState(
 			Builder<FragmentPipelineDesc>()
-			.ColorTarget("Target", targetFormat)
+			.ColorTarget(std::move(colorTarget))
 			.End()
 		)
 		.PrimitiveState(Builder<PrimitiveDesc>()
@@ -109,9 +114,10 @@ bool CRenderFullScreenEdgeAA::Init(EEdgeAAMode mode)
 	ITexture* backBufferTex = g_matSystem->GetDefaultDepthBuffer();
 	const maIntVec2 screenSize = backBufferTex->GetSize().xy();
 
+	const EqString framebufferName = EqString::Format("_rt_AAFramebuffer%s", m_nameSuffix);
 	m_lumaFramebuffer = g_renderAPI->CreateRenderTarget(
 		Builder<TextureDesc>()
-		.Name("_rt_AAFramebuffer")
+		.Name(framebufferName)
 		.Format(fsaaGetTextureFormat())
 		.Size(screenSize.x, screenSize.y)
 		.Flags(TEXFLAG_STORAGE)
@@ -127,8 +133,8 @@ bool CRenderFullScreenEdgeAA::Init(EEdgeAAMode mode)
 	{
 		KVSection lumaMat;
 		lumaMat.SetName("EdgeAA");
-		lumaMat.SetKey("BaseTexture", "_rt_AAFramebuffer");
-		m_edgeAAMat = g_matSystem->CreateMaterial("_edgeAA", &lumaMat);
+		lumaMat.SetKey("BaseTexture", framebufferName);
+		m_edgeAAMat = g_matSystem->CreateMaterial(EqString::Format("_edgeAA%s", m_nameSuffix), &lumaMat);
 		m_edgeAAMat->LoadShaderAndTextures();
 
 		m_edgeAASettings = m_edgeAAMat->GetMaterialVar("Settings");
@@ -144,7 +150,7 @@ bool CRenderFullScreenEdgeAA::InitSMAA(const maIntVec2& screenSize)
 {
 	m_smaaEdgesTarget = g_renderAPI->CreateRenderTarget(
 		Builder<TextureDesc>()
-		.Name("_rt_SMAAEdges")
+		.Name(EqString::Format("_rt_SMAAEdges%s", m_nameSuffix))
 		.Format(FORMAT_RG8)
 		.Size(screenSize.x, screenSize.y)
 		.End()
@@ -152,7 +158,7 @@ bool CRenderFullScreenEdgeAA::InitSMAA(const maIntVec2& screenSize)
 
 	m_smaaBlendTarget = g_renderAPI->CreateRenderTarget(
 		Builder<TextureDesc>()
-		.Name("_rt_SMAABlend")
+		.Name(EqString::Format("_rt_SMAABlend%s", m_nameSuffix))
 		.Format(FORMAT_RGBA8)
 		.Size(screenSize.x, screenSize.y)
 		.End()
@@ -160,7 +166,7 @@ bool CRenderFullScreenEdgeAA::InitSMAA(const maIntVec2& screenSize)
 
 	m_smaaAreaTex = g_renderAPI->CreateProceduralTexture(
 		Builder<TextureDesc>()
-		.Name("_smaaAreaTex")
+		.Name(EqString::Format("_smaaAreaTex%s", m_nameSuffix))
 		.Format(FORMAT_RG8)
 		.Size(AREATEX_WIDTH, AREATEX_HEIGHT)
 		.Sampler(SamplerStateParams(TEXFILTER_LINEAR, TEXADDRESS_CLAMP))
@@ -170,7 +176,7 @@ bool CRenderFullScreenEdgeAA::InitSMAA(const maIntVec2& screenSize)
 
 	m_smaaSearchTex = g_renderAPI->CreateProceduralTexture(
 		Builder<TextureDesc>()
-		.Name("_smaaSearchTex")
+		.Name(EqString::Format("_smaaSearchTex%s", m_nameSuffix))
 		.Format(FORMAT_R8)
 		.Size(SEARCHTEX_WIDTH, SEARCHTEX_HEIGHT)
 		.Sampler(SamplerStateParams(TEXFILTER_LINEAR, TEXADDRESS_CLAMP))
@@ -218,32 +224,32 @@ void CRenderFullScreenEdgeAA::Shutdown()
 	m_smaaBlendTargetFormat = FORMAT_NONE;
 }
 
-void CRenderFullScreenEdgeAA::PreRender(IGPUCommandRecorder* cmdRecorder)
+void CRenderFullScreenEdgeAA::PreRender(IGPUCommandRecorder* cmdRecorder, ITexture* source)
 {
+	const ITexturePtr sourceTex = source ? ITexturePtr(source) : g_matSystem->GetCurrentBackbuffer();
+
 	switch (GetMode())
 	{
 		case EDGEAA_FXAA:
-			PreRenderFXAA(cmdRecorder);
+			PreRenderFXAA(cmdRecorder, sourceTex);
 			break;
 		case EDGEAA_SMAA:
-			PreRenderSMAA(cmdRecorder);
+			PreRenderSMAA(cmdRecorder, sourceTex);
 			break;
 		default:
 			break;
 	}
 }
 
-// copies back buffer into _rt_AAFramebuffer (with luma in alpha for FXAA), returns its size
-maIntVec2 CRenderFullScreenEdgeAA::CopyBackbuffer(IGPUCommandRecorder* cmdRecorder)
+// copies the source into _rt_AAFramebuffer (with luma in alpha for FXAA), returns its size
+maIntVec2 CRenderFullScreenEdgeAA::CopySource(IGPUCommandRecorder* cmdRecorder, ITexture* source)
 {
 	// NOTE: see shader source for workgroups size
 	constexpr const int workgroupSize = 32;
 	constexpr const int blocksPerWorkgroup = workgroupSize * 4;
 	constexpr const float oneByBlocksPerWorkgroup = 1.0f / static_cast<float>(blocksPerWorkgroup);
 
-	ITexturePtr framebufferSrcTex = g_matSystem->GetCurrentBackbuffer();
-
-	const maIntVec2 framebufferSize = framebufferSrcTex->GetSize().xy();
+	const maIntVec2 framebufferSize = source->GetSize().xy();
 	g_renderAPI->ResizeRenderTarget(m_lumaFramebuffer, { framebufferSize.x, framebufferSize.y, 1 });
 
 	maIntVec2 workgroupCount;
@@ -256,7 +262,7 @@ maIntVec2 CRenderFullScreenEdgeAA::CopyBackbuffer(IGPUCommandRecorder* cmdRecord
 	computePassRecorder->SetPipeline(m_edgeAALumaPipeline);
 	computePassRecorder->SetBindGroup(0, g_renderAPI->CreateBindGroup(m_edgeAALumaPipeline,
 		Builder<BindGroupDesc>().GroupIndex(0)
-		.StorageTexture(StringIdConst24("FBSrcTexture"), framebufferSrcTex)
+		.StorageTexture(StringIdConst24("FBSrcTexture"), source)
 		.StorageTexture(StringIdConst24("FBDstTexture"), m_lumaFramebuffer)
 		.End())
 	);
@@ -268,14 +274,14 @@ maIntVec2 CRenderFullScreenEdgeAA::CopyBackbuffer(IGPUCommandRecorder* cmdRecord
 	return framebufferSize;
 }
 
-void CRenderFullScreenEdgeAA::PreRenderFXAA(IGPUCommandRecorder* cmdRecorder)
+void CRenderFullScreenEdgeAA::PreRenderFXAA(IGPUCommandRecorder* cmdRecorder, ITexture* source)
 {
-	CopyBackbuffer(cmdRecorder);
+	CopySource(cmdRecorder, source);
 }
 
-void CRenderFullScreenEdgeAA::PreRenderSMAA(IGPUCommandRecorder* cmdRecorder)
+void CRenderFullScreenEdgeAA::PreRenderSMAA(IGPUCommandRecorder* cmdRecorder, ITexture* source)
 {
-	const maIntVec2 framebufferSize = CopyBackbuffer(cmdRecorder);
+	const maIntVec2 framebufferSize = CopySource(cmdRecorder, source);
 
 	g_renderAPI->ResizeRenderTarget(m_smaaEdgesTarget, { framebufferSize.x, framebufferSize.y, 1 });
 	g_renderAPI->ResizeRenderTarget(m_smaaBlendTarget, { framebufferSize.x, framebufferSize.y, 1 });
@@ -374,7 +380,8 @@ void CRenderFullScreenEdgeAA::RenderSMAA(IGPURenderPassRecorder* rendPassRecorde
 	if (!m_smaaBlendPipeline || m_smaaBlendTargetFormat != targetFormat)
 	{
 		m_smaaBlendTargetFormat = targetFormat;
-		m_smaaBlendPipeline = smaaCreatePipeline(StringIdConst24("NeighborhoodBlending"), targetFormat);
+		// alpha of m_lumaFramebuffer is luma, the target keeps its own alpha
+		m_smaaBlendPipeline = smaaCreatePipeline(StringIdConst24("NeighborhoodBlending"), targetFormat, COLORMASK_ALL & ~COLORMASK_ALPHA);
 	}
 
 	if (!m_smaaBlendPipeline)

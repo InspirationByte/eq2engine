@@ -144,12 +144,12 @@ void DrawWindowRectangle(const maRect& rect, const ColorRGBA& color1, const Colo
 
 	MatSysDefaultRenderPass defaultRenderPass;
 	defaultRenderPass.blendMode = SHADER_BLEND_TRANSLUCENT;
+	defaultRenderPass.cullMode = CULL_NONE;
 
 	drawCmd.SetMaterial(g_matSystem->GetDefaultMaterial());
 	meshBuilder.Begin(PRIM_TRIANGLE_STRIP);
 		// put main rectangle
-		meshBuilder.Color4fv(color1);
-		meshBuilder.Quad2(rect.GetLeftBottom(), rect.GetRightBottom(), rect.GetLeftTop(), rect.GetRightTop());
+		MeshAddSmoothRectangle(meshBuilder, rect, rect, color1);
 
 		// put borders
 		//meshBuilder.Color4fv(color2);
