@@ -302,7 +302,9 @@ debug UI.
 - `Draw` skips inactive invocations, hidden archetypes and archetypes with no instances. It groups
   the rest by material, vertex format and topology, sets up each material pipeline once and draws
   the batches of the group (see [Multi-draw](#multi-draw)). The groups are drawn in the order of their
-  pipeline (`IMaterial::GetPipelineKey` and the vertex format), a pipeline change costs more than several draws. `RenderPassContext::beforeMaterialSetup` may replace or drop
+  pipeline (`IMaterial::GetPipelineKey` and the vertex format), a pipeline change costs more than several draws.
+  Alpha tested groups are drawn after all others, so opaque geometry hides their pixels first.
+  `RenderPassContext::beforeMaterialSetup` may replace or drop
   materials (e.g. for a depth pass); `GRIMRenderState::drawCallMaterialGroupByFlags` selects whether
   grouping uses the original or the replaced material.
 - Commands with materials that are still loading are skipped. When the result is kept for several frames
@@ -340,9 +342,11 @@ readback), runs contain only commands of the group.
 `dbgDrawIndices` are not read by the base renderer; they are for derived renderers (the debug UI
 only toggles `dbgDrawIndices`).
 
-Software mode (`forceSoftware` or `grim_dbgSoftwareMode 1`) runs filtering, culling, bounds and
-indirect command generation on the CPU and uploads the results. Use it to debug the compute
-path.
+Software mode (`forceSoftware` or `grim_softwareMode 1`, archived) runs filtering, culling, bounds and
+indirect command generation on the CPU, uploads the results and marks the draw invocations that have
+instances. There is no readback, so `Draw` does not wait for the GPU. It suits GPU limited devices where
+the wait leaves the GPU idle (Steam Frame), the CPU cost grows with the number of instances. It is also
+useful to debug the compute path.
 
 ## Shaders
 
@@ -431,7 +435,7 @@ Debug UI: "ENGINE/RENDER/INSTANCE MANAGER DEBUG UI" menu (`DemoInstManagerDebugD
   shows the archetypes drawn by any call of the last frame. `Draw` collects these statistics only
   while the window of the renderer is shown (`DrawUI` called in the previous frame,
   `DbgIsDrawStatsEnabled`), so a closed window takes no renderer mutex in `Draw`.
-- Cheat ConVars: `grim_dbgSoftwareMode`, `grim_dbgOnlyMaterial <name>` (draw only one material),
+- Cheat ConVars: `grim_dbgOnlyMaterial <name>` (draw only one material),
   `grim_dbgLogArchetypes`, `grim_dbgValidate`, `grim_dbgMultiDrawOff`.
 - `grim_dbgValidate` checks every `PrepareDraw` that archetypes have batches and commands, that
   instances reference live archetypes, and that every batch of every LOD owns its indirect command

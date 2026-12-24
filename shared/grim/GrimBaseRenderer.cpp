@@ -23,7 +23,7 @@
 
 using namespace Threading;
 
-DECLARE_CVAR(grim_dbgSoftwareMode, "0", nullptr, CV_CHEAT);
+DECLARE_CVAR(grim_softwareMode, "0", "Cull instances on the CPU, the draw does not wait for the GPU culling results", CV_ARCHIVE);
 DECLARE_CVAR(grim_dbgOnlyMaterial, "", nullptr, CV_CHEAT);
 DECLARE_CVAR(grim_dbgLogArchetypes, "0", nullptr, CV_CHEAT);
 DECLARE_CVAR(grim_dbgValidate, "0", nullptr, CV_CHEAT);
@@ -1409,8 +1409,18 @@ void GRIMBaseRenderer::UpdateIndirectInstances_Software(IntermediateState& inter
 	PROF_EVENT_F();
 
 	ArrayCRef<GPUInstanceBound> drawInstanceBounds = intermediate.drawInstanceBounds;
-	IGPUCommandRecorder* cmdRecorder = intermediate.cmdRecorder;
-	IGPUBufferPtr drawInvocationsBuffer = intermediate.renderState.drawInvocationsBuffer;
+	BitArray& activeDrawInvocations = intermediate.renderState.activeDrawInvocations;
+
+	const int numDrawCommands = m_drawInfos.numElem();
+	if (!numDrawCommands)
+		return;
+
+	static thread_local Array<GPUDrawIndexedIndirectCmd> drawCommands(PP_SL);
+	drawCommands.setNum(numDrawCommands, false);
+	memset(drawCommands.ptr(), 0, drawCommands.numElem() * sizeof(drawCommands[0]));
+
+	// only the commands filled here have instances
+	activeDrawInvocations.reset(false);
 
 	// COMPUTE SHADER REFERENCE: PrepareDrawIndirect
 	// Input:
@@ -1458,12 +1468,14 @@ void GRIMBaseRenderer::UpdateIndirectInstances_Software(IntermediateState& inter
 
 				ASSERT_MSG(IsValidDrawInfo(drawBatch.cmdIdx), "Draw archetype might not be present");
 
-				//drawCommands[drawBatch.cmdIdx] = drawCmd;
-				cmdRecorder->WriteBuffer(drawInvocationsBuffer, &drawCmd, sizeof(drawCmd), sizeof(GPUDrawIndexedIndirectCmd) * drawBatch.cmdIdx);
+				drawCommands[drawBatch.cmdIdx] = drawCmd;
+				activeDrawInvocations.setTrue(drawBatch.cmdIdx);
 			}
 		}
 	}
-	//cmdRecorder->WriteBuffer(drawInvocationsBuffer, drawCommands.ptr(), drawCommands.numElem() * sizeof(drawCommands[0]), 0);
+
+	// one upload, a write per command is slow on both CPU and GPU
+	intermediate.cmdRecorder->WriteBuffer(intermediate.renderState.drawInvocationsBuffer, drawCommands.ptr(), drawCommands.numElem() * sizeof(drawCommands[0]), 0);
 }
 
 static float memBytesToKB(size_t byteCnt)
@@ -1529,7 +1541,6 @@ void GRIMBaseRenderer::PrepareDraw(IGPUCommandRecorder* cmdRecorder, GRIMRenderS
 	intermediate.maxNumberOfObjects = maxNumberOfObjects;
 
 	CGPUScopedDbgGroup dbgPrep("GRIMPrepareDraw", intermediate.cmdRecorder);
-	cmdRecorder->ClearBuffer(intermediate.renderState.drawInvocationsBuffer, 0, intermediate.renderState.drawInvocationsBuffer->GetSize());
 
 	const int numBounds = m_drawLodsList.NumSlots() * GRIM_MAX_INSTANCE_LODS;
 
@@ -1568,6 +1579,7 @@ void GRIMBaseRenderer::PrepareDraw(IGPUCommandRecorder* cmdRecorder, GRIMRenderS
 	if (!renderState.boundFirstIdxBuffer)
 		renderState.boundFirstIdxBuffer = g_renderAPI->CreateBuffer(BufferInfo(1, countBufferSize), BUFFERUSAGE_STORAGE | BUFFERUSAGE_COPY_DST, "BoundFirstIdx");
 
+	cmdRecorder->ClearBuffer(renderState.drawInvocationsBuffer, 0, renderState.drawInvocationsBuffer->GetSize());
 	cmdRecorder->ClearBuffer(renderState.boundFirstIdxBuffer, 0, sizeof(int));
 	cmdRecorder->ClearBuffer(renderState.drawInstanceBoundsBuffer, 0, renderState.drawInstanceBoundsBuffer->GetSize());
 	cmdRecorder->WriteBuffer(renderState.drawInstanceBoundsBuffer, &numBounds, sizeof(int), 0);
@@ -1580,7 +1592,7 @@ void GRIMBaseRenderer::PrepareDraw(IGPUCommandRecorder* cmdRecorder, GRIMRenderS
 
 bool GRIMBaseRenderer::IsSoftwareMode() const
 {
-	return m_drawSettings.forceSoftware || grim_dbgSoftwareMode.GetBool();
+	return m_drawSettings.forceSoftware || grim_softwareMode.GetBool();
 }
 
 void GRIMBaseRenderer::PostPrepareDraw(GRIMRenderState& renderState)
@@ -1894,6 +1906,12 @@ void GRIMBaseRenderer::Draw(GRIMRenderState& renderState, const RenderPassContex
 		pipelineKey = pipelineKey * 31 + drawInfo.primTopology;
 		pipelineKey ^= pipelineKey >> 16;
 
+		// alpha tested groups are drawn last: discard delays their depth write,
+		// so the opaque geometry should hide their pixels first (matters the most on tiled GPUs)
+		pipelineKey &= 0x7fff;
+		if (originalMaterial->GetFlags() & MATERIAL_FLAG_ALPHATESTED)
+			pipelineKey |= 0x8000;
+
 		uint64 materialId = 0;
 		if (renderState.drawCallMaterialGroupByFlags == 0 || (renderState.drawCallMaterialGroupByFlags & originalMaterial->GetFlags()))
 			materialId += reinterpret_cast<uint64>(originalMaterial);
@@ -2087,9 +2105,9 @@ void GRIMInstanceDebug::DrawUI(GRIMBaseRenderer& renderer)
 	ImGui::Checkbox("Show Instance Ids", &renderer.m_drawSettings.dbgDrawIndices);
 	ImGui::SameLine();
 
-	bool softwareMode = grim_dbgSoftwareMode.GetBool();
+	bool softwareMode = grim_softwareMode.GetBool();
 	if(ImGui::Checkbox("Software mode override", &softwareMode))
-		grim_dbgSoftwareMode.SetBool(softwareMode);
+		grim_softwareMode.SetBool(softwareMode);
 	ImGui::SameLine();
 	if(ImGui::Button("Invalidate all data"))
 	{
