@@ -300,6 +300,9 @@ debug UI.
   pipeline (`IMaterial::GetPipelineKey` and the vertex format), a pipeline change costs more than several draws. `RenderPassContext::beforeMaterialSetup` may replace or drop
   materials (e.g. for a depth pass); `GRIMRenderState::drawCallMaterialGroupByFlags` selects whether
   grouping uses the original or the replaced material.
+- Commands with materials that are still loading are skipped. When the result is kept for several frames
+  (a cached shadow map), set `GRIMRenderState::notLoadedMaterials`: `Draw` adds the skipped materials to
+  it, so the owner can redraw once they are loaded.
 - Group masks: an instance is drawn when `(mask & include) != 0` and `(mask & exclude) == 0`, with
   `include = renderState.groupMaskInclude & settings.groupMaskInclude` and exclude combined with OR.
 

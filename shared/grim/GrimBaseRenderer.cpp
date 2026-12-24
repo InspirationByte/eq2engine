@@ -1859,7 +1859,15 @@ void GRIMBaseRenderer::Draw(GRIMRenderState& renderState, const RenderPassContex
 		{
 			g_matSystem->QueueLoading(drawInfo.material);
 			if (m_drawSettings.waitForMaterials)
-				material->WaitForLoading();
+				drawInfo.material->WaitForLoading();
+		}
+
+		// the pipeline is set up from one material of the group, a loading one would drop the entire group
+		if (drawInfo.material->GetState() == MATERIAL_LOAD_INQUEUE)
+		{
+			if (renderState.notLoadedMaterials)
+				renderState.notLoadedMaterials->append(drawInfo.material);
+			continue;
 		}
 
 #ifdef GRIM_INSTANCES_DEBUG_ENABLED

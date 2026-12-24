@@ -64,6 +64,7 @@ struct GRIMRenderState
 	int						drawCallMaterialGroupByFlags{ 0 };
 	uint					drawFrame{ COM_UINT_MAX };
 	const char*				dbgName{ nullptr };						/// view name in the GRIM debug UI
+	Array<IMaterialPtr>*	notLoadedMaterials{ nullptr };			/// optional, Draw adds materials of the commands it skipped because they are still loading
 
 #ifdef GRIM_INSTANCES_DEBUG_ENABLED
 	// filled by PrepareDraw for the GRIM debug UI
