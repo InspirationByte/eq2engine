@@ -12,7 +12,7 @@ Always include the public interface header, not `eqjobmanager.h` directly:
 Implementation: `framework/core/platform/eqjobmanager.cpp`.
 
 The engine-wide instance is available through `g_parallelJobs` (`public/core/IEqParallelJobs.h`,
-implemented in `e2Core`). Create a separate `CEqJobManager` only for a dedicated pool.
+implemented in `e2Core`). It also keeps the named job managers, see [Job managers](#job-managers).
 
 ## Quick use — `g_parallelJobs`
 
@@ -25,12 +25,35 @@ g_parallelJobs->AddJob([](void* data, int i) {
 // own job object
 g_parallelJobs->AddJob(&m_buildJob);
 
-g_parallelJobs->Wait();			// wait until all jobs completed
+g_parallelJobs->Wait();			// wait until the jobs of all managers completed
 ```
 
 `IEqParallelJobManager`: `AddJob(job)`, `AddJob(fn, data, count)` (the created job is deleted
-when finished), `Wait(timeout)`, `AllJobsCompleted()`, `GetJobThreadsCount()`, `GetJobMng()`
-(underlying `CEqJobManager`).
+when finished), `Wait(timeout)`, `AllJobsCompleted()` (both for all managers), `GetJobThreadsCount()`, `GetJobMng()`
+(default `CEqJobManager`), `GetJobMng(name)`, `CreateJobMng(name, queueSize, priority)`.
+
+## Job managers
+
+`e2Core` owns the job managers, each has own queue and threads. A job waits only behind the jobs of its manager:
+
+| Name | Priority | Jobs |
+|---|---|---|
+| default, `GetJobMng()` | `TP_NORMAL` | Short jobs that a frame waits for: simulation, physics, sounds |
+| `JOBMNG_BACKGROUND` (`engBackground`) | `TP_BELOW_NORMAL` | Loading of models, materials, regions, creation of pipelines and other jobs that take many milliseconds |
+
+```cpp
+g_parallelJobs->GetJobMng(JOBMNG_BACKGROUND)->InitStartJob(loadJob);
+
+// in the initialization of a system, by the main thread. The second call returns the same one
+m_jobMng = g_parallelJobs->CreateJobMng("RenderJobMng", 512, Threading::TP_ABOVE_NORMAL);
+```
+
+- `Init` creates the two of the table. The default one has a thread per CPU core (at least 4, or `job_threads`), the
+  background one has two less: with all cores taken by long jobs the main thread waits for a core, and the thread
+  priority does not help on every system (Proton). `CreateJobMng` adds one more with as many threads as the default one has, up to
+  8 managers in total; all are deleted by `Shutdown`.
+- `GetJobMng(name)` takes no lock and can be called by jobs; it returns `nullptr` for an unknown name.
+- Do not call `g_parallelJobs->Wait()` in a job: it waits for the workers of every manager, including the current one.
 
 ## Jobs — `IParallelJob`
 

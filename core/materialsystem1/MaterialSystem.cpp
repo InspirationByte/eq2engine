@@ -173,7 +173,7 @@ public:
 				((CMaterial*)pMaterial.Ptr())->DoLoadShaderAndTextures();
 			});
 			job->DeleteOnFinish();
-			g_parallelJobs->GetJobMng()->InitStartJob(job);
+			g_parallelJobs->GetJobMng(JOBMNG_BACKGROUND)->InitStartJob(job);
 
 			return;
 		}

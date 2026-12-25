@@ -131,7 +131,7 @@ them after freeing the shaders.
   get no fragment stage. Override it for special states.
 - The binding layout is made of `FillBindGroupLayout_Constant`, `_RenderPass`, `_Transient` and, if
   a mesh instance provider is passed, its `FillBindGroupLayoutDesc` (group 3).
-- Pipelines are created on a job thread; the draw is skipped (`SetupMaterialPipeline` returns
+- Pipelines are created on a thread of the `engBackground` job manager; the draw is skipped (`SetupMaterialPipeline` returns
   `false`) until the pipeline is ready. `RenderPassContext::waitForPipelines` or device
   validation create them synchronously. `r_showPipelineCacheMisses` logs pipelines created during
   rendering; `r_pipelineCacheDisable` disables the shared cache.

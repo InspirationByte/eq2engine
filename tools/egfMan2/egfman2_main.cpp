@@ -81,7 +81,7 @@ bool InitAppStates()
 	s_appStates[APP_STATE_VIEWER] = g_stateViewer;
 
 	PhysicsLibInit();
-	g_studioCache->Init(g_parallelJobs->GetJobMng());
+	g_studioCache->Init(g_parallelJobs->GetJobMng(JOBMNG_BACKGROUND));
 
 	FileDialogInit();
 

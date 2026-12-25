@@ -116,7 +116,8 @@ CEqJobManager::~CEqJobManager()
 }
 
 CEqJobManager::CEqJobManager(const char* name, int numThreads, int queueSize, int stackSize, ThreadPriority_e priority)
-	: m_jobQueue(queueSize)
+	: m_name(name)
+	, m_jobQueue(queueSize)
 {
 	numThreads = maMin(numThreads, MAX_JOB_MANAGER_THREADS);
 	

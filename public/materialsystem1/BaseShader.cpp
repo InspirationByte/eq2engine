@@ -600,7 +600,7 @@ const CBaseShader::PipelineInfo& CBaseShader::EnsureRenderPipeline(IShaderAPI* r
 					MsgWarning("Render pipeline %s was not pre-created\n", pipelineName.ToCString());
 			}
 		});
-		g_parallelJobs->GetJobMng()->StartJob(pipelineJob);
+		g_parallelJobs->GetJobMng(JOBMNG_BACKGROUND)->StartJob(pipelineJob);
 	}
 
 	Atomic::Store(m_lastPipelineInfo, &newPipelineInfo);

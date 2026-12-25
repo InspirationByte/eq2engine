@@ -17,7 +17,7 @@ public:
 	CEqParallelJobManager();
 	virtual ~CEqParallelJobManager();
 
-	bool			IsInitialized() const { return m_jobMng->GetJobThreadsCount(); }
+	bool			IsInitialized() const { return GetJobMng()->GetJobThreadsCount(); }
 
 	// creates new job thread
 	bool			Init();
@@ -30,11 +30,18 @@ public:
 	void			Wait(int waitTimeout = Threading::WAIT_INFINITE);
 
 	bool			AllJobsCompleted() const;
-	int				GetJobThreadsCount() const { return m_jobMng->GetJobThreadsCount(); }
+	int				GetJobThreadsCount() const { return GetJobMng()->GetJobThreadsCount(); }
 
-	CEqJobManager*	GetJobMng() const { return m_jobMng; }
+	CEqJobManager*	GetJobMng() const { return m_jobMngs[0]; }
+	CEqJobManager*	GetJobMng(const char* name) const;
+	CEqJobManager*	CreateJobMng(const char* name, int queueSize, Threading::ThreadPriority_e priority = Threading::TP_NORMAL);
 
 protected:
+	static constexpr int MAX_JOB_MANAGERS = 8;
 
-	CEqJobManager*	m_jobMng{ nullptr };
+	CEqJobManager*	AddJobMng(const char* name, int numThreads, int queueSize, Threading::ThreadPriority_e priority);
+
+	// only grows until Shutdown, the count is published after the manager: GetJobMng needs no lock
+	CEqJobManager*	m_jobMngs[MAX_JOB_MANAGERS]{ nullptr };		// the first is the default one
+	volatile int	m_numJobMngs{ 0 };
 };

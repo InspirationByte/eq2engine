@@ -145,6 +145,7 @@ public:
 	
 	void			Wait(int waitTimeout = Threading::WAIT_INFINITE);
 
+	const char*		GetName() const { return m_name; }
 	bool			AllJobsCompleted() const;
 	int				GetJobThreadsCount() const { return m_workerThreads.numElem(); }
 
@@ -158,6 +159,7 @@ private:
 
 	using JobQueue = BoundedQueue<IParallelJob*>;
 
+	EqString				m_name;
 	ArrayRef<WorkerThread>	m_workerThreads{ nullptr };
 	mutable JobQueue		m_jobQueue;
 	int						m_queueSize{ 0 };

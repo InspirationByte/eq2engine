@@ -17,7 +17,7 @@ Skeletal animation on top of it: [animating_egf_overview.md](animating_egf_overv
 ## Studio cache — `g_studioCache`
 
 ```cpp
-g_studioCache->Init(g_parallelJobs->GetJobMng());	// once, before loading
+g_studioCache->Init(g_parallelJobs->GetJobMng(JOBMNG_BACKGROUND));	// once, before loading
 g_studioCache->PrecacheModel("models/error.egf");	// index 0 = fallback model
 
 const int modelIdx = g_studioCache->PrecacheModel("models/cars/taxi");	// ".egf" added if missing
