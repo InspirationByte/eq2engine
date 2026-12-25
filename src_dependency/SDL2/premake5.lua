@@ -4,10 +4,15 @@ usage "SDL2"
 		"SDL2",
 	}
 	
-	filter "system:Linux"
+	filter { "system:Linux", "platforms:x64" }
 		includedirs {
             "/usr/include/SDL2"
         }
+
+	filter { "system:Linux", "platforms:arm64" }
+		includedirs {
+			(ARM64_SYSROOT or "") .. "/usr/include/SDL2"
+		}
 
 	filter "system:Windows"
 		includedirs {

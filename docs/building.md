@@ -100,6 +100,36 @@ workspace, `build/auto_tests/` for tests, `samples/<name>/build/` for samples). 
 names are the lowercase configuration and platform: `debug_x64`, `release_x64`,
 `releaseasan_x64`, `profile_x64`, `retail_x64`.
 
+### ARM64
+
+The ARM64 (aarch64) build is a cross build with clang and lld on an x86_64 machine. It needs the root
+folder of an ARM64 system with development packages; the Steam Runtime 4 SDK has all of them (glibc
+2.41, SDL2, OpenAL, dav1d):
+
+```
+IMAGE=registry.gitlab.steamos.cloud/steamrt/steamrt4/sdk/arm64
+podman pull --arch arm64 $IMAGE
+mkdir -p ~/arm64/sysroot
+container=$(podman create --arch arm64 $IMAGE true)
+podman export $container | tar -x -C ~/arm64/sysroot usr lib
+podman rm $container
+```
+
+`ARM64_SYSROOT` adds the `arm64` platform to the generated workspace, next to `x64`:
+
+```
+export ARM64_SYSROOT=$HOME/arm64/sysroot
+./utils/premake5 gmake2
+make -C build config=release_arm64 AR=llvm-ar -j$(nproc)
+```
+
+- The tools (`tools` property) and `eqWGPURHI` are not built: there are no ARM64 Slang and Dawn
+  libraries in `src_dependency/`. The renderer is `eqNVRHI` (Vulkan).
+- `-ffp-contract=off` keeps the math the same as on x64: clang fuses multiply and add on ARM64 by
+  default. There is no SSE2 there, the scalar paths of the math library are used.
+- With `qemu-user-static` installed the binaries run in the same image:
+  `podman run --rm --arch arm64 -v <folder>:/game $IMAGE <command>`.
+
 For VS Code, additionally run the `vscode` action for the same script
 (`./utils/premake5 --file=samples/GPUDriven/premake5.lua vscode`), open the folder and press F5.
 The generated `.vscode/tasks.json` contains a `Build All (<configuration>|<platform>)` task per

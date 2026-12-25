@@ -19,6 +19,9 @@ ENGINE_DIR = ENGINE_DIR or _WORKING_DIR
 -- project can define own Windows SDK version
 WINSDK_VER = WINSDK_VER or os.getenv("WINSDK_VER") or "latest"
 
+-- root folder of an ARM64 Linux system, adds the arm64 platform to the Linux workspace
+ARM64_SYSROOT = ARM64_SYSROOT or os.getenv("ARM64_SYSROOT")
+
 BUILD_SINGLE_FILE = iif(BUILD_SINGLE_FILE == nil, false, BUILD_SINGLE_FILE)
 
 ENABLE_TOOLS = iif(ENABLE_TOOLS == nil, CAN_BUILD_TOOLS, ENABLE_TOOLS)
@@ -40,6 +43,7 @@ print("ENABLE_TOOLS =", ENABLE_TOOLS)
 print("ENABLE_MATSYSTEM =", ENABLE_MATSYSTEM)
 print("ENABLE_TESTS =", ENABLE_TESTS)
 print("ENABLE_LIVEPP =", ENABLE_LIVEPP)
+print("ARM64_SYSROOT =", ARM64_SYSROOT)
 print("\n")
 
 -- you can redefine dependencies

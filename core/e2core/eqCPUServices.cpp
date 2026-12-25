@@ -250,10 +250,11 @@ void CEqCPUCaps::Init()
 	if (m_cpuCount < 1)
 		m_cpuCount = 1;
 
+	strcpy(m_cpuVendor, "unknown");	// IsInitialized needs it when there is no cpuid (ARM)
 	m_cpuVendor[12]   = '\0';
 	m_cpuBrandName[0] = '\0';
 
-#ifndef PLAT_ANDROID
+#if !defined(PLAT_ANDROID) && defined(cpuid)
 	uint32 maxi, maxei, a, b, c, d;
 	cpuid(0, maxi, ((uint32 *) m_cpuVendor)[0], ((uint32 *) m_cpuVendor)[2], ((uint32 *) m_cpuVendor)[1]);
 	if (maxi >= 1)
@@ -315,7 +316,7 @@ void CEqCPUCaps::Init()
 			m_cpuSSE41 ? "SSE4.1 " : "",
 			m_cpuSSE42 ? "SSE 4.2 " : "");
 	}
-#endif // PLAT_ANDROID
+#endif // !PLAT_ANDROID && cpuid
 }
 
 // CPU frequency in Hz

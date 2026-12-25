@@ -259,7 +259,8 @@ different `BUILD_DIR` values, as `premake5-tests.lua` does.
 
 Configurations: `Debug`, `Release` (optimized, asserts and debug UI on), `ReleaseAsan`,
 `Profile` (`_PROFILE`, no asserts, no RTTI), `Retail` (`_RETAIL`, no debug features, no RTTI).
-Platforms: x64 on Windows and Linux (clang), arm/arm64 on Android.
+Platforms: x64 on Windows and Linux (clang), arm64 on Linux when `ARM64_SYSROOT` is set (see
+[building.md](building.md#arm64)), arm/arm64 on Android.
 
 Engine projects use the `unitybuild` property (up to 30 files per unity unit), so `.cpp` files of a
 project may be compiled together: avoid file-scope name clashes between `.cpp` files of one project.
