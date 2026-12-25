@@ -8,7 +8,7 @@ Included by `core_common.h`: `Array.h`, `ArrayRef.h`, `List.h`, `Map.h`, `BitArr
 `stringref.h`, `eqstring.h`, `string_utils.h`, `refcounted.h`, `weakptr.h`, `function.h`,
 `future.h`, `defer.h`, `range_for.h`, `fluent.h`, `singleton.h`, `rawitem.h`, `IFileStream.h`,
 `MemoryStream.h`, `common_types.h`.
-Include explicitly when needed: `SlottedArray.h`, `event.h`, `SimpleBinaryHeap.h`, `graph.h`,
+Include explicitly when needed: `SlottedArray.h`, `event.h`, `SimpleBinaryHeap.h`, `DisjointSet.h`, `graph.h`,
 `boundedqueue.h`, `align.h`, `sort.h` (pulled in by `Array.h`).
 
 ## Naming of methods
@@ -144,6 +144,7 @@ String keys are usually hashed first: `Map<int, T>` with `StringId24(name)` / `S
 | `BitArray` | `BitArray.h` | Dynamic bit set: `set`, `operator[]`, `numTrue`, `numFalse`, `resize`, `reset` |
 | `MemoryPool<T, N>` | `mempool.h` | Chunked pool allocator for fixed-size objects: `allocate()`, `deallocate()` |
 | `SimpleBinaryHeap<T>` | `SimpleBinaryHeap.h` | Min-heap: `Add`, `PopMin`, `HasItems` |
+| `DisjointSet` | `DisjointSet.h` | Union-find of indices for connected parts: `Join`, `Find` (the smallest index of the set) |
 | `BoundedQueue<T>` | `boundedqueue.h` | Fixed-size queue: `enqueue`, `dequeue` |
 | `IGraph` | `graph.h` | Interface for Dijkstra search over user graph data |
 
