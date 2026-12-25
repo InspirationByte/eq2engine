@@ -283,6 +283,11 @@
 #define LUA_API __declspec(dllimport)
 #endif						/* } */
 
+#elif defined(__cplusplus)	/* }{ */
+
+/* EQ2: C names for Lua compiled as C++ too, see premake5.lua */
+#define LUA_API		extern "C"
+
 #else				/* }{ */
 
 #define LUA_API		extern

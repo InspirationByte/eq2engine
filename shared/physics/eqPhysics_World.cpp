@@ -906,8 +906,8 @@ void CEqPhysicsWorld::DestroyGrid()
 	for (CEqCollisionObject* collObj : m_staticObjects)
 		collObj->m_broadphaseUnit = nullptr;
 
+	// the node functions are not reset: they are shared by all worlds, another one may still have its grid
 	SAFE_DELETE(m_broadphase);
-	btDbvtNode::setNodeAllocFreeFunc(nullptr, nullptr);
 }
 
 void CEqPhysicsWorld::DestroyWorld()
