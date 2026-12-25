@@ -65,7 +65,7 @@ DECLARE_CVAR(r_antialiasing, "0", "Multisample antialiasing", CV_ARCHIVE);
 DECLARE_CVAR(r_showFPS, "0", "Show the framerate", CV_ARCHIVE);
 DECLARE_CVAR(r_showFPSGraph, "0", "Show the framerate graph", CV_ARCHIVE);
 
-DECLARE_CVAR(r_overdraw, "0", "Renders all materials in overdraw shader", CV_CHEAT);
+DECLARE_CVAR(r_overdraw, "0", "Show the number of drawn layers, the hidden ones too: red - 11, yellow - 32, white - 64 and more", CV_CHEAT);
 DECLARE_CVAR(r_wireframe, "0", "Enables wireframe rendering", CV_CHEAT);
 
 DECLARE_CVAR(vid_bpp, "32", "Screen bits per pixel", CV_ARCHIVE);

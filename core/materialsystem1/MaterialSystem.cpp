@@ -489,7 +489,6 @@ void CMaterialSystem::Shutdown()
 
 	m_defaultMaterial = nullptr;
 	m_gridMaterial = nullptr;
-	m_overdrawMaterial = nullptr;
 	m_currentEnvmapTexture = nullptr;
 	m_defaultDepthTexture = nullptr;
 	m_pendingCmdBuffers.clear(true);
@@ -611,22 +610,6 @@ void CMaterialSystem::InitDefaultMaterial()
 			.SetKey("lineSpacing", 1.0f);
 		m_gridMaterial = g_matSystem->CreateMaterial("MatSysPristineGrid", &gridParams);
 	}
-
-	/*if (!m_overdrawMaterial)
-	{
-		KVSection overdrawParams;
-		overdrawParams.SetName("BaseUnlit"); // set shader 'BaseUnlit'
-		overdrawParams.SetKey("BaseTexture", "_matsys_white");
-		overdrawParams.SetKey("Color", "[0.045 0.02 0.02 1.0]");
-		overdrawParams.SetKey("Additive", "1");
-		overdrawParams.SetKey("ztest", "0");
-		overdrawParams.SetKey("zwrite", "0");
-	
-		IMaterialPtr pMaterial = CreateMaterial("_overdraw", &overdrawParams);
-		//pMaterial->LoadShaderAndTextures();
-
-		m_overdrawMaterial = pMaterial;
-	}*/
 }
 
 MatSysRenderSettings& CMaterialSystem::GetConfiguration()
@@ -2046,7 +2029,6 @@ bool CMaterialSystem::SetupMaterialPipeline(IMaterial* material, ArrayCRef<Rende
 
 	IShaderAPI* renderAPI = m_shaderAPI;
 
-	// TODO: overdraw material. Or maybe debug property in shader?
 	IMaterialPtr originalMaterial;
 	if (passContext.beforeMaterialSetup)
 	{

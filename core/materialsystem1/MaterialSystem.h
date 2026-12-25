@@ -267,7 +267,6 @@ private:
 
 	IMaterialPtr				m_defaultMaterial;
 	IMaterialPtr				m_gridMaterial;
-	IMaterialPtr				m_overdrawMaterial;
 
 	ITexturePtr					m_currentEnvmapTexture;
 	ITexturePtr					m_whiteTexture[TEXDIMENSION_3D + 1];
