@@ -61,6 +61,9 @@ public:
 	EGizmoMode	GetMode() const { return m_mode; }
 	int			GetAxes() const { return m_axes; }
 
+	// of the Y axis, green by default. For a gizmo that changes something else than the position
+	void		SetAxisColorY(const maVec3& color) { m_axisColorY = color; }
+
 	// HandleMouse drag handlers: onBegin is called with the axes before the drag starts and may refuse
 	// it; onTranslate gets the movement since the last call, onRotate the rotation since the drag start
 	// (as edtRotatePointAround and the level objects take it); onComplete gets cancel from Cancel
@@ -106,6 +109,7 @@ protected:
 	maMat3			m_dragInitRot{ identity3 };
 	EGizmoMode			m_mode{ EGizmoMode::TRANSLATE };
 	int					m_axes{ AXIS_ALL };
+	maVec3				m_axisColorY{ 0.0f, 1.0f, 0.0f };
 	bool				m_dragRotStarted{ false };
 
 	maVec3	m_dragStart{ vec3_zero };

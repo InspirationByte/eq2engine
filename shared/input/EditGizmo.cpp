@@ -341,7 +341,7 @@ void CEditGizmo::Draw(float camDist, int axes, EGizmoMode mode, IGPURenderPassRe
 
 		if ((axes & AXIS_Y) && m_draggedAxes == 0 || (m_draggedAxes & AXIS_Y))
 		{
-			meshBuilder.Color3fv((highlightAxes & AXIS_Y) ? color_green : maColor(0.0f, 0.5f, 0.0f));
+			meshBuilder.Color3fv((highlightAxes & AXIS_Y) ? maColor(m_axisColorY) : maColor(m_axisColorY * 0.5f));
 			meshBuilder.Line3fv(m_transform.t, yPos);
 		}
 
@@ -459,7 +459,7 @@ void CEditGizmo::Draw(float camDist, int axes, EGizmoMode mode, IGPURenderPassRe
 
 		if ((axes & AXIS_Y) && m_draggedAxes == 0 || (m_draggedAxes & AXIS_Y))
 		{
-			meshBuilder.Color4fv((highlightAxes& AXIS_Y) ? color_yellow : maColor(0.0f, 0.75f, 0.0f, 0.5f));
+			meshBuilder.Color4fv((highlightAxes& AXIS_Y) ? color_yellow : maColor(m_axisColorY * 0.75f, 0.5f));
 			if (mode == EGizmoMode::ROTATE)
 				gizmoMakePolyCylinder(size, height, segments, yPos, m_transform.r, 1, meshBuilder);
 			else
