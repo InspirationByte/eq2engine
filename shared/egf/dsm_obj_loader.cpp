@@ -50,6 +50,20 @@ static int xstrsplitws(char* str, char** pointer_array)
 	return num_indices;
 }
 
+static int countWords(const char* str)
+{
+	int count = 0;
+	bool inWord = false;
+	for (; *str; ++str)
+	{
+		const bool isSpace = CType::IsSpace(*str);
+		if (!isSpace && !inWord)
+			++count;
+		inWord = !isSpace;
+	}
+	return count;
+}
+
 static int strchcount( char *str, char ch )
 {
 	int count = 0;
@@ -167,6 +181,10 @@ bool LoadOBJ(DSModel& model, IFileStreamPtr pFile)
 	int nNormals = 0;
 	int nFaces = 0;
 
+	// of each mesh, in the order in which the faces below make them
+	Array<int> meshVertCounts(PP_SL);
+	bool newMesh = true;
+
 	// read counters for fast alloc
 	while ((str = tok.next()) != nullptr)
 	{
@@ -185,6 +203,20 @@ bool LoadOBJ(DSModel& model, IFileStreamPtr pFile)
 		else if(!CString::CompareCaseIns(str, "f"))
 		{
 			nFaces++;
+
+			if (newMesh)
+				meshVertCounts.append(0);
+			newMesh = false;
+
+			const char* faceStr = tok.nextLine();
+			const int numCorners = faceStr ? maMin(countWords(faceStr), MAX_VERTS_PER_POLYGON) : 0;
+			if (numCorners > 2)
+				meshVertCounts.back() += (numCorners - 2) * 3;
+			continue;
+		}
+		else if(str[0] == 'g' || !CString::CompareCaseIns(str, "usemtl"))
+		{
+			newMesh = true;
 		}
 
 		tok.goToNextLine();
@@ -222,6 +254,7 @@ bool LoadOBJ(DSModel& model, IFileStreamPtr pFile)
 	int nindices[MAX_VERTS_PER_POLYGON];
 
 	DSMesh* curgroup = nullptr;
+	int numMeshes = 0;
 
 	bool gl_to_eq = true;
 	bool blend_to_eq = false;
@@ -303,6 +336,9 @@ bool LoadOBJ(DSModel& model, IFileStreamPtr pFile)
 			if(!curgroup)
 			{
 				curgroup = PPNew DSMesh;
+				if (meshVertCounts.inRange(numMeshes))
+					curgroup->verts.reserve(meshVertCounts[numMeshes]);
+				++numMeshes;
 
 				model.meshes.append(curgroup);
 

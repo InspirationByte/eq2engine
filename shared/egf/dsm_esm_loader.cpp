@@ -117,7 +117,7 @@ bool ReadFaces(Tokenizer& tok, DSModel& pModel)
 					pCurrentGroup = PPNew DSMesh;
 
 					pCurrentGroup->texture = matName;
-					pCurrentGroup->verts.resize(1024);
+					pCurrentGroup->verts.setGranularity(4096);	// the text has no vertex count
 
 					pModel.meshes.append( pCurrentGroup );
 				}

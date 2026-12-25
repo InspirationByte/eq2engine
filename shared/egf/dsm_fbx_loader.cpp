@@ -307,6 +307,7 @@ static void ConvertFBXMeshToDSM(int meshId, DSModel& model, DSShapeData* shapeDa
 				if (skinMeshIt.atEnd())
 				{
 					DSMesh* dsmGrp = PPNew DSMesh();
+					dsmGrp->verts.reserve(geomPart.triangles_count * 3);
 
 					const ofbx::Material* material = mesh.getMaterialCount() > 0 ? mesh.getMaterial(partIdx) : nullptr;
 					if (material)

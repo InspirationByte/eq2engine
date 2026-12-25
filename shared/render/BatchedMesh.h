@@ -32,6 +32,20 @@ public:
 		INDEX_TYPE	numIndices{ 0 };
 	};
 
+	// converts a batch of a mesh with another index type
+	template <typename SOURCE_BATCH>
+	static Batch ConvertBatch(const SOURCE_BATCH& from)
+	{
+		Batch batch;
+		batch.startVertex = static_cast<INDEX_TYPE>(from.startVertex);
+		batch.startIndex = static_cast<INDEX_TYPE>(from.startIndex);
+		batch.numVertices = static_cast<INDEX_TYPE>(from.numVertices);
+		batch.numIndices = static_cast<INDEX_TYPE>(from.numIndices);
+		batch.materialIndex = from.materialIndex;
+		batch.flags = from.flags;
+		return batch;
+	}
+
 	Array<Batch>		batches{ PP_SL };
 	Array<VERTEX_TYPE>	vertices{ PP_SL };
 	Array<INDEX_TYPE>	indices{ PP_SL };
@@ -76,22 +90,65 @@ public:
 		return from;
 	}
 
-	// serializes data
-	template <class STORE_VERTEX_TYPE = VERTEX_TYPE>
+	// writes only the indices, as STORE_INDEX_TYPE
+	template <class STORE_INDEX_TYPE = INDEX_TYPE>
+	void SaveIndices(IFileStream* stream) const
+	{
+		if constexpr (std::is_same_v<STORE_INDEX_TYPE, INDEX_TYPE>)
+		{
+			stream->Write(indices.ptr(), indices.numElem(), sizeof(INDEX_TYPE));
+		}
+		else
+		{
+			Array<STORE_INDEX_TYPE> storeIndices(PP_SL);
+			storeIndices.reserve(indices.numElem());
+			for (const INDEX_TYPE index : indices)
+				storeIndices.append(static_cast<STORE_INDEX_TYPE>(index));
+			stream->Write(storeIndices.ptr(), storeIndices.numElem(), sizeof(STORE_INDEX_TYPE));
+		}
+	}
+
+	// reads only the indices stored as STORE_INDEX_TYPE
+	template <class STORE_INDEX_TYPE = INDEX_TYPE>
+	void LoadIndices(IFileStream* stream, int numIndices)
+	{
+		indices.setNum(numIndices);
+		if constexpr (std::is_same_v<STORE_INDEX_TYPE, INDEX_TYPE>)
+		{
+			stream->Read(indices.ptr(), numIndices, sizeof(INDEX_TYPE));
+		}
+		else
+		{
+			Array<STORE_INDEX_TYPE> storeIndices(PP_SL);
+			storeIndices.setNum(numIndices);
+			stream->Read(storeIndices.ptr(), numIndices, sizeof(STORE_INDEX_TYPE));
+			for (int i = 0; i < numIndices; ++i)
+				indices[i] = static_cast<INDEX_TYPE>(storeIndices[i]);
+		}
+	}
+
+	// serializes data. The mesh must fit STORE_INDEX_TYPE
+	template <class STORE_INDEX_TYPE = INDEX_TYPE, class STORE_VERTEX_TYPE = VERTEX_TYPE>
 	void Save(
 		IFileStream* stream, 
 		VertexConvertFunc<STORE_VERTEX_TYPE, VERTEX_TYPE> convertVertexFunc = DefaultConvertVertexFunc) const
 	{
+		using StoreMesh = BatchedMesh<VERTEX_TYPE, STORE_INDEX_TYPE>;
+
 		// write header
-		FileHeader hdr;
+		typename StoreMesh::FileHeader hdr;
 		hdr.numBatches = batches.numElem();
-		hdr.numVertices = vertices.numElem();
-		hdr.numIndices = indices.numElem();
+		hdr.numVertices = static_cast<STORE_INDEX_TYPE>(vertices.numElem());
+		hdr.numIndices = static_cast<STORE_INDEX_TYPE>(indices.numElem());
 
 		stream->Write(&hdr, 1, sizeof(hdr));
 
 		// write batches
-		stream->Write(batches.ptr(), batches.numElem(), sizeof(Batch));
+		for (const Batch& batch : batches)
+		{
+			const typename StoreMesh::Batch storeBatch = StoreMesh::ConvertBatch(batch);
+			stream->Write(&storeBatch, 1, sizeof(storeBatch));
+		}
 
 		// write vertices
 		for (int i = 0; i < vertices.numElem(); i++)
@@ -101,25 +158,31 @@ public:
 		}
 
 		// write indices
-		stream->Write(indices.ptr(), indices.numElem(), sizeof(INDEX_TYPE));
+		SaveIndices<STORE_INDEX_TYPE>(stream);
 	}
 
 	// loads all data
-	template <class STORE_VERTEX_TYPE = VERTEX_TYPE>
+	template <class STORE_INDEX_TYPE = INDEX_TYPE, class STORE_VERTEX_TYPE = VERTEX_TYPE>
 	void Load(IFileStream* stream,
 		VertexConvertFunc<VERTEX_TYPE, STORE_VERTEX_TYPE> convertVertexFunc = DefaultConvertVertexFunc)
 	{
+		using StoreMesh = BatchedMesh<VERTEX_TYPE, STORE_INDEX_TYPE>;
+
 		// read header
-		FileHeader hdr;
+		typename StoreMesh::FileHeader hdr;
 		stream->Read(&hdr, 1, sizeof(hdr));
 
 		// resize arrays
 		batches.setNum(hdr.numBatches);
 		vertices.setNum(hdr.numVertices);
-		indices.setNum(hdr.numIndices);
 
 		// read batches
-		stream->Read(batches.ptr(), hdr.numBatches, sizeof(Batch));
+		for (Batch& batch : batches)
+		{
+			typename StoreMesh::Batch storeBatch;
+			stream->Read(&storeBatch, 1, sizeof(storeBatch));
+			batch = ConvertBatch(storeBatch);
+		}
 
 		// read vertices
 		for (int i = 0; i < hdr.numVertices; i++)
@@ -131,7 +194,7 @@ public:
 		}
 
 		// read indices
-		stream->Read(indices.ptr(), hdr.numIndices, sizeof(INDEX_TYPE));
+		LoadIndices<STORE_INDEX_TYPE>(stream, hdr.numIndices);
 	}
 };
 
