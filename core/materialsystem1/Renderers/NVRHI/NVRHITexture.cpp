@@ -134,7 +134,11 @@ bool CNVRHITexture::Init(const CRefPtr<CImage> image, const SamplerStateParams& 
 	}
 
 	nvrhi::IDevice* rhiDevice = CNVRHIRenderAPI::Instance.GetNVRHIDevice();
-	nvrhi::TextureHandle rhiTexture = rhiDevice->createTexture(rhiTextureDesc);
+	nvrhi::TextureHandle rhiTexture;
+	{
+		PROF_EVENT("Create texture resource");
+		rhiTexture = rhiDevice->createTexture(rhiTextureDesc);
+	}
 	if (!rhiTexture)
 	{
 		ErrorMsg("Failed to create texture for %s\n", image->GetName());
@@ -166,6 +170,8 @@ bool CNVRHITexture::Init(const CRefPtr<CImage> image, const SamplerStateParams& 
 	writeCmd->beginTrackingTextureState(rhiTexture, nvrhi::AllSubresources, nvrhi::ResourceStates::Common);
 	for (int arrIdx = 0; arrIdx < arraySize; ++arrIdx)
 	{
+		PROF_EVENT("Write texture data");
+
 		int mipMapLevel = image->GetMipMapCount() - 1;
 		while (mipMapLevel >= mipStart)
 		{

@@ -589,6 +589,8 @@ bool CImage::LoadDDS(IFileStreamPtr fileHandle, uint flags)
 	if (!fileHandle)
 		return false;
 
+	PROF_EVENT("Load DDS");
+
 	DDSHeader header;
 	fileHandle->Read(&header, sizeof(header), 1);
 
