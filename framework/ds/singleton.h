@@ -29,7 +29,7 @@ private:
 		}
 	};
 
-	static ubyte	m_data[sizeof(T)];
+	alignas(T) static ubyte	m_data[sizeof(T)];	// atomics of ARM need the alignment
 	static bool		m_initialized;
 };
 
@@ -74,6 +74,6 @@ protected:
 	static T*		Instance;
 };
 
-template <typename T> ubyte CStaticAutoPtr<T>::m_data[sizeof(T)] = {};
+template <typename T> alignas(T) ubyte CStaticAutoPtr<T>::m_data[sizeof(T)] = {};
 template <typename T> bool CStaticAutoPtr<T>::m_initialized = false;
 template <typename T> T* CSingletonAbstract<T>::Instance = nullptr;
