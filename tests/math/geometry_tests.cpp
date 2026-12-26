@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include "core/core_common.h"
+#include "math/Utility.h"
 #include "math_test_utils.h"
 
 // the box from -1 to 1 as a volume: planes face inwards
@@ -65,6 +66,40 @@ TEST(MATH_VOLUME_TESTS, Boundaries)
 
 	EXPECT_TRUE(volume.IsTriangleInside(maVec3(5.0f, 0.0f, 0.0f), maVec3(-5.0f, 0.0f, 0.0f), maVec3(0.0f, 5.0f, 0.0f)));
 	EXPECT_FALSE(volume.IsTriangleInside(maVec3(5.0f, 0.0f, 0.0f), maVec3(6.0f, 0.0f, 0.0f), maVec3(5.0f, 5.0f, 0.0f)));
+}
+
+TEST(MATH_VOLUME_TESTS, FullyInsideAndTouching)
+{
+	const maVolume volume = geomTestUnitVolume();
+
+	EXPECT_TRUE(volume.IsBoxFullyInside(maBox(maVec3(-0.5f), maVec3(0.9f))));
+	EXPECT_FALSE(volume.IsBoxFullyInside(maBox(maVec3(-0.5f), maVec3(1.0f))));
+	EXPECT_FALSE(volume.IsBoxFullyInside(maBox(maVec3(-2.0f), maVec3(2.0f))));
+
+	// a vertex inside, a crossing without vertices inside, around the volume
+	EXPECT_TRUE(volume.IsTriangleTouching(vec3_zero, maVec3(5.0f, 0.0f, 0.0f), maVec3(5.0f, 5.0f, 0.0f)));
+	EXPECT_TRUE(volume.IsTriangleTouching(maVec3(5.0f, 0.0f, 0.0f), maVec3(-5.0f, 0.0f, 0.0f), maVec3(0.0f, 5.0f, 0.0f)));
+	EXPECT_TRUE(volume.IsTriangleTouching(maVec3(-9.0f, -9.0f, 0.0f), maVec3(9.0f, -9.0f, 0.0f), maVec3(0.0f, 9.0f, 0.0f)));
+
+	// passes by the corner
+	const maVec3 cornerTri[] = { maVec3(2.5f, 0.0f, 0.0f), maVec3(0.0f, 2.5f, 0.0f), maVec3(2.5f, 2.5f, 0.0f) };
+	EXPECT_TRUE(volume.IsTriangleInside(cornerTri[0], cornerTri[1], cornerTri[2]));
+	EXPECT_FALSE(volume.IsTriangleTouching(cornerTri[0], cornerTri[1], cornerTri[2]));
+}
+
+TEST(MATH_UTILITY_TESTS, PointSegment)
+{
+	const maVec2 start(1.0f, 1.0f);
+	const maVec2 end(5.0f, 1.0f);
+	EXPECT_EQ(maLineSegProjection(start, end, maVec2(2.0f, 7.0f)), 0.25f);
+	EXPECT_EQ(maLineSegProjection(start, end, maVec2(-3.0f, 1.0f)), 0.0f);
+	EXPECT_EQ(maLineSegProjection(start, end, maVec2(9.0f, 1.0f)), 1.0f);
+	EXPECT_EQ(maLineSegProjection(start, start, end), 0.0f);
+	EXPECT_EQ(maLineSegProjection(vec3_zero, maVec3(0.0f, 0.0f, 4.0f), maVec3(3.0f, 3.0f, 1.0f)), 0.25f);
+
+	EXPECT_EQ(maDistancePointSeg2D(maVec2(2.0f, 4.0f), start, end), 3.0f);
+	EXPECT_EQ(maDistancePointSeg2D(maVec2(8.0f, 5.0f), start, end), 5.0f);
+	EXPECT_EQ(maDistancePointSeg2D(end, start, start), 4.0f);
 }
 
 TEST(MATH_VOLUME_TESTS, BoxEpsilon)

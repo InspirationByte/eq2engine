@@ -83,6 +83,61 @@ bool maVolume::IsTriangleInside(const maVec3& v0, const maVec3& v1, const maVec3
 	return IsTriangleInside(GetPlanes(), v0, v1, v2);
 }
 
+bool maVolume::IsBoxFullyInside(const maBox& box) const
+{
+	for (const maPlane& pl : m_planes)
+	{
+		const maVec3 nearCorner(
+			pl.normal.x > 0.0f ? box.minPoint.x : box.maxPoint.x,
+			pl.normal.y > 0.0f ? box.minPoint.y : box.maxPoint.y,
+			pl.normal.z > 0.0f ? box.minPoint.z : box.maxPoint.z);
+		if (pl.Distance(nearCorner) <= 0.0f)
+			return false;
+	}
+	return true;
+}
+
+bool maVolume::IsTriangleTouching(const maVec3& v0, const maVec3& v1, const maVec3& v2) const
+{
+	if (!IsTriangleInside(v0, v1, v2))
+		return false;
+
+	if (IsPointInside(v0) || IsPointInside(v1) || IsPointInside(v2))
+		return true;
+
+	// cut the triangle by the planes, each adds one vertex at most
+	maVec3 polys[2][3 + VOLUME_PLANE_COUNT] = { { v0, v1, v2 } };
+	int numVerts = 3;
+	int current = 0;
+	for (const maPlane& pl : m_planes)
+	{
+		const maVec3* src = polys[current];
+		maVec3* dst = polys[current ^ 1];
+		int numClipped = 0;
+
+		maVec3 prev = src[numVerts - 1];
+		float prevDist = pl.Distance(prev);
+		for (int i = 0; i < numVerts; ++i)
+		{
+			const maVec3 vert = src[i];
+			const float dist = pl.Distance(vert);
+			if ((prevDist > 0.0f) != (dist > 0.0f))
+				dst[numClipped++] = maLerp(prev, vert, prevDist / (prevDist - dist));
+			if (dist > 0.0f)
+				dst[numClipped++] = vert;
+			prev = vert;
+			prevDist = dist;
+		}
+
+		if (numClipped < 3)
+			return false;
+
+		numVerts = numClipped;
+		current ^= 1;
+	}
+	return true;
+}
+
 bool maVolume::IsBoxInside(const maBox& box, const float eps) const
 {
 	return IsBoxInside(GetPlanes(), box.minPoint, box.maxPoint, eps);

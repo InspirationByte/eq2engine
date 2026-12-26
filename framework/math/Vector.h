@@ -708,6 +708,13 @@ T			maLineProjection(const TVec2D<T> &start, const TVec2D<T> &end, const TVec2D<
 template <typename T>
 T			maLineProjection(const TVec3D<T> &start, const TVec3D<T> &end, const TVec3D<T> &point);
 
+// interpolation offset of the segment point nearest to the point, in [0, 1]; 0 for a segment without length
+template <typename T>
+T			maLineSegProjection(const TVec2D<T> &start, const TVec2D<T> &end, const TVec2D<T> &point);
+
+template <typename T>
+T			maLineSegProjection(const TVec3D<T> &start, const TVec3D<T> &end, const TVec3D<T> &point);
+
 static const TVec2D<float> vec2_zero = TVec2D<float>(0.0f);
 static const TVec3D<float> vec3_zero = TVec3D<float>(0.0f);
 static const TVec4D<float> vec4_zero = TVec4D<float>(0.0f);

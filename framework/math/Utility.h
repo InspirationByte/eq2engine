@@ -55,6 +55,9 @@ float maDistancePointPoly2D(const maVec2& point, ArrayCRef<maVec2> edgeVerts, ma
 float maDistanceLineLine(const maVec3& lB1, const maVec3& lE1, const maVec3& lB2, const maVec3& lE2);
 float maDistanceLineSegLineSeg(const maVec3& L0, const maVec3& L1, const maVec3& S0, const maVec3& S1, float* Lt = nullptr, maVec3* Ln = nullptr, float* St = nullptr, maVec3* Sn = nullptr);
 
+// distance from the point to the segment in the plane
+float maDistancePointSeg2D(const maVec2& point, const maVec2& start, const maVec2& end);
+
 // distance between the two segments in the plane, the fractions of the closest points along them
 // (Dan Sunday's segment to segment distance, the degenerate segments keep their start)
 float maDistanceSegSeg2D(const maVec2& sA0, const maVec2& sA1, const maVec2& sB0, const maVec2& sB1, float* outFA = nullptr, float* outFB = nullptr);

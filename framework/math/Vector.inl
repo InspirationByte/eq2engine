@@ -1225,6 +1225,18 @@ inline T maLineProjection(const TVec3D<T> &start, const TVec3D<T> &end, const TV
 	return maDot(v, point - start) / d;
 }
 
+template <typename T>
+inline T maLineSegProjection(const TVec2D<T> &start, const TVec2D<T> &end, const TVec2D<T> &point)
+{
+	return maClamp(maLineProjection(start, end, point), (T)0, (T)1);
+}
+
+template <typename T>
+inline T maLineSegProjection(const TVec3D<T> &start, const TVec3D<T> &end, const TVec3D<T> &point)
+{
+	return maClamp(maLineProjection(start, end, point), (T)0, (T)1);
+}
+
 const float _oneBy255 = 1.0f / 255.0f;
 
 template <typename CHAR_T>

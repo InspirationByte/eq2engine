@@ -64,7 +64,7 @@ templates keep theirs (`TVec3D`, `TMat4`, `TAABBox3D`). The Lua bindings keep th
     `maApproachValue`;
   - `maClamp` (the scalar one per component), `maSign`, `maSimilar(u, v, eps)`, `maIsValid`,
     `maIsFinite`;
-  - `maReflect`, `maLineProjection`, `maPlaneDistance`;
+  - `maReflect`, `maLineProjection` and `maLineSegProjection` (limited to the segment), `maPlaneDistance`;
   - `maRotateVectorAroundAxis`, `maRotateVectorXY/XZ/YZ`.
 - Fixed point vectors (`maFixVec3`) hold 16.16 numbers: the range is ±32768 in 1/65536 steps, a
   float converted to `FReal` is truncated towards zero. `+`, `-` and the conversions are exact
@@ -143,7 +143,7 @@ const maMat4 worldToLocal = !world;
 | `maPlane` (`TPlane<float>`), `maFixPlane` | `Plane.h` | `normal` + `offset`; `Distance`, `ClassifyPoint` (`CP_FRONT`/`CP_BACK`/`CP_ONPLANE`), intersections with ray, line, plane(s); `matrix * plane` transforms |
 | `maBox` (`TAABBox3D<float>`), `maIntBox` | `BoundingBox.h` | AABB: `Reset`, `AddVertex`, `Merge`, `Expand`, `Contains`, `Intersects`, `IntersectsRay`, `IntersectsSphere`, `GetCenter`, `GetSize`, `GetVertex` |
 | `maRect` (`TAARectangle<float>`), `maIntRect` | `Rectangle.h` | 2D axis-aligned rectangle (`leftTop`, `rightBottom`): `Contains`, `Intersects`, `GetSize`, splitting helpers, `FlipX/Y` |
-| `maVolume` | `Volume.h` | Set of 6 planes: `LoadAsFrustum(viewProj)`, `LoadBoundingBox`, `IsPointInside`, `IsSphereInside`, `IsBoxInside`, `IsTriangleInside`, `IsIntersectsRay`; static versions take `ArrayCRef<maPlane>` |
+| `maVolume` | `Volume.h` | Set of 6 planes: `LoadAsFrustum(viewProj)`, `LoadBoundingBox`, `IsPointInside`, `IsSphereInside`, `IsBoxInside`, `IsTriangleInside`, exact `IsBoxFullyInside` and `IsTriangleTouching`, `IsIntersectsRay`; static versions take `ArrayCRef<maPlane>` |
 
 A default-constructed `maBox` / `maRect` is reset to an invalid (inverted) state; check
 `IsValid()` after adding vertices: it is true when the minimum is not above the maximum on every axis.
@@ -197,7 +197,7 @@ Implemented in `Utility.cpp`:
   `maComputeTriangleArea`.
 - `maIsPointInCone`.
 - 2D: `maLineIntersectsLine2D`, `maLineSegIntersectsLineSeg2D`, `maLineSegIntersectsCircle2D`,
-  `maDistancePointPoly2D`, `maConvexHull2D`, `maRectangleRectangleSeparation` (negative when overlapping).
+  `maDistancePointPoly2D`, `maDistancePointSeg2D`, `maDistanceSegSeg2D`, `maConvexHull2D`, `maRectangleRectangleSeparation` (negative when overlapping).
 - 2D polygons: `maPolygonSignedArea2D` (positive counter-clockwise with Y up, as the `maConvexHull2D`
   hull), `maPolygonTriangulate2D` (a simple polygon of any winding split into positive triangles by
   ear clipping, three point indices each; collinear points stay triangle points while there is an

@@ -498,6 +498,11 @@ float maDistanceLineSegLineSeg(const maVec3& L0, const maVec3& L1, const maVec3&
 	return maDistance(ln, sn);
 }
 
+float maDistancePointSeg2D(const maVec2& point, const maVec2& start, const maVec2& end)
+{
+	return maDistance(point, maLerp(start, end, maLineSegProjection(start, end, point)));
+}
+
 float maDistanceSegSeg2D(const maVec2& sA0, const maVec2& sA1, const maVec2& sB0, const maVec2& sB1, float* outFA, float* outFB)
 {
 	// dist3D_Segment_to_Segment by Dan Sunday reduced to the plane, the 2D variant of

@@ -45,6 +45,10 @@ public:
 	bool				IsBoxInside(const maBox& box, const float eps = 0.0f) const;
 	bool				IsTriangleInside(const maVec3& v0, const maVec3& v1, const maVec3& v2) const;
 
+	// IsBoxInside is true for any overlap, IsTriangleInside also for triangles near the volume corners. These are exact:
+	bool				IsBoxFullyInside(const maBox& box) const;	// every corner of the box
+	bool				IsTriangleTouching(const maVec3& v0, const maVec3& v1, const maVec3& v2) const;	// any part of the triangle
+
 	bool				IsIntersectsRay(const maVec3 &start,const maVec3 &dir, maVec3 &intersectionPos, float eps = 0.0f, int* planeId = nullptr) const;
 
 	const maPlane&		GetPlane(const int plane) const { return m_planes[plane]; }
