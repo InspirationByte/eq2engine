@@ -233,6 +233,7 @@ if (snd_scriptsound_debug.GetBool())
 | `DbgBox()` | Axis-aligned box | `Box(bbox)`, `Mins`, `Maxs`, `CenterSize`, `Color`, `Fill`, `Lit` |
 | `DbgOriBox()` | Oriented box | box setters + `Position`, `Rotation(quaternion)` |
 | `DbgSphere()` | Sphere | `Position`, `Radius`, `Color`, `Fill`, `Lit` |
+| `DbgPoint()` | Editable point: a circle with a black outline, only the outline where it is behind the scene geometry | `Position`, `Radius` (pixels, the same at any distance), `Color`, `OnTop` (drawn whole behind the geometry too, for selected points) |
 | `DbgCylinder()` | Cylinder | `Position`, `Radius`, `Height`, `Color` |
 | `DbgPoly()` | Polygon (up to 20 points) | `Point`, `Points`, `ClipPlane(plane, origin, size)`, `Color`, `Fill`, `Outline`, `Lit` |
 | `DbgVolume()` | Convex volume from planes | `Planes`, `Volume(volume)`, `Color` |
@@ -260,7 +261,7 @@ a thick line across its screen direction and passes the dash start on screen: th
 its end when the start is behind the camera. The dashes stay in place at that point when the
 camera moves.
 
-Effect setters of the 3D builders (all but `DbgText3D` and `DbgVolume`):
+Effect setters of the 3D builders (all but `DbgText3D`, `DbgPoint` and `DbgVolume`):
 
 - `Pattern(pattern, sizePx = 4)` — screen-space transparency pattern: `DBG_PATTERN_CHECKER`,
   `DBG_PATTERN_HATCH` (diagonal stripes), `DBG_PATTERN_DOTS`.

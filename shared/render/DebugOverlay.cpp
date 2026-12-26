@@ -29,6 +29,10 @@ static constexpr const int THICK_LINES_DRAW_SUBDIV = DRAW_MAX_VERTS / 4;	// a th
 static constexpr const int FILLED_SPHERE_SIDES = 12;
 static constexpr const int FILLED_SPHERES_DRAW_SUBDIV = DRAW_MAX_VERTS / (FILLED_SPHERE_SIDES * (FILLED_SPHERE_SIDES - 1) * 6 + FILLED_SPHERE_SIDES * 3);
 static constexpr const int POLYS_DRAW_SUBDIV = 256;
+static constexpr const int POINT_SIDES = 16;
+static constexpr const int POINT_RINGS = 4;
+static constexpr const int POINT_INDICES = POINT_SIDES * (3 + (POINT_RINGS - 1) * 6);
+static constexpr const int POINTS_DRAW_SUBDIV = 32766 / POINT_INDICES;	// by the size of a dynamic mesh
 static constexpr const int GRAPH_MAX_VALUES = 400;
 
 // lines with a width up to this value are drawn as regular lines
@@ -245,6 +249,17 @@ void CDebugOverlay::Add(DDVolume& prim)
 		m_newNames.insert(prim.nameHash, m_frameId);
 	prim.frameindex = m_frameId;
 	m_volumes.append(prim);
+#endif
+}
+
+void CDebugOverlay::Add(DDPoint& prim)
+{
+#ifdef ENABLE_DEBUG_DRAWING_PROFILE
+	Threading::CScopedMutex m(s_debugOverlayMutex);
+	if (prim.nameHash != 0)
+		m_newNames.insert(prim.nameHash, m_frameId);
+	prim.frameindex = m_frameId;
+	m_points.append(prim);
 #endif
 }
 
@@ -1282,6 +1297,123 @@ static void DrawSphereArray(ArrayRef<DDSphere> spheres, const DbgDrawPass& pass)
 		g_matSystem->SetupDrawCommand(drawCmd, defaultPassContext);
 }
 
+// a circle facing the screen; the edges are smooth as there is no multisampling
+static void DrawPoint(CMeshBuilder& meshBuilder, const maVec3& origin, const maVec3& right, const maVec3& up, float radius, float pixelSize, const maColor& color, bool occluded)
+{
+	// the occluded point has only the outline, the scene is seen inside
+	const maColor outlineColor(0.0f, 0.0f, 0.0f, color.a);
+	const maColor clearColor(0.0f, 0.0f, 0.0f, 0.0f);
+	const maColor fillColor = occluded ? clearColor : color;
+
+	const float outlineRadius = radius * 0.75f;
+	const float smooth = pixelSize * 0.5f;
+	const struct
+	{
+		float	radius;
+		maColor	color;
+	} rings[] = {
+		{ outlineRadius - smooth, fillColor },
+		{ outlineRadius + smooth, outlineColor },
+		{ radius - smooth, outlineColor },
+		{ radius + smooth, clearColor },
+	};
+	constexpr int numRings = elementsOf(rings);
+	static_assert(numRings == POINT_RINGS, "POINT_INDICES depends on it");
+
+	meshBuilder.Color4(fillColor);
+	meshBuilder.Position3fv(origin);
+	const int firstVert = meshBuilder.AdvanceVertex();
+
+	for (int i = 0; i < POINT_SIDES; ++i)
+	{
+		float sine, cosine;
+		maSinCos(i * M_PI_2_F / POINT_SIDES, &sine, &cosine);
+		const maVec3 direction = right * cosine + up * sine;
+		for (const auto& ring : rings)
+		{
+			meshBuilder.Color4(ring.color);
+			meshBuilder.Position3fv(origin + direction * ring.radius);
+			meshBuilder.AdvanceVertex();
+		}
+	}
+
+	for (int i = 0; i < POINT_SIDES; ++i)
+	{
+		const int vert = firstVert + 1 + i * numRings;
+		const int nextVert = firstVert + 1 + (i + 1) % POINT_SIDES * numRings;
+		for (const int idx : { firstVert, vert, nextVert })
+			meshBuilder.AdvanceVertexIndex(idx);
+
+		for (int j = 0; j < numRings - 1; ++j)
+		{
+			for (const int idx : { vert + j, vert + j + 1, nextVert + j, nextVert + j, vert + j + 1, nextVert + j + 1 })
+				meshBuilder.AdvanceVertexIndex(idx);
+		}
+	}
+}
+
+static void DrawPointArray(ArrayRef<DDPoint> points, const DbgDrawPass& pass, const maMat4& proj, const maMat4& view, const maVec3& viewPos, float screenHeight)
+{
+	if (!points.numElem())
+		return;
+
+	const maVec3 right = view.rows[0].xyz();
+	const maVec3 up = view.rows[1].xyz();
+	const maVec4 depthRow = (proj * view).rows[3];
+	const bool isPerspective = maAbs(proj.rows[3].z) > 0.0f;
+
+	// size of a pixel at the clip w = 1
+	const float pixelScale = 2.0f / (maAbs(proj.rows[1].y) * screenHeight);
+
+	RenderDrawCmd drawCmd;
+	drawCmd.SetMaterial(pass.material);
+	MatSysDefaultRenderPass defaultRenderPass = DbgRenderPassData(pass);
+	const RenderPassContext passContext(pass.recorder, &defaultRenderPass);
+
+	// a point has more indices than vertices, so the space is asked for the indices
+	const int meshSize = maMin(points.numElem(), POINTS_DRAW_SUBDIV) * POINT_INDICES;
+
+	CMeshBuilder meshBuilder(g_matSystem->GetDynamicMesh(meshSize));
+	meshBuilder.Begin(PRIM_TRIANGLES);
+
+	int numDrawn = 0;
+	for (DDPoint& point : points)
+	{
+		point.lifetime -= pass.frameTime;
+
+		if (!pass.frustum.IsSphereInside(point.origin, 0.0f))
+			continue;
+
+		// a point on a surface is visible: it is moved to the camera, at the same place of the screen
+		const maVec3 toCamera = isPerspective ? maNormalize(viewPos - point.origin) : -view.rows[2].xyz();
+		const float pointPixel = maDot(depthRow, maVec4(point.origin, 1.0f)) * pixelScale;
+		const maVec3 origin = point.origin + toCamera * (pointPixel * point.radius * 3.0f);
+		const float pixelSize = maDot(depthRow, maVec4(origin, 1.0f)) * pixelScale;
+		if (pixelSize <= 0.0f)
+			continue;
+
+		if (numDrawn == POINTS_DRAW_SUBDIV)
+		{
+			if (meshBuilder.End(drawCmd))
+				g_matSystem->SetupDrawCommand(drawCmd, passContext);
+
+			// start with new mesh
+			meshBuilder.Init(g_matSystem->GetDynamicMesh(meshSize));
+			meshBuilder.Begin(PRIM_TRIANGLES);
+			numDrawn = 0;
+		}
+
+		DDEffect effect;
+		effect.occluded = true;
+		DbgSetupEffect(meshBuilder, pass, effect);
+		DrawPoint(meshBuilder, origin, right, up, point.radius * pixelSize, pixelSize, maColor(point.color), pass.occluded && !point.onTop);
+		++numDrawn;
+	}
+
+	if (meshBuilder.End(drawCmd))
+		g_matSystem->SetupDrawCommand(drawCmd, passContext);
+}
+
 #endif // ENABLE_DEBUG_DRAWING_PROFILE
 
 void CDebugOverlay::SetMatrices( const maMat4 &proj, const maMat4 &view )
@@ -1369,6 +1501,16 @@ void CDebugOverlay::Draw(int winWide, int winTall, float timescale, ITexture* co
 
 		pass.frameTime = 0.0f;
 		pass.occluded = true;
+	}
+
+	// over the other primitives, the visible points over the occluded ones
+	{
+		Threading::CScopedMutex m(s_debugOverlayMutex);
+		DrawPointArray(m_points, pass, m_projMat, m_viewMat, m_viewPos, winTall);
+
+		pass.frameTime = m_frameTime;
+		pass.occluded = false;
+		DrawPointArray(m_points, pass, m_projMat, m_viewMat, m_viewPos, winTall);
 	}
 
 	// now rendering 2D stuff
@@ -1601,6 +1743,7 @@ void CDebugOverlay::Clear()
 	m_graphbuckets.clear();
 	m_polygons.clear();
 	m_volumes.clear();
+	m_points.clear();
 
 	m_draw2DFuncs.clear();
 	m_draw3DFuncs.clear();
@@ -1678,6 +1821,12 @@ void CDebugOverlay::CleanOverlays()
 	{
 		if (!CheckNodeLifetime(m_volumes[i]))
 			m_volumes.fastRemoveIndex(i--);
+	}
+
+	for (int i = 0; i < m_points.numElem(); i++)
+	{
+		if (!CheckNodeLifetime(m_points[i]))
+			m_points.fastRemoveIndex(i--);
 	}
 #endif
 }

@@ -273,6 +273,11 @@ Sizes written in the code of the tools are made for the scale 1 and go through `
 for line thickness and radiuses. Sizes kept in ConVars or files are stored at the scale 1. Sizes made
 of the font and the style (`GetFontSize`, `GetFrameHeight`, `ItemSpacing`) are scaled already.
 
+Editable points look the same in all editors, a circle with a black outline: `DbgPoint` (see
+[public_rendering_overview.md](public_rendering_overview.md#primitives), also in Lua) in a 3D scene, `ImGuiDrawPoint`
+(`imgui_backend/imgui_points.h`) on a map or a canvas. `IMGUI_POINT_NORMAL` is white, `IMGUI_POINT_SELECTED` yellow,
+`IMGUI_POINT_INACTIVE` gray, other colors tell the kind of a point.
+
 The Lua bindings of ImGui (`src_dependency/imgui_lua`) are generated from `imgui.h`: run
 `perl generate_imgui_bindings.pl < ../imgui/imgui.h > imgui_iterator.inl` in that directory after
 updating ImGui.

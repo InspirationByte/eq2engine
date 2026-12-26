@@ -54,6 +54,7 @@ public:
 	void							Add(DDSphere& prim);
 	void							Add(DDPoly& prim);
 	void							Add(DDVolume& prim);
+	void							Add(DDPoint& prim);
 
 	void							Draw2DFunc(const OnDebugDrawFn& func, float fTime = 0.0f, int hashId = 0);
 	void							Draw3DFunc(const OnDebugDrawFn& func, float fTime = 0.0f, int hashId = 0);
@@ -83,6 +84,7 @@ private:
 	Array<DDSphere>					m_SphereList{ PP_SL };
 	Array<DDPoly>					m_polygons{ PP_SL };
 	Array<DDVolume>					m_volumes{ PP_SL };
+	Array<DDPoint>					m_points{ PP_SL };
 
 	Array<DebugDrawFunc_t>			m_draw2DFuncs{ PP_SL };
 	Array<DebugDrawFunc_t>			m_draw3DFuncs{ PP_SL };

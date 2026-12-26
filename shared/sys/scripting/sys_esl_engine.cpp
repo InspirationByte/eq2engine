@@ -169,6 +169,19 @@ EQSCRIPT_TYPE_END
 
 static DDSphere* S_DbgSphere() { return PPNew DDSphere(PP_SL); }
 
+EQSCRIPT_TYPE_BEGIN(DDPoint)
+	EQSCRIPT_BIND_FUNC(Dispatch)
+
+	EQSCRIPT_BIND_FUNC(Position)
+	EQSCRIPT_BIND_FUNC(Radius)
+	EQSCRIPT_BIND_FUNC(Color)
+	EQSCRIPT_BIND_FUNC(OnTop)
+	EQSCRIPT_BIND_STATIC_FUNC("Time", S_DDNode_Time<DDPoint>)
+	EQSCRIPT_BIND_STATIC_FUNC("Name", S_DDNode_Name<DDPoint>)
+EQSCRIPT_TYPE_END
+
+static DDPoint* S_DbgPoint() { return PPNew DDPoint(PP_SL); }
+
 EQSCRIPT_TYPE_BEGIN(DDCylinder)
 	EQSCRIPT_BIND_FUNC(Dispatch)
 
@@ -845,6 +858,7 @@ bool eslSysDebugDrawingInit(const esl::ScriptState& state)
 	state.RegisterClass<DDBox>();
 	state.RegisterClass<DDOrientedBox>();
 	state.RegisterClass<DDSphere>();
+	state.RegisterClass<DDPoint>();
 	state.RegisterClass<DDCylinder>();
 	state.RegisterClass<DDLine>();
 	state.RegisterClass<DDPoly>();
@@ -854,6 +868,7 @@ bool eslSysDebugDrawingInit(const esl::ScriptState& state)
 	state.SetGlobal("DbgBox", EQSCRIPT_CFUNC(S_DbgBox, esl::ToLua<DDBox>, void));
 	state.SetGlobal("DbgOriBox", EQSCRIPT_CFUNC(S_DbgOriBox, esl::ToLua<DDOrientedBox>, void));
 	state.SetGlobal("DbgSphere", EQSCRIPT_CFUNC(S_DbgSphere, esl::ToLua<DDSphere>, void));
+	state.SetGlobal("DbgPoint", EQSCRIPT_CFUNC(S_DbgPoint, esl::ToLua<DDPoint>, void));
 	state.SetGlobal("DbgCylinder", EQSCRIPT_CFUNC(S_DbgCylinder, esl::ToLua<DDCylinder>, void));
 	state.SetGlobal("DbgLine", EQSCRIPT_CFUNC(S_DbgLine, esl::ToLua<DDLine>, void));
 	state.SetGlobal("DbgPoly", EQSCRIPT_CFUNC(S_DbgPoly, esl::ToLua<DDPoly>, void));

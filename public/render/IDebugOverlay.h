@@ -214,6 +214,31 @@ struct DDSphere : DDShapeBase<DDSphere>
 	bool			lit{ false };
 };
 
+// an editable point: a circle with a black outline of the same size on the screen at any distance,
+// only the outline where it is behind the scene geometry
+struct DDPoint : DDNodeBase
+{
+	~DDPoint()
+	{
+		if (!dispatch)
+			Dispatch();
+	}
+
+	DDPoint(PPSourceLine sl) : DDNodeBase(sl) {}
+
+	void Dispatch();
+
+	DDPoint& Position(const maVec3& v) { origin = v; return *this; }
+	DDPoint& Radius(float v) { radius = v; return *this; }	// pixels
+	DDPoint& Color(const maColor& v) { color = v.pack(); return *this; }
+	DDPoint& OnTop(bool v = true) { onTop = v; return *this; }	// drawn whole behind the scene geometry too
+
+	maVec3		origin;
+	float			radius{ 6.5f };
+	uint			color{ color_white.pack() };
+	bool			onTop{ false };
+};
+
 struct DDCylinder : DDShapeBase<DDCylinder>
 {
 	~DDCylinder()
@@ -316,6 +341,7 @@ struct DDVolume : DDNodeBase
 #define DbgBox()		DDBox(PP_SL)
 #define DbgOriBox()		DDOrientedBox(PP_SL)
 #define DbgSphere()		DDSphere(PP_SL)
+#define DbgPoint()		DDPoint(PP_SL)
 #define DbgCylinder()	DDCylinder(PP_SL)
 #define DbgLine()		DDLine(PP_SL)
 #define DbgPoly()		DDPoly(PP_SL)
@@ -343,6 +369,7 @@ public:
 	virtual void		Add(DDSphere& prim) = 0;
 	virtual void		Add(DDPoly& prim) = 0;
 	virtual void		Add(DDVolume& prim) = 0;
+	virtual void		Add(DDPoint& prim) = 0;
 
 	virtual void		Draw2DFunc( const OnDebugDrawFn& func, float fTime = 0.0f, int hashId = 0) = 0;
 	virtual void		Draw3DFunc( const OnDebugDrawFn& func, float fTime = 0.0f, int hashId = 0) = 0;
@@ -370,6 +397,11 @@ public:
 extern IDebugOverlay* debugoverlay;
 
 inline void DDText3D::Dispatch()
+{
+	dispatch = true; debugoverlay->Add(*this);
+}
+
+inline void DDPoint::Dispatch()
 {
 	dispatch = true; debugoverlay->Add(*this);
 }
