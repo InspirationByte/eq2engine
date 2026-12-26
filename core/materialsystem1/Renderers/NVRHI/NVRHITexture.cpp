@@ -182,8 +182,8 @@ bool CNVRHITexture::Init(const CRefPtr<CImage> image, const SamplerStateParams& 
 
 			if (IsCompressedFormat(imgFmt))
 			{
-				mipWidth = maMax(4, mipWidth & ~3);
-				mipHeight = maMax(4, mipHeight & ~3);
+				mipWidth = (mipWidth + 3) & ~3;
+				mipHeight = (mipHeight + 3) & ~3;
 			}
 
 			nvrhi::TextureSlice rhiTexSlice = {};

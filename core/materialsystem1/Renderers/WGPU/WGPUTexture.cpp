@@ -182,8 +182,8 @@ bool CWGPUTexture::Init(const CRefPtr<CImage> image, const SamplerStateParams& s
 
 				if (IsCompressedFormat(imgFmt))
 				{
-					mipWidth = maMax(4, mipWidth & ~3);
-					mipHeight = maMax(4, mipHeight & ~3);
+					mipWidth = (mipWidth + 3) & ~3;
+					mipHeight = (mipHeight + 3) & ~3;
 				}
 
 				const WGPUExtent3D rhiTexSize{ (uint)mipWidth, (uint)mipHeight, (uint)mipDepth };
