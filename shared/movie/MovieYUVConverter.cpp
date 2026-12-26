@@ -27,7 +27,7 @@ struct MovieYUVParams
 	float	cbToB;
 };
 
-static void MovGetMatrixWeights(int colorMatrix, float& kr, float& kb)
+static void movGetMatrixWeights(int colorMatrix, float& kr, float& kb)
 {
 	switch (colorMatrix)
 	{
@@ -48,9 +48,9 @@ static void MovGetMatrixWeights(int colorMatrix, float& kr, float& kb)
 	}
 }
 
-static void MovUploadPlane(ITexture* texture, const ubyte* data, int stride, int width, int height)
+static void movUploadPlane(ITexture* texture, const ubyte* data, int stride, int width, int height)
 {
-	ITexture::LockInOutData writeTo(TEXLOCK_DISCARD, IAARectangle(0, 0, width, height));
+	ITexture::LockInOutData writeTo(TEXLOCK_DISCARD, maIntRect(0, 0, width, height));
 	if (!texture->Lock(writeTo))
 		return;
 
@@ -133,6 +133,15 @@ bool CMovieYUVConverter::Init(const char* name, int width, int height)
 		.End());
 
 	m_paramsMatrix = -1;
+
+	// target is sampled before the first frame is decoded
+	IGPURenderPassRecorderPtr rendPassRecorder = g_renderAPI->BeginRenderPass(
+		Builder<RenderPassDesc>()
+		.ColorTarget(m_target, true, color_black)
+		.End()
+	);
+	g_matSystem->QueueCommandBuffer(rendPassRecorder->End());
+
 	return true;
 }
 
@@ -156,7 +165,7 @@ void CMovieYUVConverter::UpdateParams(IGPUCommandRecorder* cmdRecorder, const Mo
 	m_paramsFullRange = frame.fullRange;
 
 	float kr, kb;
-	MovGetMatrixWeights(frame.colorMatrix, kr, kb);
+	movGetMatrixWeights(frame.colorMatrix, kr, kb);
 	const float kg = 1.0f - kr - kb;
 
 	MovieYUVParams params{};
@@ -186,14 +195,14 @@ void CMovieYUVConverter::Convert(const MovieVideoFrame& frame)
 	if (!m_bindGroup)
 		return;
 
-	const int width = min(frame.width, m_planes[0]->GetWidth());
-	const int height = min(frame.height, m_planes[0]->GetHeight());
-	const int chromaWidth = min((width + 1) / 2, m_planes[1]->GetWidth());
-	const int chromaHeight = min((height + 1) / 2, m_planes[1]->GetHeight());
+	const int width = maMin(frame.width, m_planes[0]->GetWidth());
+	const int height = maMin(frame.height, m_planes[0]->GetHeight());
+	const int chromaWidth = maMin((width + 1) / 2, m_planes[1]->GetWidth());
+	const int chromaHeight = maMin((height + 1) / 2, m_planes[1]->GetHeight());
 
-	MovUploadPlane(m_planes[0], frame.planes[0], frame.strides[0], width, height);
-	MovUploadPlane(m_planes[1], frame.planes[1], frame.strides[1], chromaWidth, chromaHeight);
-	MovUploadPlane(m_planes[2], frame.planes[2], frame.strides[2], chromaWidth, chromaHeight);
+	movUploadPlane(m_planes[0], frame.planes[0], frame.strides[0], width, height);
+	movUploadPlane(m_planes[1], frame.planes[1], frame.strides[1], chromaWidth, chromaHeight);
+	movUploadPlane(m_planes[2], frame.planes[2], frame.strides[2], chromaWidth, chromaHeight);
 
 	IGPUCommandRecorderPtr cmdRecorder = g_renderAPI->CreateCommandRecorder("MovieYUV");
 	cmdRecorder->DbgPushGroup("MovieYUV");

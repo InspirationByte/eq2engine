@@ -14,6 +14,7 @@
 #include "scripting/esl_luaref.h"
 #include "scripting/esl_bind.h"
 #include "scripting/esl_event.h"
+#include "scripting/esl_kvdesc.h"
 
 class LuaStateTest
 {
@@ -81,7 +82,7 @@ struct Spline
 	}
 
 	EqString		name;
-	Vector3D		position;
+	maVec3		position;
 	ETestTyped		angle;
 	ETestUntyped	length;
 	int				vehicleZoneNameHash{ 0 };
@@ -110,7 +111,7 @@ struct TerrainSpline : public Spline
 		vehicleZoneNameHash = value;
 	}
 
-	Vector2D GetPoint(const esl::ScriptState& scriptState, int index, const Vector2D& from, const EqString& str)
+	maVec2 GetPoint(const esl::ScriptState& scriptState, int index, const maVec2& from, const EqString& str)
 	{ 
 		ASSERT(str.Length() > 0);
 		//MsgWarning("TerrainSpline::GetPoint called, arg %d, vehicleZoneNameHash = %d, from = %.2f, %.2f, %s\n", index, vehicleZoneNameHash, from.x, from.y, str.ToCString());
@@ -138,7 +139,7 @@ struct TerrainSpline : public Spline
 		saveOverloadCalled = true;
 	}
 
-	Array<Vector3D> points{ PP_SL };
+	Array<maVec3> points{ PP_SL };
 
 	bool loadOverrideCalled = false;
 	bool saveOverrideCalled = false;
@@ -239,11 +240,11 @@ int VectorOperatorsFunc(lua_State* L)
 	EQSCRIPT_BIND_OP_CUSTOM(VectorOperatorsFunc, mul) \
 	EQSCRIPT_BIND_OP_CUSTOM(VectorOperatorsFunc, div)
 
-EQSCRIPT_BIND_TYPE_NO_PARENT(Vector2D, "Vector2D", esl::BY_VALUE)
-EQSCRIPT_TYPE_BEGIN(Vector2D)
+EQSCRIPT_BIND_TYPE_NO_PARENT(maVec2, "Vector2D", esl::BY_VALUE)
+EQSCRIPT_TYPE_BEGIN(maVec2)
 	EQSCRIPT_BIND_CONSTRUCTOR(float)
 	EQSCRIPT_BIND_CONSTRUCTOR(float, float)
-	EQSCRIPT_BIND_CONSTRUCTOR(const Vector2D&)
+	EQSCRIPT_BIND_CONSTRUCTOR(const maVec2&)
 
 	EQSCRIPT_BIND_VAR(x)
 	EQSCRIPT_BIND_VAR(y)
@@ -251,14 +252,14 @@ EQSCRIPT_TYPE_BEGIN(Vector2D)
 	BIND_VECTOR_OPERATORS()
 EQSCRIPT_TYPE_END
 
-EQSCRIPT_BIND_TYPE_NO_PARENT(Vector3D, "Vector3D", esl::BY_VALUE)
-EQSCRIPT_TYPE_BEGIN(Vector3D)
+EQSCRIPT_BIND_TYPE_NO_PARENT(maVec3, "Vector3D", esl::BY_VALUE)
+EQSCRIPT_TYPE_BEGIN(maVec3)
 	EQSCRIPT_CLONE_FUNC()
 	EQSCRIPT_BIND_CONSTRUCTOR(float)
 	EQSCRIPT_BIND_CONSTRUCTOR(float, float, float)
-	EQSCRIPT_BIND_CONSTRUCTOR(const Vector2D&, float)
-	EQSCRIPT_BIND_CONSTRUCTOR(float, const Vector2D&)
-	EQSCRIPT_BIND_CONSTRUCTOR(const Vector3D&)
+	EQSCRIPT_BIND_CONSTRUCTOR(const maVec2&, float)
+	EQSCRIPT_BIND_CONSTRUCTOR(float, const maVec2&)
+	EQSCRIPT_BIND_CONSTRUCTOR(const maVec3&)
 
 	EQSCRIPT_BIND_FUNC(xy)
 	EQSCRIPT_BIND_FUNC(yz)
@@ -271,12 +272,12 @@ EQSCRIPT_TYPE_BEGIN(Vector3D)
 	BIND_VECTOR_OPERATORS()
 EQSCRIPT_TYPE_END
 
-EQSCRIPT_BIND_TYPE_NO_PARENT(Quaternion, "Quaternion", esl::BY_VALUE)
-EQSCRIPT_TYPE_BEGIN(Quaternion)
+EQSCRIPT_BIND_TYPE_NO_PARENT(maQuat, "Quaternion", esl::BY_VALUE)
+EQSCRIPT_TYPE_BEGIN(maQuat)
 	EQSCRIPT_CLONE_FUNC()
 	EQSCRIPT_BIND_CONSTRUCTOR()
 	EQSCRIPT_BIND_CONSTRUCTOR(float, float, float, float)
-	EQSCRIPT_BIND_CONSTRUCTOR(float, const Vector3D&)
+	EQSCRIPT_BIND_CONSTRUCTOR(float, const maVec3&)
 	
 	EQSCRIPT_BIND_OP(unm)
 	EQSCRIPT_BIND_OP(add)
@@ -294,12 +295,12 @@ EQSCRIPT_TYPE_BEGIN(Quaternion)
 	EQSCRIPT_BIND_FUNC(isValid)
 EQSCRIPT_TYPE_END
 
-EQSCRIPT_BIND_TYPE_NO_PARENT(Transform3D, "Transform3D", esl::BY_VALUE)
-EQSCRIPT_TYPE_BEGIN(Transform3D)
+EQSCRIPT_BIND_TYPE_NO_PARENT(maTransform, "Transform3D", esl::BY_VALUE)
+EQSCRIPT_TYPE_BEGIN(maTransform)
 	EQSCRIPT_CLONE_FUNC()
 	EQSCRIPT_BIND_CONSTRUCTOR()
-	EQSCRIPT_BIND_CONSTRUCTOR(const Vector3D&, const Quaternion&, const Vector3D&)
-	EQSCRIPT_BIND_CONSTRUCTOR(const Vector3D&, const Vector3D&, const Vector3D&)
+	EQSCRIPT_BIND_CONSTRUCTOR(const maVec3&, const maQuat&, const maVec3&)
+	EQSCRIPT_BIND_CONSTRUCTOR(const maVec3&, const maVec3&, const maVec3&)
 
 	EQSCRIPT_BIND_VAR(t)
 	EQSCRIPT_BIND_VAR(r)
@@ -351,10 +352,10 @@ LuaStateTest::LuaStateTest()
 	esl::ScriptState state(m_instance);
 	esl::LuaEvent::Bind(state);
 
-	state.RegisterClass<Vector2D>();
-	state.RegisterClass<Vector3D>();
-	state.RegisterClass<Quaternion>();
-	state.RegisterClass<Transform3D>();
+	state.RegisterClass<maVec2>();
+	state.RegisterClass<maVec3>();
+	state.RegisterClass<maQuat>();
+	state.RegisterClass<maTransform>();
 	state.RegisterClass<KVSection>();
 
 	// setup stuff for tests
@@ -491,7 +492,7 @@ TEST(EQSCRIPT_TESTS, TestBinder)
 
 	// TEST: validate binder byVal of type info
 	{
-		esl::TypeInfo typeInfo = esl::ScriptClass<Vector2D>::GetTypeInfo();
+		esl::TypeInfo typeInfo = esl::ScriptClass<maVec2>::GetTypeInfo();
 
 		EXPECT_EQ(typeInfo.pushType, esl::BY_VALUE);
 	}
@@ -575,7 +576,7 @@ struct NestedVariable
 	}
 
 	// they both must behave equally inside Lua
-	Vector2D nestedByValue;
+	maVec2 nestedByValue;
 	Spline nestedByRef;
 };
 
@@ -1286,8 +1287,8 @@ TEST(EQSCRIPT_TESTS, TestNativeEvent)
 struct OperatorTests
 {
 	int value;
-	Vector3D vecValue{ 0.0f, -4.0f, 8.0f };
-	Vector3D& GetVecValue() { return vecValue; }
+	maVec3 vecValue{ 0.0f, -4.0f, 8.0f };
+	maVec3& GetVecValue() { return vecValue; }
 };
 
 static void ToStringTest(const OperatorTests& v, char* dest, const int destSize)
@@ -1295,20 +1296,20 @@ static void ToStringTest(const OperatorTests& v, char* dest, const int destSize)
 	snprintf(dest, destSize, "current value: %d", v.value);
 }
 
-static Transform3D GetTransformValueTest()
+static maTransform GetTransformValueTest()
 {
-	return Transform3D(Vector3D(1.0f, 4.0f, 10.0f), qidentity);
+	return maTransform(maVec3(1.0f, 4.0f, 10.0f), qidentity);
 }
 
-static const Transform3D& GetTransformRefTest()
+static const maTransform& GetTransformRefTest()
 {
-	static Transform3D trs(Vector3D(2.0f, 6.0f, 8.0f), qidentity);
+	static maTransform trs(maVec3(2.0f, 6.0f, 8.0f), qidentity);
 	return trs;
 }
 
-static const Transform3D& GetTransformRefTest2()
+static const maTransform& GetTransformRefTest2()
 {
-	static Transform3D trs2(Vector3D(2.0f, 6.0f, 8.0f), qidentity);
+	static maTransform trs2(maVec3(2.0f, 6.0f, 8.0f), qidentity);
 	return trs2;
 }
 
@@ -1688,3 +1689,452 @@ EQSCRIPT_BIND_TYPE_NO_PARENT(BindTest, "BindTest", esl::BY_VALUE)
 EQSCRIPT_TYPE_BEGIN(BindTest)
 	EQSCRIPT_BIND_VAR(value)
 EQSCRIPT_TYPE_END
+
+//---------------------------------------------------
+
+struct KVDescNested
+{
+	DEFINE_KEYVALUES_DESC();
+	bool	enable{ false };
+};
+
+BEGIN_KEYVALUES_DESC(KVDescNested)
+	KV_DESC_VALUE(enable, 0)
+END_KEYVALUES_DESC
+
+struct KVDescObject
+{
+	DEFINE_KEYVALUES_DESC();
+	int				count{ 1 };
+	ETestTyped		mode{ TEST_TYPED_ENUM_1 };
+	KVDescNested	nested;
+};
+
+BEGIN_KEYVALUES_FLAGS_DESC(ETestTyped)
+	KV_FLAG_DESC(TEST_TYPED_ENUM_1, "first")
+	KV_FLAG_DESC(TEST_TYPED_ENUM_2, "second")
+END_KEYVALUES_FLAGS_DESC
+
+BEGIN_KEYVALUES_DESC(KVDescObject)
+	KV_DESC_FIELD(count)
+	KV_DESC_ENUM(mode, ETestTyped)
+	KV_DESC_EMBEDDED(nested)
+END_KEYVALUES_DESC
+
+EQSCRIPT_BIND_TYPE_NO_PARENT(KVDescObject, "KVDescObject", esl::BY_REF)
+EQSCRIPT_TYPE_BEGIN(KVDescObject)
+	EQSCRIPT_BIND_CONSTRUCTOR()
+	EQSCRIPT_BIND_VAR(count)
+	EQSCRIPT_BIND_KVDESC()
+EQSCRIPT_TYPE_END
+
+TEST(EQSCRIPT_TESTS, KVDesc)
+{
+	LuaStateTest stateTest;
+	esl::ScriptState state(stateTest);
+	state.RegisterClass<KVDescObject>();
+
+	LUA_GTEST_CHUNK("fields = KVDescObject.GetDescFields() assert(#fields == 3)");
+	LUA_GTEST_CHUNK("assert(fields[1].name == 'count' and fields[1].type == 'int' and fields[1].count == 1)");
+	LUA_GTEST_CHUNK("assert(fields[2].type == 'enum' and fields[2].values[2].name == 'second' and fields[2].values[2].value == 1)");
+	LUA_GTEST_CHUNK("assert(fields[3].type == 'section' and fields[3].fields[1].type == 'bool' and fields[3].fields[1].valueIndex == 0)");
+
+	LUA_GTEST_CHUNK("a = KVDescObject.new() a.count = 5 section = KVSection.new() a:WriteDesc(section)");
+	LUA_GTEST_CHUNK("b = KVDescObject.new() b:ParseDesc(section) assert(b.count == 5)");
+
+	KVSection diff;
+	KVDescObject from, to;
+	to.count = 3;
+	esl::kvdesc::WriteDescDiff(to, diff, from);
+	EXPECT_EQ(diff.KeyCount(), 1);
+	LUA_GTEST_CHUNK("a:WriteDescDiff(section, b)");
+}
+
+static int s_gcRefAlive = 0;
+static int s_gcOwnedAlive = 0;
+
+struct GCRefObject : public RefCountedObject<GCRefObject>
+{
+	GCRefObject() { ++s_gcRefAlive; }
+	~GCRefObject() { --s_gcRefAlive; }
+};
+
+struct GCOwnedObject
+{
+	GCOwnedObject() { ++s_gcOwnedAlive; }
+	~GCOwnedObject() { --s_gcOwnedAlive; }
+};
+
+struct GCTrivialValue
+{
+	int value{ 5 };
+};
+
+EQSCRIPT_BIND_TYPE_NO_PARENT(GCRefObject, "GCRefObject", esl::REF_PTR)
+EQSCRIPT_TYPE_BEGIN(GCRefObject)
+	EQSCRIPT_BIND_CONSTRUCTOR()
+EQSCRIPT_TYPE_END
+
+EQSCRIPT_BIND_TYPE_NO_PARENT(GCOwnedObject, "GCOwnedObject", esl::BY_REF)
+EQSCRIPT_TYPE_BEGIN(GCOwnedObject)
+	EQSCRIPT_BIND_CONSTRUCTOR()
+EQSCRIPT_TYPE_END
+
+EQSCRIPT_BIND_TYPE_NO_PARENT(GCTrivialValue, "GCTrivialValue", esl::BY_VALUE)
+EQSCRIPT_TYPE_BEGIN(GCTrivialValue)
+	EQSCRIPT_BIND_CONSTRUCTOR()
+	EQSCRIPT_BIND_VAR(value)
+EQSCRIPT_TYPE_END
+
+// makes garbage and collects it in another thread
+static void CollectGarbageInThread(const esl::ScriptState& state)
+{
+	class CGCThread : public Threading::CEqThread
+	{
+	public:
+		CGCThread(const esl::ScriptState& state) : m_state(state) {}
+		int Run() override
+		{
+			// enough for several cycles
+			for (int i = 0; i < 100; ++i)
+				m_state.GCStepInThread(1024);
+			return 0;
+		}
+		const esl::ScriptState& m_state;
+	};
+
+	state.RegisterClass<GCRefObject>();
+	state.RegisterClass<GCOwnedObject>();
+	state.RegisterClass<GCTrivialValue>();
+
+	state.GCStop();
+	LUA_GTEST_CHUNK("keep = GCRefObject.new() for i=1,100 do local a, b, c = GCRefObject.new(), GCOwnedObject.new(), GCTrivialValue.new() assert(c.value == 5) end");
+	EXPECT_EQ(s_gcRefAlive, 101);
+	EXPECT_EQ(s_gcOwnedAlive, 100);
+
+	CGCThread thread(state);
+	thread.StartThread("LuaGC");
+	thread.StopThread();
+
+	// collected, but not destroyed by the other thread
+	EXPECT_EQ(s_gcRefAlive, 101);
+	EXPECT_EQ(s_gcOwnedAlive, 100);
+}
+
+TEST(EQSCRIPT_TESTS, GCStepInThread)
+{
+	LuaStateTest stateTest;
+	esl::ScriptState state(stateTest);
+	CollectGarbageInThread(state);
+
+	// any other GC function destroys them
+	state.GCStop();
+	EXPECT_LE(s_gcRefAlive, 2);		// the last object may still be on the stack of Lua
+	EXPECT_LE(s_gcOwnedAlive, 1);
+
+	// the usual collection destroys at once
+	LUA_GTEST_CHUNK("keep = nil");
+	state.GCCollect();
+	state.GCCollect();
+	EXPECT_EQ(s_gcRefAlive, 0);
+	EXPECT_EQ(s_gcOwnedAlive, 0);
+}
+
+TEST(EQSCRIPT_TESTS, GCStepInThreadCloseState)
+{
+	{
+		LuaStateTest stateTest;
+		CollectGarbageInThread(esl::ScriptState(stateTest));
+	}
+	EXPECT_EQ(s_gcRefAlive, 0);
+	EXPECT_EQ(s_gcOwnedAlive, 0);
+}
+
+#ifdef USE_ASSERTS
+// true if no thread uses Lua, checked by another thread
+static bool IsLuaAccessFree()
+{
+	class CCheckThread : public Threading::CEqThread
+	{
+	public:
+		int Run() override
+		{
+			Threading::CEqScopedWriteAccess access(esl::runtime::g_luaAccess, "CCheckThread");
+			isFree = access.GetConflict() == nullptr;
+			return 0;
+		}
+		bool isFree{ false };
+	};
+
+	CCheckThread thread;
+	thread.StartThread("CheckLuaAccess");
+	thread.StopThread();
+	return thread.isFree;
+}
+
+static void FailWithLuaAccess(const esl::ScriptState& state)
+{
+	esl::runtime::StackGuard g(state);
+	state.ThrowError("test error");
+}
+
+TEST(EQSCRIPT_TESTS, ThreadAccess)
+{
+	LuaStateTest stateTest;
+	esl::ScriptState state(stateTest);
+	EXPECT_TRUE(IsLuaAccessFree());
+
+	state.SetGlobal("isAccessFree", EQSCRIPT_CFUNC(IsLuaAccessFree));
+	EXPECT_TRUE(state.RunChunk("assert(isAccessFree() == false)"));
+	EXPECT_TRUE(IsLuaAccessFree());
+
+	{
+		esl::runtime::StackGuard g(state);
+		EXPECT_FALSE(IsLuaAccessFree());
+	}
+	EXPECT_TRUE(IsLuaAccessFree());
+
+	// an error leaves the native function without return
+	state.SetGlobal("failFunc", EQSCRIPT_CFUNC(FailWithLuaAccess));
+	EXPECT_FALSE(state.CallFunction<void>("failFunc"));
+	EXPECT_FALSE(state.RunChunk("failFunc()"));
+	EXPECT_TRUE(IsLuaAccessFree());
+}
+#endif // USE_ASSERTS
+
+//---------------------------------------------------
+// Type checks
+
+struct CheckedObject
+{
+	int			GetNumber() const { return number; }
+
+	maVec3					vec{ 1.0f, 2.0f, 3.0f };
+	int						number{ 7 };
+	bool					flag{ true };
+	EqString				str{ "text" };
+	esl::LuaFunctionRef		func;
+	CRefPtr<TestRefPtr>		refPtr;
+	TestRefPtr*				rawPtr{ nullptr };
+};
+
+struct CheckedOtherObject
+{
+	int			values[32]{ 0 };
+};
+
+EQSCRIPT_BIND_TYPE_NO_PARENT(CheckedObject, "CheckedObject", esl::BY_REF)
+EQSCRIPT_TYPE_BEGIN(CheckedObject)
+	EQSCRIPT_BIND_CONSTRUCTOR()
+	EQSCRIPT_BIND_FUNC(GetNumber)
+	EQSCRIPT_BIND_VAR(vec)
+	EQSCRIPT_BIND_VAR(number)
+	EQSCRIPT_BIND_VAR(flag)
+	EQSCRIPT_BIND_VAR(str)
+	EQSCRIPT_BIND_VAR(func)
+	EQSCRIPT_BIND_VAR(refPtr)
+	EQSCRIPT_BIND_VAR(rawPtr)
+EQSCRIPT_TYPE_END
+
+EQSCRIPT_BIND_TYPE_NO_PARENT(CheckedOtherObject, "CheckedOtherObject", esl::BY_REF)
+EQSCRIPT_TYPE_BEGIN(CheckedOtherObject)
+	EQSCRIPT_BIND_CONSTRUCTOR()
+EQSCRIPT_TYPE_END
+
+TEST(EQSCRIPT_TESTS, ShouldFailToSetVariableOfWrongType)
+{
+	LuaStateTest stateTest;
+	esl::ScriptState state(stateTest);
+	state.RegisterClass<CheckedObject>();
+	state.RegisterClass<CheckedOtherObject>();
+	state.RegisterClass<TestRefPtr>();
+
+	CheckedObject object;
+	state.SetGlobal("obj", &object);
+
+	LUA_GTEST_CHUNK_FAIL("obj.vec = 5");
+	LUA_GTEST_CHUNK_FAIL("obj.vec = nil");
+	LUA_GTEST_CHUNK_FAIL("obj.vec = CheckedOtherObject.new()");
+	LUA_GTEST_CHUNK_FAIL("obj.number = 'abc'");
+	LUA_GTEST_CHUNK_FAIL("obj.number = nil");
+	LUA_GTEST_CHUNK_FAIL("obj.flag = 1");
+	LUA_GTEST_CHUNK_FAIL("obj.str = 5");
+	LUA_GTEST_CHUNK_FAIL("obj.func = 5");
+	LUA_GTEST_CHUNK_FAIL("obj.refPtr = CheckedOtherObject.new()");
+	LUA_GTEST_CHUNK_FAIL("obj.rawPtr = 5");
+
+	// the values are not changed
+	EXPECT_EQ(object.vec, maVec3(1.0f, 2.0f, 3.0f));
+	EXPECT_EQ(object.number, 7);
+	EXPECT_TRUE(object.flag);
+	EXPECT_EQ(object.str, "text");
+
+	// the error tells the field and the types
+	LUA_GTEST_CHUNK("ok, err = pcall(function() obj.number = 'abc' end) EXPECT_TRUE(not ok)");
+	LUA_GTEST_CHUNK("EXPECT_TRUE(err:find('CheckedObject.number', 1, true) and err:find('expected number, got string', 1, true))");
+
+	LUA_GTEST_CHUNK("obj.vec = Vector3D.new(4) obj.number = 8 obj.flag = false obj.str = 'new'");
+	EXPECT_EQ(object.vec, maVec3(4.0f));
+	EXPECT_EQ(object.number, 8);
+	EXPECT_FALSE(object.flag);
+	EXPECT_EQ(object.str, "new");
+
+	// nil resets pointers and functions
+	LUA_GTEST_CHUNK("ref = TestRefPtr.new() obj.refPtr = ref obj.rawPtr = ref obj.func = print");
+	EXPECT_TRUE(object.refPtr);
+	EXPECT_EQ(object.rawPtr, object.refPtr.Ptr());
+	EXPECT_TRUE(object.func.IsValid());
+	LUA_GTEST_CHUNK("obj.refPtr = nil obj.rawPtr = nil obj.func = nil");
+	EXPECT_FALSE(object.refPtr);
+	EXPECT_EQ(object.rawPtr, nullptr);
+	EXPECT_FALSE(object.func.IsValid());
+}
+
+static int s_ignoredWriteWarnings = 0;
+static void CountIgnoredWrites(ESpewType type, const char* msg)
+{
+	if (type == SPEW_WARNING && strstr(msg, "is ignored"))
+		++s_ignoredWriteWarnings;
+}
+
+TEST(EQSCRIPT_TESTS, ShouldWarnAboutIgnoredWrite)
+{
+	LuaStateTest stateTest;
+	esl::ScriptState state(stateTest);
+	state.RegisterClass<CheckedObject>();
+
+	s_ignoredWriteWarnings = 0;
+	SetSpewFunction(CountIgnoredWrites);
+
+	// scripts continue, the warning is shown once per field
+	LUA_GTEST_CHUNK("obj = CheckedObject.new() for i=1,3 do obj.unknownField = i end");
+	EXPECT_EQ(s_ignoredWriteWarnings, 1);
+
+	LUA_GTEST_CHUNK("obj.GetNumber = function() return 5 end EXPECT_EQ(obj:GetNumber(), 7)");
+	EXPECT_EQ(s_ignoredWriteWarnings, 2);
+
+	SetSpewFunction(nullptr);
+
+	LUA_GTEST_CHUNK_FAIL("print(obj.unknownField)");
+}
+
+TEST(EQSCRIPT_TESTS, ShouldFailCallingMethodWithWrongSelf)
+{
+	LuaStateTest stateTest;
+	esl::ScriptState state(stateTest);
+	state.RegisterClass<CheckedObject>();
+	state.RegisterClass<CheckedOtherObject>();
+
+	LUA_GTEST_CHUNK("EXPECT_EQ(CheckedObject.GetNumber(CheckedObject.new()), 7)");
+
+	LUA_GTEST_CHUNK("ok, err = pcall(CheckedObject.GetNumber, CheckedOtherObject.new()) EXPECT_TRUE(not ok)");
+	LUA_GTEST_CHUNK("EXPECT_TRUE(err:find('CheckedObject expected for self, got CheckedOtherObject', 1, true))");
+
+	LUA_GTEST_CHUNK_FAIL("CheckedObject.GetNumber(Vector3D.new(0))");
+	LUA_GTEST_CHUNK_FAIL("CheckedObject.GetNumber(io.stdout)");		// userdata of another library
+	LUA_GTEST_CHUNK_FAIL("CheckedObject.GetNumber({})");
+	LUA_GTEST_CHUNK_FAIL("CheckedObject.GetNumber('text')");
+	LUA_GTEST_CHUNK_FAIL("CheckedObject.GetNumber(5)");
+	LUA_GTEST_CHUNK_FAIL("CheckedObject.GetNumber(nil)");
+	LUA_GTEST_CHUNK_FAIL("CheckedObject.GetNumber()");
+}
+
+static int64 TestFuncWithInteger(int64 value)
+{
+	return value;
+}
+
+TEST(EQSCRIPT_TESTS, FractionalNumberToInteger)
+{
+	LuaStateTest stateTest;
+	esl::ScriptState state(stateTest);
+	state.SetGlobal("func", EQSCRIPT_CFUNC(TestFuncWithInteger));
+
+	// the fraction is dropped as in C++
+	LUA_GTEST_CHUNK("EXPECT_EQ(func(1.5), 1) EXPECT_EQ(func(-1.5), -1) EXPECT_EQ(func(0.9), 0)");
+	LUA_GTEST_CHUNK("EXPECT_EQ(func(5.0), 5) EXPECT_EQ(func(5), 5) EXPECT_EQ(func(math.mininteger), math.mininteger)");
+
+	LUA_GTEST_CHUNK_FAIL("func(1e30)");
+	LUA_GTEST_CHUNK_FAIL("func(math.huge)");
+	LUA_GTEST_CHUNK_FAIL("func(0 / 0)");
+}
+
+// every class is at a non-zero offset in the next one
+struct OffsetPadding1 { virtual ~OffsetPadding1() = default; int padding[4]{ 1, 1, 1, 1 }; };
+struct OffsetPadding2 { virtual ~OffsetPadding2() = default; int padding[8]{ 2, 2, 2, 2, 2, 2, 2, 2 }; };
+
+struct OffsetBase
+{
+	int			GetValue() const { return value; }
+
+	int			value{ 42 };
+};
+
+struct OffsetMiddle : public OffsetPadding1, public OffsetBase
+{
+	int			middleValue{ 43 };
+};
+
+struct OffsetDerived : public OffsetPadding2, public OffsetMiddle
+{
+};
+
+EQSCRIPT_BIND_TYPE_NO_PARENT(OffsetBase, "OffsetBase", esl::BY_REF)
+EQSCRIPT_TYPE_BEGIN(OffsetBase)
+	EQSCRIPT_BIND_FUNC(GetValue)
+	EQSCRIPT_BIND_VAR(value)
+EQSCRIPT_TYPE_END
+
+EQSCRIPT_BIND_TYPE_WITH_PARENT(OffsetMiddle, OffsetBase, "OffsetMiddle")
+EQSCRIPT_TYPE_BEGIN(OffsetMiddle)
+	EQSCRIPT_BIND_VAR(middleValue)
+EQSCRIPT_TYPE_END
+
+EQSCRIPT_BIND_TYPE_WITH_PARENT(OffsetDerived, OffsetMiddle, "OffsetDerived")
+EQSCRIPT_TYPE_BEGIN(OffsetDerived)
+	EQSCRIPT_BIND_CONSTRUCTOR()
+EQSCRIPT_TYPE_END
+
+static int TestFuncWithOffsetBase(const OffsetBase& object)
+{
+	return object.value;
+}
+
+TEST(EQSCRIPT_TESTS, OffsetsOfBaseClasses)
+{
+	LuaStateTest stateTest;
+	esl::ScriptState state(stateTest);
+	state.RegisterClass<OffsetBase>();
+	state.RegisterClass<OffsetMiddle>();
+	state.RegisterClass<OffsetDerived>();
+	state.SetGlobal("func", EQSCRIPT_CFUNC(TestFuncWithOffsetBase));
+
+	LUA_GTEST_CHUNK("obj = OffsetDerived.new()");
+	LUA_GTEST_CHUNK("EXPECT_EQ(obj.middleValue, 43)");
+	LUA_GTEST_CHUNK("EXPECT_EQ(obj.value, 42)");
+	LUA_GTEST_CHUNK("EXPECT_EQ(obj:GetValue(), 42)");
+	LUA_GTEST_CHUNK("EXPECT_EQ(func(obj), 42)");
+
+	LUA_GTEST_CHUNK("obj.value = 50 EXPECT_EQ(obj:GetValue(), 50)");
+	EXPECT_EQ((*state.GetGlobal<OffsetBase*>("obj"))->value, 50);
+	EXPECT_EQ((*state.GetGlobal<OffsetDerived*>("obj"))->value, 50);
+}
+
+TEST(EQSCRIPT_TESTS, LuaRefMoveReleasesOldValue)
+{
+	LuaStateTest stateTest;
+	esl::ScriptState state(stateTest);
+
+	LUA_GTEST_CHUNK("weak = setmetatable({}, { __mode = 'v' }) weak.value = {} strong = weak.value");
+	esl::LuaTable ref = *state.GetGlobal<esl::LuaTable>("strong");
+	LUA_GTEST_CHUNK("strong = nil");
+
+	state.GCCollect();
+	LUA_GTEST_CHUNK("EXPECT_TRUE(weak.value ~= nil)");
+
+	ref = state.CreateTable();
+	EXPECT_TRUE(ref.IsValid());
+
+	state.GCCollect();
+	LUA_GTEST_CHUNK("EXPECT_TRUE(weak.value == nil)");
+}

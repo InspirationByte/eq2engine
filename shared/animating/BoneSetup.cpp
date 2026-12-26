@@ -10,7 +10,7 @@
 
 AnimFrame::AnimFrame(const animframe_t& frame)
 {
-	angBoneAngles = rotateXYZ(frame.angBoneAngles.x, frame.angBoneAngles.y, frame.angBoneAngles.z);
+	angBoneAngles = maRotateXYZ(frame.angBoneAngles.x, frame.angBoneAngles.y, frame.angBoneAngles.z);
 	vecBonePosition = frame.vecBonePosition;
 	pad = 0.0f;
 }
@@ -65,7 +65,7 @@ void AnimSequenceTimer::SetTime(float time)
 			eventCounter = 0;
 		}
 
-		currFrame = int(floor(time)) % numAnimationFrames;
+		currFrame = int(maFloor(static_cast<double>(time))) % numAnimationFrames;
 		nextFrame = (currFrame + 1) % numAnimationFrames;
 	}
 	else
@@ -81,8 +81,8 @@ void AnimSequenceTimer::SetTime(float time)
 			time = 0.0f;
 		}
 
-		currFrame = min(int(floor(time)), numAnimationFrames - 1);
-		nextFrame = min(currFrame + 1, numAnimationFrames - 1);
+		currFrame = maMin(int(maFloor(static_cast<double>(time))), numAnimationFrames - 1);
+		nextFrame = maMin(currFrame + 1, numAnimationFrames - 1);
 	}
 
 	seqTime = time;
@@ -97,14 +97,12 @@ void AnimSequenceTimer::Reset()
 	blendWeight = 0.0f;
 
 	playbackSpeedScale = 1.0f;
-	transitionRemainingTime = 0.0f;
 
 	ResetPlayback();
 }
 
 void AnimSequenceTimer::ResetPlayback()
 {
-	transitionRemainingTime = 0.0f;
 	seqTime = 0.0f;
 	nextFrame = 0;
 	currFrame = 0;

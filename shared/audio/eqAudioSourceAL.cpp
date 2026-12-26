@@ -3,6 +3,7 @@
 #include <AL/efx.h>
 
 #include "core/core_common.h"
+#include "core/ConVar.h"
 
 #include "eqSoundCommonAL.h"
 #include "eqAudioSourceAL.h"
@@ -11,10 +12,7 @@
 
 #include "source/snd_al_source.h"
 
-#define EQSND_SILENCE_SIZE			128
-#define EQSND_STREAM_BUFFER_SIZE	(1024*8) // 8 kb
-
-static const short _silence[EQSND_SILENCE_SIZE] = { 0 };
+DECLARE_CVAR(snd_effectRolloff, "0.25", "Distance attenuation of the sound in the effect slot (reverb), fraction of the source rolloff", CV_ARCHIVE);
 
 static int GetLoopRegionIdx(int offsetInSamples, int* points, int regionCount)
 {
@@ -26,7 +24,7 @@ static int GetLoopRegionIdx(int offsetInSamples, int* points, int regionCount)
 	return -1;
 }
 
-static int WrapAroundSampleOffset(int sampleOffset, const ISoundSource* sample, bool looping)
+int WrapAroundSampleOffset(int sampleOffset, const ISoundSource* sample, bool looping)
 {
 	const int sampleCount = sample->GetSampleCount();
 
@@ -47,7 +45,7 @@ static int WrapAroundSampleOffset(int sampleOffset, const ISoundSource* sample, 
 			sampleOffset = sampleMin;
 	}
 	else
-		sampleOffset = min(sampleOffset, sampleCount);
+		sampleOffset = maMin(sampleOffset, sampleCount);
 
 	return sampleOffset;
 }
@@ -92,9 +90,6 @@ void CEqAudioSourceAL::UpdateParams(const Params& params, int overrideUpdateFlag
 	if (thisSource == 0)
 		return;
 
-	ALuint qbuffer;
-	int numQueued;
-
 	if (mask & UPDATE_POSITION)
 		alSourcefv(thisSource, AL_POSITION, params.position);
 
@@ -133,15 +128,7 @@ void CEqAudioSourceAL::UpdateParams(const Params& params, int overrideUpdateFlag
 		alSourcef(thisSource, AL_AIR_ABSORPTION_FACTOR, params.airAbsorption);
 
 	if (mask & UPDATE_ROLLOFF)
-		alSourcei(thisSource, AL_ROLLOFF_FACTOR, params.rolloff);
-
-	if (mask & UPDATE_EFFECTSLOT)
-	{
-		if (m_owner->m_effectSlots.inRange(params.effectSlot))
-			alSource3i(thisSource, AL_AUXILIARY_SEND_FILTER, m_owner->m_effectSlots[params.effectSlot], 0, AL_FILTER_NULL);
-		else
-			alSource3i(thisSource, AL_AUXILIARY_SEND_FILTER, AL_EFFECTSLOT_NULL, 0, AL_FILTER_NULL);
-	}
+		alSourcef(thisSource, AL_ROLLOFF_FACTOR, params.rolloff);
 
 	if (GetAlExt().alGenFilters)
 	{
@@ -163,6 +150,24 @@ void CEqAudioSourceAL::UpdateParams(const Params& params, int overrideUpdateFlag
 		}
 	}
 
+	if (mask & UPDATE_EFFECTSLOT)
+		m_effectSlot = params.effectSlot;
+
+	// without it the effect does not get quieter with the distance and drowns the source
+	if (mask & (UPDATE_ROLLOFF | UPDATE_EFFECTSLOT))
+	{
+		float rolloff;
+		alGetSourcef(thisSource, AL_ROLLOFF_FACTOR, &rolloff);
+		alSourcef(thisSource, AL_ROOM_ROLLOFF_FACTOR, maClamp(rolloff * snd_effectRolloff.GetFloat(), 0.0f, 10.0f));
+	}
+
+	// source copies the filter, set it again when the filter changes so the effect does not play the filtered out sound
+	if (mask & (UPDATE_EFFECTSLOT | UPDATE_BANDPASS))
+	{
+		const ALint effectSlot = m_owner->m_effectSlots.inRange(m_effectSlot) ? m_owner->m_effectSlots[m_effectSlot] : AL_EFFECTSLOT_NULL;
+		alSource3i(thisSource, AL_AUXILIARY_SEND_FILTER, effectSlot, 0, m_filter);
+	}
+
 	if (mask & UPDATE_RELATIVE)
 	{
 		const int tempValue = params.relative == true ? AL_TRUE : AL_FALSE;
@@ -172,25 +177,26 @@ void CEqAudioSourceAL::UpdateParams(const Params& params, int overrideUpdateFlag
 		alSourcei(thisSource, AL_DIRECT_CHANNELS_SOFT, tempValue);
 	}
 
-	const bool isStreaming = IsStreamed();
-
 	if (mask & UPDATE_LOOPING)
 	{
+		const bool loopingChanged = m_looping != params.looping;
 		m_looping = params.looping;
 
-		if (!isStreaming)
-			alSourcei(thisSource, AL_LOOPING, m_looping ? AL_TRUE : AL_FALSE);
+		// samples were read ahead for the old state
+		if (loopingChanged)
+			RestartStreamRings();
+
+		alSourcei(thisSource, AL_LOOPING, m_looping ? AL_TRUE : AL_FALSE);
 	}
 
 	if (mask & UPDATE_DO_REWIND)
 	{
 		for (int i = 0; i < m_streams.numElem(); ++i)
 			m_streams[i].curPos = 0;
+		RestartStreamRings();
 
 #ifdef USE_ALSOFT_BUFFER_CALLBACK
-		if(!GetAlExt().alBufferCallbackSOFT && !isStreaming)
-#else
-		if (!isStreaming)
+		if(!GetAlExt().alBufferCallbackSOFT)
 #endif
 		{
 			alSourceRewind(thisSource);
@@ -217,26 +223,6 @@ void CEqAudioSourceAL::UpdateParams(const Params& params, int overrideUpdateFlag
 		}
 		else if (params.state == PLAYING)
 		{
-			// re-queue stream buffers
-			if (isStreaming)
-			{
-				alSourceStop(thisSource);
-
-				// first dequeue buffers
-				numQueued = 0;
-				alGetSourcei(thisSource, AL_BUFFERS_QUEUED, &numQueued);
-
-				while (numQueued--)
-					alSourceUnqueueBuffers(thisSource, 1, &qbuffer);
-
-				for (int i = 0; i < EQSND_STREAM_BUFFER_COUNT; i++)
-				{
-					if (!QueueStreamChannel(m_buffers[i]))
-						break; // too short
-				}
-				ALCheckError("queue buffers");
-			}
-
 			alSourcePlay(thisSource);
 		}
 
@@ -248,21 +234,18 @@ void CEqAudioSourceAL::UpdateParams(const Params& params, int overrideUpdateFlag
 
 void CEqAudioSourceAL::SetSamplePlaybackPosition(int sourceIdx, float seconds)
 {
-	if (sourceIdx == -1)
+	for (int i = 0; i < m_streams.numElem(); ++i)
 	{
-		for (SourceStream& stream : m_streams)
-		{
-			const ISoundSource::Format& fmt = stream.sample->GetFormat();
-			stream.curPos = WrapAroundSampleOffset(seconds * fmt.frequency, stream.sample, m_looping);
-		}
-		return;
-	}
+		if (sourceIdx != -1 && sourceIdx != i)
+			continue;
 
-	if (!m_streams.inRange(sourceIdx))
-		return;
-	SourceStream& stream = m_streams[sourceIdx];
-	const ISoundSource::Format& fmt = stream.sample->GetFormat();
-	stream.curPos = WrapAroundSampleOffset(seconds * fmt.frequency, stream.sample, m_looping);
+		SourceStream& stream = m_streams[i];
+		const ISoundSource::Format& fmt = stream.sample->GetFormat();
+		stream.curPos = WrapAroundSampleOffset(seconds * fmt.frequency, stream.sample, m_looping);
+
+		if (stream.ring)
+			m_owner->RestartStreamRing(stream.ring, stream.curPos, m_looping);
+	}
 }
 
 float CEqAudioSourceAL::GetSamplePlaybackPosition(int sourceIdx) const
@@ -271,7 +254,7 @@ float CEqAudioSourceAL::GetSamplePlaybackPosition(int sourceIdx) const
 	{
 		const SourceStream& stream = m_streams[sourceIdx];
 		const ISoundSource::Format& fmt = stream.sample->GetFormat();
-		return stream.curPos / fmt.frequency;
+		return static_cast<float>(stream.curPos) / fmt.frequency;
 	}
 	return 0.0f;
 }
@@ -314,7 +297,7 @@ void CEqAudioSourceAL::SetSamplePitch(int sourceIdx, float pitch)
 float CEqAudioSourceAL::GetSamplePitch(int sourceIdx) const
 {
 	if (m_streams.inRange(sourceIdx))
-		return m_streams[sourceIdx].volume;
+		return m_streams[sourceIdx].pitch;
 	return 0.0f;
 }
 
@@ -349,41 +332,26 @@ void CEqAudioSourceAL::GetParams(Params& params) const
 	if (m_filter != AL_NONE)
 	{
 		GetAlExt().alGetFilterf(m_filter, AL_BANDPASS_GAINLF, &params.bandPass.x);
-		GetAlExt().alGetFilterf(m_filter, AL_BANDPASS_GAINLF, &params.bandPass.y);
+		GetAlExt().alGetFilterf(m_filter, AL_BANDPASS_GAINHF, &params.bandPass.y);
 	}
 
-	if (IsStreamed())
-	{
-		// continuous; use channel state
-		params.state = m_state;
-	}
-	else
-	{
-		int sourceState;
-		alGetSourcei(thisSource, AL_SOURCE_STATE, &sourceState);
+	int sourceState;
+	alGetSourcei(thisSource, AL_SOURCE_STATE, &sourceState);
 
-		// use AL state
-		if (sourceState == AL_INITIAL || sourceState == AL_STOPPED)
-			params.state = STOPPED;
-		else if (sourceState == AL_PLAYING)
-			params.state = PLAYING;
-		else if (sourceState == AL_PAUSED)
-			params.state = PAUSED;
-	}
+	// use AL state
+	if (sourceState == AL_INITIAL || sourceState == AL_STOPPED)
+		params.state = STOPPED;
+	else if (sourceState == AL_PLAYING)
+		params.state = PLAYING;
+	else if (sourceState == AL_PAUSED)
+		params.state = PAUSED;
 
 	params.releaseOnStop = m_releaseOnStop;
 }
 
 void CEqAudioSourceAL::Setup(int chanId, const ISoundSource* sample, UpdateCallback fnCallback /*= nullptr*/)
 {
-	Release();
-	InitSource();
-
-	m_callback = fnCallback;
-	m_channel = chanId;
-	m_releaseOnStop = !m_callback;
-
-	SetupSample(sample);
+	Setup(chanId, ArrayCRef<const ISoundSource*>(&sample, 1), fnCallback);
 }
 
 void CEqAudioSourceAL::Setup(int chanId, ArrayCRef<const ISoundSource*> samples, UpdateCallback fnCallback /*= nullptr*/)
@@ -398,9 +366,13 @@ void CEqAudioSourceAL::Setup(int chanId, ArrayCRef<const ISoundSource*> samples,
 	SetupSamples(samples);
 }
 
-bool CEqAudioSourceAL::IsStreamed() const
+void CEqAudioSourceAL::RestartStreamRings()
 {
-	return m_streams.numElem() > 0 ? m_streams[0].sample->IsStreaming() : false;
+	for (SourceStream& stream : m_streams)
+	{
+		if (stream.ring)
+			m_owner->RestartStreamRing(stream.ring, stream.curPos, m_looping);
+	}
 }
 
 bool CEqAudioSourceAL::InitSource()
@@ -428,9 +400,8 @@ bool CEqAudioSourceAL::InitSource()
 
 	m_source = source;
 
-	// initialize buffers
-	alGenBuffers(EQSND_STREAM_BUFFER_COUNT, m_buffers);
-	ALCheckError("gen stream buffer");
+	alGenBuffers(1, &m_buffer);
+	ALCheckError("gen buffer");
 
 	return true;
 }
@@ -439,16 +410,25 @@ void CEqAudioSourceAL::Release()
 {
 	m_callback = nullptr;
 	m_channel = -1;
+	m_effectSlot = -1;
 	m_state = STOPPED;
 
 	if (m_source != AL_NONE)
 	{
-		EmptyBuffers();
+		alSourceStop(m_source);
+		alSourcei(m_source, AL_BUFFER, 0);
 
-		alDeleteBuffers(EQSND_STREAM_BUFFER_COUNT, m_buffers);
+		alDeleteBuffers(1, &m_buffer);
 		alDeleteSources(1, &m_source);
 
+		m_buffer = AL_NONE;
 		m_source = AL_NONE;
+
+		for (SourceStream& stream : m_streams)
+		{
+			if (stream.ring)
+				m_owner->ReleaseStreamRing(stream.ring);
+		}
 		m_streams.clear();
 	}
 
@@ -502,49 +482,16 @@ bool CEqAudioSourceAL::DoUpdate()
 		return (m_releaseOnStop == false);
 	}
 
-	const bool isStreaming = IsStreamed();
-
 	// get source state again
 	int sourceState = AL_STOPPED;
 	alGetSourcei(m_source, AL_SOURCE_STATE, &sourceState);
 
-	if (isStreaming)
-	{
-		// always disable internal looping for streams
-		alSourcei(m_source, AL_LOOPING, AL_FALSE);
-
-		// update buffers
-		if (m_state == PLAYING)
-		{
-			int	processedBuffers;
-			alGetSourcei(m_source, AL_BUFFERS_PROCESSED, &processedBuffers);
-
-			while (processedBuffers--)
-			{
-				// dequeue and get buffer
-				ALuint buffer;
-				alSourceUnqueueBuffers(m_source, 1, &buffer);
-
-				if (!QueueStreamChannel(buffer))
-				{
-					m_state = STOPPED;
-					break;
-				}
-			}
-
-			if (sourceState != AL_PLAYING)
-				alSourcePlay(m_source);
-		}
-	}
-	else
-	{
-		if (sourceState == AL_INITIAL || sourceState == AL_STOPPED)
-			m_state = STOPPED;
-		else if (sourceState == AL_PLAYING)
-			m_state = PLAYING;
-		else if (sourceState == AL_PAUSED)
-			m_state = PAUSED;
-	}
+	if (sourceState == AL_INITIAL || sourceState == AL_STOPPED)
+		m_state = STOPPED;
+	else if (sourceState == AL_PLAYING)
+		m_state = PLAYING;
+	else if (sourceState == AL_PAUSED)
+		m_state = PAUSED;
 
 	// release channel if stopped
 	if (m_releaseOnStop && m_state == STOPPED)
@@ -570,7 +517,7 @@ ALsizei CEqAudioSourceAL::GetSampleBuffer(void* data, ALsizei size)
 	memset(data, 0, size);
 
 	int numChannels;
-	alGetBufferi(m_buffers[0], AL_CHANNELS, &numChannels);
+	alGetBufferi(m_buffer, AL_CHANNELS, &numChannels);
 	
 	// We are mixing always into 16 bit no matter what
 	const int sizeOfChannels = sizeof(short) * numChannels;
@@ -584,26 +531,35 @@ ALsizei CEqAudioSourceAL::GetSampleBuffer(void* data, ALsizei size)
 	for(SourceStream& stream : m_streams)
 	{
 		const ISoundSource* sample = stream.sample;
-		const float sampleVolume = min(stream.volume, 1.0f);
-		const float samplePitch = min(stream.pitch, 8.0f);
+		const float sampleVolume = maMin(stream.volume, 1.0f);
+		const float samplePitch = maMin(stream.pitch, 8.0f);
 
-		const int numSamplesToRead = max(MIN_SAMPLES, requestedSamples * samplePitch + (samplePitch < 1.0f ? EXTRA_SAMPLES_CORRECTION : 0));
+		const int numSamplesToRead = maMax(MIN_SAMPLES, requestedSamples * samplePitch + (samplePitch < 1.0f ? EXTRA_SAMPLES_CORRECTION : 0));
 
 		if (sampleVolume <= 0.0f || !stream.mixFunc)
 		{
 			// update playback progress still but don't mix
-			stream.curPos = WrapAroundSampleOffset(stream.curPos + numSamplesToRead, sample, looping);
-			totalMixed = max(totalMixed, requestedSamples);
+			bool starved;
+			const int samplesSkipped = stream.ring ? m_owner->ReadStreamRing(stream.ring, nullptr, numSamplesToRead, starved) : numSamplesToRead;
+			stream.curPos = WrapAroundSampleOffset(stream.curPos + samplesSkipped, sample, looping);
+			totalMixed = maMax(totalMixed, requestedSamples);
 			continue;
 		}
 
 		void* streamSamples = stackalloc(numSamplesToRead * sample->GetFormat().GetStride());
-		const int samplesRead = sample->GetSamples(streamSamples, numSamplesToRead, stream.curPos, looping);
+		bool starved = false;
+		const int samplesRead = stream.ring
+			? m_owner->ReadStreamRing(stream.ring, streamSamples, numSamplesToRead, starved)
+			: sample->GetSamples(streamSamples, numSamplesToRead, stream.curPos, looping);
+
+		// the disk is late: play silence, a short read would stop the source
+		if (starved)
+			totalMixed = requestedSamples;
 
 		const int mixedSamples = stream.mixFunc(streamSamples, samplesRead, data, requestedSamples, sampleVolume, samplePitch);
 		
 		stream.curPos = WrapAroundSampleOffset(stream.curPos + samplesRead, sample, looping);
-		totalMixed = max(totalMixed, mixedSamples);
+		totalMixed = maMax(totalMixed, mixedSamples);
 	}
 
 	return totalMixed * sizeOfChannels;
@@ -633,21 +589,6 @@ void CEqAudioSourceAL::SetupStreamMixer(SourceStream& stream) const
 	ASSERT_MSG(stream.mixFunc, "Unsupported audio sample '%s' format (bits=%d, channels=%d)", stream.sample->GetFilename(), fmt.bitwidth, fmt.channels);
 }
 
-void CEqAudioSourceAL::SetupSample(const ISoundSource* sample)
-{
-	ASSERT_MSG(sample, "SetupSample - No samples");
-
-	// setup voice defaults
-	SourceStream& stream = m_streams.append();
-	stream.sample = const_cast<ISoundSource*>(sample);
-
-	if (sample->IsStreaming())
-		return;
-
-	const CSoundSource_OpenALCache* alSource = static_cast<const CSoundSource_OpenALCache*>(sample);
-	alSourcei(m_source, AL_BUFFER, alSource->m_alBuffer);
-}
-
 void CEqAudioSourceAL::SetupSamples(ArrayCRef<const ISoundSource*> samples)
 {
 #if !USE_ALSOFT_BUFFER_CALLBACK
@@ -664,9 +605,6 @@ void CEqAudioSourceAL::SetupSamples(ArrayCRef<const ISoundSource*> samples)
 		stream.sample = const_cast<ISoundSource*>(sample);
 	}
 
-	if (samples.front()->IsStreaming())
-		return;
-
 #if USE_ALSOFT_BUFFER_CALLBACK // all this possible because of this
 	if (GetAlExt().alBufferCallbackSOFT)
 	{
@@ -675,12 +613,9 @@ void CEqAudioSourceAL::SetupSamples(ArrayCRef<const ISoundSource*> samples)
 		{
 			ASSERT(stream.sample);
 			if (stream.sample->IsStreaming())
-			{
-				ASSERT_FAIL("Got streamed sample %s which not yet supported with multi-sample feature", stream.sample->GetFilename());
-				continue;
-			}
+				stream.ring = m_owner->CreateStreamRing(stream.sample);
 			SetupStreamMixer(stream);
-			channels = max(stream.sample->GetFormat().channels, channels);
+			channels = maMax(stream.sample->GetFormat().channels, channels);
 		}
 
 		// For multi-sample sound we need to specify the best format to work with if they are different
@@ -696,74 +631,18 @@ void CEqAudioSourceAL::SetupSamples(ArrayCRef<const ISoundSource*> samples)
 
 		// set the callback on AL buffer
 		// alBufferData will reset this to NULL for us
-		GetAlExt().alBufferCallbackSOFT(m_buffers[0], alFormat, fmt.frequency, eqAlSoundSourceSampleDataCallback, this);
-		alSourcei(m_source, AL_BUFFER, m_buffers[0]);
+		GetAlExt().alBufferCallbackSOFT(m_buffer, alFormat, fmt.frequency, eqAlSoundSourceSampleDataCallback, this);
+		alSourcei(m_source, AL_BUFFER, m_buffer);
 		return;
 	}
 #endif // USE_ALSOFT_BUFFER_CALLBACK
 
+	if (samples.front()->IsStreaming())
+	{
+		MsgError("Streamed sample '%s' requires AL_SOFT_callback_buffer\n", samples.front()->GetFilename());
+		return;
+	}
+
 	const CSoundSource_OpenALCache* alSource = static_cast<const CSoundSource_OpenALCache*>(samples.front());
 	alSourcei(m_source, AL_BUFFER, alSource->m_alBuffer);
-}
-
-bool CEqAudioSourceAL::QueueStreamChannel(ALuint buffer)
-{
-	static ubyte pcmBuffer[EQSND_STREAM_BUFFER_SIZE];
-
-	if (m_streams.isEmpty())
-		return false;
-
-	SourceStream& mainStream = m_streams.front();
-	ISoundSource* sample = mainStream.sample;
-	const int streamPos = mainStream.curPos;
-
-	const ISoundSource::Format& fmt = sample->GetFormat();
-	ALenum alFormat = GetSoundSourceFormatAsALEnum(fmt);
-	const int sampleSize = (fmt.bitwidth >> 3) * fmt.channels;
-
-	// TODO: async
-
-	// read sample data and update AL buffers
-	const int numRead = sample->GetSamples(pcmBuffer, EQSND_STREAM_BUFFER_SIZE / sampleSize, streamPos, m_looping);
-
-	if (numRead > 0)
-	{
-		mainStream.curPos = WrapAroundSampleOffset(streamPos + numRead, sample, m_looping);
-
-		// upload to specific buffer
-		alBufferData(buffer, alFormat, pcmBuffer, numRead * sampleSize, fmt.frequency);
-
-		// queue after uploading
-		alSourceQueueBuffers(m_source, 1, &buffer);
-	}
-
-	return numRead > 0;
-}
-
-// dequeues buffers
-void CEqAudioSourceAL::EmptyBuffers()
-{
-	// stop source
-	alSourceStop(m_source);
-
-	int sourceType;
-	alGetSourcei(m_source, AL_SOURCE_TYPE, &sourceType);
-	if (sourceType == AL_STREAMING)
-	{
-		// dequeue buffers
-		int numQueued = 0;
-		alGetSourcei(m_source, AL_BUFFERS_QUEUED, &numQueued);
-
-		ALuint qbuffer;
-		while (numQueued--)
-			alSourceUnqueueBuffers(m_source, 1, &qbuffer);
-
-		// make silent buffer (this also removes callback)
-		for (int i = 0; i < EQSND_STREAM_BUFFER_COUNT; i++)
-			alBufferData(m_buffers[i], AL_FORMAT_MONO16, _silence, elementsOf(_silence), 8000);
-	}
-	else
-	{
-		alSourcei(m_source, AL_BUFFER, 0);
-	}
 }

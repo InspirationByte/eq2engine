@@ -66,14 +66,21 @@ runtime::BaseClassInfo BaseClassStorage::GetUpcastingBaseClassInfo(const char* c
 {
 	runtime::BaseClassInfo info;
 	info.name = className;
+
+	// every class has the offset to its direct base
+	intptr_t offset = 0;
 	do
 	{
 		info = bindings::BaseClassStorage::Get(info.name);
 		if (!info.name.IsValid())
 			return {};
 
+		offset += info.offset;
 		if (!info.name.Compare(targetClassName))
+		{
+			info.offset = offset;
 			return info;
+		}
 
 	} while (true);
 	return {};

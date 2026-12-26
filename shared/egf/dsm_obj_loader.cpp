@@ -50,6 +50,20 @@ static int xstrsplitws(char* str, char** pointer_array)
 	return num_indices;
 }
 
+static int countWords(const char* str)
+{
+	int count = 0;
+	bool inWord = false;
+	for (; *str; ++str)
+	{
+		const bool isSpace = CType::IsSpace(*str);
+		if (!isSpace && !inWord)
+			++count;
+		inWord = !isSpace;
+	}
+	return count;
+}
+
 static int strchcount( char *str, char ch )
 {
 	int count = 0;
@@ -167,6 +181,10 @@ bool LoadOBJ(DSModel& model, IFileStreamPtr pFile)
 	int nNormals = 0;
 	int nFaces = 0;
 
+	// of each mesh, in the order in which the faces below make them
+	Array<int> meshVertCounts(PP_SL);
+	bool newMesh = true;
+
 	// read counters for fast alloc
 	while ((str = tok.next()) != nullptr)
 	{
@@ -185,6 +203,20 @@ bool LoadOBJ(DSModel& model, IFileStreamPtr pFile)
 		else if(!CString::CompareCaseIns(str, "f"))
 		{
 			nFaces++;
+
+			if (newMesh)
+				meshVertCounts.append(0);
+			newMesh = false;
+
+			const char* faceStr = tok.nextLine();
+			const int numCorners = faceStr ? maMin(countWords(faceStr), MAX_VERTS_PER_POLYGON) : 0;
+			if (numCorners > 2)
+				meshVertCounts.back() += (numCorners - 2) * 3;
+			continue;
+		}
+		else if(str[0] == 'g' || !CString::CompareCaseIns(str, "usemtl"))
+		{
+			newMesh = true;
 		}
 
 		tok.goToNextLine();
@@ -208,9 +240,9 @@ bool LoadOBJ(DSModel& model, IFileStreamPtr pFile)
 	EqString materialName = "error";
 
 	bool bLoaded = false;
-	Array<Vector3D> vertices(PP_SL);
-	Array<Vector2D> texcoords(PP_SL);
-	Array<Vector3D> normals(PP_SL);
+	Array<maVec3> vertices(PP_SL);
+	Array<maVec2> texcoords(PP_SL);
+	Array<maVec3> normals(PP_SL);
 
 	vertices.resize(nVerts);
 	texcoords.resize(nTexCoords);
@@ -222,6 +254,7 @@ bool LoadOBJ(DSModel& model, IFileStreamPtr pFile)
 	int nindices[MAX_VERTS_PER_POLYGON];
 
 	DSMesh* curgroup = nullptr;
+	int numMeshes = 0;
 
 	bool gl_to_eq = true;
 	bool blend_to_eq = false;
@@ -259,7 +292,7 @@ bool LoadOBJ(DSModel& model, IFileStreamPtr pFile)
 			if(str[1] == 't')
 			{
 				// parse vector3
-				Vector2D t;
+				maVec2 t;
 
 				t.x = readFloat(tok);
 				t.y = readFloat(tok);
@@ -272,28 +305,28 @@ bool LoadOBJ(DSModel& model, IFileStreamPtr pFile)
 			else if(str[1] == 'n')
 			{
 				// parse vector3
-				Vector3D n;
+				maVec3 n;
 
 				n.x = -readFloat(tok);
 				n.y = readFloat(tok);
 				n.z = readFloat(tok);
 
 				if(blend_to_eq)
-					n = Vector3D(n.z, n.y, n.x);
+					n = maVec3(n.z, n.y, n.x);
 
 				normals.append(n);
 			}
 			else
 			{
 				// parse vector3
-				Vector3D v;
+				maVec3 v;
 
 				v.x = -readFloat( tok );
 				v.y = readFloat( tok );
 				v.z = readFloat( tok );
 
 				if(blend_to_eq)
-					v = Vector3D(v.z, v.y, v.x);
+					v = maVec3(v.z, v.y, v.x);
 
 				vertices.append(v);
 			}
@@ -303,6 +336,9 @@ bool LoadOBJ(DSModel& model, IFileStreamPtr pFile)
 			if(!curgroup)
 			{
 				curgroup = PPNew DSMesh;
+				if (meshVertCounts.inRange(numMeshes))
+					curgroup->verts.reserve(meshVertCounts[numMeshes]);
+				++numMeshes;
 
 				model.meshes.append(curgroup);
 
@@ -412,10 +448,10 @@ bool LoadOBJ(DSModel& model, IFileStreamPtr pFile)
 
 			for(int v = 0; v < i-2; v++)
 			{
-				Vector3D cnormal;
-				ComputeTriangleNormal(verts[0].position, verts[v + 1].position, verts[v + 2].position, cnormal);
+				maVec3 cnormal;
+				maComputeTriangleNormal(verts[0].position, verts[v + 1].position, verts[v + 2].position, cnormal);
 
-				if(dot(cnormal, verts[0].normal) < 0.0f)
+				if(maDot(cnormal, verts[0].normal) < 0.0f)
 				{
 					reverseNormals = true;
 					break;
@@ -508,9 +544,9 @@ bool SaveOBJ(const DSModel& model, IFileStreamPtr pFile)
 	Array<int> objIndexRemapVT(PP_SL);
 	Array<int> objIndexRemapVN(PP_SL);
 	{
-		Array<std::pair<int, Vector3D>> objV(PP_SL);
-		Array<std::pair<int, Vector2D>> objVT(PP_SL);
-		Array<std::pair<int, Vector3D>> objVN(PP_SL);
+		Array<std::pair<int, maVec3>> objV(PP_SL);
+		Array<std::pair<int, maVec2>> objVT(PP_SL);
+		Array<std::pair<int, maVec3>> objVN(PP_SL);
 
 		const int totalVertCount = GetTotalVertsOfDSM(model);
 		objIndexRemapV.reserve(totalVertCount);
@@ -525,22 +561,22 @@ bool SaveOBJ(const DSModel& model, IFileStreamPtr pFile)
 		{
 			for (const DSVertex& vert : group->verts)
 			{
-				Vector3D v = vert.position;
-				Vector2D t = vert.texcoord;
-				Vector3D n = vert.normal;
+				maVec3 v = vert.position;
+				maVec2 t = vert.texcoord;
+				maVec3 n = vert.normal;
 
 				v = { -v.x, v.y, v.z };
 				t = { t.x, 1.0f - t.y };
 				n = { -n.x, n.y, n.z };
 
 				// calc hash
-				const int hv = HashVector3D(v, 0.001f);
-				const int ht = HashVector2D(t, 0.001f);
-				const int hn = HashVector3D(n, 0.001f);
+				const int hv = maHashVector3D(v, 0.001f);
+				const int ht = maHashVector2D(t, 0.001f);
+				const int hn = maHashVector3D(n, 0.001f);
 
-				const int idxV = objV.addUnique(std::make_pair(hv, v), ObjCompareHash<Vector3D>{});
-				const int idxVT = objVT.addUnique(std::make_pair(ht, t), ObjCompareHash<Vector2D>{});
-				const int idxVN = objVN.addUnique(std::make_pair(hn, n), ObjCompareHash<Vector3D>{});
+				const int idxV = objV.addUnique(std::make_pair(hv, v), ObjCompareHash<maVec3>{});
+				const int idxVT = objVT.addUnique(std::make_pair(ht, t), ObjCompareHash<maVec2>{});
+				const int idxVN = objVN.addUnique(std::make_pair(hn, n), ObjCompareHash<maVec3>{});
 
 				objIndexRemapV.append(idxV);
 				objIndexRemapVT.append(idxVT);

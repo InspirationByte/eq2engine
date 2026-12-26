@@ -5,6 +5,13 @@
 // Description: Shader compiler batch utility
 //////////////////////////////////////////////////////////////////////////////////
 
+#ifdef _WIN32
+#include <windows.h>
+#include <psapi.h>
+#else
+#include <sys/resource.h>
+#endif
+
 #include "core/core_common.h"
 #include "core/IDkCore.h"
 #include "core/ConVar.h"
@@ -18,7 +25,42 @@ DECLARE_CVAR(__cheats, "1", "Enable cheats", CV_PROTECTED | CV_INVISIBLE);
 
 void Usage()
 {
-	MsgWarning("USAGE:\n	shadercooker [-set <PARAMETER> <VALUE>] -target <target name>\n");
+	MsgWarning("USAGE:\n	shadercooker [-maxMemory <megabytes>] [-set <PARAMETER> <VALUE>] [-filter <shader name>] -target <target name>\n");
+}
+
+// Memory of the process in megabytes, measured with Slang 2026.24.2.
+// Every thread has its own Slang session, it takes most of the memory and doesn't grow
+static constexpr const int COOKER_THREAD_MEMORY = 256;
+static constexpr const int COOKER_SHARED_MEMORY = 512;		// the code of the shaders which are not written yet
+
+static int GetWorkerThreadCount()
+{
+	const int cpuCount = maMax(1, g_cpuCaps->GetCPUCount());
+
+	const int maxMemoryArg = g_cmdLine->Find("-maxMemory");
+	if (maxMemoryArg == -1)
+		return cpuCount;
+
+	const int maxMemory = atoi(g_cmdLine->GetArgumentsOf(maxMemoryArg));
+	const int threadCount = maClamp((maxMemory - COOKER_SHARED_MEMORY) / COOKER_THREAD_MEMORY, 1, cpuCount);
+	const int expectedMemory = COOKER_SHARED_MEMORY + threadCount * COOKER_THREAD_MEMORY;
+	if (expectedMemory > maxMemory)
+		MsgWarning("-maxMemory %d is too low, up to %d MB can be used\n", maxMemory, expectedMemory);
+
+	return threadCount;
+}
+
+static int GetPeakMemoryMB()
+{
+#ifdef _WIN32
+	PROCESS_MEMORY_COUNTERS counters{};
+	GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters));
+	return static_cast<int>(counters.PeakPagefileUsage >> 20);
+#else
+	rusage usage{};
+	getrusage(RUSAGE_SELF, &usage);
+	return static_cast<int>(usage.ru_maxrss >> 10);
+#endif
 }
 
 extern void CookTarget(CEqJobManager& jobMng, const char* pszTargetName, const char* shaderNameFilter);
@@ -55,7 +97,8 @@ int main(int argc, char* argv[])
 	{
 		EqString shaderFilter;
 
-		CEqJobManager jobMng("shadersJobs", max(4, g_cpuCaps->GetCPUCount() * 2), 16384);
+		const int threadCount = GetWorkerThreadCount();
+		CEqJobManager jobMng("shadersJobs", threadCount, 16384);
 		for (auto [i, argStr] : arrayEnumerate(args))
 		{
 			if(argStr[0] == '+')
@@ -77,6 +120,8 @@ int main(int argc, char* argv[])
 				SetVariable(keyValue[0], keyValue[1]);
 			}
 		}
+
+		Msg("Used %d threads, %d MB of memory at peak\n", threadCount, GetPeakMemoryMB());
 	}
 
 	g_eqCore->Shutdown();

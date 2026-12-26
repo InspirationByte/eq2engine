@@ -3,7 +3,10 @@
 #include "audio/IEqAudioSystem.h"
 
 class CEqAudioSystemAL;
+struct AudioStreamRing;
 using SoundMixFunc = int (*)(const void* in, int numInSamples, void* out, int numOutSamples, float volume, float rate);
+
+int WrapAroundSampleOffset(int sampleOffset, const ISoundSource* sample, bool looping);
 
 //-----------------------------------------------------------------
 // Sound source
@@ -45,6 +48,7 @@ protected:
 	struct SourceStream
 	{
 		ISoundSource*	sample{ nullptr };
+		AudioStreamRing* ring{ nullptr };		// only when sample is streamed
 		SoundMixFunc	mixFunc{ nullptr };
 		int				curPos{ 0 };
 		float			volume{ 1.0f };
@@ -54,30 +58,28 @@ protected:
 
 	void				SetupStreamMixer(SourceStream& stream) const;
 
-	bool				QueueStreamChannel(ALuint buffer);
-	void				SetupSample(const ISoundSource* sample);
 	void				SetupSamples(ArrayCRef<const ISoundSource*> samples);
 
-	bool				IsStreamed() const;
+	void				RestartStreamRings();
 
 	bool				InitSource();
 
-	void				EmptyBuffers();
 	bool				DoUpdate();
 
 	CEqAudioSystemAL*	m_owner{ nullptr };
 
 	SourceStreamList	m_streams;
 
-	ALuint				m_buffers[EQSND_STREAM_BUFFER_COUNT]{ 0 };
+	ALuint				m_buffer{ 0 };				// calls GetSampleBuffer
 	ALuint				m_source{ 0 };
 	ALuint				m_filter{ 0 };
+	int					m_effectSlot{ -1 };
 
 	UpdateCallback		m_callback;
 
 	State				m_state{ State::STOPPED };
 
-	Vector3D			m_volume{ 1.0f };			// need them raw and unaffected by mixer params
+	maVec3			m_volume{ 1.0f };			// need them raw and unaffected by mixer params
 	float				m_pitch{ 1.0f };
 
 	int					m_channel{ -1 };			// mixer channel index

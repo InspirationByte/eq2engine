@@ -7,6 +7,7 @@ project "nvrhi"
 	defines {
 		"NOMINMAX",
 		"VK_NO_PROTOTYPES",
+		"NVRHI_VULKAN_WITH_VMA",
 		-- no NVRHI_WITH_RTXMU
 		-- no NVRHI_WITH_AFTERMATH
 	}
@@ -15,7 +16,8 @@ project "nvrhi"
 		"NVRHI/src/common/**.cpp",
 		"NVRHI/src/common/**.h",
 		"NVRHI/src/vulkan/**.cpp",
-		"NVRHI/src/vulkan/**.h"
+		"NVRHI/src/vulkan/**.h",
+		"NVRHI/thirdparty/VulkanMemoryAllocator/include/**.h"
 	}
 	removefiles {
 		"NVRHI/src/common/dxgi*.cpp",
@@ -23,7 +25,8 @@ project "nvrhi"
 	}
 	includedirs {
 		"NVRHI/include",
-		"NVRHI/thirdparty/Vulkan-Headers/include"
+		"NVRHI/thirdparty/Vulkan-Headers/include",
+		"NVRHI/thirdparty/VulkanMemoryAllocator/include"
 	}	
 	filter "system:windows"
 		defines {

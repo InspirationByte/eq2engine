@@ -11,6 +11,8 @@
 #undef KeyPress
 #endif
 
+#include "ds/function.h"
+
 class IEqFont;
 class ConCommand;
 class CGameSystemJob;
@@ -78,6 +80,7 @@ public:
 	void				Touch_Event( float x, float y, int finger, bool down );
 
 	void				SetCursorPosition(int x, int y);
+	bool				IsCursorVisible() const;	// false when it is kept at the center
 
 	//---------------------------------
 
@@ -85,10 +88,25 @@ public:
 
 	double				GetFrameTime() const {return m_accumTime;}
 
-	const IVector2D&	GetWindowSize() const {return m_winSize;}
+	const maIntVec2&	GetWindowSize() const {return m_winSize;}
 	IEqFont*			GetDefaultFont() const {return m_defaultFont;}
 
 	int					GetQuitState() const {return m_quitState;}
+
+	//---------------------------------
+	// RENDER THREAD
+	//---------------------------------
+
+	// starts the frame of the material system, waits for the render thread first.
+	// A state that uses the render thread calls it at its snapshot point, the host calls it before Render
+	void				BeginRender();
+
+	// waits until the render thread presents the previous frame
+	void				WaitForRender();
+
+	// runs work on the render thread before the commands queued after this call,
+	// or at once when the frame does not use the render thread
+	void				QueueRenderWork(EqFunction<void()>&& work);
 
 // static
 
@@ -106,10 +124,10 @@ protected:
 
 	bool				FilterTime( double fDt );
 
-	IVector2D			m_winSize{ 0 };
-	IVector2D			m_mousePos{ 0 };
-	IVector2D			m_prevMousePos{ 0 };
-	Vector2D			m_mouseDelta{ 0.0f };
+	maIntVec2			m_winSize{ 0 };
+	maIntVec2			m_mousePos{ 0 };
+	maIntVec2			m_prevMousePos{ 0 };
+	maVec2			m_mouseDelta{ 0.0f };
 
 	EqString			m_windowTitle;
 	EQWNDHANDLE			m_window{ nullptr };
@@ -125,6 +143,8 @@ protected:
 	bool				m_skipMouseMove{ false };
 	bool				m_cursorCentered{ false };
 	bool				m_wantsToggleFullscreen{ false };
+	bool				m_renderBegun{ false };
+	bool				m_useRenderThread{ false };
 };
 
 extern CStaticAutoPtr<CGameHost> g_pHost;

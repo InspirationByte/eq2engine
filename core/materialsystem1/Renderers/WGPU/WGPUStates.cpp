@@ -1,4 +1,6 @@
 #include "core/core_common.h"
+#include "core/ConVar.h"
+#include "core/IConsoleCommands.h"
 
 #include "WGPUStates.h"
 #include "WGPURenderAPI.h"
@@ -16,10 +18,13 @@ static void FillWGPUSamplerDescriptor(const SamplerStateParams& samplerParams, W
 	rhiSamplerDesc.lodMinClamp = 0.0f;
 	rhiSamplerDesc.lodMaxClamp = 8192.0f;
 
+	HOOK_TO_CVAR(r_anisotropic);
+
+	// anisotropy is limited by the user setting
 	if (rhiSamplerDesc.minFilter == WGPUFilterMode_Nearest)
 		rhiSamplerDesc.maxAnisotropy = 1;
 	else
-		rhiSamplerDesc.maxAnisotropy = samplerParams.maxAnisotropy;
+		rhiSamplerDesc.maxAnisotropy = maMin<int>(samplerParams.maxAnisotropy, r_anisotropic->GetInt());
 }
 
 void FillWGPUBlendComponent(const BlendStateParams& blendParams, WGPUBlendComponent& rhiBlendComponent)

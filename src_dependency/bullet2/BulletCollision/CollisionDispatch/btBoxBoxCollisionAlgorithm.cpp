@@ -62,6 +62,8 @@ void btBoxBoxCollisionAlgorithm::processCollision(const btCollisionObjectWrapper
 	input.m_transformB = body1Wrap->getWorldTransform();
 
 	btBoxBoxDetector detector(box0, box1);
+	// EQ2: touching boxes keep the points separated by rounding or by a small tilt
+	detector.m_maxDistance = btMin(resultOut->m_closestPointDistanceThreshold, m_manifoldPtr->getContactBreakingThreshold());
 	detector.getClosestPoints(input, *resultOut, dispatchInfo.m_debugDraw);
 
 #ifdef USE_PERSISTENT_CONTACTS

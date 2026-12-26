@@ -73,17 +73,17 @@ static int s_dataVarTypeSize[DTVAR_TYPE_COUNT] =
 	sizeof(char),
 	sizeof(EqString),
 
-	sizeof(Vector2D),
-	sizeof(Vector3D),
-	sizeof(Vector4D),
+	sizeof(maVec2),
+	sizeof(maVec3),
+	sizeof(maVec4),
 
-	sizeof(FVector3D),
+	sizeof(maFixVec3),
 
-	sizeof(Vector3D),
+	sizeof(maVec3),
 
-	sizeof(Matrix2x2),
-	sizeof(Matrix3x3),
-	sizeof(Matrix4x4),
+	sizeof(maMat2),
+	sizeof(maMat3),
+	sizeof(maMat4),
 
 	sizeof(intptr_t),
 
@@ -136,21 +136,21 @@ public:
 	inline int			GetInt() const					{ return( varType == DTVAR_TYPE_INTEGER ) ? iVal[0] : 0; }
 	inline float		GetFloat() const				{ return( varType == DTVAR_TYPE_FLOAT ) ? flVal[0] : 0; }
 
-	inline Matrix2x2	GetMatrix2x2() const			{ return( varType == DTVAR_TYPE_MATRIX2X2 ) ? Matrix2x2(	flVal[0],flVal[1],flVal[2],flVal[3]) : identity2();}
-	inline Matrix3x3	GetMatrix3x3() const			{ return( varType == DTVAR_TYPE_MATRIX3X3 ) ? Matrix3x3(	flVal[0],flVal[1],flVal[2],flVal[3],
+	inline maMat2	GetMatrix2x2() const			{ return( varType == DTVAR_TYPE_MATRIX2X2 ) ? maMat2(	flVal[0],flVal[1],flVal[2],flVal[3]) : identity2();}
+	inline maMat3	GetMatrix3x3() const			{ return( varType == DTVAR_TYPE_MATRIX3X3 ) ? maMat3(	flVal[0],flVal[1],flVal[2],flVal[3],
 																													flVal[4],flVal[5],flVal[6],flVal[7],
 																													flVal[8]) : identity3();}
 
-	inline Matrix4x4	GetMatrix4x4() const			{ return( varType == DTVAR_TYPE_MATRIX4X4 ) ? Matrix4x4(	flVal[0],flVal[1],flVal[2],flVal[3],
+	inline maMat4	GetMatrix4x4() const			{ return( varType == DTVAR_TYPE_MATRIX4X4 ) ? maMat4(	flVal[0],flVal[1],flVal[2],flVal[3],
 																													flVal[4],flVal[5],flVal[6],flVal[7],
 																													flVal[8],flVal[9],flVal[10],flVal[11],
 																													flVal[12],flVal[13],flVal[14],flVal[15]) : identity4();}
 
-	inline Vector2D		GetVector2D() const				{ return( varType == DTVAR_TYPE_VECTOR2D ) ? Vector2D(flVal[0],flVal[1]) : Vector2D(0);}
-	inline Vector3D		GetVector3D() const				{ return( varType == DTVAR_TYPE_VECTOR3D ) ? Vector3D(flVal[0],flVal[1],flVal[2]) : GetVector3DFromFixed();}
-	inline Vector4D		GetVector4D() const				{ return( varType == DTVAR_TYPE_VECTOR4D ) ? Vector4D(flVal[0],flVal[1],flVal[2],flVal[3]) : Vector4D(0);}
+	inline maVec2		GetVector2D() const				{ return( varType == DTVAR_TYPE_VECTOR2D ) ? maVec2(flVal[0],flVal[1]) : maVec2(0);}
+	inline maVec3		GetVector3D() const				{ return( varType == DTVAR_TYPE_VECTOR3D ) ? maVec3(flVal[0],flVal[1],flVal[2]) : GetVector3DFromFixed();}
+	inline maVec4		GetVector4D() const				{ return( varType == DTVAR_TYPE_VECTOR4D ) ? maVec4(flVal[0],flVal[1],flVal[2],flVal[3]) : maVec4(0);}
 
-	inline FVector3D	GetFVector3D() const			{ return( varType == DTVAR_TYPE_FVECTOR3D ) ? FVector3D(FReal(iVal[0], 0),FReal(iVal[1], 0), FReal(iVal[2], 0)) : GetFVector3DFromFloat();}
+	inline maFixVec3	GetFVector3D() const			{ return( varType == DTVAR_TYPE_FVECTOR3D ) ? maFixVec3(FReal(iVal[0], 0),FReal(iVal[1], 0), FReal(iVal[2], 0)) : GetFVector3DFromFloat();}
 
 	inline void			SetString(const char* pszStr)		{ strcpy(pszVal, pszStr); varType = DTVAR_TYPE_STRING;}
 
@@ -158,21 +158,21 @@ public:
 	inline void			SetInt(int val)						{ iVal[0] = val; varType = DTVAR_TYPE_INTEGER;}
 	inline void			SetFloat(float val)					{ flVal[0] = val; varType = DTVAR_TYPE_FLOAT;}
 
-	inline void			SetVector2D(const Vector2D& val)	{ *((Vector2D*)flVal) = val; varType = DTVAR_TYPE_VECTOR2D;}
-	inline void			SetVector3D(const Vector3D& val)	{ *((Vector3D*)flVal) = val; varType = DTVAR_TYPE_VECTOR3D;}
-	inline void			SetVector4D(const Vector4D& val)	{ *((Vector4D*)flVal) = val; varType = DTVAR_TYPE_VECTOR4D;}
+	inline void			SetVector2D(const maVec2& val)	{ *((maVec2*)flVal) = val; varType = DTVAR_TYPE_VECTOR2D;}
+	inline void			SetVector3D(const maVec3& val)	{ *((maVec3*)flVal) = val; varType = DTVAR_TYPE_VECTOR3D;}
+	inline void			SetVector4D(const maVec4& val)	{ *((maVec4*)flVal) = val; varType = DTVAR_TYPE_VECTOR4D;}
 
-	inline void			SetMatrix2x2(const Matrix2x2& val)	{ *((Matrix2x2*)flVal) = val; varType = DTVAR_TYPE_MATRIX2X2;}
-	inline void			SetMatrix3x3(const Matrix3x3& val)	{ *((Matrix3x3*)flVal) = val; varType = DTVAR_TYPE_MATRIX3X3;}
-	inline void			SetMatrix4x4(const Matrix4x4& val)	{ *((Matrix4x4*)flVal) = val; varType = DTVAR_TYPE_MATRIX4X4;}
+	inline void			SetMatrix2x2(const maMat2& val)	{ *((maMat2*)flVal) = val; varType = DTVAR_TYPE_MATRIX2X2;}
+	inline void			SetMatrix3x3(const maMat3& val)	{ *((maMat3*)flVal) = val; varType = DTVAR_TYPE_MATRIX3X3;}
+	inline void			SetMatrix4x4(const maMat4& val)	{ *((maMat4*)flVal) = val; varType = DTVAR_TYPE_MATRIX4X4;}
 
 	// use this if you want to get different values
 	bool				Convert(DataVarType_e newType);
 
 private:
 
-	inline Vector3D		GetVector3DFromFixed() const	{ return( varType == DTVAR_TYPE_FVECTOR3D ) ? Vector3D(FReal(iVal[0], 0),FReal(iVal[1], 0),FReal(iVal[2], 0)) : Vector3D(0);}
-	inline FVector3D	GetFVector3DFromFloat() const	{ return( varType == DTVAR_TYPE_VECTOR3D ) ? FVector3D(flVal[0],flVal[1],flVal[2]) : Vector3D(0);}
+	inline maVec3		GetVector3DFromFixed() const	{ return( varType == DTVAR_TYPE_FVECTOR3D ) ? maVec3(FReal(iVal[0], 0),FReal(iVal[1], 0),FReal(iVal[2], 0)) : maVec3(0);}
+	inline maFixVec3	GetFVector3DFromFloat() const	{ return( varType == DTVAR_TYPE_VECTOR3D ) ? maFixVec3(flVal[0],flVal[1],flVal[2]) : maVec3(0);}
 
 	union
 	{
@@ -204,17 +204,17 @@ struct dataDescField_t
 
 	MAKE_SIMPLE_CONSTRUCT_FUNC(String, DTVAR_TYPE_STRING)
 
-	MAKE_SIMPLE_CONSTRUCT_FUNC(Vector2D, DTVAR_TYPE_VECTOR2D)
-	MAKE_SIMPLE_CONSTRUCT_FUNC(Vector3D, DTVAR_TYPE_VECTOR3D)
-	MAKE_SIMPLE_CONSTRUCT_FUNC(Vector4D, DTVAR_TYPE_VECTOR4D)
+	MAKE_SIMPLE_CONSTRUCT_FUNC(maVec2, DTVAR_TYPE_VECTOR2D)
+	MAKE_SIMPLE_CONSTRUCT_FUNC(maVec3, DTVAR_TYPE_VECTOR3D)
+	MAKE_SIMPLE_CONSTRUCT_FUNC(maVec4, DTVAR_TYPE_VECTOR4D)
 
-	MAKE_SIMPLE_CONSTRUCT_FUNC(FVector3D, DTVAR_TYPE_FVECTOR3D)
+	MAKE_SIMPLE_CONSTRUCT_FUNC(maFixVec3, DTVAR_TYPE_FVECTOR3D)
 
 	MAKE_SIMPLE_CONSTRUCT_FUNC(Angles, DTVAR_TYPE_ANGLES)
 
-	MAKE_SIMPLE_CONSTRUCT_FUNC(Matrix2x2, DTVAR_TYPE_MATRIX2X2)
-	MAKE_SIMPLE_CONSTRUCT_FUNC(Matrix3x3, DTVAR_TYPE_MATRIX3X3)
-	MAKE_SIMPLE_CONSTRUCT_FUNC(Matrix4x4, DTVAR_TYPE_MATRIX4X4)
+	MAKE_SIMPLE_CONSTRUCT_FUNC(maMat2, DTVAR_TYPE_MATRIX2X2)
+	MAKE_SIMPLE_CONSTRUCT_FUNC(maMat3, DTVAR_TYPE_MATRIX3X3)
+	MAKE_SIMPLE_CONSTRUCT_FUNC(maMat4, DTVAR_TYPE_MATRIX4X4)
 
 	DataVarType_e			type;
 

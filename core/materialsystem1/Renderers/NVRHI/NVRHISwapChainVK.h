@@ -59,6 +59,6 @@ protected:
 	CRefPtr<CNVRHITexture>		m_textureRef;
 
 	RenderWindowInfo			m_winInfo;
-	IVector2D					m_swapChainDimensions{ 0 };
+	maIntVec2					m_swapChainDimensions{ 0 };
 	int							m_vSync{ 0 };
 };

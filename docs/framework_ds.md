@@ -8,7 +8,7 @@ Included by `core_common.h`: `Array.h`, `ArrayRef.h`, `List.h`, `Map.h`, `BitArr
 `stringref.h`, `eqstring.h`, `string_utils.h`, `refcounted.h`, `weakptr.h`, `function.h`,
 `future.h`, `defer.h`, `range_for.h`, `fluent.h`, `singleton.h`, `rawitem.h`, `IFileStream.h`,
 `MemoryStream.h`, `common_types.h`.
-Include explicitly when needed: `SlottedArray.h`, `event.h`, `SimpleBinaryHeap.h`, `graph.h`,
+Include explicitly when needed: `SlottedArray.h`, `event.h`, `SimpleBinaryHeap.h`, `DisjointSet.h`, `graph.h`,
 `boundedqueue.h`, `align.h`, `sort.h` (pulled in by `Array.h`).
 
 ## Naming of methods
@@ -144,6 +144,7 @@ String keys are usually hashed first: `Map<int, T>` with `StringId24(name)` / `S
 | `BitArray` | `BitArray.h` | Dynamic bit set: `set`, `operator[]`, `numTrue`, `numFalse`, `resize`, `reset` |
 | `MemoryPool<T, N>` | `mempool.h` | Chunked pool allocator for fixed-size objects: `allocate()`, `deallocate()` |
 | `SimpleBinaryHeap<T>` | `SimpleBinaryHeap.h` | Min-heap: `Add`, `PopMin`, `HasItems` |
+| `DisjointSet` | `DisjointSet.h` | Union-find of indices for connected parts: `Join`, `Find` (the smallest index of the set) |
 | `BoundedQueue<T>` | `boundedqueue.h` | Fixed-size queue: `enqueue`, `dequeue` |
 | `IGraph` | `graph.h` | Interface for Dijkstra search over user graph data |
 
@@ -206,7 +207,12 @@ CWeakPtr<CMyResource> weak(res.Ptr());
 ## Callables, events, futures
 
 - `EqFunction<R(Args...)>` (`function.h`) — callable wrapper with small-buffer storage; use instead
-  of `std::function`.
+  of `std::function`. A callable larger than the buffer (32 bytes, a lambda with more than 4 captured
+  references) is allocated on the heap each time it is wrapped.
+- `EqFunctionObject<R(Args...)>` (`function.h`) — base of a callable structure for callbacks that are
+  only called during the function they are passed to (`const EqFunctionObject<...>&`). The derived
+  structure holds the state and passes its const method to the constructor. It never allocates, use
+  it in frequently called code (`CEqPhysicsBroadphase::ObjectQuery`).
 - `Event<void(Args...)>` (`event.h`) — multicast event. `Subscribe(func, runOnce)` / `operator+=`
   return a subscription; keep it in `Event<...>::Sub` to unsubscribe automatically when `Sub` is
   destroyed. Raise with `operator()(args...)`.
@@ -224,6 +230,6 @@ CWeakPtr<CMyResource> weak(res.Ptr());
 | `FLUENT_BEGIN_TYPE` / `FLUENT_SET` | `fluent.h` | Generates `Builder<T>` with chained setters |
 | `CStaticAutoPtr<T>`, `CSingletonAbstract<T>` | `singleton.h` | Lazily constructed static instances |
 | `RawItem<T, Align>` | `rawitem.h` | Uninitialized aligned storage for manual construction |
-| `IFileStream`, `CMemoryStream` | `IFileStream.h`, `MemoryStream.h` | Stream interface and in-memory stream; `VSRead`/`VSWrite` serialize objects, arrays and strings |
+| `IFileStream`, `CMemoryStream` | `IFileStream.h`, `MemoryStream.h` | Stream interface and in-memory stream (a written stream grows by a half of its size at least, so a long stream written in small parts is not copied on each write); `VSRead`/`VSWrite` serialize objects, arrays and strings |
 | `QuickSwap`, `min`, `max`, `MAKECHAR4` | `common_types.h` | Basic helpers and integer types (`int64`, `uint`, `ubyte`, ...) |
 | `ALIGN`, `ALIGNED_TYPE` | `align.h` | Alignment helpers |

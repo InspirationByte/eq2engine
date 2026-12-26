@@ -15,13 +15,15 @@
 #include "studio/StudioGeom.h"
 #include "studio/StudioCache.h"
 #include "render/IDebugOverlay.h"
+#include "utils/SpiralIterator.h"
+#include "imgui_backend/imgui_scale.h"
 #include "GrimBaseRenderer.h"
 #include "GrimInstanceAllocator.h"
 #include "materialsystem1/IMaterialSystem.h"
 
 using namespace Threading;
 
-DECLARE_CVAR(grim_dbgSoftwareMode, "0", nullptr, CV_CHEAT);
+DECLARE_CVAR(grim_softwareMode, "0", "Cull instances on the CPU, the draw does not wait for the GPU culling results", CV_ARCHIVE);
 DECLARE_CVAR(grim_dbgOnlyMaterial, "", nullptr, CV_CHEAT);
 DECLARE_CVAR(grim_dbgLogArchetypes, "0", nullptr, CV_CHEAT);
 DECLARE_CVAR(grim_dbgValidate, "0", nullptr, CV_CHEAT);
@@ -31,7 +33,11 @@ static constexpr char SHADERNAME_FILTER_INSTANCES[] = "InstanceFilter";
 static constexpr char SHADERNAME_CULL_INSTANCES[] = "InstancesCull";
 static constexpr char SHADERNAME_CALC_INSTANCE_BOUNDS[] = "InstanceCalcBounds";
 static constexpr char SHADERNAME_PREPARE_INDIRECT_INSTANCES[] = "InstancePrepareDrawIndirect";
-static constexpr char SHADERNAME_PREPARE_INSTANCE_POOLS[] = "InstancePreparePools";
+
+// GRIMGridBlocksCount of instance_defs.h, also the head of the draw invocations readback
+static constexpr int GRIM_GRID_BLOCKS_COUNT_SIZE = sizeof(int) * 8;
+
+
 
 DEFINE_SHADER_NOFACTORY(InstanceFilter)
 DEFINE_SHADER_NOFACTORY(InstancesCull)
@@ -56,6 +62,13 @@ void GRIMBaseRenderer::Init()
 		Builder<ComputePipelineDesc>()
 		.ShaderName(SHADERNAME_FILTER_INSTANCES)
 		.ShaderLayoutId(StringIdConst24("Filter"))
+		.End()
+	);
+
+	m_filterGridInstancesPipeline = g_renderAPI->CreateComputePipeline(
+		Builder<ComputePipelineDesc>()
+		.ShaderName(SHADERNAME_FILTER_INSTANCES)
+		.ShaderLayoutId(StringIdConst24("FilterGrid"))
 		.End()
 	);
 
@@ -96,19 +109,19 @@ void GRIMBaseRenderer::Init()
 
 	m_drawBatchs.SetPipeline(g_renderAPI->CreateComputePipeline(
 		Builder<ComputePipelineDesc>()
-		.ShaderName(SHADERNAME_PREPARE_INSTANCE_POOLS)
+		.ShaderName(GRIM_SHADERNAME_PREPARE_INSTANCE_POOLS)
 		.ShaderLayoutId(StringId24(m_drawBatchs.GetName()))
 		.End()
 	));
 	m_drawLodInfos.SetPipeline(g_renderAPI->CreateComputePipeline(
 		Builder<ComputePipelineDesc>()
-		.ShaderName(SHADERNAME_PREPARE_INSTANCE_POOLS)
+		.ShaderName(GRIM_SHADERNAME_PREPARE_INSTANCE_POOLS)
 		.ShaderLayoutId(StringId24(m_drawLodInfos.GetName()))
 		.End()
 	));
 	m_drawLodsList.SetPipeline(g_renderAPI->CreateComputePipeline(
 		Builder<ComputePipelineDesc>()
-		.ShaderName(SHADERNAME_PREPARE_INSTANCE_POOLS)
+		.ShaderName(GRIM_SHADERNAME_PREPARE_INSTANCE_POOLS)
 		.ShaderLayoutId(StringId24(m_drawLodsList.GetName()))
 		.End()
 	));
@@ -137,6 +150,7 @@ void GRIMBaseRenderer::Shutdown()
 	m_updIdxsBuffer = nullptr;
 
 	m_filterInstancesPipeline = nullptr;
+	m_filterGridInstancesPipeline = nullptr;
 	m_filterCalcWorkGroupsPipeline = nullptr;
 	m_cullInstancesPipeline = nullptr;
 	m_cullInstancesBindingLayout = nullptr;
@@ -148,7 +162,7 @@ void GRIMBaseRenderer::Shutdown()
 	m_updateBindGroup0 = nullptr;
 }
 
-GRIMArchetype GRIMBaseRenderer::CreateStudioDrawArchetype(const CEqStudioGeom* geom, IVertexFormat* vertFormat, uint bodyGroupFlags, int skinIdx, ArrayCRef<IGPUBufferPtr> extraVertexBuffers, uint extraLayoutBits)
+GRIMArchetype GRIMBaseRenderer::CreateStudioDrawArchetype(const CEqStudioGeom* geom, IVertexFormat* vertFormat, uint bodyGroupFlags, int skinIdx, ArrayCRef<GPUBufferView> extraVertexBuffers, uint extraLayoutBits)
 {
 	ASSERT(bodyGroupFlags != 0);
 	ASSERT(vertFormat);
@@ -177,7 +191,7 @@ GRIMArchetype GRIMBaseRenderer::CreateStudioDrawArchetype(const CEqStudioGeom* g
 GRIMArchetype GRIMBaseRenderer::CreateDrawArchetype(const GRIMArchetypeDesc& desc)
 {
 	bool hasVertBuffers = false;
-	for (IGPUBufferPtr vertBuffer : desc.vertexBuffers)
+	for (const GPUBufferView& vertBuffer : desc.vertexBuffers)
 		hasVertBuffers = hasVertBuffers || vertBuffer;
 	ASSERT_MSG(hasVertBuffers, "Cannot create archetype when no vertex buffers specified");
 	if (!hasVertBuffers)
@@ -204,7 +218,7 @@ GRIMArchetype GRIMBaseRenderer::CreateDrawArchetype(const GRIMArchetypeDesc& des
 void GRIMBaseRenderer::UpdateDrawArchetype(GRIMArchetype id, const GRIMArchetypeDesc& desc)
 {
 	bool hasVertBuffers = false;
-	for (IGPUBufferPtr vertBuffer : desc.vertexBuffers)
+	for (const GPUBufferView& vertBuffer : desc.vertexBuffers)
 		hasVertBuffers = hasVertBuffers || vertBuffer;
 	ASSERT_MSG(hasVertBuffers, "Cannot create archetype when no vertex buffers specified");
 	if (!hasVertBuffers)
@@ -227,7 +241,7 @@ void GRIMBaseRenderer::UpdateDrawArchetype(GRIMArchetype id, const GRIMArchetype
 #endif
 }
 
-void GRIMBaseRenderer::InitDrawArchetype(GRIMArchetype slot, const CEqStudioGeom* geom, IVertexFormat* vertFormat, uint bodyGroupFlags, int skinIdx, ArrayCRef<IGPUBufferPtr> extraVertexBuffers, uint extraLayoutBits)
+void GRIMBaseRenderer::InitDrawArchetype(GRIMArchetype slot, const CEqStudioGeom* geom, IVertexFormat* vertFormat, uint bodyGroupFlags, int skinIdx, ArrayCRef<GPUBufferView> extraVertexBuffers, uint extraLayoutBits)
 {
 	EGF_LOADING_CRITICAL_SECTION(geom);
 
@@ -243,8 +257,7 @@ void GRIMBaseRenderer::InitDrawArchetype(GRIMArchetype slot, const CEqStudioGeom
 		DestroyArchetypeData(slot);
 	}
 
-	FixedArray<IGPUBufferPtr, MAX_VERTEXSTREAM> vertexBuffers;
-	IGPUBufferPtr indexBuffer = geom->GetIndexBuffer();
+	FixedArray<GPUBufferView, MAX_VERTEXSTREAM> vertexBuffers;
 
 	MeshInstanceFormatRef instFormat = vertFormat;
 	instFormat.usedLayoutBits = 0;
@@ -259,7 +272,7 @@ void GRIMBaseRenderer::InitDrawArchetype(GRIMArchetype slot, const CEqStudioGeom
 		if (layoutDesc.userId & EGFHwVertex::EGF_FLAG)
 		{
 			const EGFHwVertex::VertexStreamId vertStreamId = static_cast<EGFHwVertex::VertexStreamId>(layoutDesc.userId & EGFHwVertex::EGF_MASK);
-			IGPUBufferPtr vertBuffer = geom->GetVertexBuffer(vertStreamId);
+			const GPUBufferView& vertBuffer = geom->GetVertexBuffer(vertStreamId);
 			if(vertBuffer && (usedEGFVertexStreams & (1 << vertStreamId)) == 0)
 			{
 				usedEGFVertexStreams |= (1 << vertStreamId);
@@ -277,7 +290,7 @@ void GRIMBaseRenderer::InitDrawArchetype(GRIMArchetype slot, const CEqStudioGeom
 			instFormat.usedLayoutBits |= (1 << i);
 
 			instanceStreamId = vertexBuffers.numElem();
-			vertexBuffers.append(nullptr);
+			vertexBuffers.append(GPUBufferView{});
 		}
 	}
 
@@ -297,7 +310,7 @@ void GRIMBaseRenderer::InitDrawArchetype(GRIMArchetype slot, const CEqStudioGeom
 	archetypeInfo->meshInstFormat = instFormat;
 	archetypeInfo->vertexBuffers.append(vertexBuffers);
 	archetypeInfo->instanceStreamId = instanceStreamId;
-	archetypeInfo->indexBuffer = indexBuffer;
+	archetypeInfo->indexBuffer = geom->GetIndexBuffer();
 	archetypeInfo->skinningSupport = skinningSupport;
 
 	if (grim_dbgLogArchetypes.GetBool())
@@ -306,6 +319,24 @@ void GRIMBaseRenderer::InitDrawArchetype(GRIMArchetype slot, const CEqStudioGeom
 	Array<DrawInfo> drawInfos(PP_SL);
 
 	int prevLod = -1;
+	int numLods = 0;
+	auto addLodInfo = [&](const GPULodInfo& drawLodInfo) {
+		const int newLod = m_drawLodInfos.Add(drawLodInfo);
+		if(prevLod != -1)
+		{
+			m_drawLodInfos[prevLod].next = newLod;
+			m_drawLodInfos.SetUpdated(prevLod);
+		}
+		else
+		{
+			CScopedMutex m(s_grimRendererMutex);
+			m_drawLodsList[slot].firstLodInfo = newLod;
+			m_drawLodsList.SetUpdated(slot);
+		}
+		prevLod = newLod;
+		++numLods;
+	};
+
 	for (int i = 0; i < studio.numLodParams; i++)
 	{
 		const studioLodParams_t* lodParam = studio.pLodParams(i);
@@ -370,19 +401,32 @@ void GRIMBaseRenderer::InitDrawArchetype(GRIMArchetype slot, const CEqStudioGeom
 		if (!hasBodyGroups)
 			continue;
 
-		const int newLod = m_drawLodInfos.Add(drawLodInfo);
-		if(prevLod != -1)
-		{
-			m_drawLodInfos[prevLod].next = newLod;
-			m_drawLodInfos.SetUpdated(prevLod);
-		}
-		else
-		{
-			CScopedMutex m(s_grimRendererMutex);
-			m_drawLodsList[slot].firstLodInfo = newLod;
-			m_drawLodsList.SetUpdated(slot);
-		}
-		prevLod = newLod;
+		addLodInfo(drawLodInfo);
+	}
+
+	// impostor is the last LOD of every body group. It has no vertices: the shader builds it from
+	// the index values, which are equal to the vertex id because the indirect draws have base vertex 0
+	const CEqStudioGeom::Impostor& impostor = geom->GetImpostor();
+	if (numLods && geom->GetImpostorLod() != -1 && !(impostor.material->GetFlags() & MATERIAL_FLAG_INVISIBLE))
+	{
+		GPUIndexedBatch drawBatch;
+		drawBatch.firstIndex = impostor.firstIndex;
+		drawBatch.indexCount = impostor.indexCount;
+
+		GPULodInfo drawLodInfo;
+		drawLodInfo.distance = impostor.distance;
+		drawLodInfo.firstBatch = m_drawBatchs.Add(drawBatch);
+
+		DrawInfo drawInfo;
+		drawInfo.archetypeInfo = archetypeInfo;
+		drawInfo.primTopology = PRIM_TRIANGLES;
+		drawInfo.ownerArchetype = slot;
+		drawInfo.material = impostor.material;
+		drawInfo.batchIdx = drawLodInfo.firstBatch;
+		drawInfo.lodNumber = numLods;
+
+		drawInfos.append(drawInfo);
+		addLodInfo(drawLodInfo);
 	}
 
 	AddArchetypeDrawInfos(drawInfos);
@@ -402,7 +446,7 @@ void GRIMBaseRenderer::InitDrawArchetype(GRIMArchetype slot, const GRIMArchetype
 		DestroyArchetypeData(slot);
 	}
 
-	FixedArray<IGPUBufferPtr, MAX_VERTEXSTREAM> vertexBuffers;
+	FixedArray<GPUBufferView, MAX_VERTEXSTREAM> vertexBuffers;
 
 	MeshInstanceFormatRef instFormat = desc.meshInstanceFormat;
 	instFormat.usedLayoutBits = 0;
@@ -417,7 +461,7 @@ void GRIMBaseRenderer::InitDrawArchetype(GRIMArchetype slot, const GRIMArchetype
 		if (instanceStreamId == -1 && layoutDesc.stepMode == VERTEX_STEPMODE_INSTANCE)
 		{
 			instanceStreamId = vertexBuffers.numElem();
-			vertexBuffers.append(nullptr);
+			vertexBuffers.append(GPUBufferView{});
 		}
 		else
 			vertexBuffers.append(desc.vertexBuffers[vbId++]);
@@ -511,7 +555,15 @@ void GRIMBaseRenderer::DestroyDrawArchetype(GRIMArchetype archetype)
 	if (!m_drawLodsList(archetype))
 		return;
 
-	m_pendingDeletion.append(archetype);
+	// it could be created or updated after the last sync, the data for it is not needed anymore.
+	// Studio model might be already deleted at the next sync
+	for (int i = m_pendingArchetypes.numElem() - 1; i >= 0; --i)
+	{
+		if (m_pendingArchetypes[i].slot == archetype)
+			m_pendingArchetypes.removeIndex(i);
+	}
+
+	m_pendingDeletion.addUnique(archetype);
 }
 
 EqStringRef GRIMBaseRenderer::DbgGetArchetypeName(GRIMArchetype archetypeId) const
@@ -590,13 +642,18 @@ void GRIMBaseRenderer::DestroyArchetypeData(GRIMArchetype slot)
 	int firstCmdIdx = COM_INT_MAX;
 	int numCmds = 0;
 
-	const GPULodList lodList = m_drawLodsList[slot];
+	GPULodList lodList;
+	{
+		// other threads reserve slots, the data can be reallocated
+		CScopedMutex m(s_grimRendererMutex);
+		lodList = m_drawLodsList[slot];
+	}
 	for (int lodIdx = lodList.firstLodInfo; lodIdx != -1; lodIdx = m_drawLodInfos[lodIdx].next)
 	{
 		const GPULodInfo lodInfo = m_drawLodInfos[lodIdx];
 		for (int batchIdx = lodInfo.firstBatch; batchIdx != -1; batchIdx = m_drawBatchs[batchIdx].next)
 		{
-			firstCmdIdx = min(firstCmdIdx, m_drawBatchs[batchIdx].cmdIdx);
+			firstCmdIdx = maMin(firstCmdIdx, m_drawBatchs[batchIdx].cmdIdx);
 			++numCmds;
 			delItems.appendEmplace(batchIdx, ItemInfo::BATCH);
 		}
@@ -738,45 +795,52 @@ void GRIMBaseRenderer::FreeDrawInfoRange(int firstCmdIdx, int count)
 	}
 }
 
-void GRIMBaseRenderer::DestroyPendingArchetypes()
+#ifdef GRIM_INSTANCES_DEBUG_ENABLED
+bool GRIMBaseRenderer::DbgIsDrawStatsEnabled() const
 {
-	if (!m_pendingDeletion.numElem())
-		return;
-
-	Array<GRIMArchetype> pendingDeletion(PP_SL);
-	{
-		CScopedMutex m(s_grimRendererMutex);
-		pendingDeletion.swap(m_pendingDeletion);
-	}
-
-	for (GRIMArchetype slot : pendingDeletion)
-	{
-		DestroyArchetypeData(slot);
-
-		{
-			CScopedMutex m(s_grimRendererMutex);
-			m_drawLodsList.Remove(slot);
-		}
-	}
+	// the UI of the previous frame keeps the statistics on for the current one
+	return m_drawFrame - Atomic::Load(m_dbgUIDrawFrame) <= 1;
 }
+#endif
 
 void GRIMBaseRenderer::SyncArchetypes(IGPUCommandRecorder* cmdRecorder)
 {
 	++m_drawFrame;
 
+#ifdef GRIM_INSTANCES_DEBUG_ENABLED
+	{
+		CScopedMutex m(s_grimRendererMutex);
+		m_dbgLastDrawStats.swap(m_dbgDrawStats);
+		m_dbgDrawStats.clear();
+	}
+#endif
+
+	m_instAllocator.SyncGrid(cmdRecorder, [this](int instanceId, maBox& outBounds) {
+		return GetInstanceGridBounds(instanceId, outBounds);
+	}, m_updDataBuffer, m_updIdxsBuffer);
+
 	if(IsSync())
 		return;
 
+	// both lists are taken at once: DestroyDrawArchetype drops the pending data of the archetype
 	Array<PendingDesc> pending(PP_SL);
-	if(m_pendingArchetypes.numElem())
+	Array<GRIMArchetype> pendingDeletion(PP_SL);
 	{
 		CScopedMutex m(s_grimRendererMutex);
 		m_pendingArchetypes.swap(pending);
+		m_pendingDeletion.swap(pendingDeletion);
 	}
 
 	// before we send anything to GPU, we need to commit new archetypes
 	// destroy pending first so we can place new ones at their slots
-	DestroyPendingArchetypes();
+	for (GRIMArchetype slot : pendingDeletion)
+	{
+		DestroyArchetypeData(slot);
+
+		CScopedMutex m(s_grimRendererMutex);
+		m_drawLodsList.Remove(slot);
+	}
+
 	for (PendingDesc& pending : pending)
 	{
 		if(!pending.isUpdate)
@@ -830,13 +894,13 @@ void GRIMBaseRenderer::SyncArchetypes(IGPUCommandRecorder* cmdRecorder)
 
 //--------------------------------------------------------------------
 
-IVector2D GRIMBaseRenderer::VisCalcWorkSize(int length) const
+maIntVec2 GRIMBaseRenderer::VisCalcWorkSize(int length) const
 {
 	constexpr int GPUVIS_GROUP_SIZE = 256;
 	constexpr int GPUVIS_MAX_DIM_GROUPS = 1024;
 	constexpr int GPUVIS_MAX_DIM_THREADS = (GPUVIS_GROUP_SIZE * GPUVIS_MAX_DIM_GROUPS);
 
-	IVector2D result;
+	maIntVec2 result;
 	if (length <= GPUVIS_MAX_DIM_THREADS)
 	{
 		result.x = (length - 1) / GPUVIS_GROUP_SIZE + 1;
@@ -851,57 +915,269 @@ IVector2D GRIMBaseRenderer::VisCalcWorkSize(int length) const
 	return result;
 }
 
+void GRIMBaseRenderer::CollectGridBlocks(IntermediateState& intermediate)
+{
+	PROF_EVENT_F();
+
+	intermediate.visibleGridBlocks.clear();
+	const GRIMSpatialGrid& grid = m_instAllocator.GetGrid();
+	if (!grid.IsEnabled())
+		return;
+
+	const GRIMSpatialGrid::CellPool& gridCells = grid.GetCells();
+	const GRIMSpatialGrid::InstanceBlockPool& gridBlocks = grid.GetInstanceBlocks();
+	const GRIMRenderState& renderState = intermediate.renderState;
+
+	maVec3 viewPos;
+	float maxDistance = 0.0f;
+	const bool distanceLimit = GetGridView(renderState, viewPos, maxDistance);
+
+	int instanceCount = 0;
+	int testedCells = 0;
+	int visibleCells = 0;
+
+	auto addCell = [&](int cellIdx) {
+		const GRIMSpatialGrid::Cell& cell = gridCells[cellIdx];
+		if (cell.count == 0)
+			return;
+
+		++testedCells;
+
+		// cell 0 has instances without grid bounds
+		if (cellIdx > 0)
+		{
+			if (distanceLimit && maDistance(viewPos, cell.bounds.ClampPoint(viewPos)) > maxDistance)
+				return;
+
+			if (!IsGridCellVisible(renderState, cell.bounds))
+				return;
+		}
+
+		// the first block of the list is the one being filled, the others are full
+		int blockCount = (cell.count - 1) % GRIM_GRID_INSTANCE_SLOT_COUNT + 1;
+		for (int block = cell.firstBlock; block != -1; block = gridBlocks[block].next)
+		{
+			intermediate.visibleGridBlocks.append(maIntVec2(block, blockCount));
+			blockCount = GRIM_GRID_INSTANCE_SLOT_COUNT;
+		}
+
+		instanceCount += cell.count;
+		++visibleCells;
+	};
+
+	addCell(0);
+
+	// Ring r holds the cells r steps away from the view cell, its squares are at least (r - 1) cells
+	// from the view position and the cell bounds leave the square by at most the max half extent.
+	// The walk is used while it visits fewer cells than there are.
+	int maxRing = -1;
+	if (distanceLimit)
+	{
+		const float ringReach = (maxDistance + grid.GetMaxHalfExtent()) / grid.GetCellSize();
+		if (ringReach < SHRT_MAX)
+		{
+			const int rings = static_cast<int>(ringReach) + 1;
+			if (maSqr(2 * rings + 1) < gridCells.NumElem())
+				maxRing = rings;
+		}
+	}
+
+	if (maxRing >= 0)
+	{
+		// near cells come first
+		for (SpiralIterator it(grid.GetCellCoord(viewPos), SpiralIterator::GetIterations(maxRing)); !it.AtEnd(); ++it)
+		{
+			const maIntVec2 cellCoord = *it;
+			if (cellCoord.x < SHRT_MIN || cellCoord.x > SHRT_MAX || cellCoord.y < SHRT_MIN || cellCoord.y > SHRT_MAX)
+				continue;
+
+			const int cellIdx = grid.FindCell(cellCoord);
+			if (cellIdx > 0)
+				addCell(cellIdx);
+		}
+	}
+	else
+	{
+		for (int cellIdx = 1; cellIdx < gridCells.NumSlots(); ++cellIdx)
+		{
+			if (gridCells(cellIdx))
+				addCell(cellIdx);
+		}
+	}
+
+	intermediate.testedGridCells = testedCells;
+	intermediate.visibleGridCells = visibleCells;
+	intermediate.visibleGridInstances = instanceCount;
+
+#ifdef GRIM_INSTANCES_DEBUG_ENABLED
+	GRIMRenderState::DbgStats& dbgStats = intermediate.renderState.dbgStats;
+	dbgStats.testedGridCells = testedCells;
+	dbgStats.visibleGridCells = visibleCells;
+	dbgStats.visibleGridBlocks = intermediate.visibleGridBlocks.numElem();
+	dbgStats.filterBound = instanceCount;
+#endif
+}
+
+void GRIMBaseRenderer::CullGridCells_Compute(IntermediateState& intermediate)
+{
+	CollectGridBlocks(intermediate);
+
+	GRIMRenderState& rendState = intermediate.renderState;
+	ArrayCRef<maIntVec2> visibleGridBlocks = intermediate.visibleGridBlocks;
+	if (visibleGridBlocks.numElem() > 0)
+		intermediate.cmdRecorder->WriteBuffer(rendState.visibleGridBlocksBuffer, visibleGridBlocks.ptr(), sizeof(visibleGridBlocks[0]) * visibleGridBlocks.numElem(), 0);
+
+	const int gridBlocksCount[] = {
+		visibleGridBlocks.numElem(), 1, 1, 0,
+		intermediate.testedGridCells, intermediate.visibleGridCells, intermediate.visibleGridInstances, 0
+	};
+	static_assert(sizeof(gridBlocksCount) == GRIM_GRID_BLOCKS_COUNT_SIZE);
+	intermediate.cmdRecorder->WriteBuffer(rendState.gridBlocksCountBuffer, gridBlocksCount, sizeof(gridBlocksCount), 0);
+}
+
+IGPUBindGroup* GRIMCachedBindGroup::Get(IGPUComputePipeline* pipeline, const BindGroupDesc& bindGroupDesc)
+{
+	bool changed = !m_bindGroup || m_pipeline != pipeline || m_groupIdx != bindGroupDesc.groupIdx || m_buffers.numElem() != bindGroupDesc.entries.numElem();
+	for (int i = 0; !changed && i < m_buffers.numElem(); ++i)
+	{
+		const BindGroupDesc::Entry& entry = bindGroupDesc.entries[i];
+		const BufferEntry& cached = m_buffers[i];
+		changed = entry.type != BINDENTRY_BUFFER || entry.binding != cached.binding || entry.buffer.ptr != cached.buffer.Ptr()
+			|| entry.buffer.offset != cached.offset || entry.buffer.size != cached.size;
+	}
+
+	if (!changed)
+		return m_bindGroup;
+
+	m_bindGroup = g_renderAPI->CreateBindGroup(pipeline, bindGroupDesc);
+	m_pipeline.Assign(pipeline);
+	m_groupIdx = bindGroupDesc.groupIdx;
+	m_buffers.clear();
+	for (const BindGroupDesc::Entry& entry : bindGroupDesc.entries)
+	{
+		ASSERT_MSG(entry.type == BINDENTRY_BUFFER, "GRIMCachedBindGroup supports buffers only");
+		BufferEntry& cached = m_buffers.append();
+		cached.buffer.Assign(entry.buffer.ptr);
+		cached.offset = entry.buffer.offset;
+		cached.size = entry.buffer.size;
+		cached.binding = entry.binding;
+	}
+	return m_bindGroup;
+}
+
+void GRIMBaseRenderer::CalcIndirectWorkGroups(IGPUComputePassRecorder* computeRecorder, const GPUBufferView& countBuffer, IGPUBufferPtr& outDispatchArgs, GRIMCachedBindGroup& bindGroup) const
+{
+	if (!outDispatchArgs)
+		outDispatchArgs = g_renderAPI->CreateBuffer(BufferInfo(sizeof(int), 4), BUFFERUSAGE_INDIRECT | BUFFERUSAGE_STORAGE, "InstDispatchArgs");
+
+	computeRecorder->SetPipeline(m_filterCalcWorkGroupsPipeline);
+	computeRecorder->SetBindGroup(0, bindGroup.Get(m_filterCalcWorkGroupsPipeline,
+		Builder<BindGroupDesc>()
+		.GroupIndex(0)
+		.Buffer(StringIdConst24("countBuffer"), countBuffer)
+		.Buffer(StringIdConst24("dispatchArgs"), outDispatchArgs)
+		.End()
+	));
+	// the pass before it in the same compute pass may leave its group 1 bound
+	computeRecorder->SetBindGroup(1, nullptr);
+	computeRecorder->DispatchWorkgroups(1);
+}
+
 void GRIMBaseRenderer::FilterInstances_Compute(IntermediateState& intermediate)
 {
 	CGPUScopedDbgGroup g("FilterInstances", intermediate.cmdRecorder);
 	PROF_EVENT_F();
 
-	const ShaderAPICapabilities& caps = g_renderAPI->GetCaps();
 	struct Params {
-		int maxInstanceIds;
+		int maxInstanceIds;		// Filter: number of instance slots
 		int groupMaskInclude;
 		int groupMaskExclude;
 		int overrideLodIdx;
 	};
 
+	const bool useGrid = m_instAllocator.GetGrid().IsEnabled();
+
 	Params params;
-	params.maxInstanceIds = m_instAllocator.GetInstanceSlotsCount();
+	params.maxInstanceIds = m_instAllocator.GetSyncedInstanceSlotsCount();
 	params.groupMaskInclude = intermediate.renderState.groupMaskInclude & m_drawSettings.groupMaskInclude;
 	params.groupMaskExclude = intermediate.renderState.groupMaskExclude | m_drawSettings.groupMaskExclude;
 	params.overrideLodIdx = m_drawSettings.overrideLodIdx;
 
 	GRIMRenderState& rendState = intermediate.renderState;
 
-	// Params			params;
-	// int				instanceInfosCount;	// atomic
-	// ivec2			indirectWorkGroups;
-	// GPUInstanceInfo	instanceInfos[];
-
-	const int countBufferSize = sizeof(IVector4D) * 2;
-	const int bufferSize = max(countBufferSize, caps.minStorageBufferOffsetAlignment)		// atomic
-						+ sizeof(GPUInstanceInfo) * intermediate.maxNumberOfObjects;
+	// the count is in its own buffer: D3D11 (WebGPU) can not bind one buffer to two UAV slots of a pass
+	const int countBufferSize = sizeof(maIntVec4) * 2;
+	const int bufferSize = sizeof(GPUInstanceInfo) * maMax(1, intermediate.maxNumberOfObjects);
 
 	const BufferInfo filterParamsBufferInfo(1, sizeof(params));
 	if (!rendState.filterParamsBuffer)
 		rendState.filterParamsBuffer = g_renderAPI->CreateBuffer(filterParamsBufferInfo, BUFFERUSAGE_UNIFORM | BUFFERUSAGE_COPY_DST, "FilterParams");
 	intermediate.cmdRecorder->WriteBuffer(rendState.filterParamsBuffer, &params, sizeof(params), 0);
 
-	// D3D11 HACK
 	if (!rendState.filteredInstancesCountBuffer)
-		rendState.filteredInstancesCountBuffer = g_renderAPI->CreateBuffer(BufferInfo(1, countBufferSize), BUFFERUSAGE_STORAGE | BUFFERUSAGE_COPY_SRC | BUFFERUSAGE_COPY_DST, "InstanceInfosFilteredCount");
+		rendState.filteredInstancesCountBuffer = g_renderAPI->CreateBuffer(BufferInfo(1, countBufferSize), BUFFERUSAGE_STORAGE | BUFFERUSAGE_COPY_DST, "InstanceInfosFilteredCount");
 	intermediate.cmdRecorder->ClearBuffer(rendState.filteredInstancesCountBuffer, 0, countBufferSize);
 
+	// not cleared: the passes after the filter read the instances below the count only
 	if (!rendState.filteredInstancesBuffer || rendState.filteredInstancesBuffer->GetSize() < bufferSize)
-		rendState.filteredInstancesBuffer = g_renderAPI->CreateBuffer(BufferInfo(1, bufferSize), BUFFERUSAGE_INDIRECT | BUFFERUSAGE_STORAGE | BUFFERUSAGE_COPY_DST, "InstanceInfosFiltered");
-	intermediate.cmdRecorder->ClearBuffer(rendState.filteredInstancesBuffer, 0, bufferSize);
+		rendState.filteredInstancesBuffer = g_renderAPI->CreateBuffer(BufferInfo(1, bufferSize), BUFFERUSAGE_STORAGE, "InstanceInfosFiltered");
 
-	GPUBufferView filteredInstanceInfosBuffer{ rendState.filteredInstancesBuffer, max((int)countBufferSize, caps.minStorageBufferOffsetAlignment), (int)sizeof(GPUInstanceInfo) * intermediate.maxNumberOfObjects };
-	GPUBufferView filteredInstanceCountBuffer{ rendState.filteredInstancesCountBuffer, 0, countBufferSize };
+	const GPUBufferView filteredInstanceInfosBuffer{ rendState.filteredInstancesBuffer, 0, bufferSize };
+	const GPUBufferView filteredInstanceCountBuffer{ rendState.filteredInstancesCountBuffer, 0, countBufferSize };
 
+	IGPUComputePassRecorderPtr computeRecorder;
+	if (useGrid)
 	{
-		IGPUComputePassRecorderPtr computeRecorder = intermediate.cmdRecorder->BeginComputePass("FilterInstances");
+		// every instance block can be visible
+		const BufferInfo visibleGridBlocksBufferInfo(sizeof(maIntVec2), maMax(1, m_instAllocator.GetGrid().GetInstanceBlocks().NumSlots()));
+		if (!rendState.visibleGridBlocksBuffer || rendState.visibleGridBlocksBuffer->GetSize() < visibleGridBlocksBufferInfo.GetBufferSize())
+			rendState.visibleGridBlocksBuffer = g_renderAPI->CreateBuffer(visibleGridBlocksBufferInfo, BUFFERUSAGE_STORAGE | BUFFERUSAGE_COPY_DST, "InstVisibleGridBlocks");
 
-		IGPUBindGroupPtr srcInstancesBindGroup = g_renderAPI->CreateBindGroup(m_filterInstancesPipeline,
+		if (!rendState.gridBlocksCountBuffer)
+			rendState.gridBlocksCountBuffer = g_renderAPI->CreateBuffer(BufferInfo(1, GRIM_GRID_BLOCKS_COUNT_SIZE), BUFFERUSAGE_INDIRECT | BUFFERUSAGE_STORAGE | BUFFERUSAGE_COPY_SRC | BUFFERUSAGE_COPY_DST, "InstGridBlocksCount");
+
+		const int gridBlocksCount[] = { 0, 1, 1, 0, 0, 0, 0, 0 };
+		static_assert(sizeof(gridBlocksCount) == GRIM_GRID_BLOCKS_COUNT_SIZE);
+		intermediate.cmdRecorder->WriteBuffer(rendState.gridBlocksCountBuffer, gridBlocksCount, sizeof(gridBlocksCount), 0);
+
+		{
+			CGPUScopedDbgGroup gc("CullGridCells", intermediate.cmdRecorder);
+			CullGridCells_Compute(intermediate);
+		}
+
+		computeRecorder = intermediate.cmdRecorder->BeginComputePass("FilterGridInstances");
+
+		IGPUBindGroup* srcInstancesBindGroup = rendState.bindGroups.filterInstances.Get(m_filterGridInstancesPipeline,
+			Builder<BindGroupDesc>()
+			.GroupIndex(0)
+			.Buffer(StringIdConst24("archetypeIds"), m_instAllocator.GetInstanceArchetypesBuffer())
+			.Buffer(StringIdConst24("groupMasks"), m_instAllocator.GetInstanceGroupMaskBuffer())
+			.Buffer(StringIdConst24("drawParams"), rendState.filterParamsBuffer, 0, sizeof(params))
+			.Buffer(StringIdConst24("gridInstanceBlocks"), m_instAllocator.GetGrid().GetInstanceBlocksBuffer())
+			.Buffer(StringIdConst24("visibleGridBlocks"), rendState.visibleGridBlocksBuffer)
+			.End()
+		);
+
+		IGPUBindGroup* drawnInstancesBindGroup = rendState.bindGroups.filterResult.Get(m_filterGridInstancesPipeline,
+			Builder<BindGroupDesc>()
+			.GroupIndex(1)
+			.Buffer(StringIdConst24("instanceInfos"), filteredInstanceInfosBuffer)
+			.Buffer(StringIdConst24("countBuffer"), filteredInstanceCountBuffer)
+			.End()
+		);
+
+		computeRecorder->SetPipeline(m_filterGridInstancesPipeline);
+		computeRecorder->SetBindGroup(0, srcInstancesBindGroup);
+		computeRecorder->SetBindGroup(1, drawnInstancesBindGroup);
+
+		// one work group per visible instance block
+		computeRecorder->DispatchWorkgroupsIndirect(rendState.gridBlocksCountBuffer, 0);
+	}
+	else
+	{
+		computeRecorder = intermediate.cmdRecorder->BeginComputePass("FilterInstances");
+
+		IGPUBindGroup* srcInstancesBindGroup = rendState.bindGroups.filterInstances.Get(m_filterInstancesPipeline,
 			Builder<BindGroupDesc>()
 			.GroupIndex(0)
 			.Buffer(StringIdConst24("archetypeIds"), m_instAllocator.GetInstanceArchetypesBuffer())
@@ -910,7 +1186,7 @@ void GRIMBaseRenderer::FilterInstances_Compute(IntermediateState& intermediate)
 			.End()
 		);
 
-		IGPUBindGroupPtr drawnInstancesBindGroup = g_renderAPI->CreateBindGroup(m_filterInstancesPipeline,
+		IGPUBindGroup* drawnInstancesBindGroup = rendState.bindGroups.filterResult.Get(m_filterInstancesPipeline,
 			Builder<BindGroupDesc>()
 			.GroupIndex(1)
 			.Buffer(StringIdConst24("instanceInfos"), filteredInstanceInfosBuffer)
@@ -923,26 +1199,13 @@ void GRIMBaseRenderer::FilterInstances_Compute(IntermediateState& intermediate)
 		computeRecorder->SetBindGroup(0, srcInstancesBindGroup);
 		computeRecorder->SetBindGroup(1, drawnInstancesBindGroup);
 
-		const IVector2D workGroups = VisCalcWorkSize(params.maxInstanceIds);
+		const maIntVec2 workGroups = VisCalcWorkSize(params.maxInstanceIds);
 		computeRecorder->DispatchWorkgroups(workGroups.x, workGroups.y);
-
-#if 0
-		// TODO calc workgroups for culling pipeline
-		computeRecorder->SetPipeline(m_filterCalcWorkGroupsPipeline);
-		computeRecorder->SetBindGroup(1, g_renderAPI->CreateBindGroup(m_filterCalcWorkGroupsPipeline,
-			Builder<BindGroupDesc>()
-			.GroupIndex(1)
-			.Buffer(StringIdConst24("countBuffer"), filteredInstanceCountBuffer)
-			.End()
-		));
-		computeRecorder->DispatchWorkgroups(1);
-#endif
-		computeRecorder->Complete();
 	}
 
-	// D3D11 HACK
-	intermediate.cmdRecorder->CopyBufferToBuffer(rendState.filteredInstancesCountBuffer, 0, rendState.filteredInstancesBuffer, 0, countBufferSize);
-	filteredInstanceCountBuffer = GPUBufferView{ rendState.filteredInstancesBuffer, 0, countBufferSize };
+	// work groups of the cull pass
+	CalcIndirectWorkGroups(computeRecorder, GPUBufferView{ rendState.filteredInstancesCountBuffer, 0, sizeof(int) }, rendState.cullDispatchArgsBuffer, rendState.bindGroups.cullDispatchArgs);
+	computeRecorder->Complete();
 
 	intermediate.filteredInstanceInfosBuffer = filteredInstanceInfosBuffer;
 	intermediate.filteredInstanceCountBuffer = filteredInstanceCountBuffer;
@@ -958,24 +1221,38 @@ void GRIMBaseRenderer::FilterInstances_Software(IntermediateState& intermediate)
 	Array<GPUInstanceInfo>& instanceInfos = intermediate.instanceInfos;
 
 	instanceInfos.reserve(intermediate.maxNumberOfObjects);
-	for (int i = 0; i < m_instAllocator.GetInstanceSlotsCount(); ++i)
-	{
+
+	auto filterInstance = [&](int i) {
 		const GRIMArchetype archetypeId = m_instAllocator.GetInstanceArchetypeId(i);
 		if (archetypeId == GRIM_INVALID_ARCHETYPE)
-			continue;
+			return;
 
 		// skip non-initialized instances
 		if (!m_instAllocator.GetInstanceIsSync(i))
-			continue;
+			return;
 
 		const int instGroupMask = m_instAllocator.GetInstanceGroupMask(i);
 		if (instGroupMask && ((instGroupMask & groupMaskInclude) == 0 || (instGroupMask & groupMaskExclude) != 0))
-			continue;
+			return;
 
 		GPUInstanceInfo& instInfo = instanceInfos.append();
 		instInfo.instanceId = i;
 		instInfo.packedArchetypeId = archetypeId | (overrideLodIdx << GPUInstanceInfo::ARCHETYPE_BITS);
+	};
+
+	if (m_instAllocator.GetGrid().IsEnabled())
+	{
+		const GRIMSpatialGrid::InstanceBlockPool& gridBlocks = m_instAllocator.GetGrid().GetInstanceBlocks();
+		for (const maIntVec2& block : intermediate.visibleGridBlocks)
+		{
+			for (int i = 0; i < block.y; ++i)
+				filterInstance(gridBlocks[block.x].instanceIds[i]);
+		}
+		return;
 	}
+
+	for (int i = 0; i < m_instAllocator.GetSyncedInstanceSlotsCount(); ++i)
+		filterInstance(i);
 }
 
 void GRIMBaseRenderer::UpdateInstanceBounds_Compute(IntermediateState& intermediate)
@@ -987,11 +1264,14 @@ void GRIMBaseRenderer::UpdateInstanceBounds_Compute(IntermediateState& intermedi
 
 	IGPUComputePassRecorderPtr computeRecorder = intermediate.cmdRecorder->BeginComputePass("CalcInstanceBounds");
 
+	// work groups of FillInstanceIds
+	CalcIndirectWorkGroups(computeRecorder, GPUBufferView{ rendState.culledInstanceCountBuffer, 0, sizeof(int) }, rendState.fillDispatchArgsBuffer, rendState.bindGroups.fillDispatchArgs);
+
 	// InitBounds
 	{
 		computeRecorder->SetPipeline(m_initBoundsPipeline);
 
-		IGPUBindGroupPtr bindGroup0 = g_renderAPI->CreateBindGroup(m_initBoundsPipeline,
+		IGPUBindGroup* bindGroup0 = rendState.bindGroups.initBounds.Get(m_initBoundsPipeline,
 			Builder<BindGroupDesc>()
 			.GroupIndex(0)
 			.Buffer(StringIdConst24("drawInstanceBounds"), rendState.drawInstanceBoundsBuffer)
@@ -1009,14 +1289,14 @@ void GRIMBaseRenderer::UpdateInstanceBounds_Compute(IntermediateState& intermedi
 	{
 		computeRecorder->SetPipeline(m_fillInstanceIdsPipeline);
 
-		IGPUBindGroupPtr instancesBindGroup = g_renderAPI->CreateBindGroup(m_fillInstanceIdsPipeline,
+		IGPUBindGroup* instancesBindGroup = rendState.bindGroups.fillInstances.Get(m_fillInstanceIdsPipeline,
 			Builder<BindGroupDesc>()
 			.GroupIndex(0)
 			.Buffer(StringIdConst24("instanceInfos"), rendState.culledInstanceInfosBuffer)
 			.Buffer(StringIdConst24("instanceInfosCount"), rendState.culledInstanceCountBuffer)
 			.End());
 
-		IGPUBindGroupPtr drawDataBindGroup = g_renderAPI->CreateBindGroup(m_fillInstanceIdsPipeline,
+		IGPUBindGroup* drawDataBindGroup = rendState.bindGroups.fillDrawData.Get(m_fillInstanceIdsPipeline,
 			Builder<BindGroupDesc>()
 			.GroupIndex(1)
 			.Buffer(StringIdConst24("drawInstanceBounds"), rendState.drawInstanceBoundsBuffer)
@@ -1026,9 +1306,7 @@ void GRIMBaseRenderer::UpdateInstanceBounds_Compute(IntermediateState& intermedi
 		computeRecorder->SetBindGroup(0, instancesBindGroup);
 		computeRecorder->SetBindGroup(1, drawDataBindGroup);
 
-		// TODO: DispatchWorkgroupsIndirect (use as result from VisibilityCullInstances)
-		IVector2D workGroups = VisCalcWorkSize(intermediate.maxNumberOfObjects);
-		computeRecorder->DispatchWorkgroups(workGroups.x, workGroups.y);
+		computeRecorder->DispatchWorkgroupsIndirect(rendState.fillDispatchArgsBuffer, 0);
 	}
 
 	computeRecorder->Complete();
@@ -1099,7 +1377,7 @@ void GRIMBaseRenderer::UpdateIndirectInstances_Compute(IntermediateState& interm
 
 	GRIMRenderState& rendState = intermediate.renderState;
 
-	IGPUBindGroupPtr drawDataBindGroup = g_renderAPI->CreateBindGroup(m_prepareDrawIndirectPipeline,
+	IGPUBindGroup* drawDataBindGroup = rendState.bindGroups.indirectDrawData.Get(m_prepareDrawIndirectPipeline,
 		Builder<BindGroupDesc>()
 		.GroupIndex(1)
 		.Buffer(StringIdConst24("drawInstanceBounds"), rendState.drawInstanceBoundsBuffer)
@@ -1120,7 +1398,10 @@ void GRIMBaseRenderer::UpdateIndirectInstances_Compute(IntermediateState& interm
 	// buffer does not shrink when draw infos are freed, copy only used commands
 	const int drawInvocationsSize = m_drawInfos.numElem() * static_cast<int>(sizeof(GPUDrawIndexedIndirectCmd));
 	if (drawInvocationsSize > 0)
-		intermediate.cmdRecorder->CopyBufferToBuffer(rendState.drawInvocationsBuffer, 0, rendState.drawInvocationsReadbackBuffer, 0, drawInvocationsSize);
+		intermediate.cmdRecorder->CopyBufferToBuffer(rendState.drawInvocationsBuffer, 0, rendState.drawInvocationsReadbackBuffer, GRIM_GRID_BLOCKS_COUNT_SIZE, drawInvocationsSize);
+
+	if (m_instAllocator.GetGrid().IsEnabled() && rendState.gridBlocksCountBuffer)
+		intermediate.cmdRecorder->CopyBufferToBuffer(rendState.gridBlocksCountBuffer, 0, rendState.drawInvocationsReadbackBuffer, 0, GRIM_GRID_BLOCKS_COUNT_SIZE);
 }
 
 void GRIMBaseRenderer::UpdateIndirectInstances_Software(IntermediateState& intermediate)
@@ -1128,8 +1409,18 @@ void GRIMBaseRenderer::UpdateIndirectInstances_Software(IntermediateState& inter
 	PROF_EVENT_F();
 
 	ArrayCRef<GPUInstanceBound> drawInstanceBounds = intermediate.drawInstanceBounds;
-	IGPUCommandRecorder* cmdRecorder = intermediate.cmdRecorder;
-	IGPUBufferPtr drawInvocationsBuffer = intermediate.renderState.drawInvocationsBuffer;
+	BitArray& activeDrawInvocations = intermediate.renderState.activeDrawInvocations;
+
+	const int numDrawCommands = m_drawInfos.numElem();
+	if (!numDrawCommands)
+		return;
+
+	static thread_local Array<GPUDrawIndexedIndirectCmd> drawCommands(PP_SL);
+	drawCommands.setNum(numDrawCommands, false);
+	memset(drawCommands.ptr(), 0, drawCommands.numElem() * sizeof(drawCommands[0]));
+
+	// only the commands filled here have instances
+	activeDrawInvocations.reset(false);
 
 	// COMPUTE SHADER REFERENCE: PrepareDrawIndirect
 	// Input:
@@ -1172,17 +1463,19 @@ void GRIMBaseRenderer::UpdateIndirectInstances_Software(IntermediateState& inter
 				drawCmd.instanceCount = bound.last - bound.first;
 
 #ifdef GRIM_INSTANCES_DEBUG_ENABLED
-				m_dbgStatsDrawnInstances += drawCmd.instanceCount;
+				intermediate.renderState.dbgStats.drawnInstances += drawCmd.instanceCount;
 #endif
 
 				ASSERT_MSG(IsValidDrawInfo(drawBatch.cmdIdx), "Draw archetype might not be present");
 
-				//drawCommands[drawBatch.cmdIdx] = drawCmd;
-				cmdRecorder->WriteBuffer(drawInvocationsBuffer, &drawCmd, sizeof(drawCmd), sizeof(GPUDrawIndexedIndirectCmd) * drawBatch.cmdIdx);
+				drawCommands[drawBatch.cmdIdx] = drawCmd;
+				activeDrawInvocations.setTrue(drawBatch.cmdIdx);
 			}
 		}
 	}
-	//cmdRecorder->WriteBuffer(drawInvocationsBuffer, drawCommands.ptr(), drawCommands.numElem() * sizeof(drawCommands[0]), 0);
+
+	// one upload, a write per command is slow on both CPU and GPU
+	intermediate.cmdRecorder->WriteBuffer(intermediate.renderState.drawInvocationsBuffer, drawCommands.ptr(), drawCommands.numElem() * sizeof(drawCommands[0]), 0);
 }
 
 static float memBytesToKB(size_t byteCnt)
@@ -1190,19 +1483,34 @@ static float memBytesToKB(size_t byteCnt)
 	return byteCnt / 1024.0f;
 }
 
+static void WaitDrawInvocationsReadback(const GRIMRenderState& renderState)
+{
+	while (renderState.drawInvocationsReadbackFuture && !renderState.drawInvocationsReadbackFuture.Wait(0))
+	{
+		g_renderAPI->Flush();
+		Threading::YieldCurrentThread();
+	}
+}
+
 void GRIMBaseRenderer::PrepareDraw(IGPUCommandRecorder* cmdRecorder, GRIMRenderState& renderState, int maxNumberOfObjects)
 {
 	PROF_EVENT_F();
 
+	// the state may have been prepared before but not drawn
+	WaitDrawInvocationsReadback(renderState);
+
 	DbgValidate();
 
 	renderState.drawFrame = m_drawFrame;
-#ifdef GRIM_INSTANCES_DEBUG_ENABLED
-	m_dbgStatsDrawnInstances = 0;
-#endif
 
 	if (maxNumberOfObjects < 0)
 		maxNumberOfObjects = m_instAllocator.GetInstanceCount();
+
+#ifdef GRIM_INSTANCES_DEBUG_ENABLED
+	renderState.dbgStats = GRIMRenderState::DbgStats{};
+	renderState.dbgStats.instances = maxNumberOfObjects;
+	renderState.dbgStats.software = IsSoftwareMode();
+#endif
 
 	if (maxNumberOfObjects == 0)
 		return;
@@ -1211,7 +1519,8 @@ void GRIMBaseRenderer::PrepareDraw(IGPUCommandRecorder* cmdRecorder, GRIMRenderS
 	if(!renderState.drawInvocationsBuffer || renderState.drawInvocationsBuffer->GetSize() < drawInvocationsBufferInfo.GetBufferSize())
 	{
 		renderState.drawInvocationsBuffer = g_renderAPI->CreateBuffer(drawInvocationsBufferInfo, BUFFERUSAGE_INDIRECT | BUFFERUSAGE_STORAGE | BUFFERUSAGE_COPY_DST | BUFFERUSAGE_COPY_SRC, "DrawInvocations");
-		renderState.drawInvocationsReadbackBuffer = g_renderAPI->CreateBuffer(drawInvocationsBufferInfo, BUFFERUSAGE_COPY_DST | BUFFERUSAGE_READ, "DrawInvocationsReadback");
+		// the readback starts with the grid blocks count
+		renderState.drawInvocationsReadbackBuffer = g_renderAPI->CreateBuffer(BufferInfo(1, GRIM_GRID_BLOCKS_COUNT_SIZE + drawInvocationsBufferInfo.GetBufferSize()), BUFFERUSAGE_COPY_DST | BUFFERUSAGE_READ, "DrawInvocationsReadback");
 	}
 
 	const BufferInfo instanceIdsBufferInfo(sizeof(int), maxNumberOfObjects);
@@ -1232,12 +1541,18 @@ void GRIMBaseRenderer::PrepareDraw(IGPUCommandRecorder* cmdRecorder, GRIMRenderS
 	intermediate.maxNumberOfObjects = maxNumberOfObjects;
 
 	CGPUScopedDbgGroup dbgPrep("GRIMPrepareDraw", intermediate.cmdRecorder);
-	cmdRecorder->ClearBuffer(intermediate.renderState.drawInvocationsBuffer, 0, intermediate.renderState.drawInvocationsBuffer->GetSize());
 
 	const int numBounds = m_drawLodsList.NumSlots() * GRIM_MAX_INSTANCE_LODS;
 
+#ifdef GRIM_INSTANCES_DEBUG_ENABLED
+	renderState.dbgStats.gridCells = m_instAllocator.GetGrid().IsEnabled() ? m_instAllocator.GetGrid().GetCells().NumElem() : 0;
+	renderState.dbgStats.filterBound = m_instAllocator.GetSyncedInstanceSlotsCount();
+#endif
+
 	if (IsSoftwareMode())
 	{
+		CollectGridBlocks(intermediate);
+
 		Array<GPUInstanceBound>& drawInstanceBounds = intermediate.drawInstanceBounds;
 		drawInstanceBounds.setNum(numBounds, false);
 		memset(drawInstanceBounds.ptr(), 0, drawInstanceBounds.numElem() * sizeof(drawInstanceBounds[0]));
@@ -1253,7 +1568,7 @@ void GRIMBaseRenderer::PrepareDraw(IGPUCommandRecorder* cmdRecorder, GRIMRenderS
 	if (!renderState.culledInstanceInfosBuffer || renderState.culledInstanceInfosBuffer->GetSize() < culledInstanceInfosBufferInfo.GetBufferSize())
 		renderState.culledInstanceInfosBuffer = g_renderAPI->CreateBuffer(culledInstanceInfosBufferInfo, BUFFERUSAGE_STORAGE | BUFFERUSAGE_COPY_DST, "InstanceInfos");
 
-	const int countBufferSize = sizeof(IVector4D) * 2;
+	const int countBufferSize = sizeof(maIntVec4) * 2;
 	if (!renderState.culledInstanceCountBuffer)
 		renderState.culledInstanceCountBuffer = g_renderAPI->CreateBuffer(BufferInfo(1, countBufferSize), BUFFERUSAGE_STORAGE | BUFFERUSAGE_COPY_DST, "InstanceInfosCount");
 
@@ -1264,6 +1579,7 @@ void GRIMBaseRenderer::PrepareDraw(IGPUCommandRecorder* cmdRecorder, GRIMRenderS
 	if (!renderState.boundFirstIdxBuffer)
 		renderState.boundFirstIdxBuffer = g_renderAPI->CreateBuffer(BufferInfo(1, countBufferSize), BUFFERUSAGE_STORAGE | BUFFERUSAGE_COPY_DST, "BoundFirstIdx");
 
+	cmdRecorder->ClearBuffer(renderState.drawInvocationsBuffer, 0, renderState.drawInvocationsBuffer->GetSize());
 	cmdRecorder->ClearBuffer(renderState.boundFirstIdxBuffer, 0, sizeof(int));
 	cmdRecorder->ClearBuffer(renderState.drawInstanceBoundsBuffer, 0, renderState.drawInstanceBoundsBuffer->GetSize());
 	cmdRecorder->WriteBuffer(renderState.drawInstanceBoundsBuffer, &numBounds, sizeof(int), 0);
@@ -1276,13 +1592,13 @@ void GRIMBaseRenderer::PrepareDraw(IGPUCommandRecorder* cmdRecorder, GRIMRenderS
 
 bool GRIMBaseRenderer::IsSoftwareMode() const
 {
-	return m_drawSettings.forceSoftware || grim_dbgSoftwareMode.GetBool();
+	return m_drawSettings.forceSoftware || grim_softwareMode.GetBool();
 }
 
 void GRIMBaseRenderer::PostPrepareDraw(GRIMRenderState& renderState)
 {
 	IGPUBufferPtr& drawInvocationsReadbackBuffer = renderState.drawInvocationsReadbackBuffer;
-	const int drawInvocationsSize = min(m_drawInfos.numElem() * static_cast<int>(sizeof(GPUDrawIndexedIndirectCmd)), drawInvocationsReadbackBuffer ? static_cast<int>(drawInvocationsReadbackBuffer->GetSize()) : 0);
+	const int drawInvocationsSize = maMin(m_drawInfos.numElem() * static_cast<int>(sizeof(GPUDrawIndexedIndirectCmd)), drawInvocationsReadbackBuffer ? static_cast<int>(drawInvocationsReadbackBuffer->GetSize()) - GRIM_GRID_BLOCKS_COUNT_SIZE : 0);
 	if (IsSoftwareMode() || renderState.drawFrame != m_drawFrame || drawInvocationsSize <= 0)
 	{
 		renderState.drawInvocationsReadbackFuture = nullptr;
@@ -1290,10 +1606,14 @@ void GRIMBaseRenderer::PostPrepareDraw(GRIMRenderState& renderState)
 	}
 
 	BitArray& activeDrawInvocations = renderState.activeDrawInvocations;
+#ifdef GRIM_INSTANCES_DEBUG_ENABLED
+	GRIMRenderState::DbgStats& dbgStats = renderState.dbgStats;
+#endif
 
 	// read draw invocations
-	renderState.drawInvocationsReadbackFuture = drawInvocationsReadbackBuffer->Lock(0, drawInvocationsSize, 0);
-	renderState.drawInvocationsReadbackFuture.AddCallback([this, &activeDrawInvocations, drawInvocationsReadbackBuffer](const FutureResult<BufferMapData>& result) {
+	const bool gridEnabled = m_instAllocator.GetGrid().IsEnabled();
+	renderState.drawInvocationsReadbackFuture = drawInvocationsReadbackBuffer->Lock(0, GRIM_GRID_BLOCKS_COUNT_SIZE + drawInvocationsSize, 0);
+	renderState.drawInvocationsReadbackFuture.AddCallback([&, drawInvocationsReadbackBuffer, gridEnabled](const FutureResult<BufferMapData>& result) {
 		if (result.IsError())
 		{
 			ASSERT_FAIL("Readback failure: %s", result.GetErrorMessage());
@@ -1301,9 +1621,21 @@ void GRIMBaseRenderer::PostPrepareDraw(GRIMRenderState& renderState)
 		}
 
 		ASSERT(result->data);
-		const int numIndirectCmds = min(static_cast<int>(result->size / sizeof(GPUDrawIndexedIndirectCmd)), activeDrawInvocations.numBits());
+		const int numIndirectCmds = maMin(static_cast<int>((result->size - GRIM_GRID_BLOCKS_COUNT_SIZE) / sizeof(GPUDrawIndexedIndirectCmd)), activeDrawInvocations.numBits());
 
-		GPUDrawIndexedIndirectCmd* drawIndexedCmd = reinterpret_cast<GPUDrawIndexedIndirectCmd*>(result->data);
+#ifdef GRIM_INSTANCES_DEBUG_ENABLED
+		if (gridEnabled)
+		{
+			// GRIMGridBlocksCount
+			const int* gridBlocksCount = reinterpret_cast<const int*>(result->data);
+			dbgStats.visibleGridBlocks = gridBlocksCount[0];
+			dbgStats.testedGridCells = gridBlocksCount[4];
+			dbgStats.visibleGridCells = gridBlocksCount[5];
+			dbgStats.filterBound = gridBlocksCount[6];
+		}
+#endif
+
+		GPUDrawIndexedIndirectCmd* drawIndexedCmd = reinterpret_cast<GPUDrawIndexedIndirectCmd*>(reinterpret_cast<ubyte*>(result->data) + GRIM_GRID_BLOCKS_COUNT_SIZE);
 		int drawnInstances = 0;
 		for (int i = 0; i < numIndirectCmds; ++i)
 		{
@@ -1313,7 +1645,7 @@ void GRIMBaseRenderer::PostPrepareDraw(GRIMRenderState& renderState)
 		drawInvocationsReadbackBuffer->Unlock();
 
 #ifdef GRIM_INSTANCES_DEBUG_ENABLED
-		m_dbgStatsDrawnInstances += drawnInstances;
+		dbgStats.drawnInstances = drawnInstances;
 #endif
 	});
 }
@@ -1361,6 +1693,73 @@ void GRIMBaseRenderer::DbgValidate() const
 		}
 	}
 
+	// Check draw commands
+	// every batch owns its indirect command: a command shared with another archetype is overwritten
+	// by that archetype while it is visible, so the batch disappears depending on the view
+	{
+		auto archetypeName = [this](GRIMArchetype archetypeId) {
+			const EqStringRef name = DbgGetArchetypeName(archetypeId);
+			return name.Length() ? name.ToCString() : "?";
+		};
+
+		Map<int, int> cmdOwners(PP_SL);		// command index -> batch index
+		int numErrors = 0;
+		auto reportError = [&numErrors](const EqString& text) {
+			if (numErrors++ < 16)
+				MsgError("GRIM validate: %s\n", text.ToCString());
+		};
+
+		for (int i = 0; i < m_drawLodsList.NumSlots(); ++i)
+		{
+			if (!m_drawLodsList(i))
+				continue;
+
+			int lodNumber = 0;
+			for (int lodIdx = m_drawLodsList[i].firstLodInfo; lodIdx != -1 && lodNumber < GRIM_MAX_INSTANCE_LODS; lodIdx = m_drawLodInfos[lodIdx].next, ++lodNumber)
+			{
+				int numBatches = 0;
+				for (int batchIdx = m_drawLodInfos[lodIdx].firstBatch; batchIdx != -1 && numBatches < m_drawBatchs.NumSlots(); batchIdx = m_drawBatchs[batchIdx].next, ++numBatches)
+				{
+					const int cmdIdx = m_drawBatchs[batchIdx].cmdIdx;
+					if (!m_drawInfos.inRange(cmdIdx))
+					{
+						reportError(EqString::Format("archetype %d (%s) lod %d batch %d has invalid command %d", i, archetypeName(i), lodNumber, batchIdx, cmdIdx));
+						continue;
+					}
+
+					const DrawInfo& drawInfo = m_drawInfos[cmdIdx];
+					if (drawInfo.ownerArchetype != i || drawInfo.batchIdx != batchIdx)
+					{
+						reportError(EqString::Format("archetype %d (%s) lod %d batch %d: command %d belongs to archetype %d (%s) batch %d, material %s",
+							i, archetypeName(i), lodNumber, batchIdx, cmdIdx,
+							drawInfo.ownerArchetype, archetypeName(drawInfo.ownerArchetype), drawInfo.batchIdx,
+							drawInfo.material ? drawInfo.material->GetName() : "none"));
+					}
+
+					auto it = cmdOwners.find(cmdIdx);
+					if (it.atEnd())
+					{
+						cmdOwners.insert(cmdIdx, batchIdx);
+						continue;
+					}
+
+					reportError(EqString::Format("command %d is shared by batch %d and archetype %d (%s) lod %d batch %d",
+						cmdIdx, *it, i, archetypeName(i), lodNumber, batchIdx));
+				}
+
+				if (numBatches >= m_drawBatchs.NumSlots())
+					reportError(EqString::Format("archetype %d (%s) lod %d: batch list has a cycle", i, archetypeName(i), lodNumber));
+			}
+		}
+
+		// the check runs every frame, the first report is enough
+		if (numErrors)
+		{
+			MsgError("GRIM validate: %d draw command errors, grim_dbgValidate is turned off\n", numErrors);
+			grim_dbgValidate.SetBool(false);
+		}
+	}
+
 	// Check instances
 	// this insures that instances are in sync with archetypes
 	for (int i = 0; i < m_instAllocator.GetInstanceSlotsCount(); ++i)
@@ -1394,7 +1793,7 @@ void GRIMBaseRenderer::DbgValidate() const
 }
 
 
-void GRIMBaseRenderer::Draw(GRIMRenderState& renderState, const RenderPassContext& renderPassCtx)
+void GRIMBaseRenderer::Draw(GRIMRenderState& renderState, const RenderPassContext& renderPassCtx, const char* dbgPassName)
 {
 	if (renderState.drawInvocationsBuffer == nullptr || renderState.instanceIdsBuffer == nullptr)
 		return;
@@ -1402,17 +1801,13 @@ void GRIMBaseRenderer::Draw(GRIMRenderState& renderState, const RenderPassContex
 	PROF_EVENT_F();
 
 	// last chance to wait for draw
-	while (renderState.drawInvocationsReadbackFuture && !renderState.drawInvocationsReadbackFuture.Wait(0))
-	{
-		g_renderAPI->Flush();
-		Threading::YieldCurrentThread();
-	}
+	WaitDrawInvocationsReadback(renderState);
 
 	const ShaderAPICapabilities& caps = g_renderAPI->GetCaps();
 	const bool useMultiDraw = caps.multiDrawIndexedIndirectSupport && !grim_dbgMultiDrawOff.GetBool();
 
 	// draw infos added after PrepareDraw have no commands in the indirect buffer
-	const int numDrawCmds = min(min(m_drawInfos.numElem(), renderState.activeDrawInvocations.numBits()),
+	const int numDrawCmds = maMin(maMin(m_drawInfos.numElem(), renderState.activeDrawInvocations.numBits()),
 		static_cast<int>(renderState.drawInvocationsBuffer->GetSize() / sizeof(GPUDrawIndexedIndirectCmd)));
 
 	renderState.drawInfoLinkList.clear();
@@ -1424,12 +1819,26 @@ void GRIMBaseRenderer::Draw(GRIMRenderState& renderState, const RenderPassContex
 	thread_local Map<uint64, int> drawInfosByMaterial(PP_SL);
 	drawInfosByMaterial.clear();
 
+#ifdef GRIM_INSTANCES_DEBUG_ENABLED
+	const bool dbgCollectStats = DbgIsDrawStatsEnabled();
+	int numRejectedCmds = 0;
+	int numDrawnArchetypes = 0;
+	thread_local BitArray dbgDrawnArchetypes(PP_SL);
+	if (dbgCollectStats)
+	{
+		dbgDrawnArchetypes.resize(m_drawLodsList.NumSlots() + 1);
+		dbgDrawnArchetypes.reset(false);
+	}
+#endif
+
+	GRIMArchetype countedArchetype = GRIM_INVALID_ARCHETYPE;
+	bool hasInstances = false;
 	for (int i = 0; i < numDrawCmds; ++i)
 	{
-		if (!IsValidDrawInfo(i))
+		if (!renderState.activeDrawInvocations[i])
 			continue;
 
-		if (!renderState.activeDrawInvocations[i])
+		if (!IsValidDrawInfo(i))
 			continue;
 
 		const DrawInfo& drawInfo = m_drawInfos[i];
@@ -1437,7 +1846,13 @@ void GRIMBaseRenderer::Draw(GRIMRenderState& renderState, const RenderPassContex
 			continue;
 
 		// do not draw anything if no instances referencing this archetype
-		if (m_instAllocator.GetInstanceCount(drawInfo.ownerArchetype) == 0)
+		// (commands of one archetype are contiguous)
+		if (countedArchetype != drawInfo.ownerArchetype)
+		{
+			countedArchetype = drawInfo.ownerArchetype;
+			hasInstances = m_instAllocator.GetInstanceCount(countedArchetype) > 0;
+		}
+		if (!hasInstances)
 			continue;
 
 #ifdef GRIM_INSTANCES_DEBUG_ENABLED
@@ -1450,13 +1865,26 @@ void GRIMBaseRenderer::Draw(GRIMRenderState& renderState, const RenderPassContex
 			material = renderPassCtx.beforeMaterialSetup(material);
 
 		if (!material)
+		{
+#ifdef GRIM_INSTANCES_DEBUG_ENABLED
+			++numRejectedCmds;
+#endif
 			continue;
+		}
 
 		if(m_drawSettings.waitForMaterials || drawInfo.material->GetState() == MATERIAL_LOAD_NEED_LOAD)
 		{
 			g_matSystem->QueueLoading(drawInfo.material);
 			if (m_drawSettings.waitForMaterials)
-				material->WaitForLoading();
+				drawInfo.material->WaitForLoading();
+		}
+
+		// the pipeline is set up from one material of the group, a loading one would drop the entire group
+		if (drawInfo.material->GetState() == MATERIAL_LOAD_INQUEUE)
+		{
+			if (renderState.notLoadedMaterials)
+				renderState.notLoadedMaterials->append(drawInfo.material);
+			continue;
 		}
 
 #ifdef GRIM_INSTANCES_DEBUG_ENABLED
@@ -1468,26 +1896,48 @@ void GRIMBaseRenderer::Draw(GRIMRenderState& renderState, const RenderPassContex
 		}
 #endif
 
+		const MeshInstanceFormatRef& meshInstFormat = drawInfo.archetypeInfo->meshInstFormat;
+
+		// groups are drawn in the order of the key: its upper bits keep the groups with the same
+		// pipeline together, the change of the pipeline is the most expensive part of the draw
+		uint pipelineKey = material->GetPipelineKey();
+		pipelineKey = pipelineKey * 31 + meshInstFormat.formatId;
+		pipelineKey = pipelineKey * 31 + meshInstFormat.usedLayoutBits;
+		pipelineKey = pipelineKey * 31 + drawInfo.primTopology;
+		pipelineKey ^= pipelineKey >> 16;
+
+		// alpha tested groups are drawn last: discard delays their depth write,
+		// so the opaque geometry should hide their pixels first (matters the most on tiled GPUs)
+		pipelineKey &= 0x7fff;
+		if (originalMaterial->GetFlags() & MATERIAL_FLAG_ALPHATESTED)
+			pipelineKey |= 0x8000;
+
 		uint64 materialId = 0;
 		if (renderState.drawCallMaterialGroupByFlags == 0 || (renderState.drawCallMaterialGroupByFlags & originalMaterial->GetFlags()))
 			materialId += reinterpret_cast<uint64>(originalMaterial);
 		else
 			materialId += reinterpret_cast<uint64>(material);
 		materialId *= 31;
-		{
-			const ArchetypeInfo& archetypeInfo = drawInfo.archetypeInfo.Ref();
-			materialId += archetypeInfo.meshInstFormat.formatId;
-			materialId *= 31;
-			materialId += archetypeInfo.meshInstFormat.usedLayoutBits;
-		}
+		materialId += meshInstFormat.formatId;
+		materialId *= 31;
+		materialId += meshInstFormat.usedLayoutBits;
 		materialId *= 31;
 		materialId += drawInfo.primTopology;
+		materialId = (static_cast<uint64>(pipelineKey) << 48) | (materialId & 0xffffffffffffull);
 
 		auto it = drawInfosByMaterial.find(materialId);
 		if (it.atEnd())
 			it = drawInfosByMaterial.insert(materialId, 0); // insert list end
 
 		*it = renderState.drawInfoLinkList.append(GRIMRenderState::ListItm{ (uint16)i, (uint16)*it }); // link to last element
+
+#ifdef GRIM_INSTANCES_DEBUG_ENABLED
+		if (dbgCollectStats && !dbgDrawnArchetypes[drawInfo.ownerArchetype])
+		{
+			dbgDrawnArchetypes.set(drawInfo.ownerArchetype, true);
+			++numDrawnArchetypes;
+		}
+#endif
 	}
 
 	thread_local Array<int> groupCmds(PP_SL);
@@ -1542,8 +1992,13 @@ void GRIMBaseRenderer::Draw(GRIMRenderState& renderState, const RenderPassContex
 			if (boundArchetypeInfo != &archetypeInfo)
 			{
 				for (int vsi = 0; vsi < archetypeInfo.vertexBuffers.numElem(); ++vsi)
-					renderPassCtx.recorder->SetVertexBuffer(vsi, (archetypeInfo.instanceStreamId == vsi) ? renderState.instanceIdsBuffer : archetypeInfo.vertexBuffers[vsi]);
-				renderPassCtx.recorder->SetIndexBuffer(archetypeInfo.indexBuffer, archetypeInfo.indexFormat);
+				{
+					if (archetypeInfo.instanceStreamId == vsi)
+						renderPassCtx.recorder->SetVertexBuffer(vsi, renderState.instanceIdsBuffer);
+					else
+						renderPassCtx.recorder->SetVertexBufferView(vsi, archetypeInfo.vertexBuffers[vsi]);
+				}
+				renderPassCtx.recorder->SetIndexBufferView(archetypeInfo.indexBuffer, archetypeInfo.indexFormat);
 				boundArchetypeInfo = &archetypeInfo;
 			}
 
@@ -1565,23 +2020,31 @@ void GRIMBaseRenderer::Draw(GRIMRenderState& renderState, const RenderPassContex
 	renderPassCtx.recorder->DbgPopGroup();
 
 #ifdef GRIM_INSTANCES_DEBUG_ENABLED
+	if (dbgCollectStats)
 	{
 		CScopedMutex m(s_grimRendererMutex);
-		m_dbgLastVisibleArchetypes.reset();
-		m_dbgLastVisibleArchetypes.resize(renderState.visibleArchetypes.numBits());
-		
-		const int listSize = bitArray2Dword(renderState.visibleArchetypes.numBits());
-		for(int i = 0; i < listSize; ++i)
-			m_dbgLastVisibleArchetypes.ptr()[i] |= renderState.visibleArchetypes.ptr()[i];
+
+		DbgDrawStats stats;
+		stats.state = &renderState;
+		stats.viewName = renderState.dbgName;
+		stats.passName = dbgPassName;
+		stats.prepare = renderState.dbgStats;
+		stats.drawCommands = renderState.drawInfoLinkList.numElem() - 1;
+		stats.rejectedCommands = numRejectedCmds;
+		stats.materials = drawInfosByMaterial.size();
+		stats.drawCalls = numDrawCalls;
+		stats.archetypes = numDrawnArchetypes;
+		stats.drawnArchetypes = dbgDrawnArchetypes;
+		m_dbgDrawStats.append(stats);
 	}
-	m_dbgStatsDrawCalls = numDrawCalls;
-	m_dbgStatsDrawInfos = drawInfosByMaterial.size();
 #endif
 }
 
 
 static GRIMArchetype s_highlightArchetype = -1;
 static GRIMBaseRenderer* s_inspectedRenderer = nullptr;
+static const GRIMRenderState* s_selectedDrawState = nullptr;	// Draw call selected in the Draws table
+static const char* s_selectedDrawPass = nullptr;
 
 GRIMArchetype GRIMInstanceDebug::GetHighlightArchetype()
 {
@@ -1615,6 +2078,7 @@ void GRIMInstanceDebug::DrawUI(GRIMBaseRenderer& renderer)
 	CScopedMutex m(s_grimRendererMutex);
 
 	s_inspectedRenderer = &renderer;
+	Atomic::Store(renderer.m_dbgUIDrawFrame, renderer.m_drawFrame);
 
 	GRIMBaseInstanceAllocator& instances = renderer.m_instAllocator;
 	BitArray& hiddenArchetypes = renderer.m_dbgHiddenArchetypes;
@@ -1635,15 +2099,15 @@ void GRIMInstanceDebug::DrawUI(GRIMBaseRenderer& renderer)
 	for (auto it = instances.m_archetypeRefCount.begin(); !it.atEnd(); ++it)
 	{
 		usedArchetypes += it.value() > 0;
-		maxInst = max(maxInst, *it);
+		maxInst = maMax(maxInst, *it);
 	}
 
 	ImGui::Checkbox("Show Instance Ids", &renderer.m_drawSettings.dbgDrawIndices);
 	ImGui::SameLine();
 
-	bool softwareMode = grim_dbgSoftwareMode.GetBool();
+	bool softwareMode = grim_softwareMode.GetBool();
 	if(ImGui::Checkbox("Software mode override", &softwareMode))
-		grim_dbgSoftwareMode.SetBool(softwareMode);
+		grim_softwareMode.SetBool(softwareMode);
 	ImGui::SameLine();
 	if(ImGui::Button("Invalidate all data"))
 	{
@@ -1657,14 +2121,132 @@ void GRIMInstanceDebug::DrawUI(GRIMBaseRenderer& renderer)
 		ImGui::TextDisabled("Instances: %d (%d slots)", instances.m_instances.numElem() - instances.m_freeIndices.numElem() - 1, instances.m_instances.numElem());
 		ImGui::TextDisabled("Buffer ref updates: %u", instances.m_buffersUpdated);
 
-		ImGui::TextDisabled("Draw materials: %d", renderer.m_dbgStatsDrawInfos);
-		ImGui::TextDisabled("Draw calls: %d", renderer.m_dbgStatsDrawCalls);
-		ImGui::TextDisabled("Drawn instances (Lods x Archetypes): %d", renderer.m_dbgStatsDrawnInstances);		
+		int frameDrawCalls = 0;
+		int frameMaterials = 0;
+		for (const GRIMBaseRenderer::DbgDrawStats& stats : renderer.m_dbgLastDrawStats)
+		{
+			frameDrawCalls += stats.drawCalls;
+			frameMaterials += stats.materials;
+		}
+		ImGui::TextDisabled("Frame: %d GRIM draws, %d materials, %d draw calls", renderer.m_dbgLastDrawStats.numElem(), frameMaterials, frameDrawCalls);
 
 		ImGui::TextDisabled(" %d draw infos: %.2f KB", renderer.m_numDrawInfos, memBytesToKB(renderer.m_drawInfos.numElem() * sizeof(GRIMBaseRenderer::DrawInfo)));
 		ImGui::TextDisabled(" %d batchs: %.2f KB", renderer.m_drawBatchs.NumElem(), memBytesToKB(renderer.m_drawBatchs.NumSlots() * sizeof(renderer.m_drawBatchs[0])));
 		ImGui::TextDisabled(" %d lod infos: %.2f KB", renderer.m_drawLodInfos.NumElem(), memBytesToKB(renderer.m_drawLodInfos.NumSlots() * sizeof(renderer.m_drawLodInfos[0])));
 		ImGui::TextDisabled(" %d lod lists: %.2f KB", renderer.m_drawLodsList.NumElem(), memBytesToKB(renderer.m_drawLodsList.NumSlots() * sizeof(renderer.m_drawLodsList[0])));
+
+		const GRIMSpatialGrid& grid = instances.GetGrid();
+		if (grid.IsEnabled())
+		{
+			const GRIMSpatialGrid::CellPool& gridCells = grid.GetCells();
+			const GRIMSpatialGrid::InstanceBlockPool& gridBlocks = grid.GetInstanceBlocks();
+			ImGui::TextDisabled("Grid: %.1f m cells, %d cells (%d slots): %.2f KB, %d unbounded instances, max half extent %.1f m", grid.GetCellSize(), gridCells.NumElem(), gridCells.NumSlots(), memBytesToKB(gridCells.NumSlots() * sizeof(GRIMSpatialGrid::Cell)), gridCells[0].count, grid.GetMaxHalfExtent());
+			ImGui::TextDisabled(" %d instance blocks (%d slots): %.2f KB", gridBlocks.NumElem(), gridBlocks.NumSlots(), memBytesToKB(gridBlocks.NumSlots() * sizeof(GRIMSpatialGrid::InstanceBlock)));
+		}
+		else
+		{
+			ImGui::TextDisabled("Grid: off");
+		}
+	}
+
+	if (ImGui::CollapsingHeader("Draws"))
+	{
+		// GRIM Draw calls of the last frame in call order; the view columns come from its PrepareDraw
+		constexpr ImGuiTableFlags tableFlags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit;
+		// a selected row shows only the archetypes of its call in the archetype list
+		ImGui::TextDisabled("Click a row to list the archetypes drawn by the call");
+		if (ImGui::BeginTable("##grimDraws", 12, tableFlags))
+		{
+			ImGui::TableSetupColumn("View");
+			ImGui::TableSetupColumn("Pass");
+			ImGui::TableSetupColumn("Instances");
+			ImGui::TableSetupColumn("Cells vis/tested/all");
+			ImGui::TableSetupColumn("Blocks");
+			ImGui::TableSetupColumn("Filter bound");
+			ImGui::TableSetupColumn("Drawn");
+			ImGui::TableSetupColumn("Commands");
+			ImGui::TableSetupColumn("Rejected");
+			ImGui::TableSetupColumn("Materials");
+			ImGui::TableSetupColumn("Draw calls");
+			ImGui::TableSetupColumn("Archetypes");
+			ImGui::TableHeadersRow();
+
+			const GRIMRenderState* prevState = nullptr;
+			for (int drawIdx = 0; drawIdx < renderer.m_dbgLastDrawStats.numElem(); ++drawIdx)
+			{
+				const GRIMBaseRenderer::DbgDrawStats& stats = renderer.m_dbgLastDrawStats[drawIdx];
+				const GRIMRenderState::DbgStats& prep = stats.prepare;
+				const bool sameView = stats.state == prevState;
+				prevState = stats.state;
+
+				ImGui::TableNextRow();
+				ImGui::TableNextColumn();
+
+				const bool selected = stats.state == s_selectedDrawState && stats.passName == s_selectedDrawPass;
+				// the stats arrays are swapped every frame, the ID must not depend on the element address
+				ImGui::PushID(drawIdx);
+				if (ImGui::Selectable("##drawRow", selected, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap))
+				{
+					s_selectedDrawState = selected ? nullptr : stats.state;
+					s_selectedDrawPass = selected ? nullptr : stats.passName;
+				}
+				ImGui::PopID();
+				ImGui::SameLine();
+
+				if (!sameView)
+				{
+					if (stats.viewName)
+						ImGui::TextUnformatted(stats.viewName);
+					else
+						ImGui::Text("%p", stats.state);
+					if (prep.software)
+					{
+						ImGui::SameLine();
+						ImGui::TextDisabled("(SW)");
+					}
+				}
+
+				ImGui::TableNextColumn();
+				ImGui::TextUnformatted(stats.passName ? stats.passName : "-");
+
+				ImGui::TableNextColumn();
+				if (!sameView)
+					ImGui::Text("%d", prep.instances);
+
+				ImGui::TableNextColumn();
+				if (!sameView)
+				{
+					if (prep.gridCells > 0)
+						ImGui::Text("%d / %d / %d", prep.visibleGridCells, prep.testedGridCells, prep.gridCells);
+					else
+						ImGui::TextDisabled("off");
+				}
+
+				ImGui::TableNextColumn();
+				if (!sameView && prep.gridCells > 0)
+					ImGui::Text("%d", prep.visibleGridBlocks);
+
+				ImGui::TableNextColumn();
+				if (!sameView)
+					ImGui::Text("%d", prep.filterBound);
+
+				ImGui::TableNextColumn();
+				if (!sameView)
+					ImGui::Text("%d", prep.drawnInstances);
+
+				ImGui::TableNextColumn();
+				ImGui::Text("%d", stats.drawCommands);
+				ImGui::TableNextColumn();
+				ImGui::Text("%d", stats.rejectedCommands);
+				ImGui::TableNextColumn();
+				ImGui::Text("%d", stats.materials);
+				ImGui::TableNextColumn();
+				ImGui::Text("%d", stats.drawCalls);
+				ImGui::TableNextColumn();
+				ImGui::Text("%d", stats.archetypes);
+			}
+			ImGui::EndTable();
+		}
 	}
 
 	if (ImGui::CollapsingHeader("Components"))
@@ -1683,7 +2265,7 @@ void GRIMInstanceDebug::DrawUI(GRIMBaseRenderer& renderer)
 	}
 
 	static char archetypeFilter[128] = {0};
-	ImGui::SetNextItemWidth(170);
+	ImGui::SetNextItemWidth(ImGuiScaled(170));
 	ImGui::InputText("Filter", archetypeFilter, sizeof(archetypeFilter));
 	ImGui::SameLine();
 
@@ -1707,8 +2289,50 @@ void GRIMInstanceDebug::DrawUI(GRIMBaseRenderer& renderer)
 	ImGui::Checkbox("Show all archetypes", &showAllArchetypes);
 	ImGui::SameLine();
 
+	// archetypes drawn by the selected Draw call or by all calls of the last frame
+	BitArray drawnArchetypes(PP_SL);
+	const GRIMBaseRenderer::DbgDrawStats* selectedDraw = nullptr;
+	for (const GRIMBaseRenderer::DbgDrawStats& stats : renderer.m_dbgLastDrawStats)
+	{
+		if (stats.state == s_selectedDrawState && stats.passName == s_selectedDrawPass)
+			selectedDraw = &stats;
+	}
+
+	if (selectedDraw)
+	{
+		drawnArchetypes = selectedDraw->drawnArchetypes;
+	}
+	else
+	{
+		for (const GRIMBaseRenderer::DbgDrawStats& stats : renderer.m_dbgLastDrawStats)
+		{
+			if (drawnArchetypes.numBits() < stats.drawnArchetypes.numBits())
+				drawnArchetypes.resize(stats.drawnArchetypes.numBits());
+			for (int i = 0; i < stats.drawnArchetypes.numBits(); ++i)
+			{
+				if (stats.drawnArchetypes[i])
+					drawnArchetypes.set(i, true);
+			}
+		}
+	}
+
 	static bool showOnScreen = false;
-	ImGui::Checkbox("Show on screen", &showOnScreen);
+	ImGui::Checkbox("Show drawn", &showOnScreen);
+	ImGui::SameLine();
+	if (selectedDraw)
+	{
+		ImGui::TextDisabled("by %s / %s", selectedDraw->viewName ? selectedDraw->viewName : "?", selectedDraw->passName ? selectedDraw->passName : "-");
+		ImGui::SameLine();
+		if (ImGui::SmallButton("All draws"))
+		{
+			s_selectedDrawState = nullptr;
+			s_selectedDrawPass = nullptr;
+		}
+	}
+	else
+	{
+		ImGui::TextDisabled("by all draws");
+	}
 
 	static bool detailsOpen = false;
 	if(!detailsOpen)
@@ -1745,7 +2369,7 @@ void GRIMInstanceDebug::DrawUI(GRIMBaseRenderer& renderer)
 			}
 		}
 
-		const bool archetypeVisibleOnScreen = renderer.m_dbgLastVisibleArchetypes[archetypeId];
+		const bool archetypeVisibleOnScreen = archetypeId < drawnArchetypes.numBits() && drawnArchetypes[archetypeId];
 		if(!archetypeVisibleOnScreen && showOnScreen)
 			continue;
 		
@@ -1796,7 +2420,9 @@ void GRIMInstanceDebug::DrawUI(GRIMBaseRenderer& renderer)
 		ImGui::PopID();
 	}
 
-	if(detailsOpen && ImGui::Begin("GRIM Archetype details", &detailsOpen))
+	// End is called even when Begin returns false (collapsed window)
+	const bool detailsWindow = detailsOpen;
+	if(detailsWindow && ImGui::Begin("GRIM Archetype details", &detailsOpen))
 	{
 		Set<IMaterial*> materials(PP_SL);
 
@@ -1863,7 +2489,7 @@ void GRIMInstanceDebug::DrawUI(GRIMBaseRenderer& renderer)
 					if (!archetypeInfo)
 						archetypeInfo = drawInfo.archetypeInfo;
 				}
-				maxBatchesPerLod = max(maxBatchesPerLod, numBatches);
+				maxBatchesPerLod = maMax(maxBatchesPerLod, numBatches);
 				++totalLods;
 			}
 
@@ -1884,8 +2510,9 @@ void GRIMInstanceDebug::DrawUI(GRIMBaseRenderer& renderer)
 				ImGui::Text("Invalid archetype %d", s_highlightArchetype);
 			}
 		}
-
-		ImGui::End();
 	}
+
+	if (detailsWindow)
+		ImGui::End();
 #endif // IMGUI_ENABLED
 }

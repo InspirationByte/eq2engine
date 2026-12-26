@@ -66,6 +66,7 @@ Example of use:
 #include "materialsystem1/renderers/IShaderAPI.h"
 #include "GrimDefs.h"
 #include "GrimComponentPool.h"
+#include "GrimSpatialGrid.h"
 
 class GRIMBaseComponentPool;
 
@@ -79,7 +80,7 @@ class GRIMBaseInstanceAllocator
 	friend class GRIMInstanceDebug;
 public:
 	GRIMBaseInstanceAllocator();
-	~GRIMBaseInstanceAllocator() = default;
+	virtual ~GRIMBaseInstanceAllocator() = default;
 
 	void			Initialize(const char* instanceComputeShaderName, int instancesReserve = 1000);
 	void			Shutdown();
@@ -95,6 +96,7 @@ public:
 	uint			GetBufferUpdateToken() const { return m_buffersUpdated; }
 
 	int				GetInstanceSlotsCount() const { return m_instances.numElem(); }
+	int				GetSyncedInstanceSlotsCount() const { return m_syncedSlotsCount; }	// slots in the GPU buffers, set by SyncInstances
 	int				GetInstanceCount() const { return m_instances.numElem() - m_freeIndices.numElem() - 1; }
 	int				GetInstanceCount(GRIMArchetype archetypeId) const;
 
@@ -112,10 +114,21 @@ public:
 
 	// destroys instance and it's components
 	void			FreeInstance(GRIMInstanceRef instanceRef);
+	void			FreeInstances(ArrayCRef<GRIMInstanceRef> instanceRefs);	// all must be valid, faster than one by one
+
+	// spatial grid of the instances, item ids are instance ids. The allocator marks changed instances,
+	// the renderer gives the bounds and synchronizes it with SyncGrid
+	using GetInstanceBoundsFunc = EqFunction<bool(int instanceId, maBox& outBounds)>;
+
+	GRIMSpatialGrid&		GetGrid() { return m_grid; }
+	const GRIMSpatialGrid&	GetGrid() const { return m_grid; }
+	void					SyncGrid(IGPUCommandRecorder* cmdRecorder, const GetInstanceBoundsFunc& getBounds, IGPUBufferPtr& updDataBuffer, IGPUBufferPtr& updIdxsBuffer);
 
 protected:
 	void			Construct();
 	void			DbgInvalidateAllData();
+
+	void			ResetGrid();
 
 	// TODO: instance refs
 	// in this way we can use data of the referenced intance on new instance with different
@@ -162,7 +175,9 @@ protected:
 	Array<GRIMInstanceRef>	m_tempInstances{ PP_SL };
 
 	Array<Instance>			m_instances;
+	int						m_syncedSlotsCount{ 0 };
 	Array<int>				m_freeIndices;
+	Array<int>				m_freeComponents{ PP_SL };		// used by FreeInstances
 	Set<int>				m_updated{ PP_SL };
 	BitArray				m_syncInstances{ PP_SL };
 
@@ -176,6 +191,8 @@ protected:
 	Map<GRIMArchetype, int>	m_archetypeRefCount{ PP_SL };
 
 	int						m_reservedInsts{ 0 };
+
+	GRIMSpatialGrid			m_grid;
 };
 
 //-----------------------------------------------------
@@ -237,12 +254,12 @@ protected:
 	template<typename ...TComps>
 	void 			AllocInstanceComponents(int instanceId);
 
-	// sets component values on instance
+	// sets component values on instance, returns true when a value of an UPDATES_GRID component changed
 	template<typename First, typename...Rest>
-	void			SetInternal(InstRoot& inst, const First& firstVal, const Rest&... values);
+	bool			SetInternal(InstRoot& inst, const First& firstVal, const Rest&... values);
 
 	// sets component values on instance
-	void			SetInternal(InstRoot& inst) {}
+	bool			SetInternal(InstRoot& inst) { return false; }
 
 	template<std::size_t... Is>
 	void			InitPools(std::index_sequence<Is...>);
@@ -271,27 +288,22 @@ inline GRIMInstanceAllocator<Ts...>::GRIMInstanceAllocator()
 
 template<typename...Ts>
 template<typename First, typename...Rest>
-inline void GRIMInstanceAllocator<Ts...>::SetInternal(InstRoot& inst, const First& firstVal, const Rest&... values)
+inline bool GRIMInstanceAllocator<Ts...>::SetInternal(InstRoot& inst, const First& firstVal, const Rest&... values)
 {
 	using Pool = typename First::POOL_T;
 	const uint32 inPoolIdx = inst.components[First::COMPONENT_ID];
 
 	// don't update invalid or default
 	if (inPoolIdx == COM_UINT_MAX || inPoolIdx == 0)
-	{
-		SetInternal(inst, values...);
-		return; // Instance was not allocated with specified component, so skipping
-	}
+		return SetInternal(inst, values...); // Instance was not allocated with specified component, so skipping
 
 	Pool& compPool = GetComponentPool<First>();
 	if (!memcmp(&compPool.Get(inPoolIdx), &firstVal, sizeof(First)))
-	{
-		SetInternal(inst, values...);
-		return;
-	}
+		return SetInternal(inst, values...);
 
 	compPool.Update(inPoolIdx, firstVal);
-	SetInternal(inst, values...);
+	const bool restUpdatesGrid = SetInternal(inst, values...);
+	return GRIMComponentUpdatesGrid<First>::value || restUpdatesGrid;
 }
 
 template<typename...Ts>
@@ -301,7 +313,8 @@ inline void GRIMInstanceAllocator<Ts...>::Set(int instanceId, const TComps&... v
 	if (instanceId == -1)
 		return;
 	Threading::CScopedReadLocker m(m_rwLock);
-	SetInternal(m_instances[instanceId].root, values...);
+	if (SetInternal(m_instances[instanceId].root, values...))
+		m_grid.MarkUpdated(instanceId);
 }
 
 // creates new empty instance with allocated components
@@ -328,22 +341,26 @@ void GRIMInstanceAllocator<Ts...>::Add(int instanceId)
 	if (instanceId == -1)
 		return;
 
-	Instance& inst = m_instances[instanceId];
-	InstRoot& root = inst.root;
+	// other threads add instances, m_instances can be reallocated when it is not locked
 	{
 		Threading::CScopedReadLocker m(m_rwLock);
-		if (root.components[TComp::COMPONENT_ID] > 0 && root.components[TComp::COMPONENT_ID] != COM_UINT_MAX)
+		const uint32 inPoolIdx = m_instances[instanceId].root.components[TComp::COMPONENT_ID];
+		if (inPoolIdx > 0 && inPoolIdx != COM_UINT_MAX)
 			return;
 	}
 
 	Pool& compPool = GetComponentPool<TComp>();
 	{
 		Threading::CScopedWriteLocker m(m_rwLock);
-		root.components[TComp::COMPONENT_ID] = compPool.Add(TComp{});
+		Instance& inst = m_instances[instanceId];
+		inst.root.components[TComp::COMPONENT_ID] = compPool.Add(TComp{});
 
 		inst.updateFlags |= Instance::UPD_ROOT;
 		m_updated.insert(instanceId);
 	}
+
+	if constexpr (GRIMComponentUpdatesGrid<TComp>::value)
+		m_grid.MarkUpdated(instanceId);
 }
 
 template<typename...Ts>
@@ -355,23 +372,26 @@ void GRIMInstanceAllocator<Ts...>::Remove(int instanceId)
 	if (instanceId == -1)
 		return;
 
-	Instance& inst = m_instances[instanceId];
-	InstRoot& root = inst.root;
 	{
 		Threading::CScopedReadLocker m(m_rwLock);
-		if (root.components[TComp::COMPONENT_ID] == 0 || root.components[TComp::COMPONENT_ID] == COM_UINT_MAX)
+		const uint32 inPoolIdx = m_instances[instanceId].root.components[TComp::COMPONENT_ID];
+		if (inPoolIdx == 0 || inPoolIdx == COM_UINT_MAX)
 			return;
 	}
 
 	Pool& compPool = GetComponentPool<TComp>();
 	{
 		Threading::CScopedWriteLocker m(m_rwLock);
-		compPool.Remove(root.components[TComp::COMPONENT_ID]);
-		root.components[TComp::COMPONENT_ID] = 0; // change to default
+		Instance& inst = m_instances[instanceId];
+		compPool.Remove(inst.root.components[TComp::COMPONENT_ID]);
+		inst.root.components[TComp::COMPONENT_ID] = 0; // change to default
 
 		inst.updateFlags |= Instance::UPD_ROOT;
 		m_updated.insert(instanceId);
 	}
+
+	if constexpr (GRIMComponentUpdatesGrid<TComp>::value)
+		m_grid.MarkUpdated(instanceId);
 }
 
 template<typename...Ts>

@@ -82,6 +82,7 @@ private:
 
 	void				SearchFolderForShaders(const char* wildcard);
 	bool				HasMatchingCRC(uint32 crc);
+	void				AddNewCRC(const ShaderInfo& shaderInfo);
 
 	bool				ParseShaderInfo(const char* shaderDefFileName, const KVSection& shaderSection, bool isExt = false);
 	bool				ParseShaderExtensionInfo(const char* shaderDefFileName, const KVSection& shaderSection);
@@ -92,12 +93,19 @@ private:
 	void				InitShaderVariants(ShaderInfo& shaderInfo, int baseVariant, const KVSection& section);
 	void				ProcessShader(ShaderInfo& shaderInfo, SyncJob& syncJob);
 
+	Slang::ComPtr<SlangCompileRequest>	CreateCompileRequestSlang(ShaderPackageCompileData& compileData,
+											int entryPointIdx, int vertLayoutIdx, EqStringRef queryStr,
+											ArrayRef<CompileTargetData> targetData, SlangFileSystemIncluder& includer);
+
+	uint64				GetPreprocessedHashSlang(ShaderPackageCompileData& compileData,
+											int entryPointIdx, int vertLayoutIdx, EqStringRef queryStr);
+
 	bool				CompileShaderSlang(ShaderPackageCompileData& compileData, 
 											int entryPointIdx, int vertLayoutIdx, EqStringRef queryStr, 
 											ArrayRef<CompileTargetData> targetData, 
 											Array<ShaderInfo::Binding>& bindings, Array<ShaderInfo::VertexAttrib>& vertexAttribs);
 
-	void				AddOrReferenceCompilationResult(ShaderInfo& shaderInfo, ShaderInfo::Result& outResult, CompileTargetData& targetData, int entryPointIdx, int vertLayoutIdx, EqStringRef queryStr);
+	void				AddOrReferenceCompilationResult(ShaderInfo& shaderInfo, ShaderInfo::Result& outResult, ArrayRef<CompileTargetData> targetData);
 
 	struct BatchConfig
 	{
@@ -117,6 +125,7 @@ private:
 	CEqJobManager&		m_jobMng;
 	BatchConfig			m_batchConfig;
 	TargetProperties	m_targetProps;
+	Threading::CEqMutex	m_newCRCMutex;		// shaders are completed in parallel
 
 	EqString			m_filter;
 
@@ -141,6 +150,9 @@ struct ShaderPackageCompileData
 	EqString			shaderSourceFullName;
 	CMemoryStream		shaderSourceString;
 	Array<EqString>		switchDefines{ PP_SL };
+	Map<uint64, int>	preprocessedResults{ PP_SL };	// preprocessed source hash to index in shaderInfo.results
+	SlangFileCache		fileCache;
+	int					numCompiled{ 0 };
 	volatile uint		compileErrors{ false };
 };
 
@@ -596,6 +608,12 @@ bool CShaderCooker::HasMatchingCRC(uint32 crc)
 	return false;
 }
 
+void CShaderCooker::AddNewCRC(const ShaderInfo& shaderInfo)
+{
+	Threading::CScopedMutex m(m_newCRCMutex);
+	m_batchConfig.newCRCSec.SetKey(EqString::Format("%u", shaderInfo.crc32), shaderInfo.name);
+}
+
 void CShaderCooker::InitShaderVariants(ShaderInfo& shaderInfo, int baseVariantIdx, const KVSection& section)
 {
 	bool hasVariantsThisLevel = false;
@@ -717,14 +735,56 @@ static void ProcessIncludesRecursively(const char* fileName, const char* source,
 	}
 }
 
-bool CShaderCooker::CompileShaderSlang(
-	ShaderPackageCompileData& compileData, 
+// computes FNV-1a hash of everything that is written to it
+class SlangHashWriter : public ISlangWriter
+{
+public:
+	SLANG_NO_THROW char* SLANG_MCALL beginAppendBuffer(size_t maxNumChars) override
+	{
+		m_buffer.setNum(static_cast<int>(maxNumChars));
+		return m_buffer.ptr();
+	}
+
+	SLANG_NO_THROW SlangResult SLANG_MCALL endAppendBuffer(char* buffer, size_t numChars) override
+	{
+		return write(buffer, numChars);
+	}
+
+	SLANG_NO_THROW SlangResult SLANG_MCALL write(const char* chars, size_t numChars) override
+	{
+		for (size_t i = 0; i < numChars; ++i)
+			m_hash = (m_hash ^ static_cast<uint8>(chars[i])) * 0x100000001b3ull;
+		m_numChars += numChars;
+		return SLANG_OK;
+	}
+
+	SLANG_NO_THROW void SLANG_MCALL flush() override {}
+	SLANG_NO_THROW SlangBool SLANG_MCALL isConsole() override { return false; }
+	SLANG_NO_THROW SlangResult SLANG_MCALL setMode(SlangWriterMode mode) override { return SLANG_OK; }
+
+	ISlangUnknown* getInterface(const Slang::Guid& guid)
+	{
+		if (guid == ISlangUnknown::getTypeGuid() || guid == ISlangWriter::getTypeGuid())
+			return static_cast<ISlangWriter*>(this);
+		return nullptr;
+	}
+
+	SLANG_IUNKNOWN_ALL
+
+	Array<char>	m_buffer{ PP_SL };
+	uint64		m_hash{ 0xcbf29ce484222325ull };
+	size_t		m_numChars{ 0 };
+	int			m_refCount{ 0 };
+};
+
+// Creates the request with all options and sources of the shader permutation.
+// Without targets it only preprocesses the sources and writes them to the standard output writer
+Slang::ComPtr<SlangCompileRequest> CShaderCooker::CreateCompileRequestSlang(
+	ShaderPackageCompileData& compileData,
 	int entryPointIdx, int vertLayoutIdx, EqStringRef queryStr,
-	ArrayRef<CompileTargetData> targetData,
-	Array<ShaderInfo::Binding>& bindings, Array<ShaderInfo::VertexAttrib>& vertexAttribs)
+	ArrayRef<CompileTargetData> targetData, SlangFileSystemIncluder& includer)
 {
 	using namespace Slang;
-	using namespace Threading;
 
 	ShaderInfo& shaderInfo = compileData.shaderInfo;
 	const ShaderInfo::EntryPoint& entryPoint = shaderInfo.entryPoints[entryPointIdx];
@@ -739,13 +799,16 @@ bool CShaderCooker::CompileShaderSlang(
 		slang::createGlobalSession(&slangGlobalSessionDesc, slangGlobalSes.writeRef());
 	}
 
-	SlangFileSystemIncluder includer(shaderInfo, m_targetProps.includePaths);
-	includer.SetVertexLayout(vertexLayout.name);
-	includer.AddRef();
-
 	ComPtr<SlangCompileRequest> slangCompileRequest;
 	slangGlobalSes->createCompileRequest(slangCompileRequest.writeRef());
 
+	if (!targetData.numElem())
+	{
+		const char* preprocessOnlyArg = "-E";
+		slangCompileRequest->processCommandLineArguments(&preprocessOnlyArg, 1);
+	}
+
+	includer.SetVertexLayout(vertexLayout.name);
 	slangCompileRequest->setFileSystem(&includer);
 	slangCompileRequest->setAllowGLSLInput(shaderInfo.sourceType == SHADERSOURCE_GLSL);
 
@@ -877,11 +940,8 @@ bool CShaderCooker::CompileShaderSlang(
 		// vertex layouts without a header only select a shader variant (e.g. SMAA passes),
 		// such shaders must not import VertexLayout
 		const EqString vertexLayoutFileName = fnmPathCombine("VertexLayouts", vertexLayout.name + ".h");
-		const bool hasVertexLayoutFile = arrayFindIndexF(m_targetProps.includePaths, [&](const EqString& path) {
-			return g_fileSystem->FileExist(fnmPathCombine(path, vertexLayoutFileName), SP_ROOT);
-		}) != -1;
-
-		if (hasVertexLayoutFile)
+		ComPtr<ISlangBlob> vertexLayoutFile;
+		if (SLANG_SUCCEEDED(includer.loadFile(vertexLayoutFileName, vertexLayoutFile.writeRef())))
 		{
 			slangAddSourceFile("IVertex", fnmPathCombine("VertexLayouts", "IVertex.h"));
 			slangAddSourceFile("VertexLayout", vertexLayoutFileName);
@@ -896,6 +956,56 @@ bool CShaderCooker::CompileShaderSlang(
 		slangCompileRequest->addEntryPoint(idx, entryPointPrefix + entryPoint.name, entryPointStage);
 	}
 
+	return slangCompileRequest;
+}
+
+// Permutations with equal hash have equal code. Returns 0 if the sources can't be preprocessed
+uint64 CShaderCooker::GetPreprocessedHashSlang(
+	ShaderPackageCompileData& compileData,
+	int entryPointIdx, int vertLayoutIdx, EqStringRef queryStr)
+{
+	// must outlive the request
+	SlangFileSystemIncluder includer(compileData.shaderInfo, m_targetProps.includePaths, compileData.fileCache);
+	includer.AddRef();
+	SlangHashWriter hashWriter;
+	hashWriter.AddRef();
+
+	// a blob is referenced only by the same entry point and vertex layout
+	hashWriter.write(reinterpret_cast<const char*>(&entryPointIdx), sizeof(entryPointIdx));
+	hashWriter.write(reinterpret_cast<const char*>(&vertLayoutIdx), sizeof(vertLayoutIdx));
+	const size_t numKeyChars = hashWriter.m_numChars;
+
+	Slang::ComPtr<SlangCompileRequest> slangCompileRequest = CreateCompileRequestSlang(compileData, entryPointIdx, vertLayoutIdx, queryStr, ArrayRef<CompileTargetData>(nullptr), includer);
+	slangCompileRequest->setWriter(SLANG_WRITER_CHANNEL_STD_OUTPUT, &hashWriter);
+
+	if (SLANG_FAILED(slangCompileRequest->compile()) || hashWriter.m_numChars == numKeyChars)
+		return 0;
+
+	// Slang succeeds here even with errors, let the compilation report them
+	const char* diagnostics = slangCompileRequest->getDiagnosticOutput();
+	if (diagnostics && strstr(diagnostics, "error"))
+		return 0;
+
+	return hashWriter.m_hash;
+}
+
+bool CShaderCooker::CompileShaderSlang(
+	ShaderPackageCompileData& compileData, 
+	int entryPointIdx, int vertLayoutIdx, EqStringRef queryStr,
+	ArrayRef<CompileTargetData> targetData,
+	Array<ShaderInfo::Binding>& bindings, Array<ShaderInfo::VertexAttrib>& vertexAttribs)
+{
+	using namespace Slang;
+	using namespace Threading;
+
+	ShaderInfo& shaderInfo = compileData.shaderInfo;
+	const ShaderInfo::EntryPoint& entryPoint = shaderInfo.entryPoints[entryPointIdx];
+	const ShaderInfo::VertLayout& vertexLayout = shaderInfo.vertexLayouts[vertLayoutIdx];
+
+	SlangFileSystemIncluder includer(shaderInfo, m_targetProps.includePaths, compileData.fileCache);
+	includer.AddRef();
+
+	ComPtr<SlangCompileRequest> slangCompileRequest = CreateCompileRequestSlang(compileData, entryPointIdx, vertLayoutIdx, queryStr, targetData, includer);
 	if (SLANG_FAILED(slangCompileRequest->compile()))
 	{
 		MsgError("Slang Failed compiling %s %s %s\n%s\n\n", shaderInfo.name.ToCString(), vertexLayout.name.ToCString(), queryStr.ToCString(), (const char*)slangCompileRequest->getDiagnosticOutput());
@@ -1044,6 +1154,36 @@ bool CShaderCooker::CompileShaderSlang(
 			}
 		};
 
+		// the reflection above has the layout of the first target. Descriptors of D3D12 have the element size
+		// of a structured buffer, it's taken from the D3D layout
+		slang::ProgramLayout* d3dLayout = nullptr;
+		ComPtr<slang::IComponentType> slangProgram;
+		slangCompileRequest->getProgramWithEntryPoints(slangProgram.writeRef());
+		for (const CompileTargetData& tgtData : targetData)
+		{
+			if (tgtData.type == SHADERMODULE_DXIL || tgtData.type == SHADERMODULE_DXBC)
+				d3dLayout = slangProgram->getLayout(tgtData.targetIdx);
+		}
+
+		// the buffer can be the first resource field of a struct, as in parseBinding
+		auto getStructStride = [](slang::TypeLayoutReflection* type) -> int {
+			if (type->getKind() == slang::TypeReflection::Kind::Struct)
+			{
+				const int fieldCount = type->getFieldCount();
+				for (int f = 0; f < fieldCount; f++)
+				{
+					slang::TypeLayoutReflection* fieldType = type->getFieldByIndex(f)->getTypeLayout();
+					if (fieldType->getKind() == slang::TypeReflection::Kind::Struct || fieldType->getKind() == slang::TypeReflection::Kind::Array)
+						continue;
+					type = fieldType;
+					break;
+				}
+			}
+			if (type->getKind() != slang::TypeReflection::Kind::Resource || (type->getResourceShape() & SLANG_RESOURCE_BASE_SHAPE_MASK) != SLANG_STRUCTURED_BUFFER)
+				return 0;
+			return static_cast<int>(type->getElementTypeLayout()->getStride());
+		};
+
 		const int paramCount = shaderReflection->getParameterCount();
 		for (int i = 0; i < paramCount; i++)
 		{
@@ -1069,7 +1209,12 @@ bool CShaderCooker::CompileShaderSlang(
 				break;
 			}
 			default:
+			{
+				const int firstBinding = bindings.numElem();
 				parseBinding(param, bindingType);
+				if (d3dLayout && bindings.numElem() > firstBinding)
+					bindings.back().structStride = getStructStride(d3dLayout->getParameterByIndex(i)->getTypeLayout());
+			}
 			}
 		}
 
@@ -1176,7 +1321,7 @@ bool CShaderCooker::CompileShaderSlang(
 
 			allUsedBindingsValidation.set(i, isUsed);
 
-			DevMsg(DEVMSG_GAME, "\t\t[vk_layout(%d,%d)] %s %s %s : register(%c%d, space%d) USED: %d\n", binding.index, binding.descriptorSetIdx, GetRWFlagsString(binding.rwFlags).ToCString(), s_bindingTypeNames[binding.type], binding.name.ToCString(), bindingRangeRegisterTypes[binding.rangeType], binding.registerIdx, binding.descriptorSetIdx, isUsed);
+			DevMsg(DEVMSG_GAME, "\t\t[vk_layout(%d,%d)] %s %s %s : register(%c%d, space%d) stride %d USED: %d\n", binding.index, binding.descriptorSetIdx, GetRWFlagsString(binding.rwFlags).ToCString(), s_bindingTypeNames[binding.type], binding.name.ToCString(), bindingRangeRegisterTypes[binding.rangeType], binding.registerIdx, binding.descriptorSetIdx, binding.structStride, isUsed);
 		}
 	}
 
@@ -1209,39 +1354,44 @@ bool CShaderCooker::CompileShaderSlang(
 
 static Threading::CEqMutex s_resultsMutex;
 
-void CShaderCooker::AddOrReferenceCompilationResult(ShaderInfo& shaderInfo, ShaderInfo::Result& outResult, CompileTargetData& targetData, int entryPointIdx, int vertLayoutIdx, EqStringRef queryStr)
+void CShaderCooker::AddOrReferenceCompilationResult(ShaderInfo& shaderInfo, ShaderInfo::Result& outResult, ArrayRef<CompileTargetData> targetData)
 {
-	using namespace Threading;
+	const ShaderInfo::EntryPoint& entryPoint = shaderInfo.entryPoints[outResult.entryPointIdx];
+	const ShaderInfo::VertLayout& vertexLayout = shaderInfo.vertexLayouts[outResult.vertLayoutIdx];
 
-	const ShaderInfo::EntryPoint& entryPoint = shaderInfo.entryPoints[entryPointIdx];
-	const ShaderInfo::VertLayout& vertexLayout = shaderInfo.vertexLayouts[vertLayoutIdx];
-
-	uint32 resultCRC = 0;
-	CRC32_InitChecksum(resultCRC); 
-	CRC32_UpdateChecksum(resultCRC, &entryPoint.kind, sizeof(entryPoint.kind));
-	CRC32_UpdateChecksum(resultCRC, vertexLayout.name.ToCString(), vertexLayout.name.Length());
-	CRC32_UpdateChecksum(resultCRC, targetData.resultData.GetBasePointer(), targetData.resultData.GetSize());
-	CRC32_FinishChecksum(resultCRC);
+	uint32 resultCRC[SHADERMODULE_TYPES]{ 0 };
+	for (CompileTargetData& tgtData : targetData)
+	{
+		uint32& crc = resultCRC[tgtData.type];
+		CRC32_InitChecksum(crc);
+		CRC32_UpdateChecksum(crc, &entryPoint.kind, sizeof(entryPoint.kind));
+		CRC32_UpdateChecksum(crc, vertexLayout.name.ToCString(), vertexLayout.name.Length());
+		CRC32_UpdateChecksum(crc, tgtData.resultData.GetBasePointer(), tgtData.resultData.GetSize());
+		CRC32_FinishChecksum(crc);
+	}
 
 	{
 		Threading::CScopedMutex m(s_resultsMutex);
 
-		// Reference shaders if they have same output
-		const int refIdx = arrayFindIndexF(shaderInfo.results, [&targetData, resultCRC](const ShaderInfo::Result& result) {
-			return resultCRC == result.crc32[targetData.type];
+		// Reference the result which has the same output for all targets.
+		// References and unfinished results have no CRC, so they are never found here
+		const int refIdx = arrayFindIndexF(shaderInfo.results, [&resultCRC](const ShaderInfo::Result& result) {
+			return memcmp(result.crc32, resultCRC, sizeof(resultCRC)) == 0;
 		});
 
-		if (refIdx == -1)
-		{
-			outResult.data[targetData.type].Open(FS_OPEN_WRITE | FS_OPEN_READ);
-			targetData.resultData.WriteToStream(&outResult.data[targetData.type]);
-			outResult.crc32[targetData.type] = resultCRC;
-		}
-		else
+		if (refIdx != -1)
 		{
 			ASSERT_MSG(entryPoint.kind == shaderInfo.results[refIdx].kindFlag, "Referenced shader kind is invalid (checksum collision?)");
 			outResult.refResult = refIdx;
+			return;
 		}
+		memcpy(outResult.crc32, resultCRC, sizeof(resultCRC));
+	}
+
+	for (CompileTargetData& tgtData : targetData)
+	{
+		outResult.data[tgtData.type].Open(FS_OPEN_WRITE | FS_OPEN_READ);
+		tgtData.resultData.WriteToStream(&outResult.data[tgtData.type]);
 	}
 }
 
@@ -1319,8 +1469,7 @@ void CShaderCooker::ProcessShader(ShaderInfo& shaderInfo, SyncJob& syncJob)
 	// now check CRC from loaded file
 	if (HasMatchingCRC(shaderInfo.crc32) && g_fileSystem->FileExist(targetFileName, SP_ROOT))
 	{
-		// store new CRC
-		m_batchConfig.newCRCSec.SetKey(EqString::Format("%u", shaderInfo.crc32), shaderInfo.name);
+		AddNewCRC(shaderInfo);
 
 		MsgInfo("Skipping shader '%s' (no changes made)\n", shaderInfo.name.ToCString());
 		return;
@@ -1328,6 +1477,28 @@ void CShaderCooker::ProcessShader(ShaderInfo& shaderInfo, SyncJob& syncJob)
 
 	FunctionJob* completeJob = PPNew FunctionJob("ShaderCompleteJob", [this, compileData](void*, int) {
 		ShaderInfo& shaderInfo = compileData->shaderInfo;
+
+		// the code of all shaders takes hundreds of megabytes, do not keep it until the end of cooking
+		defer {
+			shaderInfo.results.clear(true);
+		};
+
+		// a permutation with equal source can refer to a result which became a reference itself after the compilation
+		int storedCount = 0;
+		for (ShaderInfo::Result& result : shaderInfo.results)
+		{
+			if (result.refResult == -1)
+			{
+				++storedCount;
+				continue;
+			}
+			while (shaderInfo.results[result.refResult].refResult != -1)
+				result.refResult = shaderInfo.results[result.refResult].refResult;
+		}
+
+		if (shaderInfo.results.numElem())
+			MsgInfo("%s: %d permutations, %d compiled, %d stored\n", shaderInfo.name.ToCString(), shaderInfo.results.numElem(), compileData->numCompiled, storedCount);
+
 		// Store files
 		if (!compileData->compileErrors && (shaderInfo.results.numElem() || shaderInfo.addedFiles.numElem()))
 		{
@@ -1338,8 +1509,7 @@ void CShaderCooker::ProcessShader(ShaderInfo& shaderInfo, SyncJob& syncJob)
 				return;
 			}
 
-			// store new CRC
-			m_batchConfig.newCRCSec.SetKey(EqString::Format("%u", shaderInfo.crc32), shaderInfo.name);
+			AddNewCRC(shaderInfo);
 
 			// Store shader info
 			KVSection shaderInfoKvs;
@@ -1427,6 +1597,7 @@ void CShaderCooker::ProcessShader(ShaderInfo& shaderInfo, SyncJob& syncJob)
 						entrySec.AddValue(binding.index);
 						entrySec.AddValue(binding.rangeType);
 						entrySec.AddValue(binding.registerIdx);
+						entrySec.AddValue(binding.structStride);
 					}
 				}
 
@@ -1503,8 +1674,8 @@ void CShaderCooker::ProcessShader(ShaderInfo& shaderInfo, SyncJob& syncJob)
 
 		const int totalVariantCount = 1 << compileData->switchDefines.numElem();
 
-		// reserve variant count * (vertex + fragment)
-		shaderInfo.results.reserve(shaderInfo.vertexLayouts.numElem() * totalVariantCount * 2);
+		// jobs keep references to the results, so the array must never be reallocated
+		shaderInfo.results.reserve(shaderInfo.vertexLayouts.numElem() * totalVariantCount * shaderInfo.entryPoints.numElem());
 
 		for (int vertLayoutIdx = 0; vertLayoutIdx < shaderInfo.vertexLayouts.numElem(); ++vertLayoutIdx)
 		{
@@ -1574,15 +1745,35 @@ void CShaderCooker::ProcessShader(ShaderInfo& shaderInfo, SyncJob& syncJob)
 					if (compileData->compileErrors)
 						break;
 
+					const uint64 preprocessedHash = _this->GetPreprocessedHashSlang(*compileData, entryPointIdx, vertLayoutIdx, queryStr);
+
 					// store result
 					s_resultsMutex.Lock();
+					const int resultIdx = shaderInfo.results.numElem();
 					ShaderInfo::Result& result = shaderInfo.results.append();
+
+					// the first permutation with this source is compiled, others refer to it
+					if (preprocessedHash)
+					{
+						auto it = compileData->preprocessedResults.find(preprocessedHash);
+						if (it.atEnd())
+							compileData->preprocessedResults.insert(preprocessedHash, resultIdx);
+						else
+							result.refResult = *it;
+					}
+
+					const bool needCompile = (result.refResult == -1);
+					if (needCompile)
+						++compileData->numCompiled;
 					s_resultsMutex.Unlock();
 
 					result.queryStr = queryStr;
 					result.vertLayoutIdx = vertLayoutIdx;
 					result.entryPointIdx = entryPointIdx;
 					result.kindFlag = shaderInfo.entryPoints[entryPointIdx].kind;
+
+					if (!needCompile)
+						continue;
 
 					FixedArray<CompileTargetData, SHADERMODULE_TYPES> compileTargets;
 					for(EShaderModuleType blobType : _this->m_targetProps.blobTypes)
@@ -1595,8 +1786,7 @@ void CShaderCooker::ProcessShader(ShaderInfo& shaderInfo, SyncJob& syncJob)
 						break;
 					}
 
-					for (CompileTargetData& tgtData : compileTargets)
-						_this->AddOrReferenceCompilationResult(shaderInfo, result, tgtData, entryPointIdx, vertLayoutIdx, queryStr);
+					_this->AddOrReferenceCompilationResult(shaderInfo, result, compileTargets);
 				}
 
 				//if(!stopCompilation)

@@ -1,4 +1,6 @@
 // dear imgui: Renderer Backend for Equilibrium Engine
+// The textures ImGui makes (the font atlas, ImGuiBackendFlags_RendererHasTextures) are lockable
+// textures, an update uploads the whole texture from the ImGui copy.
 
 #include "core/core_common.h"
 #include "imgui_impl_matsystem.h"
@@ -7,11 +9,15 @@
 #include "materialsystem1/MeshBuilder.h"
 #include "imaging/ImageLoader.h"
 
-// DirectX data
 struct ImGui_ImplMatSystem_Data
 {
-	ITexturePtr			FontTexture;
 	EShaderBlendMode	BlendMode{ SHADER_BLEND_TRANSLUCENT };	// set by BeginOpaque / EndOpaque callbacks
+};
+
+// ImTextureData::BackendUserData, ImTextureData::TexID is the texture pointer
+struct ImGui_ImplMatSystem_Texture
+{
+	ITexturePtr			Texture;
 };
 
 // Backend data stored in io.BackendRendererUserData to allow support for multiple Dear ImGui contexts
@@ -52,7 +58,7 @@ static void ImGui_ImplMatSystem_SetupRenderState(ImDrawData* draw_data, IGPURend
 
 	g_matSystem->SetupMaterialPipeline(g_matSystem->GetDefaultMaterial(), nullptr, drawCmd.batchInfo.primTopology, drawCmd.instanceInfo.instFormat, RenderPassContext(rendPassRecorder, &defaultRenderPass));
 
-	rendPassRecorder->SetViewport(AARectangle(0.0f, 0.0f, draw_data->FramebufferScale.x * draw_data->DisplaySize.x, draw_data->FramebufferScale.y * draw_data->DisplaySize.y), 0.0f, 1.0f);
+	rendPassRecorder->SetViewport(maRect(0.0f, 0.0f, draw_data->FramebufferScale.x * draw_data->DisplaySize.x, draw_data->FramebufferScale.y * draw_data->DisplaySize.y), 0.0f, 1.0f);
 	rendPassRecorder->SetVertexBufferView(0, drawCmd.instanceInfo.vertexBuffers[0]);
 	rendPassRecorder->SetIndexBufferView(drawCmd.instanceInfo.indexBuffer, drawCmd.instanceInfo.indexFormat);
 }
@@ -77,7 +83,7 @@ static void ImGui_ImplMatSystem_DrawChunks(ImDrawData* draw_data, IGPURenderPass
 	if (chunks.isEmpty())
 		return;
 
-	IDynamicMeshPtr dynMesh = g_matSystem->GetDynamicMesh(max(numVertices, numIndices));
+	IDynamicMeshPtr dynMesh = g_matSystem->GetDynamicMesh(maMax(numVertices, numIndices));
 	CMeshBuilder mb(dynMesh);
 	mb.Begin(PRIM_TRIANGLES);
 
@@ -87,7 +93,7 @@ static void ImGui_ImplMatSystem_DrawChunks(ImDrawData* draw_data, IGPURenderPass
 		for (int i = chunk.minVertex; i <= chunk.maxVertex; i++)
 		{
 			const ImDrawVert& vtx_src = cmd_list->VtxBuffer.Data[i];
-			MColor color(vtx_src.col);
+			maColor color(vtx_src.col);
 
 			mb.Position2f(vtx_src.pos.x, vtx_src.pos.y);
 			mb.TexCoord2f(vtx_src.uv.x, vtx_src.uv.y);
@@ -137,11 +143,64 @@ static void ImGui_ImplMatSystem_DrawChunks(ImDrawData* draw_data, IGPURenderPass
 
 		g_matSystem->SetupMaterialPipeline(g_matSystem->GetDefaultMaterial(), nullptr, drawCmd.batchInfo.primTopology, drawCmd.instanceInfo.instFormat, RenderPassContext(rendPassRecorder, &defaultRenderPass));
 
-		rendPassRecorder->SetScissorRectangle(IAARectangle((int)clip_min.x, (int)clip_min.y, (int)clip_max.x, (int)clip_max.y));
+		rendPassRecorder->SetScissorRectangle(maIntRect((int)clip_min.x, (int)clip_min.y, (int)clip_max.x, (int)clip_max.y));
 		rendPassRecorder->SetVertexBufferView(0, drawCmd.instanceInfo.vertexBuffers[0]);
 		rendPassRecorder->SetIndexBufferView(drawCmd.instanceInfo.indexBuffer, INDEXFMT_UINT16);
 		rendPassRecorder->DrawIndexed(chunk.numIndices, chunkFirstIndex, 1);
 	}
+}
+
+static void ImGui_ImplMatSystem_UploadTexture(ImTextureData* tex, ITexture* texture)
+{
+	ITexture::LockInOutData writeTo(TEXLOCK_DISCARD, maIntRect(0, 0, tex->Width, tex->Height));
+	if (!texture->Lock(writeTo))
+		return;
+
+	ubyte* dest = reinterpret_cast<ubyte*>(writeTo.lockData);
+	const int pitch = tex->GetPitch();
+	const int destPitch = writeTo.lockPitch > 0 ? writeTo.lockPitch : pitch;
+	for (int y = 0; y < tex->Height; ++y)
+		memcpy(dest + y * destPitch, tex->GetPixelsAt(0, y), pitch);
+
+	texture->Unlock();
+}
+
+static void ImGui_ImplMatSystem_DestroyTexture(ImTextureData* tex)
+{
+	IM_DELETE(static_cast<ImGui_ImplMatSystem_Texture*>(tex->BackendUserData));
+	tex->BackendUserData = nullptr;
+	tex->SetTexID(ImTextureID_Invalid);
+	tex->SetStatus(ImTextureStatus_Destroyed);
+}
+
+static void ImGui_ImplMatSystem_UpdateTexture(ImTextureData* tex)
+{
+	if (tex->Status == ImTextureStatus_WantCreate)
+	{
+		IM_ASSERT(tex->TexID == ImTextureID_Invalid && tex->BackendUserData == nullptr);
+		IM_ASSERT(tex->Format == ImTextureFormat_RGBA32);
+
+		const SamplerStateParams sampler(TEXFILTER_NEAREST, TEXADDRESS_CLAMP);
+		const TextureDesc desc(EqString::Format("_imgui%d", tex->UniqueID), 0, FORMAT_RGBA8, tex->Width, tex->Height, 1, 1, 1, sampler);
+
+		ImGui_ImplMatSystem_Texture* backendTex = IM_NEW(ImGui_ImplMatSystem_Texture)();
+		backendTex->Texture = g_renderAPI->CreateProceduralTexture(desc, static_cast<const ubyte*>(tex->GetPixels()), tex->GetSizeInBytes());
+		ASSERT(backendTex->Texture);
+
+		tex->SetTexID((ImTextureID)backendTex->Texture.Ptr());
+		tex->SetStatus(ImTextureStatus_OK);
+		tex->BackendUserData = backendTex;
+	}
+	else if (tex->Status == ImTextureStatus_WantUpdates)
+	{
+		const ImGui_ImplMatSystem_Texture* backendTex = static_cast<ImGui_ImplMatSystem_Texture*>(tex->BackendUserData);
+		if (backendTex->Texture)
+			ImGui_ImplMatSystem_UploadTexture(tex, backendTex->Texture);
+		tex->SetStatus(ImTextureStatus_OK);
+	}
+
+	if (tex->Status == ImTextureStatus_WantDestroy && tex->UnusedFrames > 0)
+		ImGui_ImplMatSystem_DestroyTexture(tex);
 }
 
 // Render function.
@@ -150,6 +209,16 @@ void ImGui_ImplMatSystem_RenderDrawData(ImDrawData* draw_data, IGPURenderPassRec
 	// Avoid rendering when minimized
 	if (draw_data->DisplaySize.x <= 0.0f || draw_data->DisplaySize.y <= 0.0f)
 		return;
+
+	// textures ImGui wants created, updated or destroyed (the font atlas)
+	if (draw_data->Textures != nullptr)
+	{
+		for (ImTextureData* tex : *draw_data->Textures)
+		{
+			if (tex->Status != ImTextureStatus_OK)
+				ImGui_ImplMatSystem_UpdateTexture(tex);
+		}
+	}
 
 	ImGui_ImplMatSystem_Data* bd = ImGui_ImplMatSystem_GetBackendData();
 
@@ -217,11 +286,11 @@ void ImGui_ImplMatSystem_RenderDrawData(ImDrawData* draw_data, IGPURenderPassRec
 			const ImDrawIdx* indices = cmd_list->IdxBuffer.Data;
 			for (int i = pcmd->IdxOffset; i + 2 < (int)(pcmd->IdxOffset + pcmd->ElemCount); i += 3)
 			{
-				const int triMin = min(min(indices[i], indices[i + 1]), indices[i + 2]) + pcmd->VtxOffset;
-				const int triMax = max(max(indices[i], indices[i + 1]), indices[i + 2]) + pcmd->VtxOffset;
+				const int triMin = maMin(maMin(indices[i], indices[i + 1]), indices[i + 2]) + pcmd->VtxOffset;
+				const int triMax = maMax(maMax(indices[i], indices[i + 1]), indices[i + 2]) + pcmd->VtxOffset;
 
-				const int minVertex = min(chunk.minVertex, triMin);
-				const int maxVertex = max(chunk.maxVertex, triMax);
+				const int minVertex = maMin(chunk.minVertex, triMin);
+				const int maxVertex = maMax(chunk.maxVertex, triMax);
 				if (chunk.numIndices && (maxVertex - minVertex + 1 > s_maxBatchVertices || chunk.numIndices + 3 > s_maxBatchIndices))
 				{
 					addChunk(chunk);
@@ -259,6 +328,7 @@ bool ImGui_ImplMatSystem_Init()
 	io.BackendRendererUserData = (void*)bd;
 	io.BackendRendererName = "eqMatSystem";
 	io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;  // We can honor the ImDrawCmd::VtxOffset field, allowing for large meshes.
+	io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;   // We can honor ImGuiPlatformIO::Textures[] requests during render.
 
 	return true;
 }
@@ -269,67 +339,22 @@ void ImGui_ImplMatSystem_Shutdown()
 	IM_ASSERT(bd != nullptr && "No renderer backend to shutdown, or already shutdown?");
 	ImGuiIO& io = ImGui::GetIO();
 
-	ImGui_ImplMatSystem_InvalidateDeviceObjects();
+	// textures that are not shared with other contexts
+	for (ImTextureData* tex : ImGui::GetPlatformIO().Textures)
+	{
+		if (tex->RefCount == 1)
+			ImGui_ImplMatSystem_DestroyTexture(tex);
+	}
+
 	io.BackendRendererName = nullptr;
 	io.BackendRendererUserData = nullptr;
+	io.BackendFlags &= ~(ImGuiBackendFlags_RendererHasVtxOffset | ImGuiBackendFlags_RendererHasTextures);
 	IM_DELETE(bd);
-}
-
-static bool ImGui_ImplMatSystem_CreateFontsTexture()
-{
-	// Build texture atlas
-	ImGuiIO& io = ImGui::GetIO();
-	ImGui_ImplMatSystem_Data* bd = ImGui_ImplMatSystem_GetBackendData();
-	unsigned char* pixels;
-	int width, height, bytes_per_pixel;
-	io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height, &bytes_per_pixel);
-
-	CImagePtr image = CRefPtr_new(CImage);
-	image->SetName("_imfont");
-
-	ubyte* pImage = image->Create(FORMAT_RGBA8, width, height, 1, 1);
-	memcpy(pImage, pixels, GetBytesPerPixel(FORMAT_RGBA8) * width * height);
-
-	SamplerStateParams params(TEXFILTER_NEAREST, TEXADDRESS_CLAMP);
-	bd->FontTexture = g_renderAPI->CreateTexture(image, params);
-
-	ASSERT(bd->FontTexture);
-	if (!bd->FontTexture)
-		return false;
-
-	// Store our identifier
-	io.Fonts->SetTexID((ImTextureID)bd->FontTexture);
-
-	return true;
-}
-
-bool ImGui_ImplMatSystem_CreateDeviceObjects()
-{
-	ImGui_ImplMatSystem_Data* bd = ImGui_ImplMatSystem_GetBackendData();
-	if (!bd)
-		return false;
-	if (!ImGui_ImplMatSystem_CreateFontsTexture())
-		return false;
-	return true;
-}
-
-void ImGui_ImplMatSystem_InvalidateDeviceObjects()
-{
-	ImGui_ImplMatSystem_Data* bd = ImGui_ImplMatSystem_GetBackendData();
-	if (!bd)
-		return;
-	if (bd->FontTexture) 
-	{ 
-		bd->FontTexture = nullptr; 
-		ImGui::GetIO().Fonts->SetTexID(nullptr); 
-	} // We copied bd->pFontTextureView to io.Fonts->TexID so let's clear that as well.
 }
 
 void ImGui_ImplMatSystem_NewFrame()
 {
 	ImGui_ImplMatSystem_Data* bd = ImGui_ImplMatSystem_GetBackendData();
 	IM_ASSERT(bd != nullptr && "Did you call ImGui_ImplMatSystem_Init()?");
-
-	if (!bd->FontTexture)
-		ImGui_ImplMatSystem_CreateDeviceObjects();
+	(void)bd;
 }

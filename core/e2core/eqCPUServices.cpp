@@ -166,6 +166,7 @@ void cpuidAsm(uint32 func, uint32 *a, uint32 *b, uint32 *c, uint32 *d)
 
 #else
 
+#include <sched.h>
 #include <unistd.h>
 #include <sys/time.h>
 
@@ -235,7 +236,13 @@ void CEqCPUCaps::Init()
 
 #elif defined(PLAT_LINUX) || defined(PLAT_ANDROID)
 
-	m_cpuCount = sysconf(_SC_NPROCESSORS_ONLN);
+	// only the cores that the process may use, Steam gives 5 of 8 to games on Steam Frame
+	cpu_set_t cpuSet;
+	CPU_ZERO(&cpuSet);
+	if (sched_getaffinity(0, sizeof(cpuSet), &cpuSet) == 0)
+		m_cpuCount = CPU_COUNT(&cpuSet);
+	else
+		m_cpuCount = sysconf(_SC_NPROCESSORS_ONLN);
 
 #elif defined(__APPLE__)
 
@@ -250,10 +257,11 @@ void CEqCPUCaps::Init()
 	if (m_cpuCount < 1)
 		m_cpuCount = 1;
 
+	strcpy(m_cpuVendor, "unknown");	// IsInitialized needs it when there is no cpuid (ARM)
 	m_cpuVendor[12]   = '\0';
 	m_cpuBrandName[0] = '\0';
 
-#ifndef PLAT_ANDROID
+#if !defined(PLAT_ANDROID) && defined(cpuid)
 	uint32 maxi, maxei, a, b, c, d;
 	cpuid(0, maxi, ((uint32 *) m_cpuVendor)[0], ((uint32 *) m_cpuVendor)[2], ((uint32 *) m_cpuVendor)[1]);
 	if (maxi >= 1)
@@ -315,7 +323,7 @@ void CEqCPUCaps::Init()
 			m_cpuSSE41 ? "SSE4.1 " : "",
 			m_cpuSSE42 ? "SSE 4.2 " : "");
 	}
-#endif // PLAT_ANDROID
+#endif // !PLAT_ANDROID && cpuid
 }
 
 // CPU frequency in Hz

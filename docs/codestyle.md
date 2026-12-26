@@ -74,6 +74,9 @@ The reference shows the general layout; where it disagrees with this document, t
 | Implementation class | `C` + PascalCase | `CLocalize`, `CLocToken` |
 | Engine container/value type | PascalCase, no prefix | `Array`, `Map`, `EqString` |
 | Methods, free functions | PascalCase | `AddTokensFile`, `ReplaceStrFmt` |
+| Math free functions (`framework/math`, `maMin`/`maMax`) | `ma` + PascalCase | `maSqrt`, `maDot`, `maTransformPoint`, `maMin` |
+| Math types (`framework/math`) | `ma` + short PascalCase | `maVec3`, `maIntVec2`, `maMat4`, `maQuat`, `maBox` |
+| File-local (`static`) functions | lower case area prefix + PascalCase | `replayIsFrameInterpolationNeeded`, `aiInitChaseSpawnAI` |
 | Data-structure methods (`framework/ds`) | camelCase | `numElem()`, `append()`, `atEnd()` |
 | Member variables | `m_` + camelCase | `m_languageFilePrefixes` |
 | Global variables / singletons | `g_` + camelCase | `g_localizer`, `g_fileSystem` |
@@ -85,9 +88,11 @@ The reference shows the general layout; where it disagrees with this document, t
 | Type aliases (`using`) | PascalCase | `ITexturePtr`, `ColorTargetList` |
 | Callbacks | camelCase + `Cb` suffix | `languageChangeCb` |
 
-- The only valid prefixes are the scope prefixes `m_`, `s_` and `g_`. Type-based Hungarian
-  prefixes (`sz`, `psz`, `p`, `i`, `n`, `f`, `b`, `m_p`, `m_n`, ...) are obsolete and must not be
-  used in new code: `const char* fileName`, not `const char* pszFileName`; `m_items`, not `m_pItems`.
+- The only valid prefixes are the scope prefixes `m_`, `s_` and `g_`, and `ma` of the math free
+  functions and types (it keeps them apart from the C library names and the `min` / `max` macros).
+  Type-based Hungarian prefixes (`sz`, `psz`, `p`, `i`, `n`, `f`, `b`, `m_p`, `m_n`, ...) are
+  obsolete and must not be used in new code: `const char* fileName`, not
+  `const char* pszFileName`; `m_items`, not `m_pItems`.
 - Do not use identifiers starting with an underscore followed by an uppercase letter (`_FindToken`)
   — they are reserved in C++. Use a descriptive private name (`FindTokenInternal`) instead.
 
@@ -98,7 +103,8 @@ The reference shows the general layout; where it disagrees with this document, t
 - C-style casts (`(char*)ptr`, `(int)value`) are not allowed. Use `static_cast`,
   `reinterpret_cast` or `const_cast`. Never cast away `const` to modify data the caller passed as
   `const`.
-- File-local helpers are `static` free functions in the `.cpp`.
+- File-local helpers are `static` free functions in the `.cpp`. Their names start with a short prefix of the
+  file's area, the same for the whole file: `replayGetObjType` in `ReplayTracker.cpp`, not `GetObjType`.
 - `auto` is fine for iterators and obvious types; spell out the type otherwise.
 - Use `using` aliases (not `typedef`) to shorten and generalize types:
   - ref-counted pointer of a type next to its declaration, `Ptr` suffix:
@@ -111,6 +117,11 @@ The reference shows the general layout; where it disagrees with this document, t
   Place shared aliases in the header next to the aliased type; keep local
   ones in the narrowest scope (class or function).
 - Use `const` for locals that are not modified after initialization.
+- Both branches of a conditional `?:` have the same type. Engine strings convert into each other
+  (`EqString` / `EqWString` and `EqStringRef` / `EqWStringRef`), so a conditional that mixes them
+  is ambiguous for clang while MSVC builds it; use `if` / `else` with a typed variable instead.
+- Do not bind a string reference to a temporary string: `EqWStringRef str = EqWString::Format(...)`
+  points to a destroyed string after the statement; keep the result in `EqWString`.
 - Initialize members in the class declaration with brace initializers: `int m_fileIdx{ -1 };`.
 - In size computations take `sizeof` of the variable or element rather than of its type, when
   possible: `arr.numElem() * sizeof(arr[0])`, not `arr.numElem() * sizeof(ushort)`. The size then
@@ -160,3 +171,79 @@ The reference shows the general layout; where it disagrees with this document, t
 - Comments explain intent or non-obvious behavior (`// only delete tokens which has been added by
   the files`), not what the next line literally does.
 - Use `//` comments in code. Keep comment density similar to the surrounding code.
+
+## Lua scripts
+
+Engine and game Lua scripts (`scripts/lua/`) follow the C++ rules above where they apply (scope,
+comments in English); these rules add the Lua specifics. Scripts are in
+Perforce: files keep CRLF line endings.
+
+### Files
+
+- Every new script, except addon code, starts with the header block:
+
+  ```lua
+  --//////////////////////////////////////////////////////////////////////////////////
+  --// Copyright (C) Inspiration Byte
+  --// 2009-2025
+  --//////////////////////////////////////////////////////////////////////////////////
+
+  --------------------------------------------------------------------------------
+  -- <what the file contains>
+  --------------------------------------------------------------------------------
+  ```
+
+- ConVars of the file are created at the top, after the header:
+  `local cvar_drawStopZones = console.FindOrCreateCvar("ai_drawStopZones", "0", "Show stop zones", CV_CHEAT)`.
+  Debug ConVars are `CV_CHEAT`.
+- Logical sections are separated with a dashed comment line `------...`.
+
+### Formatting
+
+- Indent with tabs.
+- No spaces inside parentheses: `Foo(a, b)`, not `Foo( a, b )`.
+
+### Globals
+
+- Make names `local` by default: functions, constants, helper classes and tables, module state.
+- Put into the global table (`_G`) only what other files use, such as the class or table that is the
+  file's API (`PhysicsBodyMover`, `MissionManager`). Put a module's helpers inside its table
+  (`ChaseUtility.Save`) instead of making each one a global.
+- A script that returns its table (`return EventTable`) defines no globals.
+- Assigning to a name that was not declared `local` creates a global, so declare every variable.
+- Global constants are allowed only for enumeration values that other files use (`STOP_ZONE_*`).
+
+### Naming
+
+| Kind | Style | Example |
+|---|---|---|
+| Classes, module tables | PascalCase, no `C` prefix in new code | `PhysicsBodyMover`, `CheckpointGame` |
+| Methods, module functions | PascalCase | `Checkpoint:Enable`, `CheckpointGame.Init` |
+| Local variables, fields, parameters | camelCase | `playerCar`, `self.targetHandle` |
+| Constants | `local` UPPER_SNAKE_CASE | `local PLATFORM_MAX_SPEED = 5.0` |
+| ConVar handles | `cvar_` + ConVar name | `cvar_drawStopZones` |
+
+### Language usage
+
+- Classes are made with `class()` / `class(Base)` (`E2Base/scripts/lua/class.lua`); methods are
+  declared as `function Class:Method()`. A derived constructor calls the base one explicitly:
+  `Base.__init(self, ...)`.
+- Settings of a class are passed as a table to the constructor and copied over the defaults
+  (`HudItemBase`, `PhysicsBodyMover`).
+- To extend a bound C++ method, keep the original under `_Name` and call it from the replacement:
+  `CGameSessionBase._LoadCarReplay = CGameSessionBase.LoadCarReplay`.
+- Check for `nil` explicitly: `if obj ~= nil then`. Comparing with `true` / `false` is allowed.
+- `iif(cond, a, b)` evaluates both values; use it only for plain values, not calls with side effects
+  or values that are invalid when the condition is false.
+- `ipairs` for arrays, `pairs` for maps.
+- Values of math types that bindings return can be references to C++ objects; keep a copy with
+  `:Clone()` (see [scripting_esl_overview.md](scripting_esl_overview.md#push-types-and-ownership)).
+- Every registered callback or handler has its cleanup: the remove callback of an object clears
+  the references to it, `Cleanup` removes handlers and debug menus.
+- Per-frame updates do nothing while `dt` is 0 (pause).
+
+### Engine facilities
+
+- Logging: `Msg`, `MsgInfo`, `MsgWarning`, `MsgError`. They take several arguments or a
+  `string.format(...)` result; the message always ends with `"\n"`.
+- Debug drawing (`Dbg*`) runs only under a cheat ConVar or a local `DEBUG` flag of the file.

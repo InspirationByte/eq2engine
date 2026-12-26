@@ -177,7 +177,7 @@ void Install_SpewFunction()
 //-------------------------------------------------------------------------------------------------
 
 // splits output into lines, keeps the incomplete line for the next chunk
-static void PrintOutputChunk(EqString& lineBuffer, const char* data, int size)
+static void cmdPrintOutputChunk(EqString& lineBuffer, const char* data, int size)
 {
 	for (int i = 0; i < size; ++i)
 	{
@@ -238,7 +238,7 @@ bool RunProcessToConsole(const char* cmdLine, int& exitCode)
 	char readBuffer[1024];
 	DWORD bytesRead = 0;
 	while (ReadFile(readPipe, readBuffer, sizeof(readBuffer), &bytesRead, nullptr) && bytesRead > 0)
-		PrintOutputChunk(lineBuffer, readBuffer, static_cast<int>(bytesRead));
+		cmdPrintOutputChunk(lineBuffer, readBuffer, static_cast<int>(bytesRead));
 
 	if (lineBuffer.Length())
 		Msg("%s\n", lineBuffer.ToCString());
@@ -268,7 +268,7 @@ bool RunProcessToConsole(const char* cmdLine, int& exitCode)
 	char readBuffer[1024];
 	size_t bytesRead = 0;
 	while ((bytesRead = fread(readBuffer, 1, sizeof(readBuffer), pipe)) > 0)
-		PrintOutputChunk(lineBuffer, readBuffer, static_cast<int>(bytesRead));
+		cmdPrintOutputChunk(lineBuffer, readBuffer, static_cast<int>(bytesRead));
 
 	if (lineBuffer.Length())
 		Msg("%s\n", lineBuffer.ToCString());

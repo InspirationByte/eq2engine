@@ -11,7 +11,7 @@ solver. The result is an array of bone matrices used to draw the model with skin
 | `Animating.h/.cpp` | `CAnimatingEGF` — the animation component |
 | `BoneSetup.h/.cpp` | Runtime structures: `AnimSequence`, `AnimSequenceTimer`, `AnimPoseController`, `AnimIkChain`, `AnimFrame` |
 | `anim_activity.h/.cpp` | `Activity` enum, `GetActivityByName`, `GetActivityName` |
-| `anim_events.h/.cpp` | `AnimationEvent` enum, `GetEventByName`, `GetEventName` |
+| `anim_events.h/.cpp` | `AnimationEvent` enum, `GetEventByName`, `GetEventName`, `GetAnimationEventNames` |
 
 ## Usage
 
@@ -48,7 +48,7 @@ const int numBones = geom->ConvertBoneMatricesToQuaternions(ped->GetBoneMatrices
   `IsAnimatingInitialized()`.
 - `InitMotionData(name)` — adds one more motion package (by file name, through `g_studioCache`).
   Packages are identified by file name without path and extension.
-- `GetBoneMatrices()` — model-space bone matrices (`Matrix4x4[numBones]`), valid after
+- `GetBoneMatrices()` — model-space bone matrices (`maMat4[numBones]`), valid after
   `RecalcBoneTransforms`.
 - `FindBone(name)`, `GetLocalBoneOrigin(bone)`, `GetLocalBoneDirection(bone)`.
 - `GetLocalStudioTransformMatrix(idx)` — model-space matrix of an EGF transform (attachment),
@@ -94,9 +94,11 @@ There are `MAX_SEQUENCE_TIMERS` (5) slots; each plays its own sequence:
 - Slot 0 is the base pose (weight always 1). Other slots are mixed in with
   `SetSequenceBlending(weight, slot)`: sequences with `SEQFLAG_SLOTBLEND` are added on top
   (scaled by the weight; e.g. upper-body gestures), others are interpolated towards by the weight.
-- When a slot switches to another sequence, the previous one keeps playing in a transition timer
-  and fades out over the new sequence's `transitiontime` (default `SEQ_DEFAULT_TRANSITION_TIME` =
-  0.15 s). `IsTransitionCompleted(slot)`.
+- When a slot switches to another sequence, `SetSequence` stores the slot's current pose per bone
+  (with an unfinished transition mixed in, so switching again during a transition continues from
+  the shown pose) and fades it out over the new sequence's `transitiontime` (default
+  `SEQ_DEFAULT_TRANSITION_TIME` = 0.15 s) with a smoothstep curve. The stored pose is frozen;
+  the pose buffer of a slot is allocated on its first transition. `IsTransitionCompleted(slot)`.
 - `SwapSequenceTimers(a, b)` swaps two slots.
 
 ### Pose controllers
@@ -119,21 +121,25 @@ SetPoseControllerValue(steerCtrl, steerAngle);
 
 Sequences carry events at frames (`command` + `parameter` strings in the `.asc` script). When the
 timer passes the event frame, `HandleAnimatingEvent(event, parameter)` is called with the
-`AnimationEvent` resolved by name (`EV_SOUND`, `EV_MUZZLEFLASH`, `EV_IK_*`) or, if the name is
-unknown, by number (`atoi(command)`). Override it in the game object, e.g. to play a sound:
+`AnimationEvent` resolved by name (`EV_EVENT`, `EV_SOUND`, `EV_IK_*`) or, if the name is
+unknown, by number (`atoi(command)`). Override it in the animating object, e.g. to play a sound:
 
 ```cpp
-void CPedestrian::HandleAnimatingEvent(AnimationEvent event, const char* options)
+void AnimationComponent::HandleAnimatingEvent(AnimationEvent event, const char* options)
 {
 	if (event == EV_SOUND)
 	{
-		EmitParams ep(options, GetOrigin());
-		EmitSound(CSoundingObject::ID_RANDOM, &ep);	// object is also a CSoundingObject
+		EmitParams ep(options, m_host->GetOrigin());
+		m_host->GetSoundObject()->EmitSound(CSoundingObject::ID_RANDOM, &ep);
 	}
 }
 ```
 
-To add an event type, extend `AnimationEvent` and `anim_event_register` in `anim_events.cpp`.
+`EV_EVENT` is a generic event whose meaning is given by the parameter; `EV_SOUND` plays the sound
+script named by the parameter.
+
+To add an event type, extend `AnimationEvent` and the name table `s_animationEventNames` in
+`anim_events.cpp`.
 
 ## Inverse kinematics
 

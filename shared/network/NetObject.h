@@ -269,12 +269,12 @@ template<> struct NetPropType<short, false>		{ static const ENetPropTypes type =
 template<> struct NetPropType<int, false>		{ static const ENetPropTypes type = NETPROP_INT; };
 template<> struct NetPropType<float, false>		{ static const ENetPropTypes type = NETPROP_FLOAT; };
 template<> struct NetPropType<FReal, false>		{ static const ENetPropTypes type = NETPROP_FREAL; };
-template<> struct NetPropType<Vector2D, false>	{ static const ENetPropTypes type = NETPROP_VECTOR2D; };
-template<> struct NetPropType<Vector3D, false>	{ static const ENetPropTypes type = NETPROP_VECTOR3D; };
-template<> struct NetPropType<Vector4D, false>	{ static const ENetPropTypes type = NETPROP_VECTOR4D; };
-template<> struct NetPropType<FVector2D, false>	{ static const ENetPropTypes type = NETPROP_FVECTOR2D; };
-template<> struct NetPropType<FVector3D, false>	{ static const ENetPropTypes type = NETPROP_FVECTOR3D; };
-template<> struct NetPropType<FVector4D, false>	{ static const ENetPropTypes type = NETPROP_FVECTOR4D; };
+template<> struct NetPropType<maVec2, false>	{ static const ENetPropTypes type = NETPROP_VECTOR2D; };
+template<> struct NetPropType<maVec3, false>	{ static const ENetPropTypes type = NETPROP_VECTOR3D; };
+template<> struct NetPropType<maVec4, false>	{ static const ENetPropTypes type = NETPROP_VECTOR4D; };
+template<> struct NetPropType<maFixVec2, false>	{ static const ENetPropTypes type = NETPROP_FVECTOR2D; };
+template<> struct NetPropType<maFixVec3, false>	{ static const ENetPropTypes type = NETPROP_FVECTOR3D; };
+template<> struct NetPropType<maFixVec4, false>	{ static const ENetPropTypes type = NETPROP_FVECTOR4D; };
 
 template<> struct NetPropType<bool, false> : NetPropType<char> {};
 template<> struct NetPropType<uint8, false> : NetPropType<char> {};

@@ -302,8 +302,8 @@
 		<DisplayString Condition="strcmp(&quot;$T1&quot;,&quot;TVec2D&lt;float&gt;&quot;) == 0">{ (TVec2D&lt;float&gt;*)(*m_vars).variables.m_data[m_matVarIdx].vector }</DisplayString>
 		<DisplayString Condition="strcmp(&quot;$T1&quot;,&quot;TVec3D&lt;float&gt;&quot;) == 0">{ (TVec3D&lt;float&gt;*)(*m_vars).variables.m_data[m_matVarIdx].vector }</DisplayString>
 		<DisplayString Condition="strcmp(&quot;$T1&quot;,&quot;TVec4D&lt;float&gt;&quot;) == 0">{ (TVec4D&lt;float&gt;*)(*m_vars).variables.m_data[m_matVarIdx].vector }</DisplayString>
-		<DisplayString Condition="strcmp(&quot;$T1&quot;,&quot;Matrix3x3;&quot;) == 0">{ (TMat3&lt;float&gt;*)(*m_vars).variables.m_data[m_matVarIdx].vector }</DisplayString>
-		<DisplayString Condition="strcmp(&quot;$T1&quot;,&quot;Matrix4x4;&quot;) == 0">{ (TMat4&lt;float&gt;*)(*m_vars).variables.m_data[m_matVarIdx].vector }</DisplayString>
+		<DisplayString Condition="strcmp(&quot;$T1&quot;,&quot;TMat3&lt;float&gt;&quot;) == 0">{ (TMat3&lt;float&gt;*)(*m_vars).variables.m_data[m_matVarIdx].vector }</DisplayString>
+		<DisplayString Condition="strcmp(&quot;$T1&quot;,&quot;TMat4&lt;float&gt;&quot;) == 0">{ (TMat4&lt;float&gt;*)(*m_vars).variables.m_data[m_matVarIdx].vector }</DisplayString>
 		<Expand>
 			<Item Name="String value">
 				(*m_vars).variables.m_data[m_matVarIdx].strValue
@@ -311,10 +311,10 @@
 			<Item Condition="strcmp(&quot;$T1&quot;,&quot;CRefPtr&lt;ITexture&gt;&quot;) == 0" Name="Value">
 				(*m_vars).variables.m_data[m_matVarIdx].texture
 			</Item>
-			<Item Condition="strcmp(&quot;$T1&quot;,&quot;int;&quot;) == 0" Name="Value">
+			<Item Condition="strcmp(&quot;$T1&quot;,&quot;int&quot;) == 0" Name="Value">
 				(*m_vars).variables.m_data[m_matVarIdx].intValue
 			</Item>
-			<Item Condition="strcmp(&quot;$T1&quot;,&quot;float;&quot;) == 0" Name="Value">
+			<Item Condition="strcmp(&quot;$T1&quot;,&quot;float&quot;) == 0" Name="Value">
 				(*m_vars).variables.m_data[m_matVarIdx].vector[0]
 			</Item>
 			<Item Condition="strcmp(&quot;$T1&quot;,&quot;TVec2D&lt;float&gt;&quot;) == 0" Name="Value">
@@ -326,10 +326,10 @@
 			<Item Condition="strcmp(&quot;$T1&quot;,&quot;TVec4D&lt;float&gt;&quot;) == 0" Name="Value">
 				(TVec4D&lt;float&gt;*)(*m_vars).variables.m_data[m_matVarIdx].vector
 			</Item>
-			<Item Condition="strcmp(&quot;$T1&quot;,&quot;Matrix3x3;&quot;) == 0" Name="Value">
+			<Item Condition="strcmp(&quot;$T1&quot;,&quot;TMat3&lt;float&gt;&quot;) == 0" Name="Value">
 				(TMat3&lt;float&gt;*)(*m_vars).variables.m_data[m_matVarIdx].vector
 			</Item>
-			<Item Condition="strcmp(&quot;$T1&quot;,&quot;Matrix4x4;&quot;) == 0" Name="Value">
+			<Item Condition="strcmp(&quot;$T1&quot;,&quot;TMat4&lt;float&gt;&quot;) == 0" Name="Value">
 				(TMat4&lt;float&gt;*)(*m_vars).variables.m_data[m_matVarIdx].vector
 			</Item>
 		</Expand>

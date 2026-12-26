@@ -65,13 +65,14 @@ DECLARE_CVAR(r_antialiasing, "0", "Multisample antialiasing", CV_ARCHIVE);
 DECLARE_CVAR(r_showFPS, "0", "Show the framerate", CV_ARCHIVE);
 DECLARE_CVAR(r_showFPSGraph, "0", "Show the framerate graph", CV_ARCHIVE);
 
-DECLARE_CVAR(r_overdraw, "0", "Renders all materials in overdraw shader", CV_CHEAT);
+DECLARE_CVAR(r_overdraw, "0", "Show the number of drawn layers, the hidden ones too: red - 11, yellow - 32, white - 64 and more", CV_CHEAT);
 DECLARE_CVAR(r_wireframe, "0", "Enables wireframe rendering", CV_CHEAT);
 
 DECLARE_CVAR(vid_bpp, "32", "Screen bits per pixel", CV_ARCHIVE);
 
 DECLARE_CVAR_CLAMP(sys_maxfps, "0", 0.0f, 300.0f, "Frame rate limit", CV_ARCHIVE);
 DECLARE_CVAR(sys_timescale, "1.0", "Frame time scale factor", CV_CHEAT);
+DECLARE_CVAR(sys_renderThread, "1", "Present the frame on the render thread while the next frame updates, when the state allows it", CV_ARCHIVE);
 
 DECLARE_CVAR(m_sensitivity, "1.0", "mouse sensitivity", CV_ARCHIVE);
 DECLARE_CVAR(m_clicks_to_touch, "0", "Convert mouse clicks to touch input", CV_ARCHIVE);
@@ -155,9 +156,10 @@ void ScreenshotSaveJob::Execute()
 		MsgError("Failed to save screenshot\n");
 }
 
-static void sysHostSaveScreenshot()
+// a frame on the render thread has no world in the backbuffer yet, the next frame is drawn inline and saved
+static void sysHostSaveScreenshot(bool useRenderThread)
 {
-	if (!requestScreenshotName.Length())
+	if (!requestScreenshotName.Length() || useRenderThread)
 		return;
 
 	g_matSystem->SubmitQueuedCommands();
@@ -223,6 +225,31 @@ enum CursorCode
 static EQCURSOR s_defaultCursor[20];
 
 CStaticAutoPtr<CGameHost> g_pHost;
+
+// runs the work given to QueueRenderWork, submits the commands queued after it and presents the frame
+class CHostRenderThread : public Threading::CEqThread
+{
+public:
+	EqFunction<void()>			work;
+	Array<IGPUCommandBufferPtr>	tailCmdBuffers{ PP_SL };
+
+protected:
+	int Run() override
+	{
+		PROF_EVENT("Host Render Thread");
+		if (work)
+		{
+			work();
+			work = nullptr;
+		}
+		g_matSystem->QueueCommandBuffers(tailCmdBuffers);
+		tailCmdBuffers.clear();
+
+		g_matSystem->EndFrame();
+		return 0;
+	}
+};
+static CHostRenderThread s_hostRenderThread;
 CStaticAutoPtr<CRenderFullScreenEdgeAA> g_fullScreenEdgeAA;
 
 static void r_aa_changed(ConVar* cvar, const char* oldValue)
@@ -237,7 +264,7 @@ IMaterialSystem*	g_matSystem = nullptr;
 IShaderAPI*			g_renderAPI = nullptr;
 
 // visible viewport of the current state
-static CHostViewport* GetStateViewport()
+static CHostViewport* sysHostGetStateViewport()
 {
 	CAppStateBase* state = eqAppStateMng::GetCurrentState();
 	CHostViewport* viewport = state ? state->GetViewport() : nullptr;
@@ -245,7 +272,7 @@ static CHostViewport* GetStateViewport()
 }
 
 // pressed inside viewport buttons send input to the state until released
-static bool ViewportMouseButtonInput(CHostViewport* viewport, const IVector2D& windowPos, int buttons, bool down)
+static bool sysHostViewportMouseButtonInput(CHostViewport* viewport, const maIntVec2& windowPos, int buttons, bool down)
 {
 	if (!down)
 	{
@@ -261,7 +288,7 @@ static bool ViewportMouseButtonInput(CHostViewport* viewport, const IVector2D& w
 	return true;
 }
 
-static bool ViewportMouseInput(CHostViewport* viewport, const IVector2D& windowPos)
+static bool sysHostViewportMouseInput(CHostViewport* viewport, const maIntVec2& windowPos)
 {
 	return viewport->IsMouseCaptured() || viewport->IsMouseOver(windowPos);
 }
@@ -328,6 +355,8 @@ bool CGameHost::IsWindowed() const
 
 void CGameHost::SetFullscreenMode(bool screenSize)
 {
+	WaitForRender();
+
 	if (screenSize)
 	{
 		int adjustedWide;
@@ -365,6 +394,8 @@ void CGameHost::SetFullscreenMode(bool screenSize)
 
 void CGameHost::SetWindowedMode()
 {
+	WaitForRender();
+
 	const int adjustedPosX = SDL_WINDOWPOS_CENTERED;
 	const int adjustedPosY = SDL_WINDOWPOS_CENTERED;
 	int adjustedWide = 800;
@@ -399,6 +430,8 @@ void CGameHost::ToggleFullscreen()
 
 void CGameHost::ApplyVideoMode()
 {
+	WaitForRender();
+
 #ifndef PLAT_ANDROID
 	int adjustedWide = 800;
 	int adjustedTall = 600;
@@ -555,6 +588,11 @@ bool CGameHost::InitSystems()
 
 	if (!LoadModules())
 		return false;
+
+	// the frame goes before the loading jobs. The main thread has the priority of the render threads it wakes,
+	// a thread with a higher one would take its core
+	Threading::SetCurrentThreadPriority(Threading::TP_ABOVE_NORMAL);
+	s_hostRenderThread.StartWorkerThread("HostRenderThread", Threading::TP_ABOVE_NORMAL);
 
 	// init game states and proceed
 	if (!eqAppStateMng::InitAppStates())
@@ -779,6 +817,9 @@ void CGameHost::ShutdownSystems()
 {
 	Msg("---------  ShutdownSystems ---------\n");
 
+	WaitForRender();
+	s_hostRenderThread.StopThread();
+
 	eqAppStateMng::ChangeState(nullptr);
 	g_parallelJobs->Wait();
 
@@ -817,14 +858,14 @@ bool CGameHost::FilterTime( double dTime )
 	double frameTime = m_accumTime + dTime;
 
 	// limit to minimal frame time
-	frameTime = min(frameTime, MAX_FRAMETIME);
-	m_accumTime = max(frameTime, MIN_FRAMETIME);
+	frameTime = maMin(frameTime, MAX_FRAMETIME);
+	m_accumTime = maMax(frameTime, MIN_FRAMETIME);
 
 	const double fps = sys_maxfps.GetFloat();
 	if ( fps != 0 )
 	{
 		// Limit fps to withing tolerable range
-		const double minframetime = 1.0 / clamp(fps, MIN_FPS, MAX_FPS);
+		const double minframetime = 1.0 / maClamp(fps, MIN_FPS, MAX_FPS);
 		if (frameTime < minframetime)
 			return false;
 	}
@@ -847,8 +888,8 @@ void CGameHost::UpdateCursorState()
 
 	if (previousCenterState = previousCenterState != m_cursorCentered)
 	{
-		CHostViewport* viewport = GetStateViewport();
-		const IVector2D centerPos = viewport ? viewport->GetScreenRect().GetCenter() : m_winSize / 2;
+		CHostViewport* viewport = sysHostGetStateViewport();
+		const maIntVec2 centerPos = viewport ? viewport->GetScreenRect().GetCenter() : m_winSize / 2;
 		SDL_WarpMouseInWindow(m_window, centerPos.x, centerPos.y);
 	}
 
@@ -856,11 +897,16 @@ void CGameHost::UpdateCursorState()
 	SetCursorShow( cursorVisible );
 }
 
+bool CGameHost::IsCursorVisible() const
+{
+	return SDL_ShowCursor(SDL_QUERY) == SDL_ENABLE && !m_cursorCentered;
+}
+
 void CGameHost::SetCursorPosition(int x, int y)
 {
 	// state uses viewport coordinates
-	CHostViewport* viewport = GetStateViewport();
-	const IVector2D windowPos = viewport ? viewport->ToWindow(IVector2D(x, y)) : IVector2D(x, y);
+	CHostViewport* viewport = sysHostGetStateViewport();
+	const maIntVec2 windowPos = viewport ? viewport->ToWindow(maIntVec2(x, y)) : maIntVec2(x, y);
 
 	SDL_WarpMouseInWindow(m_window, windowPos.x, windowPos.y);
 	m_mousePos = windowPos;
@@ -928,16 +974,20 @@ bool CGameHost::Frame()
 		return false;
 	}
 
+	// the state did not start the frame at its snapshot point
+	BeginRender();
+	eqAppStateMng::RenderStates();
+
 	// EqUI, console and debug stuff should be drawn as normal in overdraw mode
 	// this also resets matsystem from overdraw
 	g_matSystem->GetConfiguration().overdrawMode = false;
 
 	// EqUI, debug overlays and console are drawn in the state viewport
-	const CHostViewport* viewport = GetStateViewport();
-	const IVector2D viewportSize = viewport ? viewport->GetSize() : m_winSize;
+	const CHostViewport* viewport = sysHostGetStateViewport();
+	const maIntVec2 viewportSize = viewport ? viewport->GetSize() : m_winSize;
 	ITexturePtr viewColorTarget = viewport ? viewport->GetColorTarget() : g_matSystem->GetCurrentBackbuffer();
 
-	equi::Manager->SetViewFrame(IAARectangle(0, 0, viewportSize.x, viewportSize.y));
+	equi::Manager->SetViewFrame(maIntRect(0, 0, viewportSize.x, viewportSize.y));
 	equi::Manager->Render(viewColorTarget);
 
 	// DO AA after we done scene and UI
@@ -967,10 +1017,12 @@ bool CGameHost::Frame()
 
 	// submit all command buffers queued inside UpdateStates
 	// this is made to display Debug Overlays and, console input 
-	// and ImGui in case of some command buffers were invalid
-	g_matSystem->SubmitQueuedCommandsAwaitable();
+	// and ImGui in case of some command buffers were invalid.
+	// The work given to the render thread goes before them
+	if (!s_hostRenderThread.work)
+		g_matSystem->SubmitQueuedCommandsAwaitable();
 
-	debugoverlay->Text(Vector4D(1, 1, 0, 1), "-----ENGINE STATISTICS-----");
+	debugoverlay->Text(maVec4(1, 1, 0, 1), "-----ENGINE STATISTICS-----");
 
 	// Engine frames status
 	static float gameAccTime = 0.1f;
@@ -1031,7 +1083,7 @@ bool CGameHost::Frame()
 	// save screenshots without ImGui/Console visible
 	// viewport is in the backbuffer only after ImGui is drawn, so screenshot includes UI
 	if (!viewport)
-		sysHostSaveScreenshot();
+		sysHostSaveScreenshot(m_useRenderThread);
 
 	{
 		IGPURenderPassRecorderPtr rendPassRecorder = g_renderAPI->BeginRenderPass(
@@ -1052,14 +1104,14 @@ bool CGameHost::Frame()
 			else if (fps < 60)
 				params.textColor = ColorRGBA(1, 0.8f, 0, 1);
 
-			m_defaultFont->SetupRenderText(EqString::Format("SYS/GAME FPS: %d/%d", min(fps, 1000), gamefps), Vector2D(15), params, rendPassRecorder);
+			m_defaultFont->SetupRenderText(EqString::Format("SYS/GAME FPS: %d/%d", maMin(fps, 1000), gamefps), maVec2(15), params, rendPassRecorder);
 
 			size_t totalMem = PPMemGetUsage();
 			if (totalMem)
 			{
 				FontStyleParam memParams;
 				memParams.styleFlag = TEXT_STYLE_SHADOW | TEXT_STYLE_FROM_CAP;
-				m_defaultFont->SetupRenderText(EqString::Format("MEM: %.2f", (totalMem / 1024.0f) / 1024.0f), Vector2D(15, 35), memParams, rendPassRecorder);
+				m_defaultFont->SetupRenderText(EqString::Format("MEM: %.2f", (totalMem / 1024.0f) / 1024.0f), maVec2(15, 35), memParams, rendPassRecorder);
 			}
 		}
 
@@ -1088,7 +1140,7 @@ bool CGameHost::Frame()
 		g_imGuiHost->EndFrame(m_winSize.x, m_winSize.y, rendPassRecorder);
 		g_matSystem->QueueCommandBuffer(rendPassRecorder->End());
 
-		sysHostSaveScreenshot();
+		sysHostSaveScreenshot(m_useRenderThread);
 	}
 
 	// End frame from render lib
@@ -1124,6 +1176,8 @@ void CGameHost::SignalPause()
 
 void CGameHost::OnWindowResize(int width, int height)
 {
+	WaitForRender();
+
 	m_winSize.x = width;
 	m_winSize.y = height;
 
@@ -1132,28 +1186,84 @@ void CGameHost::OnWindowResize(int width, int height)
 
 void CGameHost::OnFocusChanged(bool inFocus)
 {
+	WaitForRender();
 	g_matSystem->SetDeviceFocused(inFocus);
 }
 
 void CGameHost::BeginScene()
 {
-	g_matSystem->BeginFrame(nullptr);
+	// a state change, a viewport or a screenshot draws the frame inline.
+	// ImGui debug menus run in BeginFrame below, before Update, and may record rendering (EqUI scheme editor)
+	const CAppStateBase* state = eqAppStateMng::GetCurrentState();
+	const bool imGuiMenusShown = g_consoleInput->IsVisible() || g_imGuiHost->IsShown();
+	m_useRenderThread = sys_renderThread.GetBool() && s_hostRenderThread.IsRunning()
+		&& state && state->UsesRenderThread() && !eqAppStateMng::GetNextState()
+		&& !sysHostGetStateViewport() && !requestScreenshotName.Length() && !imGuiMenusShown;
+
+	if (!m_useRenderThread)
+		BeginRender();
+
 	g_consoleInput->BeginFrame();
 
 	g_imGuiHost->BeginFrame(g_consoleInput->IsVisible());
 
-	MatSysRenderSettings& rendSettings = g_matSystem->GetConfiguration();
-	rendSettings.wireframeMode = r_wireframe.GetBool();
-	rendSettings.overdrawMode = r_overdraw.GetBool();
-
-	const bool cursorVisible = SDL_ShowCursor(SDL_QUERY);
-	const bool cursorIsActive = cursorVisible && !m_cursorCentered;
-	g_consoleInput->SetHostCursorActive(cursorIsActive);
+	g_consoleInput->SetHostCursorActive(IsCursorVisible());
 }
 
 void CGameHost::EndScene()
 {
+	if (!m_renderBegun)
+		return;
+
+	m_renderBegun = false;
+	if (m_useRenderThread)
+	{
+		// commands queued after QueueRenderWork go after its work
+		g_matSystem->TakeQueuedCommands(s_hostRenderThread.tailCmdBuffers);
+		s_hostRenderThread.SignalWork();
+		return;
+	}
+
 	g_matSystem->EndFrame();
+}
+
+void CGameHost::BeginRender()
+{
+	if (m_renderBegun)
+		return;
+
+	WaitForRender();
+	m_renderBegun = true;
+
+	g_matSystem->BeginFrame(nullptr);
+
+	MatSysRenderSettings& rendSettings = g_matSystem->GetConfiguration();
+	rendSettings.wireframeMode = r_wireframe.GetBool();
+	rendSettings.overdrawMode = r_overdraw.GetBool();
+}
+
+void CGameHost::WaitForRender()
+{
+	if (!s_hostRenderThread.IsRunning() || s_hostRenderThread.IsWorkDone())
+		return;
+
+	PROF_EVENT("Host Wait For Render");
+	s_hostRenderThread.WaitForThread();
+}
+
+void CGameHost::QueueRenderWork(EqFunction<void()>&& work)
+{
+	if (!m_useRenderThread)
+	{
+		work();
+		return;
+	}
+
+	ASSERT_MSG(m_renderBegun && !s_hostRenderThread.work, "QueueRenderWork outside of the frame or twice");
+
+	// commands queued before it go first
+	g_matSystem->SubmitQueuedCommandsAwaitable();
+	s_hostRenderThread.work = std::move(work);
 }
 
 void CGameHost::RequestTextInput()
@@ -1169,6 +1279,18 @@ void CGameHost::ReleaseTextInput()
 bool CGameHost::IsTextInputShown() const
 {
 	return SDL_IsTextInputActive();
+}
+
+// keys pressed in the state, a release while ImGui has the keyboard goes only to them
+static bool s_stateKeysDown[SDL_NUM_SCANCODES];
+
+static void sysHostStateKeyPress(int key, bool down)
+{
+	if (key >= 0 && key < SDL_NUM_SCANCODES)
+		s_stateKeysDown[key] = down;
+
+	if (eqAppStateMng::GetCurrentState())
+		eqAppStateMng::GetCurrentState()->HandleKeyPress(key, down);
 }
 
 void CGameHost::Key_Event( int key, bool down )
@@ -1189,7 +1311,7 @@ void CGameHost::Key_Event( int key, bool down )
 	g_imGuiHost->InputKeyPress(key, down);
 
 	// console in the viewport takes keys while open
-	CHostViewport* viewport = GetStateViewport();
+	CHostViewport* viewport = sysHostGetStateViewport();
 	const bool viewportInput = viewport && (viewport->IsFocused() || g_consoleInput->IsVisible()) && !g_imGuiHost->IsTextInputActive();
 
 	if (!viewportInput && g_imGuiHost->IsImGuiItemsInFocus())
@@ -1198,9 +1320,9 @@ void CGameHost::Key_Event( int key, bool down )
 		{
 			g_consoleInput->KeyPress(key, down);
 
-			// key could be pressed while viewport was focused
-			if (viewport && eqAppStateMng::GetCurrentState())
-				eqAppStateMng::GetCurrentState()->HandleKeyPress(key, down);
+			// key could be pressed while viewport was focused, keys typed into ImGui are not released in the state
+			if (viewport && key >= 0 && key < SDL_NUM_SCANCODES && s_stateKeysDown[key])
+				sysHostStateKeyPress(key, down);
 		}
 		return;
 	}
@@ -1211,8 +1333,7 @@ void CGameHost::Key_Event( int key, bool down )
 	if( equi::Manager->ProcessKeyboardEvents(key, down ? equi::UI_EVENT_DOWN : equi::UI_EVENT_UP ) )
 		return;
 
-	if(eqAppStateMng::GetCurrentState())
-		eqAppStateMng::GetCurrentState()->HandleKeyPress( key, down );
+	sysHostStateKeyPress(key, down);
 }
 
 void CGameHost::Mouse_Event( float x, float y, int buttons, bool down )
@@ -1220,27 +1341,27 @@ void CGameHost::Mouse_Event( float x, float y, int buttons, bool down )
 	g_imGuiHost->InputMousePress(buttons, down);
 
 	// console, EqUI and state are in the viewport
-	CHostViewport* viewport = GetStateViewport();
+	CHostViewport* viewport = sysHostGetStateViewport();
 	if (viewport)
 	{
-		if (!ViewportMouseButtonInput(viewport, IVector2D(x, y), buttons, down))
+		if (!sysHostViewportMouseButtonInput(viewport, maIntVec2(x, y), buttons, down))
 			return;
 
-		const IVector2D viewportPos = viewport->ToViewport(IVector2D(x, y));
+		const maIntVec2 viewportPos = viewport->ToViewport(maIntVec2(x, y));
 		x = viewportPos.x;
 		y = viewportPos.y;
 	}
 	else if (g_imGuiHost->IsImGuiItemsInFocus())
 		return;
 
-	if( g_consoleInput->MouseEvent( Vector2D(x,y), buttons, down ) )
+	if( g_consoleInput->MouseEvent( maVec2(x,y), buttons, down ) )
 		return;
 
 	const int equiMouseButtons = (buttons - MOU_B1) + 1;
 	if( equi::Manager->ProcessMouseEvents( x, y, equiMouseButtons, down ? equi::UI_EVENT_DOWN : equi::UI_EVENT_UP) )
 		return;
 
-	const IVector2D viewSize = viewport ? viewport->GetSize() : m_winSize;
+	const maIntVec2 viewSize = viewport ? viewport->GetSize() : m_winSize;
 	if(m_clicks_to_touch.GetBool())
 		Touch_Event( x/viewSize.x, y/viewSize.y, 0, down);
 
@@ -1256,25 +1377,25 @@ void CGameHost::MouseMove_Event(int x, int y, int dx, int dy)
 		return;
 	}
 
-	m_mousePos = IVector2D(x,y);
+	m_mousePos = maIntVec2(x,y);
 
-	CHostViewport* viewport = GetStateViewport();
+	CHostViewport* viewport = sysHostGetStateViewport();
 	if (viewport)
 	{
-		const IVector2D viewportPos = viewport->ToViewport(m_mousePos);
+		const maIntVec2 viewportPos = viewport->ToViewport(m_mousePos);
 		x = viewportPos.x;
 		y = viewportPos.y;
 	}
 
-	g_consoleInput->MousePos( Vector2D(x, y) );
+	g_consoleInput->MousePos( maVec2(x, y) );
 
-	if (viewport && !ViewportMouseInput(viewport, m_mousePos))
+	if (viewport && !sysHostViewportMouseInput(viewport, m_mousePos))
 		return;
 
 	if( equi::Manager->ProcessMouseEvents(x, y, 0, equi::UI_EVENT_MOUSE_MOVE) )
 		return;
 
-	Vector3D delta(dx, dy, 0);
+	maVec3 delta(dx, dy, 0);
 	delta.y *= (m_invert.GetBool() ? 1.0f : -1.0f);
 	delta *= m_sensitivity.GetFloat();
 
@@ -1290,13 +1411,13 @@ void CGameHost::MouseWheel_Event(int x, int y, int hscroll, int vscroll)
 {
 	g_imGuiHost->InputMouseWheel(hscroll, vscroll);
 
-	CHostViewport* viewport = GetStateViewport();
+	CHostViewport* viewport = sysHostGetStateViewport();
 	if (viewport)
 	{
-		if (!ViewportMouseInput(viewport, m_mousePos))
+		if (!sysHostViewportMouseInput(viewport, m_mousePos))
 			return;
 
-		const IVector2D viewportPos = viewport->ToViewport(IVector2D(x, y));
+		const maIntVec2 viewportPos = viewport->ToViewport(maIntVec2(x, y));
 		x = viewportPos.x;
 		y = viewportPos.y;
 	}
@@ -1306,7 +1427,7 @@ void CGameHost::MouseWheel_Event(int x, int y, int hscroll, int vscroll)
 	if (g_consoleInput->MouseWheel(hscroll, vscroll))
 		return;
 
-	g_inputCommandBinder->OnVectorEvent(MOU_MOVE, Vector3D(hscroll, vscroll, 0));
+	g_inputCommandBinder->OnVectorEvent(MOU_MOVE, maVec3(hscroll, vscroll, 0));
 
 	if(eqAppStateMng::GetCurrentState())
 		eqAppStateMng::GetCurrentState()->HandleMouseWheel(x, y, vscroll);
@@ -1317,7 +1438,7 @@ void CGameHost::JoyAxis_Event( short axis, short value )
 	constexpr float invAxisInputScale = 1.0f / SHRT_MAX;
 
 	// TODO: accumulate x and y value and process in input queue instead
-	Vector3D axisValue(0);
+	maVec3 axisValue(0);
 	axisValue[0] = static_cast<float>(value)* invAxisInputScale;
 
 	g_inputCommandBinder->OnVectorEvent( JOYSTICK_START_AXES + axis, axisValue);
@@ -1341,14 +1462,14 @@ void CGameHost::TouchMotion_Event( float x, float y, int finger )
 
 void CGameHost::Touch_Event( float x, float y, int finger, bool down )
 {
-	g_inputCommandBinder->OnTouchEvent( finger, Vector2D(x, y), down );
+	g_inputCommandBinder->OnTouchEvent( finger, maVec2(x, y), down );
 }
 
 void CGameHost::ProcessKeyChar(const char* utfChar)
 {
 	g_imGuiHost->InputText(utfChar);
 
-	CHostViewport* viewport = GetStateViewport();
+	CHostViewport* viewport = sysHostGetStateViewport();
 	const bool viewportInput = viewport && (viewport->IsFocused() || g_consoleInput->IsVisible()) && !g_imGuiHost->IsTextInputActive();
 
 	if (!viewportInput && g_imGuiHost->IsImGuiItemsInFocus())
@@ -1357,5 +1478,12 @@ void CGameHost::ProcessKeyChar(const char* utfChar)
 	if(g_consoleInput->KeyChar(utfChar))
 		return;
 
+	// console does not take all characters
+	if (g_consoleInput->IsVisible())
+		return;
+
 	// TODO: EqUI text input processing
+
+	if (eqAppStateMng::GetCurrentState())
+		eqAppStateMng::GetCurrentState()->HandleTextInput(utfChar);
 }

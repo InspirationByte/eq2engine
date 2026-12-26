@@ -12,7 +12,7 @@
 #include "materialsystem1/MeshBuilder.h"
 #include "render/IDebugOverlay.h"
 
-void DrawGrid(float size, int count, const Vector3D& pos, const ColorRGBA& color, bool depthTest, IGPURenderPassRecorder* rendPassRecorder)
+void DrawGrid(float size, int count, const maVec3& pos, const ColorRGBA& color, bool depthTest, IGPURenderPassRecorder* rendPassRecorder)
 {
 	const int numOfLines = count / size;
 
@@ -32,18 +32,18 @@ void DrawGrid(float size, int count, const Vector3D& pos, const ColorRGBA& color
 
 		meshBuilder.Color4fv(color);
 
-		meshBuilder.Line3fv(pos + Vector3D(0, 0, gridStep), pos + Vector3D(count, 0, gridStep));
-		meshBuilder.Line3fv(pos + Vector3D(gridStep, 0, 0), pos + Vector3D(gridStep, 0, count));
+		meshBuilder.Line3fv(pos + maVec3(0, 0, gridStep), pos + maVec3(count, 0, gridStep));
+		meshBuilder.Line3fv(pos + maVec3(gridStep, 0, 0), pos + maVec3(gridStep, 0, count));
 
-		meshBuilder.Line3fv(pos + Vector3D(0, 0, -gridStep), pos + Vector3D(-count, 0, -gridStep));
-		meshBuilder.Line3fv(pos + Vector3D(-gridStep, 0, 0), pos + Vector3D(-gridStep, 0, -count));
+		meshBuilder.Line3fv(pos + maVec3(0, 0, -gridStep), pos + maVec3(-count, 0, -gridStep));
+		meshBuilder.Line3fv(pos + maVec3(-gridStep, 0, 0), pos + maVec3(-gridStep, 0, -count));
 
 		// draw another part
-		meshBuilder.Line3fv(pos + Vector3D(0, 0, -gridStep), pos + Vector3D(count, 0, -gridStep));
-		meshBuilder.Line3fv(pos + Vector3D(-gridStep, 0, 0), pos + Vector3D(-gridStep, 0, count));
+		meshBuilder.Line3fv(pos + maVec3(0, 0, -gridStep), pos + maVec3(count, 0, -gridStep));
+		meshBuilder.Line3fv(pos + maVec3(-gridStep, 0, 0), pos + maVec3(-gridStep, 0, count));
 
-		meshBuilder.Line3fv(pos + Vector3D(0, 0, gridStep), pos + Vector3D(-count, 0, gridStep));
-		meshBuilder.Line3fv(pos + Vector3D(gridStep, 0, 0), pos + Vector3D(gridStep, 0, -count));
+		meshBuilder.Line3fv(pos + maVec3(0, 0, gridStep), pos + maVec3(-count, 0, gridStep));
+		meshBuilder.Line3fv(pos + maVec3(gridStep, 0, 0), pos + maVec3(gridStep, 0, -count));
 	}
 
 	if (meshBuilder.End(drawCmd))

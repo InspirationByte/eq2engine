@@ -51,9 +51,9 @@ constexpr int GetAlignment()
 {
     if constexpr (std::is_same_v<T, float> || std::is_same_v<T, int> || std::is_same_v<T, uint>)
         return 4;
-    else if constexpr (std::is_same_v<T, Vector2D> || std::is_same_v<T, IVector2D>)
+    else if constexpr (std::is_same_v<T, maVec2> || std::is_same_v<T, maIntVec2>)
         return 8;
-    else if constexpr (std::is_same_v<T, Vector3D> || std::is_same_v<T, IVector3D> || std::is_same_v<T, IVector4D> || std::is_same_v<T, Vector4D> || std::is_same_v<T, Matrix4x4>)
+    else if constexpr (std::is_same_v<T, maVec3> || std::is_same_v<T, maIntVec3> || std::is_same_v<T, maIntVec4> || std::is_same_v<T, maVec4> || std::is_same_v<T, maMat4>)
         return 16;
     else
         return alignof(T);
@@ -89,7 +89,7 @@ constexpr int CalculateMaxBufferSize()
 }
 
 template<typename... Args>
-IGPUBufferPtr MakeParameterUniformBuffer(const char* name, int bufferUsageFlags, Args... data)
+PooledBufferView MakeParameterUniformBuffer(Args... data)
 {
     // Calculate the maximum buffer size at compile-time using constexpr
     constexpr int MaxBufferSize = bufferutil::CalculateMaxBufferSize<Args...>();
@@ -112,8 +112,8 @@ IGPUBufferPtr MakeParameterUniformBuffer(const char* name, int bufferUsageFlags,
     // Expand the argument pack and call packData on each argument
     (packData(data), ...);
 
-    // Create the buffer on GPU with the packed data
-    return g_matSystem->GetShaderAPI()->CreateBuffer(BufferInfo(buffer, offset), bufferUsageFlags, name);
+    // Place the packed data in the shared GPU buffer
+    return g_matSystem->CreatePooledUniformBuffer(buffer, offset);
 }
 
 
@@ -125,6 +125,7 @@ class CBaseShader : public IMatSystemShader
 public:
 	CBaseShader(IMaterial* material);
 
+	// detaches the shader from its material, the GPU resources are freed by the destructor
 	virtual void				Unload();
 
 	virtual void				Init(IShaderAPI* renderAPI);
@@ -132,6 +133,7 @@ public:
 
 	bool						IsInitialized() const { return m_isInit; }
 	int							GetFlags() const { return m_flags; }
+	uint						GetPipelineKey() const override { return ((GetNameHash() * 31u + m_shaderQueryId) * 31u + m_flags) * 31u + m_blendMode; }
 
 	virtual void				UpdateProxy(IGPUCommandRecorder* cmdRecorder) const {}
 
@@ -149,6 +151,7 @@ protected:
 		IGPURenderPipelinePtr		pipeline;
 		IGPUBindingLayoutPtr		layout;
 		Future<IGPURenderPipelinePtr> pipelineFuture;	// pending asynchronous pipeline, polled by EnsureRenderPipeline
+		uint						pipelineId{ 0 };
 		int							vertexLayoutId{ 0 };
 		mutable uint				instMngToken{ COM_UINT_MAX };
 		bool						pipelinePending{ false };
@@ -206,11 +209,10 @@ protected:
 	IGPUBufferPtr				CreateAtlasBuffer(IShaderAPI* renderAPI) const;
 
 	// makes a texture transform (scale + offset)
-	Vector4D					GetTextureTransform(const MatVec2Proxy& transformVar, const MatVec2Proxy& scaleVar) const;
+	maVec4					GetTextureTransform(const MatVec2Proxy& transformVar, const MatVec2Proxy& scaleVar) const;
 
 	using PipelineInfoMap = Map<uint, PipelineInfo>;
-	PipelineInfo*				m_lastPipelineInfo{ nullptr };
-	uint						m_lastPipelineInfoHash{ 0 };
+	PipelineInfo* volatile		m_lastPipelineInfo{ nullptr };	// render jobs draw with the same shader in parallel
 
 	mutable PipelineInfoMap		m_renderPipelines{ PP_SL };
 	mutable MatSysShaderPipelineCache*	m_pipelineCache{ nullptr };
@@ -222,6 +224,7 @@ protected:
 	MatIntProxy					m_baseTextureFrame;
 
 	Array<MatTextureProxy>		m_usedTextures{ PP_SL };
+	Array<ITexturePtr>			m_unloadedTextures{ PP_SL };	// taken from the material by Unload
 
 	ETexAddressMode				m_texAddressMode{ TEXADDRESS_WRAP };
 	ETexFilterMode				m_texFilter{ TEXFILTER_TRILINEAR_ANISO };

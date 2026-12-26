@@ -34,6 +34,8 @@ void CNVRHITexture::Release()
 	m_texSize = 0;
 
 	m_rhiViews.clear();
+	if (m_rhiTexture && (m_flags & TEXFLAG_RENDERTARGET))
+		CNVRHIRenderAPI::Instance.ReleaseCachedFramebuffers(m_rhiTexture);
 	m_rhiTexture = nullptr;
 	m_transientHeapIdx = -1;
 }
@@ -52,8 +54,8 @@ bool CNVRHITexture::Init(const CRefPtr<CImage> image, const SamplerStateParams& 
 	const ETextureFormat imgFmt = image->GetFormat();
 	const int imgMipCount = image->GetMipMapCount();
 	const bool imgHasMipMaps = (imgMipCount > 1);
-	const int mipStart = imgHasMipMaps ? min(quality, imgMipCount - 1) : 0;
-	const int mipCount = max(imgMipCount - quality, 1);
+	const int mipStart = imgHasMipMaps ? maMin(quality, imgMipCount - 1) : 0;
+	const int mipCount = maMax(imgMipCount - quality, 1);
 	const int texWidth = image->GetWidth(mipStart);
 	const int texHeight = image->GetHeight(mipStart);
 
@@ -78,7 +80,7 @@ bool CNVRHITexture::Init(const CRefPtr<CImage> image, const SamplerStateParams& 
 
 	// since texture is initialized from image buffer, it neeeds copy destination flag
 	m_samplerState = sampler;
-	m_samplerState.maxAnisotropy = max(CNVRHIRenderAPI::Instance.GetCaps().maxTextureAnisotropicLevel, sampler.maxAnisotropy);
+	m_samplerState.maxAnisotropy = maMax(CNVRHIRenderAPI::Instance.GetCaps().maxTextureAnisotropicLevel, sampler.maxAnisotropy);
 	
 	m_flags = flags;
 	if (image->IsCube())
@@ -132,7 +134,11 @@ bool CNVRHITexture::Init(const CRefPtr<CImage> image, const SamplerStateParams& 
 	}
 
 	nvrhi::IDevice* rhiDevice = CNVRHIRenderAPI::Instance.GetNVRHIDevice();
-	nvrhi::TextureHandle rhiTexture = rhiDevice->createTexture(rhiTextureDesc);
+	nvrhi::TextureHandle rhiTexture;
+	{
+		PROF_EVENT("Create texture resource");
+		rhiTexture = rhiDevice->createTexture(rhiTextureDesc);
+	}
 	if (!rhiTexture)
 	{
 		ErrorMsg("Failed to create texture for %s\n", image->GetName());
@@ -164,6 +170,8 @@ bool CNVRHITexture::Init(const CRefPtr<CImage> image, const SamplerStateParams& 
 	writeCmd->beginTrackingTextureState(rhiTexture, nvrhi::AllSubresources, nvrhi::ResourceStates::Common);
 	for (int arrIdx = 0; arrIdx < arraySize; ++arrIdx)
 	{
+		PROF_EVENT("Write texture data");
+
 		int mipMapLevel = image->GetMipMapCount() - 1;
 		while (mipMapLevel >= mipStart)
 		{
@@ -174,8 +182,8 @@ bool CNVRHITexture::Init(const CRefPtr<CImage> image, const SamplerStateParams& 
 
 			if (IsCompressedFormat(imgFmt))
 			{
-				mipWidth = max(4, mipWidth & ~3);
-				mipHeight = max(4, mipHeight & ~3);
+				mipWidth = maMax(4, mipWidth & ~3);
+				mipHeight = maMax(4, mipHeight & ~3);
 			}
 
 			nvrhi::TextureSlice rhiTexSlice = {};

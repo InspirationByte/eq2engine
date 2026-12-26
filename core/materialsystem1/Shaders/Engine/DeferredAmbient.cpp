@@ -106,7 +106,7 @@ BEGIN_SHADER_CLASS(DeferredAmbient)
 			
 			//
 
-			Matrix4x4 view, proj, world;
+			maMat4 view, proj, world;
 			materials->GetMatrix(MATRIXMODE_VIEW, view);
 			materials->GetMatrix(MATRIXMODE_PROJECTION, proj);
 			materials->GetMatrix(MATRIXMODE_WORLD, world);
@@ -116,7 +116,7 @@ BEGIN_SHADER_CLASS(DeferredAmbient)
 			materials->GetFogInfo(fog);
 
 			// retranslate
-			view = view*translate(fog.viewPos);
+			view = view*maTranslate(fog.viewPos);
 
 			g_pShaderAPI->SetShaderConstantMatrix4("InvViewProj", !(proj*view)); // inverse view projection
 			g_pShaderAPI->SetShaderConstantMatrix4("DS_VP", proj*view); // inverse view projection

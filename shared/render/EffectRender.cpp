@@ -16,12 +16,12 @@ static CEqMutex s_effectRenderMutex;
 
 CStaticAutoPtr<CEffectRenderer> g_effectRenderer;
 
-void IEffect::SetSortOrigin(const Vector3D &origin)
+void IEffect::SetSortOrigin(const maVec3 &origin)
 {
-	m_distToView = lengthSqr(origin - g_effectRenderer->m_viewPos);
+	m_distToView = maLengthSqr(origin - g_effectRenderer->m_viewPos);
 }
 
-void IEffect::InternalInit(const Vector3D& origin, float lifetime, PFXAtlasRef atlasRef)
+void IEffect::InternalInit(const maVec3& origin, float lifetime, PFXAtlasRef atlasRef)
 {
 	ASSERT(lifetime > F_EPS);
 
@@ -93,12 +93,12 @@ void CEffectRenderer::RemoveAllEffects()
 	m_effectList.clear();
 }
 
-void CEffectRenderer::SetViewSortPosition(const Vector3D& origin)
+void CEffectRenderer::SetViewSortPosition(const maVec3& origin)
 {
 	m_viewPos = origin;
 }
 
-Vector3D CEffectRenderer::GetViewSortPosition() const
+maVec3 CEffectRenderer::GetViewSortPosition() const
 {
 	return m_viewPos;
 }

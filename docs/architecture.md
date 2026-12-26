@@ -27,7 +27,8 @@ Related documents:
 | [equi_overview.md](equi_overview.md) | EqUI (`shared/equi`): game UI controls, layout `.res` files, scaling, events, Lua bindings |
 | [sys_application_overview.md](sys_application_overview.md) | Application framework (`shared/sys`): start-up, game loop, app states, console, configs |
 | [input_overview.md](input_overview.md) | Input: key codes, command bindings, vector actions, touch zones, controllers |
-| [physics_overview.md](physics_overview.md) | Physics (`shared/physics`, eqPhysics): world, collision objects, rigid bodies, ray tests, constraints |
+| [physics_overview.md](physics_overview.md) | Physics (`shared/physics`, eqPhysics): world, collision objects, rigid bodies, soft step solver, islands, ray tests, constraints |
+| [physics_solver_rework.md](physics_solver_rework.md) | eqPhysics solver rework: root causes, phases, implementation status and remaining work |
 | [sound_emitter_system_overview.md](sound_emitter_system_overview.md) | Sound emitter system: script banks, sounding objects, parameter graphs, audio system |
 | [scripting_esl_overview.md](scripting_esl_overview.md) | ESL (Eq Script Library): Lua bindings, engine Lua state |
 | [network_transport_overview.md](network_transport_overview.md) | Message transport (`INetTransport`): connections, lanes, the TCP and loopback backends; GameNetworkingSockets backend planned |
@@ -83,7 +84,7 @@ Public interfaces are declared in `public/` and implemented in `core/` or `share
 | `public/{audio,font,input,physics,render,egf}/` | Public headers of the corresponding `shared/` libraries |
 | `shared/dpk/` | DPK package and ZIP readers/writer |
 | `shared/font/` | Font loading, caching and text layout |
-| `shared/render/` | Render utilities: debug overlay, particles, decals, sprites, render lists, blur/sort compute, full-screen FXAA / SMAA |
+| `shared/render/` | Render utilities: debug overlay, particles, sprites, render lists, blur/sort compute, full-screen FXAA / SMAA |
 | `shared/grim/` | GRIM — GPU-driven rendering instance manager |
 | `shared/studiofile/`, `shared/studio/` | EGF model loading and studio geometry cache |
 | `shared/egf/` | EGF/motion package generator and source model loaders (ESM, FBX, OBJ) — tools only |
@@ -91,7 +92,7 @@ Public interfaces are declared in `public/` and implemented in `core/` or `share
 | `shared/audio/` | Audio system on OpenAL, sound emitters/scripts/mixer; `source/` holds WAV/OGG sources |
 | `shared/physics/` | EqPhysics engine on top of Bullet collision — see [physics_overview.md](physics_overview.md) |
 | `shared/equi/` | EqUI interface library: manager, controls, scheme — see [equi_overview.md](equi_overview.md) |
-| `shared/imgui_backend/` | ImGui host (`g_imGuiHost`), SDL platform backend and material-system renderer backend |
+| `shared/imgui_backend/` | ImGui host (`g_imGuiHost`), SDL platform backend and material-system renderer backend, interface scale of tools (`imgui_scale.h`) |
 | `shared/scripting/` | ESL — Lua binding library |
 | `shared/movie/` | WebM movie player: AV1 video (dav1d), Vorbis audio, YUV to RGBA conversion on GPU (`MovieYUV` shader) |
 | `shared/network/` | message transports, RPC, socket definitions, network property variables (`NetObject.h`) |
@@ -121,6 +122,7 @@ loaded at the top of `premake5.lua`:
 | `unitybuild` | `unitybuild`, `maxfilesinunity`, `excludefromunity` — MSVC unity build support |
 | `androidndk` | `androidndk` action for Android builds |
 | `vscode` | `vscode` action and `vscode_*` launch settings |
+| `gmake_none` | `gmake` / `gmake2`: configurations of `kind "None"` (the `tools` property) get an empty `all`; the project makefiles build `all` by default |
 
 ### usage / uses
 
@@ -226,7 +228,7 @@ All are static libraries using `public` and `shared` include paths.
 
 Console apps: `fcompress` (package compression), `egfca` (model compiler), `animca` (animation
 compiler), `texcooker` (texture cooker), `shadercooker` (Slang shader batch compiler).
-GUI app (`ENABLE_GUI_TOOLS`, Windows only): `egfMan2` (model viewer on `sysLib` + ImGui, uses `nfd`).
+GUI app (`ENABLE_GUI_TOOLS`, Windows and Linux): `egfMan2` (model viewer on `sysLib` + ImGui, uses `nfd`).
 Tools are not built in `Profile` and `Retail` configurations.
 `egfinfo` and `matsys_wxapp_template` have no project.
 
@@ -234,8 +236,8 @@ Tools are not built in `Profile` and `Retail` configurations.
 
 Workspace `auto_tests` (tools and material system off, single-file build), generated into
 `build/auto_tests/`. Projects: `testsCommonLib`, `ds_tests` (`tests/ds/`), `ppmem_tests`
-(`tests/ppmem/`), `scripting_tests` (`tests/scripting/`), `network_tests` (`tests/network/`), all on
-GoogleTest; the Python packages have unittest tests in `tools/python/eqrpc/tests/` and `tools/python/blink/tests/`. PPMem is enabled only in
+(`tests/ppmem/`), `scripting_tests` (`tests/scripting/`), `network_tests` (`tests/network/`), `physics_tests`
+(`tests/physics/`, eqPhysics solver scenes), all on GoogleTest; `math_tests` (`tests/math/`) tests `framework/math` (see [framework_math.md](framework_math.md#exact-results-and-simd)); the Python packages have unittest tests in `tools/python/eqrpc/tests/` and `tools/python/blink/tests/`. PPMem is enabled only in
 `Debug`; other configurations define `PPMEM_DISABLED` and `ppmem_tests` skips there.
 
 ### Samples
@@ -257,7 +259,8 @@ different `BUILD_DIR` values, as `premake5-tests.lua` does.
 
 Configurations: `Debug`, `Release` (optimized, asserts and debug UI on), `ReleaseAsan`,
 `Profile` (`_PROFILE`, no asserts, no RTTI), `Retail` (`_RETAIL`, no debug features, no RTTI).
-Platforms: x64 on Windows and Linux (clang), arm/arm64 on Android.
+Platforms: x64 on Windows and Linux (clang), arm64 on Linux when `ARM64_SYSROOT` is set (see
+[building.md](building.md#arm64)), arm/arm64 on Android.
 
 Engine projects use the `unitybuild` property (up to 30 files per unity unit), so `.cpp` files of a
 project may be compiled together: avoid file-scope name clashes between `.cpp` files of one project.

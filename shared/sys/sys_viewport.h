@@ -24,24 +24,24 @@ public:
 	~CHostViewport();
 
 	// draws viewport in the current ImGui window; zero size component takes the available content region
-	void				DrawImGui(const Vector2D& size = vec2_zero);
+	void				DrawImGui(const maVec2& size = vec2_zero);
 	void				ReleaseTargets();
 
 	// drawn in the last ImGui frame
 	bool				IsVisible() const;
 	bool				IsHovered() const;
 	bool				IsFocused() const;
-	bool				IsMouseOver(const IVector2D& windowPos) const;
+	bool				IsMouseOver(const maIntVec2& windowPos) const;
 
 	// fall back to the backbuffer and window size when not visible
 	ITexturePtr			GetColorTarget() const;
 	ITexturePtr			GetDepthTarget() const;
-	IVector2D			GetSize() const;
+	maIntVec2			GetSize() const;
 
 	// rectangle in window coordinates
-	const IAARectangle&	GetScreenRect() const { return m_screenRect; }
-	IVector2D			ToViewport(const IVector2D& windowPos) const;
-	IVector2D			ToWindow(const IVector2D& viewportPos) const;
+	const maIntRect&	GetScreenRect() const { return m_screenRect; }
+	maIntVec2			ToViewport(const maIntVec2& windowPos) const;
+	maIntVec2			ToWindow(const maIntVec2& viewportPos) const;
 
 	// mouse buttons (MOU_B* bits) pressed inside the viewport
 	bool				IsMouseCaptured() const { return m_capturedButtons != 0; }
@@ -49,12 +49,12 @@ public:
 	void				ResetMouseCapture() { m_capturedButtons = 0; }
 
 private:
-	void				UpdateTargets(const IVector2D& size);
+	void				UpdateTargets(const maIntVec2& size);
 
 	EqString			m_name;
 	ITexturePtr			m_colorTarget;
 	ITexturePtr			m_depthTarget;
-	IAARectangle		m_screenRect{ 0, 0, 0, 0 };
+	maIntRect		m_screenRect{ 0, 0, 0, 0 };
 	int					m_drawFrame{ -1 };
 	int					m_capturedButtons{ 0 };
 	bool				m_hovered{ false };

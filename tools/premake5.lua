@@ -93,15 +93,15 @@ project "egfMan2"
 		"sysLib",
 		"soundSystemLib", -- required by movieLib through sysLib
 		"physicsLib", "bullet2", "renderUtilLib", "animatingLib",
+		"egfLib",
+		"networkLib", "blinkLib",
 		"BaseShader",
 		"imgui",
 		"nfd"
 	}
 	files {
 		"egfMan2/*.cpp",
-		"egfMan2/*.h",
-		"egfMan2/ragdoll/*.cpp",
-		"egfMan2/ragdoll/*.h"
+		"egfMan2/*.h"
 	}
 
 	filter "system:Windows"

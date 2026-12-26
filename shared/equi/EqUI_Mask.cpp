@@ -32,7 +32,7 @@ Mask::~Mask()
 
 void Mask::InitMask(const char* fileName)
 {
-	m_uvRegion = AARectangle(0.0f, 0.0f, 1.0f, 1.0f);
+	m_uvRegion = maRect(0.0f, 0.0f, 1.0f, 1.0f);
 
 	const EqString childsRTName = "_ui_" + m_name + "_masked";
 
@@ -64,18 +64,18 @@ void Mask::Parse(const KVSection& sec)
 	InitMask(maskImageName);
 }
 
-AARectangle Mask::GetUVRegion() const
+maRect Mask::GetUVRegion() const
 {
-	return AARectangle(m_uvRegion.leftTop * m_size, m_uvRegion.rightBottom * m_size);
+	return maRect(m_uvRegion.leftTop * m_size, m_uvRegion.rightBottom * m_size);
 }
 
-void Mask::SetUVRegion(const AARectangle& rect)
+void Mask::SetUVRegion(const maRect& rect)
 {
-	const Vector2D invSize = 1.0f / m_size;
-	m_uvRegion = AARectangle(rect.leftTop * invSize, rect.rightBottom * invSize);
+	const maVec2 invSize = 1.0f / m_size;
+	m_uvRegion = maRect(rect.leftTop * invSize, rect.rightBottom * invSize);
 }
 
-void Mask::DrawSelf( const IAARectangle& rect, IGPURenderPassRecorder* rendPassRecorder)
+void Mask::DrawSelf( const maIntRect& rect, IGPURenderPassRecorder* rendPassRecorder)
 {
 	m_renderRect = rect;
 
@@ -92,14 +92,14 @@ void Mask::RenderChilds(int depth, RenderContextAbstract& context)
 		return;
 	}
 
-	Matrix4x4 actualProj;
+	maMat4 actualProj;
 	g_matSystem->GetMatrix(MATRIXMODE_PROJECTION, actualProj);
 
-	const Matrix4x4 actualTransform = context.transformStack.back();
-	const Vector2D projSize = m_renderRect.GetSize();
+	const maMat4 actualTransform = context.transformStack.back();
+	const maVec2 projSize = m_renderRect.GetSize();
 	
-	Matrix4x4 offsetTransform = actualTransform * translate(-(float)m_renderRect.leftTop.x, -(float)m_renderRect.leftTop.y, 0.0f);
-	g_matSystem->SetMatrix(MATRIXMODE_PROJECTION, projection2DScreen(projSize.x, projSize.y));
+	maMat4 offsetTransform = actualTransform * maTranslate(-(float)m_renderRect.leftTop.x, -(float)m_renderRect.leftTop.y, 0.0f);
+	g_matSystem->SetMatrix(MATRIXMODE_PROJECTION, maProjection2DScreen(projSize.x, projSize.y));
 	g_matSystem->SetMatrix(MATRIXMODE_WORLD2, offsetTransform);
 	
 	// render childs into texture first
@@ -124,7 +124,7 @@ void Mask::RenderChilds(int depth, RenderContextAbstract& context)
 
 	// draw child elements masked
 	{
-		AARectangle uvRect = m_uvRegion;
+		maRect uvRect = m_uvRegion;
 
 		// draw all rectangles with just single draw call
 		CMeshBuilder meshBuilder(g_matSystem->GetDynamicMesh());
@@ -137,10 +137,7 @@ void Mask::RenderChilds(int depth, RenderContextAbstract& context)
 		defaultRenderPass.cullMode = CULL_NONE;
 
 		meshBuilder.Begin(PRIM_TRIANGLE_STRIP);
-		meshBuilder.Color4fv(m_color);
-		meshBuilder.TexturedQuad2(
-			m_renderRect.GetLeftBottom(), m_renderRect.GetLeftTop(), m_renderRect.GetRightBottom(), m_renderRect.GetRightTop(),
-			uvRect.GetLeftBottom(), uvRect.GetLeftTop(), uvRect.GetRightBottom(), uvRect.GetRightTop());
+		MeshAddSmoothRectangle(meshBuilder, m_renderRect, uvRect, m_color);
 		if (meshBuilder.End(drawCmd))
 			g_matSystem->SetupDrawCommand(drawCmd, RenderPassContext(context.rendPassRecorder, &defaultRenderPass));
 	}

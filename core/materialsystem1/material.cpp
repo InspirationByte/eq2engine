@@ -18,6 +18,7 @@ DECLARE_CVAR(r_allowSourceTextures, "0", "enable materials and textures loading 
 
 using namespace Threading;
 static CEqMutex s_materialVarMutex;
+static CEqReadWriteLock s_materialStorageLock;	// shaders of parallel render jobs add their data to the same material
 
 CMaterial::CMaterial(const char* materialName, int instanceFormatId, bool loadFromDisk)
 	: m_loadFromDisk(loadFromDisk)
@@ -377,7 +378,7 @@ MatVarProxyUnk CMaterial::FindMaterialVar(const char* pszVarName) const
 
 const ITexturePtr& CMaterial::GetBaseTexture(int stage)
 {
-	// shader is dropped when the material is flushed by ReleaseUnusedMaterials
+	// shader is dropped when the material is flushed by the release of unused materials
 	if (!m_shader && m_state == MATERIAL_LOAD_NEED_LOAD)
 		DoLoadShaderAndTextures();
 
@@ -390,6 +391,11 @@ const ITexturePtr& CMaterial::GetBaseTexture(int stage)
 	}
 
 	return g_matSystem->GetErrorCheckerboardTexture();
+}
+
+uint CMaterial::GetPipelineKey() const
+{
+	return m_shader ? m_shader->GetPipelineKey() : 0;
 }
 
 int CMaterial::GetFlags() const
@@ -410,6 +416,7 @@ const char*	CMaterial::GetShaderName() const
 
 const MatStoragePtr& CMaterial::GetStorage(int id) const
 {
+	CScopedReadLocker lock(s_materialStorageLock);
 	auto it = m_storage.find(id);
 	if (it.atEnd())
 		return MatStoragePtr::Null();
@@ -418,6 +425,7 @@ const MatStoragePtr& CMaterial::GetStorage(int id) const
 
 void CMaterial::SetStorage(int id, const MatStoragePtr& ptr)
 {
+	CScopedWriteLocker lock(s_materialStorageLock);
 	if (!ptr)
 	{
 		m_storage.remove(id);
@@ -454,21 +462,21 @@ void CMaterial::Cleanup(bool dropVars, bool dropShader)
 	Atomic::Exchange(m_state, MATERIAL_LOAD_NEED_LOAD);
 }
 
-void CMaterial::Flush()
+IMatSystemShader* CMaterial::Flush()
 {
 	WaitForLoading();
 
-	if (m_shader)
-	{
-		m_shader->Unload();
-		SAFE_DELETE(m_shader);
-	}
+	IMatSystemShader* shader = m_shader;
+	m_shader = nullptr;
+	if (shader)
+		shader->Unload();
 
 	// shader data stored by shaders
 	m_storage.clear(true);
 	m_needUpdateGPUProxies = true;
 
 	Atomic::Exchange(m_state, MATERIAL_LOAD_NEED_LOAD);
+	return shader;
 }
 
 void CMaterial::OnMatVarChanged(int varIdx, void* userData)

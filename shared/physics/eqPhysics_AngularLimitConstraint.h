@@ -23,29 +23,42 @@ public:
 	// @body0Frame and @body1Frame are joint frame orientations relative to the bodies.
 	// @minLimit and @maxLimit are angles in radians, swapped values are allowed.
 	// @timescale indicates the timescale over which limit violation is eliminated
-	void			Init(	CEqRigidBody* body0, const Quaternion& body0Frame,
-							CEqRigidBody* body1, const Quaternion& body1Frame,
-							const Vector3D& minLimit, const Vector3D& maxLimit,
+	void			Init(	CEqRigidBody* body0, const maQuat& body0Frame,
+							CEqRigidBody* body1, const maQuat& body1Frame,
+							const maVec3& minLimit, const maVec3& maxLimit,
 							float timescale = 1.0f,
 							int flags = 0);
 
-	void			PreApply(float dt);
-	bool			Apply(float dt);
-	void			Destroy();
+	void			GetBodies(CEqRigidBody*& bodyA, CEqRigidBody*& bodyB) const override;
+	void			PrepareSolver(const eqPhysSolverContext& ctx) override;
+	void			WarmStart(const eqPhysSolverContext& ctx) override;
+	void			Solve(const eqPhysSolverContext& ctx, bool useBias) override;
+	void			Destroy() override;
 
 	// returns rotation of body0 joint frame relative to body1 joint frame
-	Quaternion		GetJointRotation() const;
+	maQuat		GetJointRotation() const;
 
 protected:
-	Quaternion		m_body0Frame{ qidentity };
+	maQuat		m_body0Frame{ qidentity };
 	CEqRigidBody*	m_body0{ nullptr };
-	Quaternion		m_body1Frame{ qidentity };
+	maQuat		m_body1Frame{ qidentity };
 	CEqRigidBody*	m_body1{ nullptr };
-	Vector3D		m_minLimit{ vec3_zero };
-	Vector3D		m_maxLimit{ vec3_zero };
+	maVec3		m_minLimit{ vec3_zero };
+	maVec3		m_maxLimit{ vec3_zero };
 	float			m_timescale{ 1.0f };
 
-	// some values that we calculate once in PreApply
-	Vector3D		m_axis{ vec3_zero };	///< world axis of the limit violation
-	float			m_targetVel{ 0.0f };	///< relative angular velocity along axis that removes violation
+	// joint angles for the given body orientations
+	maVec3		GetJointAngles(const maQuat& orientation0, const maQuat& orientation1) const;
+
+	eqPhysSoftness	m_softness;
+
+	// angle rates by angular velocities of the bodies, computed at the step start:
+	// d(angle[i]) / dt = dot(m_jacobian0[i], w0) + dot(m_jacobian1[i], w1)
+	maVec3		m_jacobian0[3];
+	maVec3		m_jacobian1[3];
+	float			m_axialMass[3]{ 0.0f, 0.0f, 0.0f };
+
+	// accumulated impulses of lower and upper limits
+	float			m_lowerImpulse[3]{ 0.0f, 0.0f, 0.0f };
+	float			m_upperImpulse[3]{ 0.0f, 0.0f, 0.0f };
 };

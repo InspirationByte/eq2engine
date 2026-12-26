@@ -42,9 +42,9 @@ static bool CompareVertex(const StudioVertexData& v0, const StudioVertexData&v1)
 	static constexpr const float VERT_MERGE_EPS = 0.001f;
 	static constexpr const float WEIGHT_MERGE_EPS = 0.001f;
 
-	if (vecSimilar(v0.posUvs.point, v1.posUvs.point, VERT_MERGE_EPS) &&
-		vecSimilar(v0.posUvs.texCoord, v1.posUvs.texCoord, VERT_MERGE_EPS) &&
-		vecSimilar(v0.tbn.normal, v1.tbn.normal, VERT_MERGE_EPS)) // FIXME: dot product?
+	if (maSimilar(v0.posUvs.point, v1.posUvs.point, VERT_MERGE_EPS) &&
+		maSimilar(v0.posUvs.texCoord, v1.posUvs.texCoord, VERT_MERGE_EPS) &&
+		maSimilar(v0.tbn.normal, v1.tbn.normal, VERT_MERGE_EPS)) // FIXME: dot product?
 	{
 		// check each bone weight
 		int numEqual = 0;
@@ -53,7 +53,7 @@ static bool CompareVertex(const StudioVertexData& v0, const StudioVertexData&v1)
 			bool match = false;
 			for (int j = 0; j < MAX_MODEL_VERTEX_WEIGHTS; ++j)
 			{
-				if (v0.boneWeights.bones[i] == v1.boneWeights.bones[j] && fsimilar(v0.boneWeights.weight[i], v1.boneWeights.weight[j], WEIGHT_MERGE_EPS))
+				if (v0.boneWeights.bones[i] == v1.boneWeights.bones[j] && maSimilar(v0.boneWeights.weight[i], v1.boneWeights.weight[j], WEIGHT_MERGE_EPS))
 				{
 					match = true;
 					break;
@@ -71,7 +71,9 @@ static bool CompareVertex(const StudioVertexData& v0, const StudioVertexData&v1)
 
 static StudioVertexData MakeStudioVertex(const DSVertex& vert)
 {
+	// zeroed: unused fields and padding are written to the file
 	StudioVertexData vertex;
+	memset(&vertex, 0, sizeof(vertex));
 
 	vertex.posUvs.point = vert.position;
 	vertex.posUvs.texCoord = vert.texcoord;
@@ -113,7 +115,7 @@ static void ApplyShapeKeyOnVertex(const DSShapeKey& modShapeKey, const DSVertex&
 		if(shapeVert.vertexId == vert.vertexId )
 		{
 			destVert.posUvs.point = destVert.posUvs.point + shapeVert.position * weight;
-			destVert.tbn.normal = normalize(destVert.tbn.normal + shapeVert.normal * weight);
+			destVert.tbn.normal = maNormalize(destVert.tbn.normal + shapeVert.normal * weight);
 			return;
 		}
 	}
@@ -194,15 +196,15 @@ void CEGFGenerator::WriteGroup(studioHdr_t* header, IFileStream* stream, const D
 	// calculate rest of tangent space
 	for(int32 i = 0; i < indexList.numElem(); i+=3)
 	{
-		Vector3D tangent;
-		Vector3D binormal;
-		Vector3D unormal;
+		maVec3 tangent;
+		maVec3 binormal;
+		maVec3 unormal;
 
 		const int32 idx0 = indexList[i];
 		const int32 idx1 = indexList[i+1];
 		const int32 idx2 = indexList[i+2];
 
-		ComputeTriangleTBN(	usedVertList[idx0].posUvs.point,usedVertList[idx1].posUvs.point, usedVertList[idx2].posUvs.point,
+		maComputeTriangleTBN(	usedVertList[idx0].posUvs.point,usedVertList[idx1].posUvs.point, usedVertList[idx2].posUvs.point,
 							usedVertList[idx0].posUvs.texCoord,usedVertList[idx1].posUvs.texCoord, usedVertList[idx2].posUvs.texCoord,
 							unormal,
 							tangent,
@@ -227,8 +229,8 @@ void CEGFGenerator::WriteGroup(studioHdr_t* header, IFileStream* stream, const D
 	for(int32 i = 0; i < usedVertList.numElem(); i++)
 	{
 		//usedVertList[i].tbn.normal = normalize(usedVertList[i].tbn.normal);
-		usedVertList[i].tbn.tangent = normalize(usedVertList[i].tbn.tangent);
-		usedVertList[i].tbn.binormal = normalize(usedVertList[i].tbn.binormal);
+		usedVertList[i].tbn.tangent = maNormalize(usedVertList[i].tbn.tangent);
+		usedVertList[i].tbn.binormal = maNormalize(usedVertList[i].tbn.binormal);
 	}
 
 	{
@@ -578,32 +580,8 @@ void CEGFGenerator::WriteMaterialDescs(studioHdr_t* header, IFileStream* stream)
 		studioMaterialDesc_t* matDesc = header->pMaterial(i);
 		strcpy(matDesc->materialname, fnmPathStripExt(mat->materialname));
 	}
-	
 
-	// write material groups
-	for (int i = 0; i < m_skins.numElem(); i++)
-	{
-		GenSkin* grp = m_skins[i];
-		int skinStart = header->numMaterials;
-
-		for (int j = 0; j < grp->materials.numElem(); j++)
-		{
-			GenMaterialDesc& baseMat = m_materials[j];
-
-			if (!baseMat.used)
-				continue;
-
-			int usedMaterialIdx = arrayFindIndex(m_usedMaterials, &baseMat);
-			GenMaterialDesc& mat = grp->materials[usedMaterialIdx];
-
-			header->numMaterials++;
-
-			studioMaterialDesc_t* matDesc = header->pMaterial(skinStart + j);
-			strcpy(matDesc->materialname, fnmPathStripExt(mat.materialname));
-
-			WRITE_RESERVE(studioMaterialDesc_t);
-		}
-	}
+	// the skins are written into the .skin file (GenerateSkins)
 }
 
 //************************************
@@ -681,7 +659,7 @@ void CEGFGenerator::Validate(studioHdr_t* header, const char* stage)
 //************************************
 // Writes EGF model
 //************************************
-bool CEGFGenerator::GenerateEGF()
+bool CEGFGenerator::GenerateEGF(IFileStream* stream)
 {
 	CMemoryStream egfStream(PP_SL);
 	egfStream.Open(FS_OPEN_WRITE, nullptr, FILEBUFFER_EQGF);
@@ -785,22 +763,6 @@ bool CEGFGenerator::GenerateEGF()
 	Msg(" search paths: %d\n", header->numMaterialSearchPaths);
 	Msg("   Wrote %d bytes:\n", header->length);
 
-	g_fileSystem->MakeDir(fnmPathExtractPath(m_outputFilename), SP_MOD);
-
-	// open output model file
-	IFileStreamPtr file = g_fileSystem->Open(m_outputFilename, FS_OPEN_WRITE, -1);
-	if(file)
-	{
-		MsgWarning("\nWriting EGF '%s'\n", m_outputFilename.ToCString());
-
-		// write model
-		egfStream.WriteToStream(file);
-	}
-	else
-	{
-		MsgError("\nFailed to create file '%s' for writing\n", m_outputFilename.ToCString());
-		return false;
-	}
-
+	egfStream.WriteToStream(stream);
 	return true;
 }

@@ -12,28 +12,10 @@
 #include "core/ConVar.h"
 #include "core/IFileSystem.h"
 
-#include "egf/EGFGenerator.h"
+#include "egf/model.h"
+#include "egf/ScriptBatch.h"
 
 DECLARE_CVAR(__cheats, "1", "Enable cheats", CV_PROTECTED | CV_INVISIBLE);
-
-static bool CompileESCScript(const char* filename)
-{
-	CEGFGenerator generator;
-
-	// preprocess scripts
-	if(!generator.InitFromKeyValues(filename))
-		return false;
-
-	// generate EGF file
-	if(!generator.GenerateEGF())
-		return false;
-
-	// generate POD file
-	if(!generator.GeneratePOD())
-		return false;
-
-	return true;
-}
 
 int main(int argc, char **argv)
 {
@@ -53,29 +35,19 @@ int main(int argc, char **argv)
 
 	g_cmdLine->ExecuteCommandLine();
 
-	ArrayCRef<EqString> args = g_cmdLine->GetParameters();
-	if (args.numElem() <= 1)
+	Array<EqString> scripts(PP_SL);
+	EGFCollectScriptBatch("esc", scripts);
+	if (scripts.isEmpty())
 	{
-		MsgError("example: egfca <esc_script.esc> <esc_script2.asc> [<...>]\n");
+		MsgError("example: egfca <script.esc | directory> [<...>] [-outputDir <dir>]\n");
 		getchar();
 		return 0;
 	}
 
-	for (EqStringRef argStr : args)
-	{
-		if(argStr[0] == '+')
-			continue;
-
-		if (fnmPathExtractExt(argStr) != "esc")
-			continue;
-
-		if(!CompileESCScript(argStr))
-		{
-			getchar();
-			break;
-		}
-	}
+	const int numFailed = EGFCompileScriptBatch(scripts);
+	if (numFailed)
+		getchar();
 
 	g_eqCore->Shutdown();
-	return 0;
+	return numFailed ? 1 : 0;
 }

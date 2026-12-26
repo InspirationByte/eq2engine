@@ -419,10 +419,11 @@ bool CFileSystem::Init(bool editorMode)
 		AddPackage(packageName, type, mountPath);
 	}
 
-	// source control is for development builds only
-#if !defined(_RETAIL) && !defined(_PROFILE)
+#ifdef ENABLE_SOURCE_CONTROL
 	// p4 finds its client config (P4CONFIG) from the working directory
 	m_sourceControl = ISourceControl::Create(g_eqCore->GetConfig(), *fsConfig, GetAbsoluteFullPath(SP_ROOT, "."));
+	if (m_sourceControl)
+		g_eqCore->RegisterInterface(m_sourceControl.Ptr());
 #endif
 
 	m_isInit = true;
@@ -432,7 +433,11 @@ bool CFileSystem::Init(bool editorMode)
 void CFileSystem::Shutdown()
 {
 	m_isInit = false;
+#ifdef ENABLE_SOURCE_CONTROL
+	if (m_sourceControl)
+		g_eqCore->UnregisterInterface<ISourceControl>();
 	m_sourceControl = nullptr;
+#endif
 	m_fsPackages.clear(true);
 	m_findDatas.clear(true);
 	m_directories.clear(true);
@@ -493,7 +498,11 @@ IFileStreamPtr CFileSystem::Open(const char* filename, int openFlags, int search
 		if (isWrite && !spInfo.writePath)
 			return false;
 
-		// source control checks out the file before writing and adds it once it is created
+		EqStringRef osFilePath = filePath;
+
+#ifdef ENABLE_SOURCE_CONTROL
+		// source control checks out the file before writing and adds it once it is created.
+		// Its commands use many temp strings and can reuse the slot of filePath, keep an own copy
 		EqString scFullPath;
 		bool scFileCreated = false;
 		if (isWrite && m_sourceControl)
@@ -501,13 +510,17 @@ IFileStreamPtr CFileSystem::Open(const char* filename, int openFlags, int search
 			scFullPath = GetAbsoluteFullPath(SP_DIRECT, filePath);
 			scFileCreated = fast_stat(scFullPath, nullptr) != 0;
 			m_sourceControl->PrepareFileWrite(scFullPath, SC_FILETYPE_AUTO);
+			osFilePath = scFullPath;
 		}
+#endif
 
 		COSFile osFile;
-		if (osFile.Open(filePath, osModeFlags))
+		if (osFile.Open(osFilePath, osModeFlags))
 		{
+#ifdef ENABLE_SOURCE_CONTROL
 			if (scFileCreated)
 				m_sourceControl->FinishFileWrite(scFullPath, SC_FILETYPE_AUTO);
+#endif
 
 			fileHandle = IFileStreamPtr(CRefPtr_new(COSFileStream, filename, std::move(osFile)));
 			return true;
@@ -772,8 +785,10 @@ bool CFileSystem::FileRemove(const char* filename, ESearchPath search ) const
 {
 	const EqString path = GetAbsolutePath(search, filename);
 
+#ifdef ENABLE_SOURCE_CONTROL
 	if (m_sourceControl && m_sourceControl->RemoveFile(GetAbsoluteFullPath(SP_DIRECT, path)))
 		return true;
+#endif
 
 	return remove(path) == 0;
 }
@@ -806,6 +821,7 @@ bool CFileSystem::Rename(const char* oldNameOrPath, const char* newNameOrPath, E
 	const EqString oldPath = GetAbsolutePath(search, oldNameOrPath);
 	const EqString newPath = GetAbsolutePath(search, newNameOrPath);
 
+#ifdef ENABLE_SOURCE_CONTROL
 	if (!m_sourceControl)
 		return rename(oldPath, newPath) == 0;
 
@@ -826,8 +842,12 @@ bool CFileSystem::Rename(const char* oldNameOrPath, const char* newNameOrPath, E
 		m_sourceControl->FinishFileWrite(newFullPath, SC_FILETYPE_AUTO);
 
 	return true;
+#else
+	return rename(oldPath, newPath) == 0;
+#endif
 }
 
+#ifdef ENABLE_SOURCE_CONTROL
 void CFileSystem::PushSourceControlChangelist(const char* description)
 {
 	if (m_sourceControl)
@@ -873,6 +893,19 @@ void CFileSystem::CheckoutSourceControlFiles(const char* fileOrDirName, ESearchP
 		m_sourceControl->PrepareFileWrite(fullPath, fileType);
 }
 
+void CFileSystem::PrepareSourceControlFiles(ArrayCRef<EqString> fileNames, ESearchPath search, ESourceControlFileType fileType)
+{
+	if (!m_sourceControl || !fileNames.numElem())
+		return;
+
+	Array<EqString> fullPaths(PP_SL);
+	fullPaths.reserve(fileNames.numElem());
+	for (const EqString& fileName : fileNames)
+		fullPaths.append(GetAbsoluteFullPath(SP_DIRECT, GetAbsolutePath(search, fileName)));
+
+	m_sourceControl->PrepareFilesWrite(fullPaths, fileType);
+}
+
 void CFileSystem::AddSourceControlFile(const char* fileName, ESearchPath search, ESourceControlFileType fileType)
 {
 	if (!m_sourceControl)
@@ -882,6 +915,17 @@ void CFileSystem::AddSourceControlFile(const char* fileName, ESearchPath search,
 	if (fast_stat(fullPath, nullptr) == 0)
 		m_sourceControl->FinishFileWrite(fullPath, fileType);
 }
+#else
+void CFileSystem::PushSourceControlChangelist(const char* description) {}
+void CFileSystem::PopSourceControlChangelist() {}
+bool CFileSystem::IsSourceControlEnabled() const { return false; }
+ESourceControlStatus CFileSystem::GetSourceControlStatus() const { return SC_STATUS_NONE; }
+ESourceControlStatus CFileSystem::SetSourceControlOnline(bool online) { return SC_STATUS_NONE; }
+void CFileSystem::SetSourceControlStatusCallback(const SourceControlStatusFunc& func) {}
+void CFileSystem::CheckoutSourceControlFiles(const char* fileOrDirName, ESearchPath search, ESourceControlFileType fileType) {}
+void CFileSystem::PrepareSourceControlFiles(ArrayCRef<EqString> fileNames, ESearchPath search, ESourceControlFileType fileType) {}
+void CFileSystem::AddSourceControlFile(const char* fileName, ESearchPath search, ESourceControlFileType fileType) {}
+#endif // ENABLE_SOURCE_CONTROL
 
 bool CFileSystem::WalkOverSearchPaths(int searchFlags, const char* fileName, const SPWalkFunc& func) const
 {
@@ -947,11 +991,9 @@ bool CFileSystem::WalkOverSearchPaths(int searchFlags, const char* fileName, con
 		FSSearchPathInfo rootSpInfo;
 		rootSpInfo.writePath = true;
 
+		// fnmPathCombine copies the name with the separators fixed, the caller's string is not changed
 		if(isAbsolutePath)
-		{
-			filePath = fileName;
-			fnmPathFixSeparators(filePath);
-		}
+			filePath = fnmPathCombine(fileName);
 		else
 			filePath = fnmPathCombine(m_basePath, fileName);
 		
@@ -1014,6 +1056,22 @@ void CFileSystem::RemovePackage(const char* packageName)
 			return;
 		}
 	}
+}
+
+void CFileSystem::AddPackage(const IPackFileReaderPtr& reader, ESearchPath type)
+{
+	ASSERT_MSG(arrayFindIndex(m_fsPackages, reader) == -1, "Package %s was already added to file system", reader->GetName());
+
+	DevMsg(DEVMSG_FS, "Adding package '%s'\n", reader->GetName());
+	static_cast<CBasePackageReader*>(reader.Ptr())->SetSearchPath(type);
+	m_fsPackages.append(reader);
+}
+
+void CFileSystem::RemovePackage(const IPackFileReaderPtr& reader)
+{
+	const int idx = arrayFindIndex(m_fsPackages, reader);
+	if (idx != -1)
+		m_fsPackages.fastRemoveIndex(idx);
 }
 
 // opens package for further reading. Does not add package as FS layer
@@ -1197,7 +1255,7 @@ const char* CFileSystem::FindFirst(const char* wildcard, FSFindData** findData, 
 	newFind->searchPaths = searchPath;
 	newFind->wildcard = wildcard;
 	fnmPathFixSeparators(newFind->wildcard);
-	newFind->dirIndex = max(0, dirIndex);
+	newFind->dirIndex = maMax(0, dirIndex);
 	newFind->singleDir = (dirIndex >= 0);
 
 	if (!InitNextPath(newFind))

@@ -52,8 +52,8 @@ BEGIN_SHADER_CLASS(
 
 	SHADER_INIT_RESOURCES()		// create GPU resources, load textures
 	{
-		m_paramsBuffer = MakeParameterUniformBuffer("myParams", BUFFERUSAGE_UNIFORM | BUFFERUSAGE_COPY_DST,
-			m_colorVar.Get(), Vector4D(1, 1, 0, 0));
+		m_paramsBuffer = MakeParameterUniformBuffer(
+			m_colorVar.Get(), maVec4(1, 1, 0, 0));
 		SHADER_PARAM_TEXTURE(BaseTexture, m_baseTexture);
 	}
 
@@ -63,7 +63,7 @@ BEGIN_SHADER_CLASS(
 	void FillBindGroupLayout_RenderPass(const MeshInstanceFormatRef& meshInstFormat, BindGroupLayoutDesc& bindGroupLayout) const override;
 	IGPUBindGroupPtr GetBindGroup(IShaderAPI* renderAPI, EBindGroupId bindGroupId, const BindGroupSetupParams& setupParams) const override;
 
-	IGPUBufferPtr		m_paramsBuffer;
+	PooledBufferView	m_paramsBuffer;
 	MatTextureProxy		m_baseTexture;
 	MatVec4Proxy		m_colorVar;
 END_SHADER_CLASS
@@ -88,8 +88,9 @@ Helpers in `CBaseShader`:
 - Textures: `SHADER_PARAM_TEXTURE(Var, member)` loads the texture named by the variable (error
   checkerboard if missing), `SHADER_PARAM_TEXTURE_NOERROR`, `SHADER_PARAM_TEXTURE_FIND` (already
   loaded textures only).
-- `MakeParameterUniformBuffer(name, usage, values...)` — packs values with std430-like alignment
-  into a new buffer.
+- `MakeParameterUniformBuffer(values...)` — packs values with std430-like alignment into a slice of
+  the uniform buffer pool (`IMaterialSystem::CreatePooledUniformBuffer`). Keep the returned
+  `PooledBufferView` while the bind group is used, update the data with `WriteBufferView`.
 - `GetTextureTransform`, `CreateAtlasBuffer` (rectangles of the material's atlas),
   `FillBindGroupLayout_Constant_Samplers` / `FillBindGroup_Constant_Samplers` (one shared
   `MaterialSampler`).
@@ -121,7 +122,7 @@ the presence of an instance provider, the render target formats and MSAA. The pi
 in the shader object, then in the material-system-wide cache for this shader name
 (`AcquireRenderPipelineCache`), and created otherwise. Each shader object holds one user of the
 cache from the first lookup until `Unload` (`ReleaseRenderPipelineCache`);
-`ReleaseUnusedMaterials` drops caches without users, `ReloadAllMaterials` / `ReloadShader` drop
+the release of unused materials (`ApplyDeferredChanges`) drops caches without users, `ReloadAllMaterials` / `ReloadShader` drop
 them after freeing the shaders.
 
 - `FillRenderPipelineDesc` builds the description: shader name and query, vertex layouts from the
@@ -130,14 +131,19 @@ them after freeing the shaders.
   get no fragment stage. Override it for special states.
 - The binding layout is made of `FillBindGroupLayout_Constant`, `_RenderPass`, `_Transient` and, if
   a mesh instance provider is passed, its `FillBindGroupLayoutDesc` (group 3).
-- Pipelines are created on a job thread; the draw is skipped (`SetupMaterialPipeline` returns
+- Pipelines are created on a thread of the `engBackground` job manager; the draw is skipped (`SetupMaterialPipeline` returns
   `false`) until the pipeline is ready. `RenderPassContext::waitForPipelines` or device
   validation create them synchronously. `r_showPipelineCacheMisses` logs pipelines created during
   rendering; `r_pipelineCacheDisable` disables the shared cache.
+- `CreateRenderPipeline` of the NVRHI renderer compiles on the thread that called it, not on the render
+  worker: the driver may take tens of milliseconds and `BeginFrame` waits for the worker.
 - The job owns its inputs (description, binding layout) and only resolves a future. The shader
   object and the cache entry keep that future, and `EnsureRenderPipeline` polls it on the next
   lookup. Nothing points back into the shader or material, so they may be freed (level unload,
-  `ReleaseUnusedMaterials`, material reload) while pipelines are still being created.
+  release of unused materials, material reload) while pipelines are still being created.
+- Compute pipelines are not a part of this cache: `CreateComputePipeline` of the NVRHI renderer returns the
+  already created pipeline for the same shader, query, layout and entry point. They live until the shader
+  package is reloaded or freed. Pipelines with a custom binding layout are created every time.
 
 ## Bind groups
 
@@ -177,6 +183,13 @@ GPU side bindings use the same group and binding indices; ShaderCooker defines
 [[vk::binding(1, BINDGROUP_CONSTANT)]]   SamplerState BaseTextureSampler;
 [[vk::binding(2, BINDGROUP_CONSTANT)]]   Texture2D BaseTexture;
 ```
+
+Storage buffers are `StructuredBuffer<T>` or `ByteAddressBuffer`. A D3D12 view of a structured buffer
+has the size of `T`, and AMD takes it from the view, not from the shader. ShaderCooker writes it to
+the binding (`ShaderInfo::Binding::structStride`, from the DXIL layout), and the NVRHI renderer
+creates the view for every binding by it, so one buffer can be read as different structures. The
+offset of `GPUBufferView` must be a multiple of this size. Packages without the size (cooked before
+it was added) get raw views, which work only on NVIDIA: cook them again.
 
 ## GPU shader — `.def` and Slang source
 
@@ -230,6 +243,12 @@ instanceFormatId)`:
 request decides it. EGF models request their materials with the format set by
 `CEqStudioGeom::SetInstanceFormatId` (`0` by default). Format `0` means "any": the
 `SetupMaterialPipeline` format check is skipped.
+
+The engine `Impostor` shader (EGF impostor LOD, unlit) is meant to be overridden by the application
+for its instanced formats with a lit version that has the same material variables (`ImpostorCenter`,
+`ImpostorRadius`, `ImpostorFrames`, `ImpostorHemi`, `ImpostorSlices`, `BaseTexture`,
+`NormalTexture`, `SliceTexture`) and uses `common/impostor.h`. `ImpostorBake` is used only by the
+egfMan2 baker.
 
 ## Example — `BaseUnlit` and GRIM (`samples/GPUDriven`)
 

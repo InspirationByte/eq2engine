@@ -11,9 +11,9 @@
 #include "core/IFileSystem.h"
 #include "core/ICommandLine.h"
 #include "utils/KeyValues.h"
-#include "utils/Tokenizer.h"
 
 #include "MotionPackageGenerator.h"
+#include "EGFScriptErrors.h"
 
 #include "egf/dsm_loader.h"
 #include "egf/dsm_esm_loader.h"
@@ -24,11 +24,93 @@
 #define MIN_MOTIONPACKAGE_SIZE		(16 * 1024 * 1024)
 #define BONE_NOT_SET				(65536)
 
-namespace SharedModel {
-	extern float readFloat(Tokenizer& tok);
+using namespace SharedModel;
+
+//-------------------------------------------------------
+// animCa script description
+
+BEGIN_KEYVALUES_DESC(MotionVelocityDesc)
+	KV_DESC_VALUE(velocity, 0)
+	KV_DESC_VALUE(rate, 3)
+END_KEYVALUES_DESC
+
+BEGIN_KEYVALUES_DESC(MotionAnimationDesc)
+	KV_DESC_VALUE(name, 0)
+	KV_DESC_FIELD(path)
+	KV_DESC_FIELD(externalFile)
+	KV_DESC_FIELD(subtract)
+	KV_DESC_EMBEDDED(moveVelocity)
+	KV_DESC_FIELD(offset)
+	KV_DESC_ARRAY_FIELD(crop)
+	KV_DESC_FIELD(customLength)
+	KV_DESC_FIELD(reverse)
+END_KEYVALUES_DESC
+
+// event keys are named by the frame
+static bool motionParseEvents(const KVSection& key, Array<MotionEventDesc>& events)
+{
+	events.clear();
+	for (const KVSection& eventSec : key.Keys())
+	{
+		MotionEventDesc& eventDesc = events.append();
+		eventDesc.frame = static_cast<float>(atof(eventSec.GetName()));
+		eventSec.Get("command").GetValues(eventDesc.command);
+		eventSec.Get("options").GetValues(eventDesc.options);
+	}
+	return true;
 }
 
-using namespace SharedModel;
+static void motionWriteEvents(KVSection& key, const Array<MotionEventDesc>& events)
+{
+	for (const MotionEventDesc& eventDesc : events)
+	{
+		KVSection& eventSec = key.CreateSection(EqString::Format("%g", eventDesc.frame));
+		eventSec.SetKey("command", eventDesc.command.ToCString());
+		eventSec.SetKey("options", eventDesc.options.ToCString());
+	}
+}
+
+BEGIN_KEYVALUES_DESC(MotionWeightsDesc)
+	KV_DESC_REPEATED_NAMED(animations, "animation")
+END_KEYVALUES_DESC
+
+BEGIN_KEYVALUES_DESC(MotionSequenceDesc)
+	KV_DESC_VALUE(name, 0)
+	KV_DESC_FIELD(animation)
+	KV_DESC_EMBEDDED(weights)
+	KV_DESC_REPEATED_NAMED(layers, "sequenceLayer")
+	KV_DESC_CUSTOM(events, motionParseEvents, motionWriteEvents)
+	KV_DESC_FIELD(activity)
+	KV_DESC_FIELD(poseParameter)
+	KV_DESC_FIELD(timeParameter)
+	KV_DESC_FIELD(frameRate)
+	KV_DESC_FIELD(transitionTime)
+	KV_DESC_FIELD(activitySlot)
+	KV_DESC_FIELD(loop)
+	KV_DESC_FIELD(slotBlend)
+	KV_DESC_FIELD(alignLengths)
+END_KEYVALUES_DESC
+
+BEGIN_KEYVALUES_DESC(MotionPoseParamDesc)
+	KV_DESC_VALUE(name, 0)
+	KV_DESC_VALUE(range, 1)
+END_KEYVALUES_DESC
+
+BEGIN_KEYVALUES_DESC(MotionFBXSourceDesc)
+	KV_DESC_VALUE(file, 0)
+	KV_DESC_FIELD(meshFilter)
+END_KEYVALUES_DESC
+
+BEGIN_KEYVALUES_DESC(MotionScriptDesc)
+	KV_DESC_FIELD(package)
+	KV_DESC_FIELD(model)
+	KV_DESC_EMBEDDED(fbxSource)
+	KV_DESC_REPEATED_KEYED(animations, "animation", name)
+	KV_DESC_REPEATED_KEYED(poseParameters, "poseParameter", name)
+	KV_DESC_REPEATED_KEYED(sequences, "sequence", name)
+END_KEYVALUES_DESC
+
+//-------------------------------------------------------
 
 static void FreeAnimationData(DSAnimData* anim, int numBones)
 {
@@ -39,13 +121,6 @@ static void FreeAnimationData(DSAnimData* anim, int numBones)
 	}
 	delete [] anim->bones;
 }
-
-struct animCaBoneFrames_t
-{
-	Array<animframe_t> frames{ PP_SL };
-	Matrix4x4 bonematrix;
-	int nParentBone;
-};
 
 
 CMotionPackageGenerator::~CMotionPackageGenerator()
@@ -107,7 +182,7 @@ int	CMotionPackageGenerator::GetPoseControllerIndex(const char* name)
 //*******************************************************
 // TODO: use from bonesetup.h
 //*******************************************************
-void CMotionPackageGenerator::TranslateAnimationFrames(DSBoneFrames& bone, const Vector3D &offset)
+void CMotionPackageGenerator::TranslateAnimationFrames(DSBoneFrames& bone, const maVec3 &offset)
 {
 	for(int i = 0; i < bone.numFrames; i++)
 		bone.keyFrames[i].position += offset;
@@ -129,7 +204,7 @@ void CMotionPackageGenerator::SubtractAnimationFrames(DSBoneFrames& bone, const 
 //*******************************************************
 // Subtracts root motion from the bone transform
 //*******************************************************
-void CMotionPackageGenerator::VelocityBackTransform(DSBoneFrames& bone, const Vector3D &velocity)
+void CMotionPackageGenerator::VelocityBackTransform(DSBoneFrames& bone, const maVec3 &velocity)
 {
 	for(int i = 0; i < bone.numFrames; i++)
 		bone.keyFrames[i].position -= velocity * float(i);
@@ -190,14 +265,14 @@ void CMotionPackageGenerator::InterpolateBoneAnimationFrames(DSBoneFrames& bone)
 			else
 			{
 				if(IsEmptyKeyframe(*lastKeyFrame))
-					MsgError("Can't interpolate when start frame is NULL\n");
+					EGFScriptErrorMsg(nullptr, nullptr, nullptr, "Can't interpolate when start frame is NULL");
 
 				if(IsEmptyKeyframe(*nextInterpKeyFrame))
-					MsgError("Can't interpolate when end frame is NULL\n");
+					EGFScriptErrorMsg(nullptr, nullptr, nullptr, "Can't interpolate when end frame is NULL");
 
 				// do basic interpolation
-				bone.keyFrames[i].position = lerp(lastKeyFrame->position, nextInterpKeyFrame->position, (float)(i - lastKeyframeTime) / (float)(nextKeyframeTime - lastKeyframeTime));
-				bone.keyFrames[i].angles = lerp(lastKeyFrame->angles, nextInterpKeyFrame->angles, (float)(i - lastKeyframeTime) / (float)(nextKeyframeTime - lastKeyframeTime));
+				bone.keyFrames[i].position = maLerp(lastKeyFrame->position, nextInterpKeyFrame->position, (float)(i - lastKeyframeTime) / (float)(nextKeyframeTime - lastKeyframeTime));
+				bone.keyFrames[i].angles = maLerp(lastKeyFrame->angles, nextInterpKeyFrame->angles, (float)(i - lastKeyframeTime) / (float)(nextKeyframeTime - lastKeyframeTime));
 			}
 		}
 		else if(lastKeyFrame && !nextInterpKeyFrame)
@@ -232,8 +307,8 @@ void CMotionPackageGenerator::InterpolateBoneAnimationFrames(DSBoneFrames& bone)
 //************************************
 inline void InterpolateFrameTransform(DSAnimFrame& frame1, DSAnimFrame& frame2, float value, DSAnimFrame& out)
 {
-	out.angles = lerp(frame1.angles, frame2.angles, value);
-	out.position = lerp(frame1.position, frame2.position, value);
+	out.angles = maLerp(frame1.angles, frame2.angles, value);
+	out.position = maLerp(frame1.position, frame2.position, value);
 }
 
 //************************************
@@ -241,11 +316,9 @@ inline void InterpolateFrameTransform(DSAnimFrame& frame1, DSAnimFrame& frame2, 
 //************************************
 void CMotionPackageGenerator::CropAnimationBoneFrames(DSBoneFrames& bone, int newStart, int newEnd)
 {
-	const int newLength = newEnd - newStart + 1;
-
 	if(newStart >= bone.numFrames)
 	{
-		MsgError("Crop error: newStart (%d) >= numFrames (%d)\n", newStart, bone.numFrames);
+		EGFScriptErrorMsg(nullptr, nullptr, nullptr, "Crop error: the first frame %d >= the frame count %d", newStart, bone.numFrames);
 		return;
 	}
 
@@ -255,9 +328,11 @@ void CMotionPackageGenerator::CropAnimationBoneFrames(DSBoneFrames& bone, int ne
 
 	if (newEnd >= bone.numFrames)
 	{
-		MsgError("Crop error: newEnd (%d) >= numFrames (%d)\n", newStart, bone.numFrames);
+		EGFScriptErrorMsg(nullptr, nullptr, nullptr, "Crop error: the last frame %d >= the frame count %d", newEnd, bone.numFrames);
 		return;
 	}
+
+	const int newLength = newEnd - newStart + 1;
 
 	DSAnimFrame* newFrames = PPNew DSAnimFrame[newLength];
 
@@ -295,7 +370,7 @@ void CMotionPackageGenerator::ReverseAnimation(DSAnimData& animData)
 static void GetCurrAndNextFrameFromTime(float time, int max, int *curr, int *next)
 {
 	// compute frame numbers
-	*curr = floor(time+1)-1;
+	*curr = maFloor(static_cast<double>(time+1))-1;
 
 	if(next)
 		*next = *curr+1;
@@ -319,7 +394,7 @@ static void GetCurrAndNextFrameFromTime(float time, int max, int *curr, int *nex
 //************************************
 void CMotionPackageGenerator::RemapBoneFrames(DSBoneFrames& bone, int newLength)
 {
-	BitArray setFrames(PP_SL, max(bone.numFrames, newLength));
+	BitArray setFrames(PP_SL, maMax(bone.numFrames, newLength));
 
 	DSAnimFrame* newFrames = PPNew DSAnimFrame[newLength];
 	for(int i = 0; i < newLength; i++)
@@ -376,255 +451,71 @@ void CMotionPackageGenerator::RemapAnimationLength(DSAnimData& animData, int new
 		RemapBoneFrames(animData.bones[i], newLength);
 }
 
-//************************************
-// Setups ESA bones for conversion
-//************************************
-
-void CMotionPackageGenerator::SetupESABones(DSModel& model, ArrayRef<animCaBoneFrames_t> bones)
-{/*
-	// setup each bone's transformation
-	for(int8 i = 0; i < model.bones.numElem(); i++)
-	{
-		DSBone* bone = model.bones[i];
-
-		// setup transformation
-		Matrix4x4 localTrans = identity4;
-
-		bones[i].nParentBone = bone->parentIdx;
-
-		localTrans.setRotation(bone->angles);
-		localTrans.setTranslation(bone->position);
-
-		bones[i].bonematrix	= localTrans;
-		bones[i].quat = Quaternion(bone->angles.x, bone->angles.y, bone->angles.z);
-	}
-	*/
-	// NOTE: here we taking reference model bones from studiohdr
-	// because I'm not sure that the bones in ESA file are valid
-
-	// setup each bone's transformation
-	for(int8 i = 0; i < m_model->numBones; i++)
-	{
-		studioBoneDesc_t* bone = m_model->pBone(i);
-
-		// setup transformation
-		Matrix4x4 localTrans = identity4;
-
-		bones[i].nParentBone = bone->parent;
-
-		localTrans.setRotation(bone->rotation);
-		localTrans.setTranslation(bone->position);
-
-		bones[i].bonematrix	= localTrans;
-	}
-}
-
-//************************************
-// Loads DSA frames
-//************************************
-static bool ReadFramesForBone(Tokenizer& tok, Array<animCaBoneFrames_t>& bones)
+void CMotionPackageGenerator::LoadFBXAnimations(const MotionFBXSourceDesc& fbxSource)
 {
-	char *str;
-
-	bool bCouldRead = false;
-
-	while ((str = tok.next()) != nullptr)
-	{
-		if(str[0] == '{')
-		{
-			bCouldRead = true;
-		}
-		else if(str[0] == '}')
-		{
-			// frame done, go read next
-			return true;
-		}
-		else if(bCouldRead)
-		{
-			// read time
-			int nBone = atoi(str);
-
-			//Msg("bone index: %d\n", nBone);
-
-			animframe_t frame;
-			frame.vecBonePosition.x = readFloat(tok);
-			frame.vecBonePosition.y = readFloat(tok);
-			frame.vecBonePosition.z = readFloat(tok);
-
-			frame.angBoneAngles.x = readFloat(tok);
-			frame.angBoneAngles.y = readFloat(tok);
-			frame.angBoneAngles.z = readFloat(tok);
-
-			bones[nBone].frames.append( frame );
-			// next bone
-		}
-		else
-			tok.goToNextLine();
-	}
-
-	return false;
-}
-
-static bool ReadFrames(CMotionPackageGenerator& generator, Tokenizer& tok, DSModel& model, DSAnimData& animData)
-{
-	char *str;
-
-	bool bCouldRead = false;
-
-	int nFrameIndex = 0;
-
-	Array<animCaBoneFrames_t> bones(PP_SL);
-	bones.setNum(model.bones.numElem() );
-
-	// FIXME: do it after ReadBones, not here
-	generator.SetupESABones(model, bones);
-
-	while ((str = tok.next()) != nullptr)
-	{
-		if(str[0] == '{')
-		{
-			bCouldRead = true;
-		}
-		else if(str[0] == '}')
-		{
-			break;
-		}
-		else if(bCouldRead)
-		{
-
-			// read time
-			float fFrameTime = atof(str);
-
-			//Msg("frame %g read\n", fFrameTime);
-
-			if(!ReadFramesForBone(tok, bones))
-				return false;
-
-			nFrameIndex++;
-		}
-		else
-			tok.goToNextLine();
-	}
-
-	// copy all data
-	for(int i = 0; i < bones.numElem(); i++)
-	{
-		const int numFrames = bones[i].frames.numElem();
-		animData.bones[i].numFrames = numFrames;
-		animData.bones[i].keyFrames = PPNew DSAnimFrame[numFrames];
-
-		// copy frames
-		memcpy(animData.bones[i].keyFrames, bones[i].frames.ptr(), numFrames * sizeof(DSAnimFrame));
-
-		// try fix and iterpolate
-		//InterpolateBoneAnimationFrames( &currentAnim->bones[i] );
-
-		// convert rotations to local
-
-	}
-
-	return true;
-}
-
-
-void CMotionPackageGenerator::LoadFBXAnimations(const KVSection& section)
-{
-	EqStringRef fbxFileName;
-	section.GetValues(fbxFileName);
-
-	EqString finalFileName = fnmPathCombine(m_animPath, "anims", fbxFileName);
+	EqString finalFileName = fnmPathCombine(m_animPath, "anims", fbxSource.file);
 
 	// load from exporter-supported path
 	if (!g_fileSystem->FileExist(finalFileName))
-		finalFileName = fnmPathCombine(m_animPath, fbxFileName);
+		finalFileName = fnmPathCombine(m_animPath, fbxSource.file);
 
-	SharedModel::LoadFBXAnimations(m_animations, finalFileName, KV_GetValueString(section.FindSection("meshFilter"), 0, nullptr));
+	SharedModel::LoadFBXAnimations(m_animations, finalFileName, fbxSource.meshFilter);
 }
 
 //************************************
-// Loads animation from file
+// Loads animation from ESA file
 //************************************
-int CMotionPackageGenerator::LoadAnimationFromESA(const char* animName)
+int CMotionPackageGenerator::LoadESA(const char* animName)
 {
 	if (GetAnimationIndex(animName) != -1)
 	{
-		MsgError("LoadAnimationFromESA: animation was %s already loaded\n", animName);
+		EGFScriptErrorMsg(nullptr, nullptr, nullptr, "LoadESA: animation %s was already loaded", animName);
 		return -1;
 	}
 
-	EqString finalFileName = fnmPathCombine(m_animPath, "anims", animName);
-
-	// load from exporter-supported path
-	if(!g_fileSystem->FileExist(finalFileName))
-		finalFileName = fnmPathCombine(m_animPath, animName);
-
-	finalFileName = fnmPathApplyExt(finalFileName, ".esa");
-
-	Tokenizer tok;
+	const EqString finalFileName = FindESAFile(m_animPath, animName);
+	if (finalFileName.Length() == 0)
 	{
-		IFileStreamPtr pFile = g_fileSystem->Open(finalFileName, FS_OPEN_READ);
-		if (!pFile)
-		{
-			MsgError("Failed to open '%s'\n", finalFileName.ToCString());
-			return -1;
-		}
-		tok.setFile(pFile);
+		EGFScriptErrorMsg(nullptr, nullptr, nullptr, "No ESA file of animation '%s' in '%s'", animName, m_animPath.ToCString());
+		return -1;
 	}
 
-	// make new model animation
-	const int newAnimIndex = m_animations.numElem();
-	DSAnimData& modelAnim = m_animations.append();
-	modelAnim.name = animName;
-
-	DSModel tempDSM;
-
-	char* str;
-	while ((str = tok.next()) != nullptr)
+	DSModel skeleton;
+	DSAnimData animData;
+	if (!SharedModel::LoadESA(skeleton, animData, finalFileName))
 	{
-		if(!CString::CompareCaseIns(str, "bones"))
-		{
-			if(!ReadBones(tok, tempDSM))
-				return -1;
-		}
-		else if(!CString::CompareCaseIns(str, "frames"))
-		{
-			if(m_model->numBones != tempDSM.bones.numElem())
-			{
-				MsgError("Invalid bones! Please re-export model!\n");
-				FreeAnimationData(&modelAnim, m_model->numBones);
-				m_animations.removeIndex(newAnimIndex);
-				return -1;
-			}
-
-			modelAnim.bones = PPNew DSBoneFrames[m_model->numBones];
-
-			if(!ReadFrames(*this, tok, tempDSM, modelAnim))
-			{
-				FreeAnimationData(&modelAnim, m_model->numBones);
-				m_animations.removeIndex(newAnimIndex);
-				return -1;
-			}
-		}
-		else
-			tok.goToNextLine();
+		FreeAnimationData(&animData, skeleton.bones.numElem());
+		return -1;
 	}
-	return newAnimIndex;
+
+	if (m_model->numBones != skeleton.bones.numElem())
+	{
+		EGFScriptErrorMsg(nullptr, nullptr, nullptr, "ESA file of animation '%s' has %d bones, the model has %d: re-export it", animName, skeleton.bones.numElem(), m_model->numBones);
+		FreeAnimationData(&animData, skeleton.bones.numElem());
+		return -1;
+	}
+
+	animData.name = animName;
+	return m_animations.append(animData);
 }
 
 // duplicates the animation for further processing. Returns new index
 int CMotionPackageGenerator::DuplicateAnimationByIndex(int animIndex, const char* newName)
 {
 	ASSERT(animIndex != -1);
-	DSAnimData& sourceAnim = m_animations[animIndex];
 
 	if(GetAnimationIndex(newName) != -1)
 	{
-		MsgError("DuplicateAnimation: animation was %s already created\n", newName);
+		EGFScriptErrorMsg(nullptr, nullptr, nullptr, "DuplicateAnimation: animation %s was already created", newName);
 		return -1;
 	}
 
+	// append may reallocate m_animations, the references are taken after it
 	const int newAnimIndex = m_animations.numElem();
-	DSAnimData& modelAnim = m_animations.append();
+	m_animations.append();
+
+	const DSAnimData& sourceAnim = m_animations[animIndex];
+	DSAnimData& modelAnim = m_animations[newAnimIndex];
 
 	// some data should work as simple as that
 	// but we have to clone keyframe data
@@ -647,51 +538,41 @@ int CMotionPackageGenerator::DuplicateAnimationByIndex(int animIndex, const char
 }
 
 //************************************
-// Loads animation from key-values parameters and applies.
+// Loads animation and applies its parameters
 //************************************
-void CMotionPackageGenerator::LoadAnimation(const KVSection& section)
+void CMotionPackageGenerator::LoadAnimation(const MotionAnimationDesc& animDesc)
 {
-	KVSection* pPathKey = section.FindSection("path");
-
-	if(!pPathKey)
+	const EGFScriptErrorPlace place("animation", animDesc.name, animDesc.externalFile.Length() ? "externalFile" : "path");
+	if(animDesc.path.Length() == 0)
 	{
-		MsgError("Animation script error! Parameter 'path' in section 'animation' is missing\n");
+		EGFScriptErrorMsg(nullptr, nullptr, nullptr, "Parameter 'path' of the animation is missing");
 		return;
 	}
 
-	const char* animName = KV_GetValueString(pPathKey);
+	const char* animName = animDesc.externalFile.Length() ? animDesc.externalFile.ToCString() : animDesc.path.ToCString();
 
-	const KVSection* externalpath = section.FindSection("externalFile");
-	if(externalpath)
-		animName = KV_GetValueString(externalpath);
-
-	Msg("LoadAnimation '%s' as '%s'\n", animName, KV_GetValueString(&section));
+	Msg("LoadAnimation '%s' as '%s'\n", animName, animDesc.name.ToCString());
 
 	int animIdx = GetAnimationIndex(animName);
 	if(animIdx != -1)
-		animIdx = DuplicateAnimationByIndex(animIdx, KV_GetValueString(&section));
+		animIdx = DuplicateAnimationByIndex(animIdx, animDesc.name);
 
 	if (animIdx == -1) // try to load new one if not found
-		animIdx = LoadAnimationFromESA(animName);
+		animIdx = LoadESA(animName);
 
 	if(animIdx == -1)
 	{
-		MsgError("ERROR: Cannot open animation file '%s'!\n", animName);
+		EGFScriptErrorMsg(nullptr, nullptr, nullptr, "Cannot open animation file '%s'!", animName);
 		return;
 	}
 
 	// TODO: validate animation bone count
 
-	Vector3D animRootOffset = vec3_zero;
-	Vector3D animRootVelocity = vec3_zero;
-	float velocityRate = 1.0f;
-
-	section.Get("offset").GetValues(animRootOffset);
-	if (length(animRootOffset) > 0)
+	const maVec3 animRootOffset = animDesc.offset;
+	if (maLength(animRootOffset) > 0)
 		Msg("...animation offset: %f %f %f\n", animRootOffset.x, animRootOffset.y, animRootOffset.z);
 
-	if (section.Get("moveVelocity").GetValues(animRootVelocity, velocityRate) == 2)
-		animRootVelocity /= velocityRate;
+	const maVec3 animRootVelocity = animDesc.moveVelocity.velocity / animDesc.moveVelocity.rate;
 
 	DSAnimData& currentAnim = m_animations[ animIdx ];
 	for(int i = 0; i < m_model->numBones; i++)
@@ -703,10 +584,9 @@ void CMotionPackageGenerator::LoadAnimation(const KVSection& section)
 		VelocityBackTransform(currentAnim.bones[i], animRootVelocity);
 	}
 
-	const KVSection* subtractKey = section.FindSection("subtract");
-	if(subtractKey)
+	if(animDesc.subtract.Length())
 	{
-		const int subtractByAnimIdx = GetAnimationIndex( KV_GetValueString(subtractKey) );
+		const int subtractByAnimIdx = GetAnimationIndex(animDesc.subtract);
 		if(subtractByAnimIdx != -1)
 		{
 			for(int i = 0; i < m_model->numBones; i++)
@@ -714,46 +594,33 @@ void CMotionPackageGenerator::LoadAnimation(const KVSection& section)
 		}
 		else
 		{
-			MsgError("Subtract: animation %s not found\n", KV_GetValueString(subtractKey));
+			EGFScriptErrorMsg("animation", animDesc.name, "subtract", "Subtract: animation %s not found", animDesc.subtract.ToCString());
 		}
 	}
 
-	int cropFrom = -1;
-	int cropTo = -1;
-	if (section.Get("crop").GetValues(cropFrom, cropTo))
+	const int cropFrom = animDesc.crop[0];
+	const int cropTo = animDesc.crop[1];
+	if (cropFrom >= 0)
 	{
-		if (cropFrom >= 0)
-		{
-			Msg("...cropping from [0 %d] to [%d %d]\n", currentAnim.bones[0].numFrames, cropFrom, cropTo);
-			CropAnimationDimensions(currentAnim, cropFrom, cropTo);
+		Msg("...cropping from [0 %d] to [%d %d]\n", currentAnim.bones[0].numFrames, cropFrom, cropTo);
+		const EGFScriptErrorPlace cropPlace("animation", animDesc.name, "crop");
+		CropAnimationDimensions(currentAnim, cropFrom, cropTo);
 
-			if (cropFrom == cropTo)
-				RemapAnimationLength(currentAnim, 2);
-		}
-		else
-		{
-			MsgError("Key error: crop must have at least one value (min)\n");
-			MsgWarning("Usage: crop (min frame) (max frame)\n");
-		}
+		if (cropFrom == cropTo)
+			RemapAnimationLength(currentAnim, 2);
 	}
 
-	int customLength = -1;
-	if(section.Get("customLength").GetValues(customLength))
+	if (animDesc.customLength > 0)
 	{
-		if (customLength > 0)
-		{
-			Msg("...change length to %d\n", customLength);
-			RemapAnimationLength(currentAnim, customLength);
-		}
-		else
-		{
-			MsgError("Custom length should be >= 0");
-		}
+		Msg("...change length to %d\n", animDesc.customLength);
+		RemapAnimationLength(currentAnim, animDesc.customLength);
+	}
+	else if (animDesc.customLength != -1)
+	{
+		EGFScriptErrorMsg("animation", animDesc.name, "customLength", "Custom length should be >= 0");
 	}
 
-	bool reverse = false;
-	section.Get("reverse").GetValues(reverse);
-	if(reverse)
+	if(animDesc.reverse)
 	{
 		Msg("...reverse\n");
 		ReverseAnimation( currentAnim );
@@ -761,62 +628,31 @@ void CMotionPackageGenerator::LoadAnimation(const KVSection& section)
 }
 
 //************************************
-// Parses animation list from script
+// Adds sequence
 //************************************
-bool CMotionPackageGenerator::ParseAnimations(const KVSection& section)
+void CMotionPackageGenerator::LoadSequence(const MotionSequenceDesc& seqDesc)
 {
-	Msg("Processing animations\n");
-	for(const KVSection& sec : section.Keys("animation"))
-		LoadAnimation(sec);
+	const char* seqName = seqDesc.name;
+	const EGFScriptErrorPlace place("sequence", seqName, "animation");
 
-	return m_animations.numElem() > 0;
-}
-
-//************************************
-// Parses pose parameters from script
-//************************************
-void CMotionPackageGenerator::ParsePoseparameters(const KVSection& section)
-{
-	Msg("Processing pose parameters\n");
-	for (const KVSection& poseParamKey : section.Keys("poseParameter"))
-	{
-		if(poseParamKey.ValueCount() < 3)
-		{
-			MsgError("Incorrect usage. Example: poseparameter <poseparam name> <min range> <max range>");
-			continue;
-		}
-
-		posecontroller_t& controller = m_posecontrollers.append();
-
-		strcpy(controller.name, KV_GetValueString(&poseParamKey, 0));
-		controller.blendRange[0] = KV_GetValueFloat(&poseParamKey, 1);
-		controller.blendRange[1] = KV_GetValueFloat(&poseParamKey, 2);
-	}
-}
-
-//************************************
-// Loads sequence parameters
-//************************************
-void CMotionPackageGenerator::LoadSequence(const KVSection& section, const char* seqName)
-{
 	sequencedesc_t desc;
 	memset(&desc,0,sizeof(sequencedesc_t));
 	strcpy(desc.name, seqName);
 
 	// UNDONE: duplicate animation and translate if the key "translate" found.
 
-	for (const KVSection& layerSec : section.Keys("sequenceLayer"))
+	for (const EqString& layerName : seqDesc.layers)
 	{
-		const int seqIndex = GetSequenceIndex(KV_GetValueString(&layerSec));
+		const int seqIndex = GetSequenceIndex(layerName);
 		if(seqIndex == -1)
 		{
-			MsgError("No such sequence '%s' for making layer in sequence '%s'\n", KV_GetValueString(&layerSec), seqName);
+			EGFScriptErrorMsg("sequence", seqName, "sequenceLayer", "No such sequence '%s' for making layer in sequence '%s'", layerName.ToCString(), seqName);
 			return;
 		}
 
 		if (desc.numSequenceBlends >= MAX_SEQUENCE_BLENDS)
 		{
-			MsgError("Too many sequence layers in '%s' (max %d)\n", seqName, MAX_SEQUENCE_BLENDS);
+			EGFScriptErrorMsg("sequence", seqName, "sequenceLayer", "Too many sequence layers in '%s' (max %d)", seqName, MAX_SEQUENCE_BLENDS);
 			return;
 		}
 
@@ -824,49 +660,36 @@ void CMotionPackageGenerator::LoadSequence(const KVSection& section, const char*
 	}
 
 	// length alignment, for differrent animation lengths, takes the first animation as etalon
-	bool alignAnimationLengths = KV_GetValueBool(section.FindSection("alignLengths"));
+	bool alignAnimationLengths = seqDesc.alignLengths;
 
 	if(g_cmdLine->Find("-forceAlign") != -1)
 		alignAnimationLengths = true;
 
-	// parse default parameters
-	const KVSection* frameRateKey = section.FindSection("frameRate");
-	if(!frameRateKey)
-		desc.framerate = 30;
-	else
-		desc.framerate = KV_GetValueFloat(frameRateKey);
+	desc.framerate = seqDesc.frameRate;
 
-	const KVSection* animListKvs = section.FindSection("weights");
-	if(animListKvs)
+	if(seqDesc.weights.animations.numElem())
 	{
 		desc.numAnimations = 0;
-		for(const KVSection& animSec : animListKvs->Keys("animation"))
+		const EGFScriptErrorPlace weightsPlace("sequence", seqName, "weights");
+		for(const EqString& animName : seqDesc.weights.animations)
 		{
-			const char* animName = KV_GetValueString(&animSec);
-
 			int animIdx = GetAnimationIndex(animName);
 			if(animIdx == -1) // try to load new one if not found
-				animIdx = LoadAnimationFromESA(animName);
+				animIdx = LoadESA(animName);
 
 			if(animIdx == -1)
 			{
-				MsgError("No such animation '%s'\n", animName);
+				EGFScriptErrorMsg(nullptr, nullptr, nullptr, "No such animation '%s'", animName.ToCString());
 				return;
 			}
 
 			if (desc.numAnimations >= MAX_BLEND_WIDTH)
 			{
-				MsgError("Too many weights in animation '%s' (max %d)\n", animName, MAX_BLEND_WIDTH);
+				EGFScriptErrorMsg(nullptr, nullptr, nullptr, "Too many weights in animation '%s' (max %d)", animName.ToCString(), MAX_BLEND_WIDTH);
 				return;
 			}
 
 			desc.animations[desc.numAnimations++] = animIdx;
-		}
-
-		if (desc.numAnimations == 0)
-		{
-			MsgError("No values in 'weights' section.\n");
-			return;
 		}
 
 		// check for validness
@@ -878,7 +701,7 @@ void CMotionPackageGenerator::LoadSequence(const KVSection& section, const char*
 			for(int i = 0; i < desc.numAnimations; i++)
 			{
 				const int frameCount = m_animations[desc.animations[i]].bones[0].numFrames;
-				checkFrameCount = max(checkFrameCount, frameCount);
+				checkFrameCount = maMax(checkFrameCount, frameCount);
 			}
 
 			desc.framerate *= (float)checkFrameCount / (float)oldFrameCount;
@@ -894,13 +717,13 @@ void CMotionPackageGenerator::LoadSequence(const KVSection& section, const char*
 				{
 					if(checkFrameCount < frameCount)
 					{
-						MsgWarning("WARNING! Animation quality reduction.\n");
+						EGFScriptWarningMsg(nullptr, nullptr, nullptr, "Animation quality reduction: animation '%s' is shortened to %d frames", m_animations[desc.animations[i]].name.ToCString(), checkFrameCount);
 					}
 
 					RemapAnimationLength(m_animations[desc.animations[i]], checkFrameCount);
 				}
 				else
-					MsgWarning("WARNING! All blending animations must use same frame count! Re-export them or use parameter 'alignlengths'\n");
+					EGFScriptWarningMsg(nullptr, nullptr, nullptr, "All blending animations must use same frame count! Re-export them or use parameter 'alignLengths'");
 			}
 		}
 
@@ -909,118 +732,83 @@ void CMotionPackageGenerator::LoadSequence(const KVSection& section, const char*
 	{
 		desc.numAnimations = 1;
 
-		KVSection* pKey = section.FindSection("animation");
-		if(!pKey)
+		if(seqDesc.animation.Length() == 0)
 		{
-			MsgError("No 'animation' key.\n");
+			EGFScriptErrorMsg(nullptr, nullptr, nullptr, "No 'animation' key");
 			return;
 		}
 
-		int animIdx = GetAnimationIndex(KV_GetValueString(pKey));
+		int animIdx = GetAnimationIndex(seqDesc.animation);
 		if(animIdx == -1) // try to load new one if not found
-			animIdx = LoadAnimationFromESA(KV_GetValueString(pKey));
+			animIdx = LoadESA(seqDesc.animation);
 
 		if(animIdx == -1)
 		{
-			MsgError("No such animation %s\n", KV_GetValueString(pKey));
+			EGFScriptErrorMsg(nullptr, nullptr, nullptr, "No such animation %s", seqDesc.animation.ToCString());
 			return;
 		}
 
 		desc.animations[0] = animIdx;
 	}
 
-	if(desc.numAnimations == 0)
-	{
-		MsgError("No animations for sequence '%s'\n", desc.name);
-		return;
-	}
-
-	// parse default parameters
-	strcpy(desc.activity, KV_GetValueString(section.FindSection("activity"), 0, "ACT_INVALID"));
+	strcpy(desc.activity, seqDesc.activity);
 
 	Msg("  Adding sequence '%s' with activity '%s'\n", desc.name, desc.activity);
 	{
-		desc.flags |= KV_GetValueBool(section.FindSection("loop")) ? SEQFLAG_LOOP : 0;
-		desc.flags |= KV_GetValueBool(section.FindSection("slotBlend")) ? SEQFLAG_SLOTBLEND : 0;
+		desc.flags |= seqDesc.loop ? SEQFLAG_LOOP : 0;
+		desc.flags |= seqDesc.slotBlend ? SEQFLAG_SLOTBLEND : 0;
 	}
 
-	// parse transitiontime value
-	desc.transitiontime = KV_GetValueFloat(section.FindSection("transitionTime"), 0, SEQ_DEFAULT_TRANSITION_TIME);
+	desc.transitiontime = seqDesc.transitionTime;
 
-	// parse events
-	const KVSection* eventList = section.FindSection("events");
-	if(eventList)
+	for (int i = 0; i < seqDesc.events.numElem(); ++i)
 	{
-		int kvSecCount = 0;
-		for(const KVSection& sec : eventList->Keys())
+		const MotionEventDesc& eventDesc = seqDesc.events[i];
+		// options are optional (EV_MUZZLEFLASH has none)
+		if (eventDesc.command.Length() == 0)
 		{
-			const float eventTime = (float)atof(sec.GetName());
-			const KVSection* pEventCommand = sec.FindSection("command");
-			const KVSection* pEventOptions = sec.FindSection("options");
-
-			if(pEventCommand && pEventOptions)
-			{
-				if (desc.numEvents >= MAX_EVENTS_PER_SEQ)
-				{
-					MsgError("Too many events in sequence %s (max %d)\n", seqName, MAX_EVENTS_PER_SEQ);
-					return;
-				}
-
-				// create event
-				sequenceevent_t seqEvent;
-				memset(&seqEvent, 0, sizeof(sequenceevent_t));
-
-				seqEvent.frame = eventTime;
-				strcpy(seqEvent.command, KV_GetValueString(pEventCommand));
-				strcpy(seqEvent.parameter, KV_GetValueString(pEventOptions));
-
-				// add event to list.
-				desc.events[desc.numEvents++] = m_events.append(seqEvent);
-			}
-			else
-			{
-				MsgWarning("Event %d for sequence %s missing command and options\n", kvSecCount, desc.name);
-			}
-			++kvSecCount;
+			EGFScriptWarningMsg("sequence", seqName, "events", "Event %d for sequence %s has no command", i, desc.name);
+			continue;
 		}
+
+		if (desc.numEvents >= MAX_EVENTS_PER_SEQ)
+		{
+			EGFScriptErrorMsg("sequence", seqName, "events", "Too many events in sequence %s (max %d)", seqName, MAX_EVENTS_PER_SEQ);
+			return;
+		}
+
+		// create event
+		sequenceevent_t seqEvent;
+		memset(&seqEvent, 0, sizeof(sequenceevent_t));
+
+		seqEvent.frame = eventDesc.frame;
+		strcpy(seqEvent.command, eventDesc.command);
+		strcpy(seqEvent.parameter, eventDesc.options);
+
+		// add event to list.
+		desc.events[desc.numEvents++] = m_events.append(seqEvent);
 	}
 
-	const char* poseParameterName = KV_GetValueString(section.FindSection("poseParameter"), 0, nullptr);
-	if (poseParameterName)
+	desc.posecontroller = -1;
+	if (seqDesc.poseParameter.Length())
 	{
-		desc.posecontroller = GetPoseControllerIndex(poseParameterName);
+		desc.posecontroller = GetPoseControllerIndex(seqDesc.poseParameter);
 		if (desc.posecontroller == -1)
-			MsgWarning("Pose parameter '%s' for sequence '%s' not found (poseParameter)\n", poseParameterName, seqName);
+			EGFScriptWarningMsg("sequence", seqName, "poseParameter", "Pose parameter '%s' for sequence '%s' not found", seqDesc.poseParameter.ToCString(), seqName);
 	}
-	else
-		desc.posecontroller = -1;
 
-	const char* timeParameterName = KV_GetValueString(section.FindSection("timeParameter"), 0, nullptr);
-	if (timeParameterName)
+	desc.timecontroller = -1;
+	if (seqDesc.timeParameter.Length())
 	{
-		desc.timecontroller = GetPoseControllerIndex(timeParameterName);
+		desc.timecontroller = GetPoseControllerIndex(seqDesc.timeParameter);
 		if (desc.timecontroller == -1)
-			MsgWarning("Pose parameter '%s' for sequence '%s' not found (timeParameter)\n", timeParameterName, seqName);
+			EGFScriptWarningMsg("sequence", seqName, "timeParameter", "Pose parameter '%s' for sequence '%s' not found", seqDesc.timeParameter.ToCString(), seqName);
 	}
-	else
-		desc.timecontroller = -1;
 
-	desc.activityslot = KV_GetValueInt(section.FindSection("activitySlot"), 0, 0);
+	desc.activityslot = seqDesc.activitySlot;
 
 	// add sequence
 	m_sequences.append(desc);
-}
-
-//************************************
-// Parses sequence list
-//************************************
-void CMotionPackageGenerator::ParseSequences(const KVSection& section)
-{
-	Msg("Processing sequences\n");
-	for (const KVSection& seqSec : section.Keys("sequence"))
-	{
-		LoadSequence(seqSec, KV_GetValueString(&seqSec, 0, "unnamed_seq"));
-	}
 }
 
 //************************************
@@ -1077,64 +865,59 @@ void CMotionPackageGenerator::MakeDefaultPoseAnimation()
 }
 
 //************************************
-// Compiles animation script
+// Generates the package of the script
 //************************************
-bool CMotionPackageGenerator::CompileScript(const char* filename)
+bool CMotionPackageGenerator::Generate(const MotionScriptDesc& script, const char* sourcePath)
 {
-	KVSection kvs;
-	if (!KV_LoadFromFile(filename, -1, kvs))
+	if(script.package.Length() == 0)
 	{
-		MsgError("Cannot open %s!\n", filename);
+		EGFScriptErrorMsg("package", nullptr, nullptr, "No 'Package' key specified - must be output package file name");
 		return false;
 	}
 
-	const KVSection* outPackageKey = kvs.FindSection("Package");
-	if(!outPackageKey)
+	if (script.model.Length() == 0)
 	{
-		MsgError("No 'Package' key specified - must be output package file name\n");
+		EGFScriptErrorMsg("model", nullptr, nullptr, "No 'Model' key specified - must be EGF file name");
 		return false;
 	}
 
-	const KVSection* egfModelKey = kvs.FindSection("Model");
-	if (!egfModelKey)
-	{
-		MsgError("No 'Model' key specified - must be EGF file name\n");
-		return false;
-	}
-
-	EqString egfFilename = KV_GetValueString(egfModelKey);
-	EqString mopFilename = KV_GetValueString(outPackageKey);
-			
-	m_model = Studio_LoadModel(egfFilename);
+	m_model = Studio_LoadModel(script.model);
 	if (m_model == nullptr)
 	{
-		MsgError("Failed to load studio model '%s'\n", egfFilename.ToCString());
+		EGFScriptErrorMsg("model", nullptr, nullptr, "Failed to load studio model '%s'", script.model.ToCString());
 		return false;
 	}
 
-	m_animPath = fnmPathStripName(filename);
+	m_animPath = sourcePath;
 
-	const KVSection* animSourceKey = kvs.FindSection("FBXSource");
-	if (animSourceKey)
-		LoadFBXAnimations(*animSourceKey);
-	
+	if (script.fbxSource.file.Length())
+		LoadFBXAnimations(script.fbxSource);
+
 	// begin script compilation
 	MakeDefaultPoseAnimation();
 
-	// parse all animations in this script.
-	ParseAnimations(kvs);
+	Msg("Processing animations\n");
+	for (const MotionAnimationDesc& animDesc : script.animations)
+		LoadAnimation(animDesc);
 
-	// parse all pose parameters
-	ParsePoseparameters(kvs);
+	Msg("Processing pose parameters\n");
+	for (const MotionPoseParamDesc& poseParamDesc : script.poseParameters)
+	{
+		if (poseParamDesc.name.Length() == 0)
+		{
+			EGFScriptErrorMsg("poseParameter", nullptr, nullptr, "Incorrect usage. Example: poseparameter <poseparam name> <min range> <max range>");
+			continue;
+		}
 
-	// parse sequences
-	ParseSequences(kvs);
+		posecontroller_t& controller = m_posecontrollers.append();
+		strcpy(controller.name, poseParamDesc.name);
+		controller.blendRange[0] = poseParamDesc.range.x;
+		controller.blendRange[1] = poseParamDesc.range.y;
+	}
 
-	// write made package
-	WriteAnimationPackage(mopFilename);
-
-	// master cleanup
-	Cleanup();
+	Msg("Processing sequences\n");
+	for (const MotionSequenceDesc& seqDesc : script.sequences)
+		LoadSequence(seqDesc);
 
 	return true;
 }
@@ -1149,7 +932,7 @@ void CopyLumpToFile(IFileStream* data, int lump_type, ubyte* toCopy, int toCopyS
 	data->Write(toCopy, toCopySize, 1);
 }
 
-void CMotionPackageGenerator::WriteAnimationPackage(const char* packageOutputFilename)
+void CMotionPackageGenerator::WriteAnimationPackage(IFileStream* stream)
 {
 	CMemoryStream lumpDataStream(PP_SL);
 	lumpDataStream.Open(FS_OPEN_WRITE, nullptr, MIN_MOTIONPACKAGE_SIZE);
@@ -1204,15 +987,8 @@ void CMotionPackageGenerator::WriteAnimationPackage(const char* packageOutputFil
 	CopyLumpToFile(&lumpDataStream, ANIMFILE_POSECONTROLLERS, (ubyte*)m_posecontrollers.ptr(), m_posecontrollers.numElem() * sizeof(posecontroller_t));
 	header.numLumps += 3;
 
-	IFileStreamPtr file = g_fileSystem->Open(packageOutputFilename, FS_OPEN_WRITE, SP_MOD);
-	if(!file)
-	{
-		MsgError("Can't create file for writing!\n");
-		return;
-	}
+	stream->Write(&header, 1, sizeof(header));
+	lumpDataStream.WriteToStream(stream);
 
-	file->Write(&header, 1, sizeof(header));
-	lumpDataStream.WriteToStream(file);
-
-	Msg("Total written bytes: %" PRId64 "\n", file->Tell());
+	Msg("Total written bytes: %" PRId64 "\n", stream->Tell());
 }

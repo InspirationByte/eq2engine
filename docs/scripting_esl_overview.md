@@ -16,6 +16,7 @@ Headers to include:
 #include "scripting/esl_luaref.h"	// LuaRawRef, LuaRef<TYPE>, LuaTable
 #include "scripting/esl_bind.h"		// binding macros, FunctionCall
 #include "scripting/esl_event.h"	// LuaEvent (optional)
+#include "scripting/esl_kvdesc.h"	// KeyValues descriptions in Lua (optional)
 ```
 
 In engine code `shared/sys/scripting/sys_esl.h` includes the first three and adds the `eslSys` API.
@@ -30,7 +31,9 @@ In engine code `shared/sys/scripting/sys_esl.h` includes the first three and add
     `GetClassStatic<T, V>(key)`;
   - values: `PushValue(value)`, `GetValue<T>(index)`, `CreateTable()`, `MakeObject<T>(args...)`;
   - calls: `CallFunction<R>(globalName, args...)`;
-  - GC control: `GCStop`, `GCRestart`, `GCStep`, `GCCollect`; `ThrowError(fmt, ...)`.
+  - GC control: `GCStop`, `GCRestart`, `GCStep`, `GCCollect`; `GCStepInThread` does the step in another thread while no
+    scripts run, the collected C++ objects are destroyed by the next call of any other GC function or when the state is
+    closed. Objects bound `BY_VALUE` are destroyed by the step itself, so their destructors must be thread-safe; `ThrowError(fmt, ...)`.
 - `esl::LuaRawRef` / `esl::LuaRef<LUA_T...>` — registry reference that keeps a Lua value alive from
   C++. Aliases: `LuaFunctionRef`, `LuaTableRef`, `LuaUserRef`.
 - `esl::LuaTable` — table reference with `Get<V>(key)`, `SafeGet(key, default)`, `Set(key, value)`,
@@ -84,6 +87,15 @@ spl.name = "road"
   `EQSCRIPT_CLONE_FUNC()` (`obj:Clone()`), `EQSCRIPT_BIND_EVENT`.
 - Member names must be unique per class: bind overloads under different names with the
   `_NAMED_OVERLOAD` variants.
+- Types are checked at run time, a mismatch is a Lua error:
+  - arguments of functions; a number with a fraction passed as an integer loses the fraction as in C++, a number
+    out of the integer range is an error;
+  - `self` of a method: its class must be the class of the method or derived from it (`Spline.Load(otherObject)`);
+  - values set to member variables. `nil` is allowed only for pointers (`T*`, `CRefPtr`, `CWeakPtr`), functions and
+    tables, it resets them.
+- Writing a field that the class does not have, or that is a function, is ignored with a warning in the console, once
+  per field. It is not an error, because released scripts and addons do that. Reading an unknown field is an error.
+- The base class may be at any offset in the derived one (multiple inheritance in C++), but only one base can be bound.
 - `EQSCRIPT_PUBLIC_BINDER(Class)` inside a class gives the binder access to private members.
 - A bound function may take `esl::ScriptState` (or `const esl::ScriptState&`) as its first
   parameter; it receives the calling state and is not a Lua argument.
@@ -110,6 +122,12 @@ The push type set in the declaration defines how objects of the type live in Lua
 
   Traits are given with `ESL_APPLY_TRAITS(R, Args...)` in member bindings or as extra
   `EQSCRIPT_CFUNC` arguments: `EQSCRIPT_CFUNC(S_DbgBox, esl::ToLua<DDBox>, void)`.
+- A `BY_VALUE` object returned as a reference (`T&` / `const T&` return type without
+  `esl::ByValueCopy`) or read from a bound member variable (`EQSCRIPT_BIND_VAR`, e.g.
+  `transform.t`) is pushed as a reference to the C++ object, not a copy. A Lua variable that keeps it
+  changes when the C++ object changes (a body velocity on the next physics step). Lua keeps a value
+  with `obj:Clone()` (`EQSCRIPT_CLONE_FUNC`, bound for the math types); results of Lua operators and
+  constructors are copies already.
 - Lua does not call `__eq` when comparing userdata with `nil`, so a destroyed `WEAK_REF` object is
   not `== nil` in Lua. Bind a helper that checks the pointer in C++ (see the note in
   `esl_bind.h`).
@@ -146,7 +164,7 @@ public:
 // member list: EQSCRIPT_BIND_EVENT(OnCollision)
 
 // vehicle is CVehicle*
-ESL_DECLARE_EVENT_CALL(vehicle, OnCollision, const Vector3D&);
+ESL_DECLARE_EVENT_CALL(vehicle, OnCollision, const maVec3&);
 ESL_CALL_EVENT(OnCollision, hitPos);
 ```
 
@@ -158,12 +176,48 @@ vehicle.OnCollision:RemoveHandler(handle)	-- or let `handle` be collected
 `AddHandler` returns a `LuaEventHandle` (`REF_PTR`); the handler is removed when the handle is
 released. Call `esl::LuaEvent::Bind(state)` once per state (done by `eslSys`).
 
+## KeyValues descriptions — `esl_kvdesc.h`
+
+`EQSCRIPT_BIND_KVDESC()` in the member list of a type with `DEFINE_KEYVALUES_DESC` (see
+[keyvalues.md](keyvalues.md#description-based-parsing-and-writing-keyvaluesdesch)) lets scripts read and write
+its objects as the native code does, and know its fields:
+
+```lua
+local config = WorldEnvConfig.new()
+config:ParseDesc(section)				-- KeyValues::ParseDesc
+config:WriteDesc(outSection)			-- KeyValues::WriteDesc, all fields
+config:WriteDescDiff(outSection, base)	-- only what differs from the object base
+
+for _, field in ipairs(WorldEnvConfig.GetDescFields()) do
+	print(field.name, field.type)		-- name of the key and its type
+end
+```
+
+A field of `GetDescFields` is a table:
+
+| Key | Value |
+|---|---|
+| `name` | Name of the key in the section, it can differ from the C++ field |
+| `type` | `"bool"`, `"int"`, `"float"`, `"string"`, `"flags"`, `"enum"`, `"section"` or `"custom"` (user functions, the format is unknown) |
+| `count` | Number of the values of one element (3 for `maVec3`), only for the first four types |
+| `values` | List of `{ name, value }` for `flags` and `enum` |
+| `fields` | Fields of the nested description for `section` |
+| `isArray` / `isRepeated` | One key with all elements / one key per element |
+| `valueIndex` | The field is in the values of the section itself starting at this index (as in `KVSection:ValueAt`) and has no key |
+| `isReadOnly` | `WriteDesc` skips the field |
+
+The functions of the description do only what the description tells. When a type has its own parse function with
+more rules (`WorldEnvConfig.Parse`), bind and use that one.
+
 ## Engine Lua state — `eslSys` (`sys_esl.h`)
 
 `sysLib` owns one global Lua state:
 
 - `eslSys::GetScriptState()` — creates the state on first use and returns it. The state may be
   used only from the thread that created it (asserted).
+- `ScriptState`, references, tables and function calls mark the use of Lua with `ESL_ACCESS()`: it asserts when two
+  threads use Lua at the same time (`MT_WRITE`, see `framework_multithreading.md`). Put it in the code that calls
+  the Lua API directly. This includes copying and releasing a reference: a job must not do it while scripts run.
 - `eslSys::DestroyScriptState()` — runs a full GC and closes the state.
 - `eslSysInit(state)` — registers all engine bindings and runs `scripts/lua/engine.lua`; called by
   the application, not by the engine. `eslSysTerm()` removes Lua console commands, input bindings
@@ -194,8 +248,8 @@ State setup:
 
 | File | Lua globals and classes |
 |---|---|
-| `sys_esl_core.cpp` | `core` (`GetConfig`), `localize`, `StringId`, `StringId24`; `Msg*`, `MsgBox*`, `print`; `console` (find / create / execute commands and ConVars), `cmdline`, `ConVar`, `ConCommand`; `fileSystem`, `fnmPath*` path helpers |
-| `sys_esl_keyvalues.cpp` | `KeyValues`, `KVSection`, `KVPairValue`, `KV_GetValue*`, `KV_GetVector*D`, `KV_PrintSection` |
+| `sys_esl_core.cpp` | `core` (`GetConfig`), `localize`, `StringId`, `StringId24`; `Msg*`, `MsgBox*`, `print`; `console` (find / create / execute commands and ConVars), `cmdline`, `ConVar`, `ConCommand`; `fileSystem` (see [public_filesystem.md](public_filesystem.md#lua)), `fnmPath*` path helpers |
+| `sys_esl_keyvalues.cpp` | `KeyValues` (`LoadFile`, `SaveFile`; `ParseText` returns false for a text with an error, `GetText`), `KVSection`, `KVPairValue`, `KV_GetValue*`, `KV_GetVector*D`, `KV_PrintSection` |
 | `sys_esl_math.cpp` | `Vector2D/3D/4D`, `IVector2D`, `MColor`, `Quaternion`, `Matrix3x3/4x4`, `Transform3D`, `Plane`, `BoundingBox`, `Rectangle`, `IRectangle`, random generators; `f_*` scalar helpers, `q*` quaternion functions, `AngleVectors`, `VectorAngles` |
 | `sys_esl_math_utils.cpp` | `Spline3D`, 2D intersection tests, `AngleDiff`, `AnglesDiff` |
 | `sys_esl_engine.cpp` | `debugoverlay` and `Dbg*` debug shapes, `eqImGui` (ImGui handlers and debug menus), `input`, `sounds` (`CSoundEmitterSystem`, `EmitParams`), `EqStateMgr`, `host` (frame time, video modes, text input), `buildInfo` |

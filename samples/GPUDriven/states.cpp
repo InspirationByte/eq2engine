@@ -41,6 +41,11 @@ const char* GetAppNameTitle()
 	return GAME_WINDOW_TITLE;
 }
 
+bool AppStartup(int& exitCode)
+{
+	return true;
+}
+
 CAppStateBase* GetAppStateByType(int stateType)
 {
 	return s_appStates[stateType];
@@ -53,7 +58,7 @@ bool InitAppStates()
 
 	g_pHost->SetWindowTitle(GAME_WINDOW_TITLE);
 	g_eqCore->RegisterInterface(&s_shapeCache);
-	g_studioCache->Init(g_parallelJobs->GetJobMng());
+	g_studioCache->Init(g_parallelJobs->GetJobMng(JOBMNG_BACKGROUND));
 
 	g_matSystem->RegisterShaderOverride("BaseUnlit", [](int instanceFormatId) -> const char* {
 		if (instanceFormatId == SHADER_VERTEX_ID(EGFVertexGameObj))

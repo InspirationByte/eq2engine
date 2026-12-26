@@ -78,6 +78,8 @@ struct FontAtlasParams
 	double			emSize{ 48.0 };
 	double			pxRange{ 8.0 };
 	int				padding{ 2 };
+	maVec2			stretch{ 1.0f };	// of the outlines and advances
+	float			slant{ 0.0f };		// degrees
 };
 
 struct FontGlyph
@@ -111,7 +113,9 @@ struct FontFace
 	EqString		sourceFileName;
 	ubyte*			fileData{ nullptr };
 	stbtt_fontinfo	info;
-	double			emScale{ 1.0 };	// font units to ems
+	double			emScaleX{ 1.0 };	// font units to ems
+	double			emScaleY{ 1.0 };
+	double			slant{ 0.0 };		// X offset by Y, makes an oblique font from the upright one
 
 	double			ascender{ 0.0 };
 	double			descender{ 0.0 };
@@ -124,7 +128,7 @@ struct FontFace
 //-------------------------------------------------------------------------------------------------
 // Charset parsing
 
-static int DecodeUTF8Char(const char*& str)
+static int fontAtlasDecodeUTF8Char(const char*& str)
 {
 	const ubyte first = static_cast<ubyte>(*str++);
 	if (first < 0x80)
@@ -163,7 +167,7 @@ static int DecodeUTF8Char(const char*& str)
 	return codePoint;
 }
 
-static bool ParseCharsetNumber(const char* str, int& outValue)
+static bool fontAtlasParseCharsetNumber(const char* str, int& outValue)
 {
 	char* end = nullptr;
 	const long value = strtol(str, &end, 0);
@@ -175,24 +179,24 @@ static bool ParseCharsetNumber(const char* str, int& outValue)
 }
 
 // range bound: a single character or a number
-static bool ParseCharsetRangeBound(const char* str, int& outValue)
+static bool fontAtlasParseCharsetRangeBound(const char* str, int& outValue)
 {
 	const char* next = str;
-	const int codePoint = DecodeUTF8Char(next);
+	const int codePoint = fontAtlasDecodeUTF8Char(next);
 	if (codePoint > 0 && *next == 0)
 	{
 		outValue = codePoint;
 		return true;
 	}
 
-	return ParseCharsetNumber(str, outValue);
+	return fontAtlasParseCharsetNumber(str, outValue);
 }
 
 // charset section keys:
 //	chars	"<characters>" ...;		- every character of the strings
 //	range	<first> <last>;			- bounds are single characters or numbers
 //	code	<number> ...;			- code points, decimal or 0x hex
-static bool ParseCharsetSection(const KVSection& charsetSec, const char* fileName, Array<int>& outCodePoints)
+static bool fontAtlasParseCharsetSection(const KVSection& charsetSec, const char* fileName, Array<int>& outCodePoints)
 {
 	for (int i = 0; i < charsetSec.KeyCount(); ++i)
 	{
@@ -206,7 +210,7 @@ static bool ParseCharsetSection(const KVSection& charsetSec, const char* fileNam
 				const char* str = key.ValueAt(v).GetString();
 				while (*str)
 				{
-					const int codePoint = DecodeUTF8Char(str);
+					const int codePoint = fontAtlasDecodeUTF8Char(str);
 					if (codePoint < 0)
 					{
 						MsgError("Charset '%s' line %d: invalid UTF-8 text\n", fileName, key.line);
@@ -221,8 +225,8 @@ static bool ParseCharsetSection(const KVSection& charsetSec, const char* fileNam
 			int first = 0;
 			int last = 0;
 			if (key.ValueCount() != 2
-				|| !ParseCharsetRangeBound(key.ValueAt(0).GetString(), first)
-				|| !ParseCharsetRangeBound(key.ValueAt(1).GetString(), last)
+				|| !fontAtlasParseCharsetRangeBound(key.ValueAt(0).GetString(), first)
+				|| !fontAtlasParseCharsetRangeBound(key.ValueAt(1).GetString(), last)
 				|| last < first)
 			{
 				MsgError("Charset '%s' line %d: expected range <first> <last>, a character or a number each\n", fileName, key.line);
@@ -237,7 +241,7 @@ static bool ParseCharsetSection(const KVSection& charsetSec, const char* fileNam
 			for (int v = 0; v < key.ValueCount(); ++v)
 			{
 				int codePoint = 0;
-				if (!ParseCharsetNumber(key.ValueAt(v).GetString(), codePoint))
+				if (!fontAtlasParseCharsetNumber(key.ValueAt(v).GetString(), codePoint))
 				{
 					MsgError("Charset '%s' line %d: invalid code '%s'\n", fileName, key.line, key.ValueAt(v).GetString());
 					return false;
@@ -256,7 +260,7 @@ static bool ParseCharsetSection(const KVSection& charsetSec, const char* fileNam
 }
 
 // charset values are charset files relative to the .font file, keys are inline charset entries
-static bool LoadCharset(const KVSection& charsetSec, const char* fontSrcFileName, Array<int>& outCodePoints)
+static bool fontAtlasLoadCharset(const KVSection& charsetSec, const char* fontSrcFileName, Array<int>& outCodePoints)
 {
 	const EqString fontDir = fnmPathStripName(fontSrcFileName);
 	for (int v = 0; v < charsetSec.ValueCount(); ++v)
@@ -270,11 +274,11 @@ static bool LoadCharset(const KVSection& charsetSec, const char* fontSrcFileName
 			return false;
 		}
 
-		if (!ParseCharsetSection(charsetFile, charsetFileName, outCodePoints))
+		if (!fontAtlasParseCharsetSection(charsetFile, charsetFileName, outCodePoints))
 			return false;
 	}
 
-	if (!ParseCharsetSection(charsetSec, fontSrcFileName, outCodePoints))
+	if (!fontAtlasParseCharsetSection(charsetSec, fontSrcFileName, outCodePoints))
 		return false;
 
 	// sort and remove duplicates
@@ -300,7 +304,7 @@ static bool LoadCharset(const KVSection& charsetSec, const char* fontSrcFileName
 //-------------------------------------------------------------------------------------------------
 // Glyph shapes
 
-static msdfgen::Shape* LoadGlyphShape(const FontFace& face, int glyphIndex)
+static msdfgen::Shape* fontAtlasLoadGlyphShape(const FontFace& face, int glyphIndex)
 {
 	stbtt_vertex* vertices = nullptr;
 	const int vertexCount = stbtt_GetGlyphShape(&face.info, glyphIndex, &vertices);
@@ -311,9 +315,8 @@ static msdfgen::Shape* LoadGlyphShape(const FontFace& face, int glyphIndex)
 	if (vertexCount <= 0)
 		return nullptr;
 
-	const double scale = face.emScale;
-	auto toPoint = [scale](int x, int y) {
-		return msdfgen::Point2(x * scale, y * scale);
+	auto toPoint = [&face](int x, int y) {
+		return msdfgen::Point2((x + y * face.slant) * face.emScaleX, y * face.emScaleY);
 	};
 
 	msdfgen::Shape* shape = PPNew msdfgen::Shape();
@@ -378,15 +381,15 @@ static msdfgen::Shape* LoadGlyphShape(const FontFace& face, int glyphIndex)
 	return shape;
 }
 
-static void SetupGlyphBox(FontGlyph& glyph, const FontAtlasParams& params)
+static void fontAtlasSetupGlyphBox(FontGlyph& glyph, const FontAtlasParams& params)
 {
 	const msdfgen::Shape::Bounds bounds = glyph.shape->getBounds();
 	const double border = 0.5 * params.pxRange + params.padding;
 
-	const int left = static_cast<int>(floor(bounds.l * params.emSize - border));
-	const int bottom = static_cast<int>(floor(bounds.b * params.emSize - border));
-	const int right = static_cast<int>(ceil(bounds.r * params.emSize + border));
-	const int top = static_cast<int>(ceil(bounds.t * params.emSize + border));
+	const int left = static_cast<int>(maFloor(bounds.l * params.emSize - border));
+	const int bottom = static_cast<int>(maFloor(bounds.b * params.emSize - border));
+	const int right = static_cast<int>(maCeil(bounds.r * params.emSize + border));
+	const int top = static_cast<int>(maCeil(bounds.t * params.emSize + border));
 
 	glyph.boxLeft = left;
 	glyph.boxBottom = bottom;
@@ -394,7 +397,7 @@ static void SetupGlyphBox(FontGlyph& glyph, const FontAtlasParams& params)
 	glyph.boxHeight = top - bottom;
 }
 
-static void GenerateGlyph(const FontGlyph& glyph, const FontAtlasParams& params, ubyte* atlasPixels, int atlasWidth)
+static void fontAtlasGenerateGlyph(const FontGlyph& glyph, const FontAtlasParams& params, ubyte* atlasPixels, int atlasWidth)
 {
 	const msdfgen::Projection projection(
 		msdfgen::Vector2(params.emSize),
@@ -478,7 +481,7 @@ static void GenerateGlyph(const FontGlyph& glyph, const FontAtlasParams& params,
 //-------------------------------------------------------------------------------------------------
 // Font faces
 
-static bool LoadFontFace(FontFace& face, const Array<int>& codePoints, const FontAtlasParams& params)
+static bool fontAtlasLoadFace(FontFace& face, const Array<int>& codePoints, const FontAtlasParams& params)
 {
 	VSSize fileSize = 0;
 	face.fileData = g_fileSystem->GetFileBuffer(face.sourceFileName, &fileSize, -1);
@@ -495,13 +498,20 @@ static bool LoadFontFace(FontFace& face, const Array<int>& codePoints, const Fon
 		return false;
 	}
 
-	face.emScale = stbtt_ScaleForMappingEmToPixels(&face.info, 1.0f);
+	const double emScale = stbtt_ScaleForMappingEmToPixels(&face.info, 1.0f);
+	face.emScaleX = emScale * params.stretch.x;
+	face.emScaleY = emScale * params.stretch.y;
+	face.slant = maTan(maDeg2Rad(params.slant));
 
 	int ascent = 0, descent = 0, lineGap = 0;
 	stbtt_GetFontVMetrics(&face.info, &ascent, &descent, &lineGap);
-	face.ascender = ascent * face.emScale;
-	face.descender = -descent * face.emScale;
-	face.lineHeight = (ascent - descent + lineGap) * face.emScale;
+
+	// it is below the baseline, but some fonts have it positive
+	descent = -maAbs(descent);
+
+	face.ascender = ascent * face.emScaleY;
+	face.descender = -descent * face.emScaleY;
+	face.lineHeight = (ascent - descent + lineGap) * face.emScaleY;
 
 	int missingGlyphs = 0;
 	for (const int codePoint : codePoints)
@@ -519,8 +529,8 @@ static bool LoadFontFace(FontFace& face, const Array<int>& codePoints, const Fon
 		FontGlyph& glyph = face.glyphs.append();
 		glyph.unicode = codePoint;
 		glyph.glyphIndex = glyphIndex;
-		glyph.advance = advanceWidth * face.emScale;
-		glyph.shape = LoadGlyphShape(face, glyphIndex);
+		glyph.advance = advanceWidth * face.emScaleX;
+		glyph.shape = fontAtlasLoadGlyphShape(face, glyphIndex);
 
 		if (!glyph.shape)
 			continue;
@@ -528,7 +538,7 @@ static bool LoadFontFace(FontFace& face, const Array<int>& codePoints, const Fon
 		if (params.type == FONTATLAS_MTSDF || params.type == FONTATLAS_MSDF)
 			msdfgen::edgeColoringSimple(*glyph.shape, s_edgeColoringAngle, 0);
 
-		SetupGlyphBox(glyph, params);
+		fontAtlasSetupGlyphBox(glyph, params);
 	}
 
 	if (missingGlyphs)
@@ -546,14 +556,14 @@ static bool LoadFontFace(FontFace& face, const Array<int>& codePoints, const Fon
 			FontKerningPair& pair = face.kerning.append();
 			pair.first = first.unicode;
 			pair.second = second.unicode;
-			pair.advance = kernAdvance * face.emScale;
+			pair.advance = kernAdvance * face.emScaleX;
 		}
 	}
 
 	return face.glyphs.numElem() > 0;
 }
 
-static void FreeFontFace(FontFace& face)
+static void fontAtlasFreeFace(FontFace& face)
 {
 	for (FontGlyph& glyph : face.glyphs)
 	{
@@ -565,7 +575,7 @@ static void FreeFontFace(FontFace& face)
 	face.fileData = nullptr;
 }
 
-static bool WriteFontFile(const FontFace& face, const FontAtlasParams& params, const char* textureName)
+static bool fontAtlasWriteFile(const FontFace& face, const FontAtlasParams& params, const char* textureName)
 {
 	const EqString fontsPath = fnmPathCombine(g_fileSystem->GetCurrentGameDirectory(), s_fontsOutputPath);
 	const EqString fontFileName = fnmPathApplyExt(fnmPathCombine(fontsPath, face.name), s_fontFileExt);
@@ -579,6 +589,7 @@ static bool WriteFontFile(const FontFace& face, const FontAtlasParams& params, c
 	fontSec.SetKey("texture", textureName);
 	fontSec.SetKey("size", emSize);
 	fontSec.SetKey("distanceRange", static_cast<float>(params.pxRange));
+	fontSec.SetKey("padding", params.padding);
 	fontSec.SetKey("lineheight", static_cast<float>(face.lineHeight));
 	fontSec.SetKey("ascender", static_cast<float>(face.ascender));
 	fontSec.SetKey("descender", static_cast<float>(face.descender));
@@ -632,7 +643,7 @@ static bool WriteFontFile(const FontFace& face, const FontAtlasParams& params, c
 //-------------------------------------------------------------------------------------------------
 // Atlas
 
-static bool PackFontAtlas(Array<FontFace>& faces, int& outWidth, int& outHeight)
+static bool fontAtlasPack(Array<FontFace>& faces, int& outWidth, int& outHeight)
 {
 	Array<stbrp_rect> rects(PP_SL);
 	Array<FontGlyph*> rectGlyphs(PP_SL);
@@ -709,7 +720,7 @@ static bool PackFontAtlas(Array<FontFace>& faces, int& outWidth, int& outHeight)
 	return true;
 }
 
-static bool ParseFontAtlasParams(const KVSection& kvs, const char* fontSrcFileName, FontAtlasParams& params)
+static bool fontAtlasParseParams(const KVSection& kvs, const char* fontSrcFileName, FontAtlasParams& params)
 {
 	const EqStringRef typeStr = KV_GetValueString(kvs.FindSection("type"), 0, s_fontAtlasTypeStr[FONTATLAS_MTSDF].ToCString());
 
@@ -731,9 +742,12 @@ static bool ParseFontAtlasParams(const KVSection& kvs, const char* fontSrcFileNa
 	params.pxRange = KV_GetValueFloat(kvs.FindSection("pxrange"), 0, 8.0f);
 	params.padding = KV_GetValueInt(kvs.FindSection("padding"), 0, 2);
 
-	if (params.emSize < 1.0 || params.pxRange <= 0.0 || params.padding < 0)
+	kvs.Get("stretch").GetValues(params.stretch);
+	kvs.Get("slant").GetValues(params.slant);
+
+	if (params.emSize < 1.0 || params.pxRange <= 0.0 || params.padding < 0 || params.stretch.x <= 0.0f || params.stretch.y <= 0.0f || maAbs(params.slant) > 45.0f)
 	{
-		MsgError("Font '%s': invalid size, pxrange or padding\n", fontSrcFileName);
+		MsgError("Font '%s': invalid size, pxrange, padding, stretch or slant\n", fontSrcFileName);
 		return false;
 	}
 
@@ -759,7 +773,7 @@ bool ProcessFontFile(const char* fontSrcFileName, const char* materialsPath, Arr
 	}
 
 	FontAtlasParams params;
-	if (!ParseFontAtlasParams(kvs, fontSrcFileName, params))
+	if (!fontAtlasParseParams(kvs, fontSrcFileName, params))
 		return false;
 
 	const EqString fontDir = fnmPathStripName(fontSrcFileName);
@@ -774,7 +788,7 @@ bool ProcessFontFile(const char* fontSrcFileName, const char* materialsPath, Arr
 			return false;
 		}
 
-		if (!LoadCharset(*charsetSec, fontSrcFileName, codePoints))
+		if (!fontAtlasLoadCharset(*charsetSec, fontSrcFileName, codePoints))
 			return false;
 	}
 
@@ -782,7 +796,7 @@ bool ProcessFontFile(const char* fontSrcFileName, const char* materialsPath, Arr
 	Array<FontFace> faces(PP_SL);
 	defer{
 		for (FontFace& face : faces)
-			FreeFontFace(face);
+			fontAtlasFreeFace(face);
 	};
 
 	for (const KVSection& fontSec : kvs.Keys("font"))
@@ -799,7 +813,7 @@ bool ProcessFontFile(const char* fontSrcFileName, const char* materialsPath, Arr
 		face.name = fontName;
 		face.sourceFileName = fnmPathCombine(fontDir, fontSourceName);
 
-		if (!LoadFontFace(face, codePoints, params))
+		if (!fontAtlasLoadFace(face, codePoints, params))
 			return false;
 	}
 
@@ -811,7 +825,7 @@ bool ProcessFontFile(const char* fontSrcFileName, const char* materialsPath, Arr
 
 	int atlasWidth = 0;
 	int atlasHeight = 0;
-	if (!PackFontAtlas(faces, atlasWidth, atlasHeight))
+	if (!fontAtlasPack(faces, atlasWidth, atlasHeight))
 		return false;
 
 	Msg("  generating %s atlas %dx%d...\n", s_fontAtlasTypeStr[params.type].ToCString(), atlasWidth, atlasHeight);
@@ -825,7 +839,7 @@ bool ProcessFontFile(const char* fontSrcFileName, const char* materialsPath, Arr
 		for (const FontGlyph& glyph : face.glyphs)
 		{
 			if (glyph.shape)
-				GenerateGlyph(glyph, params, atlasPixels, atlasWidth);
+				fontAtlasGenerateGlyph(glyph, params, atlasPixels, atlasWidth);
 		}
 	}
 
@@ -839,7 +853,7 @@ bool ProcessFontFile(const char* fontSrcFileName, const char* materialsPath, Arr
 	}
 
 	for (const FontFace& face : faces)
-		WriteFontFile(face, params, textureName);
+		fontAtlasWriteFile(face, params, textureName);
 
 	outTextureNames.append(textureName);
 	return true;

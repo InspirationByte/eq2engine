@@ -75,122 +75,160 @@ void CNVRHIRenderPassRecorder::CommitGraphicsState(nvrhi::IBuffer* indirectBuffe
 	CNVRHIRenderPipeline* pipelineImpl = static_cast<CNVRHIRenderPipeline*>(m_pipeline.Ptr());
 	ASSERT(pipelineImpl);
 
-	if(indirectBuffer)
+	// a draw usually changes only the buffers, so the state is kept and only the changed parts are filled
+	nvrhi::GraphicsState& rhiGraphicsState = m_rhiGraphicsState;
+
+	if (indirectBuffer && rhiGraphicsState.indirectParams != indirectBuffer)
 		m_rhiCommandList->setBufferState(indirectBuffer, nvrhi::ResourceStates::IndirectArgument);
 
-	if(indirectCountBuffer)
+	if (indirectCountBuffer && rhiGraphicsState.indirectCountBuffer != indirectCountBuffer)
 		m_rhiCommandList->setBufferState(indirectCountBuffer, nvrhi::ResourceStates::IndirectArgument);
 
-	// FIXME: should be same count as render targets?
-	auto rhiViewportState = nvrhi::ViewportState()
-		.addViewport(m_rhiViewport)
-		.addScissorRect(m_rhiScissor);
-
-	auto rhiGraphicsState = nvrhi::GraphicsState()
-		.setPipeline(pipelineImpl->m_rhiRenderPipeline)
-		.setFramebuffer(m_rhiFramebuffer)
-		.setViewport(rhiViewportState)
+	rhiGraphicsState
 		.setIndirectParams(indirectBuffer)
 		.setIndirectCountBuffer(indirectCountBuffer);
 
-	CNVRHIBuffer* indexBufferImpl = static_cast<CNVRHIBuffer*>(m_indexBuffer.buffer.Ptr());
-	if (indexBufferImpl)
+	if (m_buffersDirty)
 	{
-		ASSERT_MSG(indexBufferImpl->GetUsageFlags() & BUFFERUSAGE_INDEX, "buffer doesn't have Index buffer usage bit");
+		m_buffersDirty = false;
 
-		auto rhiIndexBuffer = nvrhi::IndexBufferBinding()
-			.setBuffer(indexBufferImpl->GetNVRHIBufferHandle())
-			.setOffset(m_indexBuffer.offset)
-			.setFormat(g_nvrhiIndexFormat[m_indexFormat]);
-		rhiGraphicsState.setIndexBuffer(rhiIndexBuffer);
-	}
-
-	int slotId = 0;
-	for (const GPUBufferView& vertexBindings : m_rhiVertexBuffers)
-	{
-		if (vertexBindings.buffer)
+		nvrhi::IndexBufferBinding rhiIndexBuffer;
+		CNVRHIBuffer* indexBufferImpl = static_cast<CNVRHIBuffer*>(m_indexBuffer.buffer.Ptr());
+		if (indexBufferImpl)
 		{
+			ASSERT_MSG(indexBufferImpl->GetUsageFlags() & BUFFERUSAGE_INDEX, "buffer doesn't have Index buffer usage bit");
+
+			rhiIndexBuffer
+				.setBuffer(indexBufferImpl->GetNVRHIBufferHandle())
+				.setOffset(m_indexBuffer.offset)
+				.setFormat(g_nvrhiIndexFormat[m_indexFormat]);
+		}
+		rhiGraphicsState.setIndexBuffer(rhiIndexBuffer);
+
+		rhiGraphicsState.vertexBuffers.resize(0);
+		for (int slotId = 0; slotId < MAX_VERTEXSTREAM; ++slotId)
+		{
+			const GPUBufferView& vertexBindings = m_rhiVertexBuffers[slotId];
+			if (!vertexBindings.buffer)
+				continue;
+
 			CNVRHIBuffer* vertexBufferImpl = static_cast<CNVRHIBuffer*>(vertexBindings.buffer.Ptr());
 			ASSERT_MSG(vertexBufferImpl->GetUsageFlags() & BUFFERUSAGE_VERTEX, "buffer at slot %d doesn't have Vertex buffer usage bit", slotId);
 
-			auto rhiVertexBuffer = nvrhi::VertexBufferBinding()
+			rhiGraphicsState.addVertexBuffer(nvrhi::VertexBufferBinding()
 				.setBuffer(vertexBufferImpl->GetNVRHIBufferHandle())
 				.setOffset(vertexBindings.offset)
-				.setSlot(slotId);
-
-			rhiGraphicsState.addVertexBuffer(rhiVertexBuffer);
+				.setSlot(slotId));
 		}
-		++slotId;
-	}	
-	
-	const int shaderModuleIdxs[] = {
-		pipelineImpl->m_vertexShaderModuleIdx,
-		pipelineImpl->m_fragmentShaderModuleIdx
-	};
+	}
 
-	const nvrhi::GraphicsPipelineDesc& rhiPipelineDesc = pipelineImpl->m_rhiPipelineDesc;
+	if (m_bindingsDirty)
+	{
+		m_bindingsDirty = false;
 
-	auto bindingLayouts = ArrayCRef(rhiPipelineDesc.bindingLayouts.data(), rhiPipelineDesc.bindingLayouts.size());
-	nvrhiFillBindingSets(*pipelineImpl->m_shaderInfo, shaderModuleIdxs, m_bindings, pipelineImpl->m_pipelineId, bindingLayouts, rhiGraphicsState.bindings);
+		const int shaderModuleIdxs[] = {
+			pipelineImpl->m_vertexShaderModuleIdx,
+			pipelineImpl->m_fragmentShaderModuleIdx
+		};
+
+		const nvrhi::GraphicsPipelineDesc& rhiPipelineDesc = pipelineImpl->m_rhiPipelineDesc;
+		auto bindingLayouts = ArrayCRef(rhiPipelineDesc.bindingLayouts.data(), rhiPipelineDesc.bindingLayouts.size());
+
+		rhiGraphicsState.setPipeline(pipelineImpl->m_rhiRenderPipeline);
+		rhiGraphicsState.bindings.resize(0);
+		nvrhiFillBindingSets(*pipelineImpl->m_shaderInfo, shaderModuleIdxs, m_bindings, pipelineImpl->m_pipelineId, bindingLayouts, rhiGraphicsState.bindings);
+	}
+
+	// D3D11 and D3D12 take the vertex buffer strides from the input layout of the pipeline, but NVRHI sets
+	// the vertex buffers only when the buffers change. A pipeline drawn with the buffers of a pipeline
+	// with other strides would read them with the old strides (0 for a buffer the old one did not read,
+	// like the GRIM impostor drawn before the model LODs of its archetype): reset the state to set them.
+	if (pipelineImpl->m_vertexStridesInState)
+	{
+		const bool stridesChanged = !m_committedVertexStridesValid
+			|| memcmp(m_committedVertexStrides, pipelineImpl->m_vertexStrides, sizeof(m_committedVertexStrides)) != 0;
+		if (stridesChanged)
+		{
+			m_rhiCommandList->clearState();
+			memcpy(m_committedVertexStrides, pipelineImpl->m_vertexStrides, sizeof(m_committedVertexStrides));
+			m_committedVertexStridesValid = true;
+		}
+	}
 
 	m_rhiCommandList->setGraphicsState(rhiGraphicsState);
 }
 
 void CNVRHIRenderPassRecorder::SetPipeline(IGPURenderPipeline* pipeline)
 {
-	const bool pipelineChanged = m_pipeline != pipeline;
-	m_graphicsStateDirty = m_graphicsStateDirty || pipelineChanged;
-	if (pipelineChanged)
-	{
-		for (int i = 0; i < MAX_BINDGROUPS; ++i)
-			m_bindings[i] = nullptr;
-	}
+	if (m_pipeline == pipeline)
+		return;
+
+	m_graphicsStateDirty = true;
+	m_bindingsDirty = true;
+	for (int i = 0; i < MAX_BINDGROUPS; ++i)
+		m_bindings[i] = nullptr;
 
 	m_pipeline.Assign(static_cast<CNVRHIRenderPipeline*>(pipeline));
 }
 
 void CNVRHIRenderPassRecorder::SetBindGroup(int groupIndex, IGPUBindGroup* bindGroup)
 {
-	m_graphicsStateDirty = m_graphicsStateDirty || m_bindings[groupIndex] != bindGroup;
+	if (m_bindings[groupIndex] == bindGroup)
+		return;
+
+	m_graphicsStateDirty = true;
+	m_bindingsDirty = true;
 	m_bindings[groupIndex].Assign(static_cast<CNVRHIBindGroup*>(bindGroup));
 }
 
 void CNVRHIRenderPassRecorder::SetVertexBuffer(int slot, IGPUBuffer* vertexBuffer, int64 offset, int64 size)
 {
 	GPUBufferView vtxBuffer(vertexBuffer, offset, size);
-	m_graphicsStateDirty = m_graphicsStateDirty || vtxBuffer != m_rhiVertexBuffers[slot];
+	if (vtxBuffer == m_rhiVertexBuffers[slot])
+		return;
 
-	m_rhiVertexBuffers[slot] = vtxBuffer;
+	m_graphicsStateDirty = true;
+	m_buffersDirty = true;
+	m_rhiVertexBuffers[slot] = std::move(vtxBuffer);
 }
 
 void CNVRHIRenderPassRecorder::SetIndexBuffer(IGPUBuffer* indexBuf, EIndexFormat indexFormat, int64 offset, int64 size)
 {
 	GPUBufferView idxBuffer(indexBuf, offset, size);
-	m_graphicsStateDirty = m_graphicsStateDirty || idxBuffer != m_indexBuffer || m_indexFormat != indexFormat;
+	if (idxBuffer == m_indexBuffer && m_indexFormat == indexFormat)
+		return;
 
-	m_indexBuffer = idxBuffer;
+	m_graphicsStateDirty = true;
+	m_buffersDirty = true;
+	m_indexBuffer = std::move(idxBuffer);
 	m_indexFormat = indexFormat;
 }
 
-void CNVRHIRenderPassRecorder::SetViewport(const AARectangle& rectangle, float minDepth, float maxDepth)
+void CNVRHIRenderPassRecorder::SetViewport(const maRect& rectangle, float minDepth, float maxDepth)
 {
-	const Vector2D rectLT = rectangle.GetLeftTop();
-	const Vector2D rectRB = rectangle.GetRightBottom();
+	const maVec2 rectLT = rectangle.GetLeftTop();
+	const maVec2 rectRB = rectangle.GetRightBottom();
 	m_rhiViewport = nvrhi::Viewport(rectLT.x, rectRB.x, rectLT.y, rectRB.y, minDepth, maxDepth);
+
+	// FIXME: should be same count as render targets?
+	m_rhiGraphicsState.viewport.viewports.resize(0);
+	m_rhiGraphicsState.viewport.addViewport(m_rhiViewport);
 	m_graphicsStateDirty = true;
 }
 
-void CNVRHIRenderPassRecorder::SetScissorRectangle(const IAARectangle& rectangle)
+void CNVRHIRenderPassRecorder::SetScissorRectangle(const maIntRect& rectangle)
 {
 	// clamp scissor to screen size
-	const IAARectangle screenRect(IVector2D(0, 0), GetRenderTargetDimensions());
-	IAARectangle rect;
-	rect.leftTop = clamp(rectangle.leftTop, screenRect.leftTop, screenRect.rightBottom);
-	rect.rightBottom = clamp(rectangle.rightBottom, screenRect.leftTop, screenRect.rightBottom);
+	const maIntRect screenRect(maIntVec2(0, 0), GetRenderTargetDimensions());
+	maIntRect rect;
+	rect.leftTop = maClamp(rectangle.leftTop, screenRect.leftTop, screenRect.rightBottom);
+	rect.rightBottom = maClamp(rectangle.rightBottom, screenRect.leftTop, screenRect.rightBottom);
 
-	const Vector2D rectLT = rect.GetLeftTop();
-	const Vector2D rectRB = rect.GetRightBottom();
+	const maVec2 rectLT = rect.GetLeftTop();
+	const maVec2 rectRB = rect.GetRightBottom();
 	m_rhiScissor = nvrhi::Rect(rectLT.x, rectRB.x, rectLT.y, rectRB.y);
+	m_rhiGraphicsState.viewport.scissorRects.resize(0);
+	m_rhiGraphicsState.viewport.addScissorRect(m_rhiScissor);
 	m_graphicsStateDirty = true;
 }
 
@@ -425,14 +463,15 @@ void CNVRHIRenderPassRecorder::InternalBeginRenderPass(const RenderPassDesc& ren
 	// frame while the engine texture pointer stays the same
 	const uint64 framebufferHash = nvrhiCalcFramebufferHash(renderPassDesc);
 	m_rhiFramebuffer = CNVRHIRenderAPI::Instance.AcquireFramebuffer(framebufferHash, rhiFramebufferDesc);
+	m_rhiGraphicsState.setFramebuffer(m_rhiFramebuffer);
 
-	IVector2D renderTargetDims = 0;
+	maIntVec2 renderTargetDims = 0;
 	for (int i = 0; i < renderPassDesc.colorTargets.numElem(); ++i)
 	{
 		const RenderPassDesc::ColorTargetDesc& colorTarget = renderPassDesc.colorTargets[i];
 		if (colorTarget.target.texture)
 		{
-			renderTargetDims = IVector2D(colorTarget.target.texture->GetWidth(), colorTarget.target.texture->GetHeight());
+			renderTargetDims = maIntVec2(colorTarget.target.texture->GetWidth(), colorTarget.target.texture->GetHeight());
 			m_renderTargetsFormat[i] = colorTarget.target ? colorTarget.target.texture->GetFormat() : FORMAT_NONE;
 
 			if (colorTarget.target)
@@ -442,7 +481,7 @@ void CNVRHIRenderPassRecorder::InternalBeginRenderPass(const RenderPassDesc& ren
 
 	if (renderPassDesc.depthStencil)
 	{
-		renderTargetDims = IVector2D(renderPassDesc.depthStencil.texture->GetWidth(), renderPassDesc.depthStencil.texture->GetHeight());
+		renderTargetDims = maIntVec2(renderPassDesc.depthStencil.texture->GetWidth(), renderPassDesc.depthStencil.texture->GetHeight());
 		m_depthTargetFormat = renderPassDesc.depthStencil.texture->GetFormat();
 	}
 	else
@@ -455,7 +494,7 @@ void CNVRHIRenderPassRecorder::InternalBeginRenderPass(const RenderPassDesc& ren
 	m_dbgName = renderPassDesc.name;
 #endif
 
-	const AARectangle defaultViewportRectangle(vec2_zero, Vector2D(renderTargetDims));
+	const maRect defaultViewportRectangle(vec2_zero, maVec2(renderTargetDims));
 	SetViewport(defaultViewportRectangle, 0.0f, 1.0f);
 	SetScissorRectangle(defaultViewportRectangle);
 }

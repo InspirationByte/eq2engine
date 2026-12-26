@@ -12,7 +12,7 @@ ArrayCRef<EGFHwVertex::VertexStreamId> g_defaultVertexStreamMapping = { s_defaul
 
 EGFHwVertex::PositionUV::PositionUV(const studioVertexPosUv_t& initFrom)
 {
-	pos = Vector4D(initFrom.point, 1.0f);
+	pos = maVec4(initFrom.point, 1.0f);
 	texcoord = initFrom.texCoord;
 }
 
@@ -33,7 +33,7 @@ EGFHwVertex::BoneWeights::BoneWeights()
 EGFHwVertex::BoneWeights::BoneWeights(const studioBoneWeight_t& initFrom) : BoneWeights()
 {
 	ASSERT(initFrom.numweights <= MAX_MODEL_VERTEX_WEIGHTS);
-	for (int i = 0; i < min(initFrom.numweights, MAX_MODEL_VERTEX_WEIGHTS); i++)
+	for (int i = 0; i < maMin(initFrom.numweights, MAX_MODEL_VERTEX_WEIGHTS); i++)
 	{
 		boneIndices[i] = initFrom.bones[i];
 		boneWeights[i] = initFrom.weight[i];

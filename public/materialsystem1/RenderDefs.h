@@ -24,68 +24,68 @@ enum EPrimTopology : uint8;
 struct Vertex2D
 {
 	Vertex2D() = default;	
-	Vertex2D(const Vector2D& p)
+	Vertex2D(const maVec2& p)
 	{
 		position = p;
 		texCoord = vec2_zero;
 		color = color_white.pack();
 	}
 
-	Vertex2D(const Vector2D& p, const Vector2D& t)
+	Vertex2D(const maVec2& p, const maVec2& t)
 	{
 		position = p;
 		texCoord = t;
 		color = color_white.pack();
 	}
 
-	Vertex2D(const Vector2D& p, const Vector2D& t, const Vector4D& c)
+	Vertex2D(const maVec2& p, const maVec2& t, const maVec4& c)
 		: position(p)
 		, texCoord(t)
-		, color(MColor(c).pack())
+		, color(maColor(c).pack())
 	{}
 
-	Vertex2D(const Vector2D& p, const Vector2D& t, const MColor& c)
+	Vertex2D(const maVec2& p, const maVec2& t, const maColor& c)
 		: position(p)
 		, texCoord(t)
 		, color(c.pack())
 	{}
 
-	Vector2D		position;
+	maVec2		position;
 	float			unused{ 0.0f };
-	Vector2D		texCoord{ vec2_zero };
+	maVec2		texCoord{ vec2_zero };
 	uint			color{ color_white.pack() };
 };
 
 static Vertex2D InterpolateVertex2D(const Vertex2D& a, const Vertex2D& b, float fac)
 {
 	return Vertex2D(
-		lerp(a.position, b.position, fac), 
-		lerp(a.texCoord, b.texCoord, fac),
-		lerp(MColor(a.color).v, MColor(b.color).v, fac));
+		maLerp(a.position, b.position, fac), 
+		maLerp(a.texCoord, b.texCoord, fac),
+		maLerp(maColor(a.color).v, maColor(b.color).v, fac));
 }
 
 struct Vertex3D
 {
 	Vertex3D() = default;
-	Vertex3D(const Vector3D& p, const Vector2D& t)
+	Vertex3D(const maVec3& p, const maVec2& t)
 		: position(p)
 		, texCoord(t)
 	{}
 
-	Vertex3D(const Vector3D& p, const Vector2D& t, const ColorRGBA& c)
+	Vertex3D(const maVec3& p, const maVec2& t, const ColorRGBA& c)
 		: position(p)
 		, texCoord(t)
-		, color(MColor(c).pack())
+		, color(maColor(c).pack())
 	{}
 
-	Vertex3D(const Vector3D& p, const Vector2D& t, const MColor& c)
+	Vertex3D(const maVec3& p, const maVec2& t, const maColor& c)
 		: position(p)
 		, texCoord(t)
 		, color(c.pack())
 	{}
 
-	Vector3D		position{ vec3_zero };
-	Vector2D		texCoord{ vec2_zero };
+	maVec3		position{ vec3_zero };
+	maVec2		texCoord{ vec2_zero };
 	uint			color{ color_white.pack()};
 };
 
@@ -101,11 +101,11 @@ enum EVertexFVF
 static int VertexFVFSize(int fvf)
 {
 	return
-		((fvf & VERTEX_FVF_XYZ) ? sizeof(Vector3D) : 0)
-		+ ((fvf & VERTEX_FVF_UVS) ? sizeof(Vector2D) : 0)
-		+ ((fvf & VERTEX_FVF_NORMAL) ? sizeof(Vector3D) : 0)
+		((fvf & VERTEX_FVF_XYZ) ? sizeof(maVec3) : 0)
+		+ ((fvf & VERTEX_FVF_UVS) ? sizeof(maVec2) : 0)
+		+ ((fvf & VERTEX_FVF_NORMAL) ? sizeof(maVec3) : 0)
 		+ ((fvf & VERTEX_FVF_COLOR_DW) ? sizeof(uint) : 0)
-		+ ((fvf & VERTEX_FVF_COLOR_VEC) ? sizeof(Vector4D) : 0);
+		+ ((fvf & VERTEX_FVF_COLOR_VEC) ? sizeof(maVec4) : 0);
 }
 
 template<typename T>
@@ -124,34 +124,34 @@ struct VertexFVFResolver<Vertex3D>
 };
 
 #define MAKE_RECT(x0, y0, x1, y1, lw) \
-	{ Vector2D{x0, y0} },			\
-	{ Vector2D{x0 + lw, y0 + lw} },	\
-	{ Vector2D{x1, y0} },			\
-	{ Vector2D{x1 - lw, y0 + lw} },	\
-	{ Vector2D{x1, y1} },			\
-	{ Vector2D{x1 - lw, y1 - lw} },	\
-	{ Vector2D{x0, y1} },			\
-	{ Vector2D{x0 + lw, y1 - lw} },	\
-	{ Vector2D{x0, y0} },			\
-	{ Vector2D{x0 + lw, y0 + lw} }
+	{ maVec2{x0, y0} },			\
+	{ maVec2{x0 + lw, y0 + lw} },	\
+	{ maVec2{x1, y0} },			\
+	{ maVec2{x1 - lw, y0 + lw} },	\
+	{ maVec2{x1, y1} },			\
+	{ maVec2{x1 - lw, y1 - lw} },	\
+	{ maVec2{x0, y1} },			\
+	{ maVec2{x0 + lw, y1 - lw} },	\
+	{ maVec2{x0, y0} },			\
+	{ maVec2{x0 + lw, y0 + lw} }
 
 #define MAKE_QUAD(x0, y0, x1, y1, o) \
-	{ Vector2D{x0 + o, y0 + o} },	\
-	{ Vector2D{x0 + o, y1 - o} },	\
-	{ Vector2D{x1 - o, y0 + o} },	\
-	{ Vector2D{x1 - o, y1 - o} }
+	{ maVec2{x0 + o, y0 + o} },	\
+	{ maVec2{x0 + o, y1 - o} },	\
+	{ maVec2{x1 - o, y0 + o} },	\
+	{ maVec2{x1 - o, y1 - o} }
 
 #define MAKE_QUAD_UVS(x0, y0, x1, y1, o) \
-	{ Vector2D{x0 + o, y0 + o}, Vector2D{0.0f, 0.0f}},	\
-	{ Vector2D{x0 + o, y1 - o}, Vector2D{0.0f, 1.0f}},	\
-	{ Vector2D{x1 - o, y0 + o}, Vector2D{1.0f, 0.0f}},	\
-	{ Vector2D{x1 - o, y1 - o}, Vector2D{1.0f, 1.0f}}
+	{ maVec2{x0 + o, y0 + o}, maVec2{0.0f, 0.0f}},	\
+	{ maVec2{x0 + o, y1 - o}, maVec2{0.0f, 1.0f}},	\
+	{ maVec2{x1 - o, y0 + o}, maVec2{1.0f, 0.0f}},	\
+	{ maVec2{x1 - o, y1 - o}, maVec2{1.0f, 1.0f}}
 
 #define MAKE_QUAD_UVS_COLOR(x0, y0, x1, y1, o, colorLT, colorLB, colorRT, colorRB) \
-	{ Vector2D{x0 + o, y0 + o}, Vector2D{0.0f, 0.0f}, colorLT },	\
-	{ Vector2D{x0 + o, y1 - o}, Vector2D{0.0f, 1.0f}, colorLB },	\
-	{ Vector2D{x1 - o, y0 + o}, Vector2D{1.0f, 0.0f}, colorRT },	\
-	{ Vector2D{x1 - o, y1 - o}, Vector2D{1.0f, 1.0f}, colorRB }
+	{ maVec2{x0 + o, y0 + o}, maVec2{0.0f, 0.0f}, colorLT },	\
+	{ maVec2{x0 + o, y1 - o}, maVec2{0.0f, 1.0f}, colorLB },	\
+	{ maVec2{x1 - o, y0 + o}, maVec2{1.0f, 0.0f}, colorRT },	\
+	{ maVec2{x1 - o, y1 - o}, maVec2{1.0f, 1.0f}, colorRB }
 
 struct RenderBufferInfo
 {
@@ -286,6 +286,19 @@ struct RenderDrawCmd
 		return *this;
 	}
 
+	RenderDrawCmd& SetVertexBufferView(int idx, const GPUBufferView& view)
+	{
+		instanceInfo.vertexBuffers[idx] = view;
+		return *this;
+	}
+
+	RenderDrawCmd& SetIndexBufferView(const GPUBufferView& view, EIndexFormat indexFormat)
+	{
+		instanceInfo.indexBuffer = view;
+		instanceInfo.indexFormat = indexFormat;
+		return *this;
+	}
+
 	RenderDrawCmd& SetDrawIndexed(EPrimTopology topology, int idxCount, int firstIdx, int vertCount = -1, int firstVert = 0, int baseVert = 0)
 	{
 		batchInfo.primTopology = topology;
@@ -368,8 +381,8 @@ struct MatSysDefaultRenderPass : public RenderPassBaseData
 {
 	MatSysDefaultRenderPass() : RenderPassBaseData(RENDERPASS_DEFAULT) {}
 
-	MColor				drawColor{ color_white };
-	IAARectangle		scissorRectangle{ -1, -1, -1, -1 };
+	maColor				drawColor{ color_white };
+	maIntRect		scissorRectangle{ -1, -1, -1, -1 };
 	TextureView			texture;
 	ECullMode			cullMode{ CULL_NONE };
 	EShaderBlendMode	blendMode{ SHADER_BLEND_NONE };

@@ -25,6 +25,133 @@ namespace SharedModel
 
 class IFileStream;
 
+//-------------------------------------------------------
+// egfCa script (.esc) description
+
+// model <name> <file> [shapeBy <shape key>]; or model <name> { <file>; <file>; } merged into one model
+struct EGFModelRefDesc
+{
+	EqString		name;
+	Array<EqString>	files{ PP_SL };
+	EqString		shapeBy;			// shape key of the vertex order (damaged models)
+};
+
+// <name> <FBX model name> [shapeBy <shape key>];
+struct EGFFBXModelDesc
+{
+	EqString		name;
+	EqString		fbxModel;
+	EqString		shapeBy;
+};
+
+// FBXSource <file> { <models> }
+struct EGFFBXSourceDesc
+{
+	EqString				file;
+	Array<EGFFBXModelDesc>	models{ PP_SL };
+};
+
+// replace <model name> <model name or file>;
+struct EGFLodReplaceDesc
+{
+	DEFINE_KEYVALUES_DESC();
+	EqString		target;
+	EqString		replaceBy;
+};
+
+// simplify <model name> <threshold>;
+struct EGFLodSimplifyDesc
+{
+	DEFINE_KEYVALUES_DESC();
+	EqString		target;
+	float			threshold{ 0.0f };
+};
+
+// lod <distance> [manual] { replace ...; simplify ...; }
+struct EGFLodDesc
+{
+	DEFINE_KEYVALUES_DESC();
+	float						distance{ 1.0f };
+	EqString					flag;			// manual
+	Array<EGFLodReplaceDesc>	replace{ PP_SL };
+	Array<EGFLodSimplifyDesc>	simplify{ PP_SL };
+};
+
+// bodygroup <name> <model name>;
+struct EGFBodyGroupDesc
+{
+	DEFINE_KEYVALUES_DESC();
+	EqString		name;
+	EqString		model;
+	Array<EqString>	models{ PP_SL };		// bodygroup <name> { model ...; }, not supported yet
+};
+
+// skin <name> <material1> ... <materialN>; or materialGroup <material1> ... <materialN>; named skin<index>
+// (the skin index of the model, the default skin is 0); one material per model material
+struct EGFSkinDesc
+{
+	EqString		name;
+	Array<EqString>	materials{ PP_SL };
+};
+
+// attachment <name> <bone or none> <rotation x y z> <position x y z>;
+struct EGFAttachmentDesc
+{
+	DEFINE_KEYVALUES_DESC();
+	EqString		name;
+	EqString		bone;
+	maVec3		rotation{ vec3_zero };
+	maVec3		position{ vec3_zero };
+};
+
+// damping <bone> <damping>;
+struct EGFIKDampingDesc
+{
+	DEFINE_KEYVALUES_DESC();
+	EqString		bone;
+	float			damping{ 1.0f };
+};
+
+// link_limits <bone> <mins x y z> <maxs x y z>;
+struct EGFIKLimitsDesc
+{
+	DEFINE_KEYVALUES_DESC();
+	EqString		bone;
+	maVec3		mins{ vec3_zero };
+	maVec3		maxs{ vec3_zero };
+};
+
+// ikchain <name> <effector bone> { damping ...; link_limits ...; }
+struct EGFIKChainDesc
+{
+	DEFINE_KEYVALUES_DESC();
+	EqString				name;
+	EqString				effector;
+	Array<EGFIKDampingDesc>	damping{ PP_SL };
+	Array<EGFIKLimitsDesc>	linkLimits{ PP_SL };
+};
+
+struct ModelScriptDesc
+{
+	DEFINE_KEYVALUES_DESC();
+	EqString					modelFileName;		// output .egf
+	EqString					sourcePath;			// source files directory relative to the script
+	maVec3					globalScale{ 1.0f };
+	maVec3					globalOffset{ vec3_zero };
+	Array<EGFFBXSourceDesc>		fbxSources{ PP_SL };	// loaded before the models
+	Array<EGFModelRefDesc>		models{ PP_SL };
+	Array<EGFLodDesc>			lods{ PP_SL };
+	Array<EGFBodyGroupDesc>		bodyGroups{ PP_SL };
+	Array<EGFSkinDesc>			skins{ PP_SL };				// written into the .skin file of the model
+	Array<EqString>				materialPaths{ PP_SL };
+	Array<EqString>				motionPackages{ PP_SL };
+	Array<EGFAttachmentDesc>	attachments{ PP_SL };
+	Array<EGFIKChainDesc>		ikChains{ PP_SL };
+	Array<PhysObjectDesc>		physics{ PP_SL };
+	KVOptional<bool>			noTextures;
+	KVOptional<bool>			noMaterials;
+};
+
 //
 // EGF model generator (EDITOR-friendly)
 //
@@ -35,15 +162,28 @@ public:
 	CEGFGenerator();
 	virtual ~CEGFGenerator();
 
+	// loads the script file with its base scripts (EGFScriptChain)
 	bool		InitFromKeyValues(const char* filename);
 	bool		InitFromKeyValues(const KVSection& kvs);
+
+	// loads the sources of the script, the files are looked up in the refs path
+	bool		InitFromDesc(const ModelScriptDesc& script);
 	void		Cleanup();
 
 	void		SetRefsPath(const char* path);
 	void		SetOutputFilename(const char* filename);
+	const char*	GetOutputFilename() const { return m_outputFilename; }
 
-	bool		GenerateEGF();
-	bool		GeneratePOD();
+	// writes the model into the stream
+	bool		GenerateEGF(IFileStream* stream);
+
+	// physics objects of the model (.pod), written into the stream
+	bool		HasPhysics() const { return m_physModels.HasObjects(); }
+	void		GeneratePOD(IFileStream* stream);
+
+	// skins of the model (.skin key values the model loads with it), written after GenerateEGF
+	bool		HasSkins() const { return m_skins.numElem() > 0; }
+	void		GenerateSkins(IFileStream* stream);
 
 protected:
 	struct GenLODList;
@@ -68,20 +208,20 @@ protected:
 	void					FreeModel(GenModel& mod );
 	bool					PostProcessDSM(GenModel& mod );
 
-	void					LoadModelsFromFBX(const KVSection& section);
-	int						ParseAndLoadModels(const KVSection& section);
+	void					LoadModelsFromFBX(const EGFFBXSourceDesc& fbxSource);
+	int						LoadModelRef(const EGFModelRefDesc& modelRef);
 
-	bool					ParseModels(const KVSection& section);
-	void					ParseLodData(const KVSection& section, int lodIdx);
-	void					ParseLods(const KVSection& section);
-	bool					ParseBodyGroups(const KVSection& section);
-	bool					ParseSkins(const KVSection& section);
-	bool					ParseMaterialPaths(const KVSection& section);
-	bool					ParseMotionPackagePaths(const KVSection& section);
-	void					ParseIKChain(const KVSection& section);
-	void					ParseIKChains(const KVSection& section);
-	void					ParseAttachments(const KVSection& section);
-	void					ParsePhysModels(const KVSection& section);
+	bool					LoadModels(const ModelScriptDesc& script);
+	void					LoadLodData(const EGFLodDesc& lodDesc, int lodIdx, int scriptIdx);
+	void					LoadLods(const ModelScriptDesc& script);
+	bool					LoadBodyGroups(const ModelScriptDesc& script);
+	bool					LoadSkins(const ModelScriptDesc& script);
+	bool					LoadMaterialPaths(const ModelScriptDesc& script);
+	bool					LoadMotionPackagePaths(const ModelScriptDesc& script);
+	void					LoadIKChain(const EGFIKChainDesc& chainDesc);
+	void					LoadIKChains(const ModelScriptDesc& script);
+	void					LoadAttachments(const ModelScriptDesc& script);
+	void					LoadPhysModels(const ModelScriptDesc& script);
 
 	// preprocessing
 	void					MergeBones();
@@ -122,8 +262,8 @@ protected:
 	Array<GenSkin*>	m_skins{ PP_SL };		// material groups
 
 	// settings
-	Vector3D					m_modelScale{ 1.0f };
-	Vector3D					m_modelOffset{ 0.0f };
+	maVec3					m_modelScale{ 1.0f };
+	maVec3					m_modelOffset{ 0.0f };
 	bool						m_notextures{ false };
 
 	EqString					m_refsPath;
@@ -142,8 +282,8 @@ struct CEGFGenerator::GenBone
 
 struct CEGFGenerator::GenIKLink
 {
-	Vector3D	mins;
-	Vector3D	maxs;
+	maVec3	mins;
+	maVec3	maxs;
 
 	CEGFGenerator::GenBone* bone;
 
@@ -160,7 +300,7 @@ struct CEGFGenerator::GenModel
 {
 	SharedModel::DSModelPtr		model{ nullptr };
 	SharedModel::DSShapeDataPtr	shapeData{ nullptr };
-	Matrix4x4	transform{ identity4 };
+	maMat4	transform{ identity4 };
 	EqString	name;
 	int			shapeIndex{ -1 };
 	int			meshGroupIdx{ -1 };				// model indices are remapped during write as not every modelref is used
@@ -183,5 +323,6 @@ struct CEGFGenerator::GenMaterialDesc
 
 struct CEGFGenerator::GenSkin
 {
-	Array<GenMaterialDesc> materials{ PP_SL };
+	EqString				name;
+	Array<GenMaterialDesc>	materials{ PP_SL };		// one per m_materials element
 };

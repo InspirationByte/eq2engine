@@ -34,8 +34,8 @@ void CEqHingeJoint::RemovedFromWorld( CEqPhysicsWorld* physics )
 }
 
 void CEqHingeJoint::Init(CEqRigidBody* body0, CEqRigidBody* body1,
-	const Vector3D& hingeAxis,
-	const Vector3D& hingePosRel0,
+	const maVec3& hingeAxis,
+	const maVec3& hingePosRel0,
 	const float hingeHalfWidth,
 	const float hingeFwdAngle,
 	const float hingeBckAngle,
@@ -43,15 +43,15 @@ void CEqHingeJoint::Init(CEqRigidBody* body0, CEqRigidBody* body1,
 	const float damping,
 	int flags)
 {
-	const Vector3D hingePosRel1 = rotateVector(body0->GetPosition() + rotateVector(hingePosRel0, body0->GetOrientation()) - body1->GetPosition(), !body1->GetOrientation());
+	const maVec3 hingePosRel1 = maRotateVector(body0->GetPosition() + maRotateVector(hingePosRel0, body0->GetOrientation()) - body1->GetPosition(), !body1->GetOrientation());
 
 	Init(body0, body1, hingeAxis, hingePosRel0, hingePosRel1, hingeHalfWidth, hingeFwdAngle, hingeBckAngle, sidewaysSlack, damping, flags);
 }
 
 void CEqHingeJoint::Init(CEqRigidBody* body0, CEqRigidBody* body1, 
-								const Vector3D& hingeAxis, 
-								const Vector3D& hingePosRel0,
-								const Vector3D& hingePosRel1,
+								const maVec3& hingeAxis, 
+								const maVec3& hingePosRel0,
+								const maVec3& hingePosRel1,
 								const float hingeHalfWidth,
 								const float hingeFwdAngle,
 								const float hingeBckAngle,
@@ -67,11 +67,11 @@ void CEqHingeJoint::Init(CEqRigidBody* body0, CEqRigidBody* body1,
 	m_flags = flags;
 
 	// generate the two positions relative to each body
-	const Vector3D relPos0a = hingePosRel0 + hingeHalfWidth * m_hingeAxis;
-	const Vector3D relPos0b = hingePosRel0 - hingeHalfWidth * m_hingeAxis;
+	const maVec3 relPos0a = hingePosRel0 + hingeHalfWidth * m_hingeAxis;
+	const maVec3 relPos0b = hingePosRel0 - hingeHalfWidth * m_hingeAxis;
 
-	const Vector3D relPos1a = hingePosRel1 + hingeHalfWidth * m_hingeAxis;
-	const Vector3D relPos1b = hingePosRel1 - hingeHalfWidth * m_hingeAxis;
+	const maVec3 relPos1a = hingePosRel1 + hingeHalfWidth * m_hingeAxis;
+	const maVec3 relPos1b = hingePosRel1 - hingeHalfWidth * m_hingeAxis;
 
 	float timescale = 1.0f / 20.0f;
 	float allowedDistanceMid = 0.01f;
@@ -84,14 +84,14 @@ void CEqHingeJoint::Init(CEqRigidBody* body0, CEqRigidBody* body1,
 	if (hingeFwdAngle <= MAX_HINGE_ANGLE_LIMIT)
 	{
 		// choose a direction that is perpendicular to the hinge
-		Vector3D perpDir(0.0f, 0.0f, 1.0f);
+		maVec3 perpDir(0.0f, 0.0f, 1.0f);
 
-		if (dot(perpDir, m_hingeAxis) > 0.1f)
-			perpDir = Vector3D(0.0f, 1.0f, 0.0f);
+		if (maDot(perpDir, m_hingeAxis) > 0.1f)
+			perpDir = maVec3(0.0f, 1.0f, 0.0f);
 
 		// now make it perpendicular to the hinge
-		Vector3D sideAxis = cross(m_hingeAxis, perpDir);
-		perpDir = normalize( cross(sideAxis, m_hingeAxis) );
+		maVec3 sideAxis = maCross(m_hingeAxis, perpDir);
+		perpDir = maNormalize( maCross(sideAxis, m_hingeAxis) );
     
 		// the length of the "arm" TODO take this as a parameter? what's
 		// the effect of changing it?
@@ -99,25 +99,25 @@ void CEqHingeJoint::Init(CEqRigidBody* body0, CEqRigidBody* body1,
     
 		// Choose a position using that dir. this will be the anchor point
 		// for body 0. relative to hinge
-		Vector3D hingeRelAnchorPos0 = perpDir * len;
+		maVec3 hingeRelAnchorPos0 = perpDir * len;
 
 		
 
 		// anchor point for body 2 is chosen to be in the middle of the
 		// angle range.  relative to hinge
 		float angleToMiddle = 0.5f * (hingeFwdAngle - hingeBckAngle);
-		Vector3D hingeRelAnchorPos1 = rotateAxis3(m_hingeAxis, -angleToMiddle) * hingeRelAnchorPos0;
+		maVec3 hingeRelAnchorPos1 = maRotateAxis3(m_hingeAxis, -angleToMiddle) * hingeRelAnchorPos0;
 
-		hingeRelAnchorPos0 = rotateVector(hingeRelAnchorPos0, m_body0->GetOrientation());
-		hingeRelAnchorPos1 = rotateVector(hingeRelAnchorPos1, m_body1->GetOrientation());
+		hingeRelAnchorPos0 = maRotateVector(hingeRelAnchorPos0, m_body0->GetOrientation());
+		hingeRelAnchorPos1 = maRotateVector(hingeRelAnchorPos1, m_body1->GetOrientation());
     
 		// work out the "string" length
 		float hingeHalfAngle = 0.5f * (hingeFwdAngle + hingeBckAngle);
-		float allowedDistance = len * 2.0f * sinf(hingeHalfAngle * 0.5f);
+		float allowedDistance = len * 2.0f * maSin(hingeHalfAngle * 0.5f);
 
-		FVector3D hingePos = body1->GetPosition() + rotateVector(hingePosRel0, m_body0->GetOrientation());
-		Vector3D relPos0c = rotateVector(hingePos + hingeRelAnchorPos0 - body0->GetPosition(), !m_body0->GetOrientation());
-		Vector3D relPos1c = rotateVector(hingePos + hingeRelAnchorPos1 - body1->GetPosition(), !m_body1->GetOrientation());
+		maFixVec3 hingePos = body1->GetPosition() + maRotateVector(hingePosRel0, m_body0->GetOrientation());
+		maVec3 relPos0c = maRotateVector(hingePos + hingeRelAnchorPos0 - body0->GetPosition(), !m_body0->GetOrientation());
+		maVec3 relPos1c = maRotateVector(hingePos + hingeRelAnchorPos1 - body1->GetPosition(), !m_body1->GetOrientation());
 
 		m_maxDistanceConstraint.Init(	body0, relPos0c, 
 										body1, relPos1c,
@@ -128,7 +128,7 @@ void CEqHingeJoint::Init(CEqRigidBody* body0, CEqRigidBody* body1,
 	if (m_damping <= 0.0f)
 		m_damping = -1.0f; // just make sure that a value of 0.0 doesn't mess up...
 	else
-		m_damping = clamp(m_damping, 0.0f, 1.0f);
+		m_damping = maClamp(m_damping, 0.0f, 1.0f);
 }
 
 void CEqHingeJoint::SetEnabled(bool enable)
@@ -197,11 +197,11 @@ void CEqHingeJoint::Update(float dt)
 	{
 		// Some hinges can bend in wonky ways. Derive the effective hinge axis
 		// using the relative rotation of the bodies.
-		Vector3D hingeAxis = m_body1->GetAngularVelocity() - m_body0->GetAngularVelocity();
-		hingeAxis = fastNormalize(hingeAxis);
+		maVec3 hingeAxis = m_body1->GetAngularVelocity() - m_body0->GetAngularVelocity();
+		hingeAxis = maFastNormalize(hingeAxis);
 
-		const float angRot1 = dot(m_body0->GetAngularVelocity(), hingeAxis);
-		const float angRot2 = dot(m_body1->GetAngularVelocity(), hingeAxis);
+		const float angRot1 = maDot(m_body0->GetAngularVelocity(), hingeAxis);
+		const float angRot2 = maDot(m_body1->GetAngularVelocity(), hingeAxis);
 
 		const float avAngRot = 0.5f * (angRot1 + angRot2);
 
@@ -209,8 +209,8 @@ void CEqHingeJoint::Update(float dt)
 		const float newAngRot1 = avAngRot + (angRot1 - avAngRot) * frac;
 		const float newAngRot2 = avAngRot + (angRot2 - avAngRot) * frac;
 
-		const Vector3D newAngVel1 = m_body0->GetAngularVelocity() + (newAngRot1 - angRot1) * hingeAxis;
-		const Vector3D newAngVel2 = m_body1->GetAngularVelocity() + (newAngRot2 - angRot2) * hingeAxis;
+		const maVec3 newAngVel1 = m_body0->GetAngularVelocity() + (newAngRot1 - angRot1) * hingeAxis;
+		const maVec3 newAngVel2 = m_body1->GetAngularVelocity() + (newAngRot2 - angRot2) * hingeAxis;
 
 		if(!(m_flags & CONSTRAINT_FLAG_BODYA_NOIMPULSE))
 			m_body0->SetAngularVelocity(newAngVel1);

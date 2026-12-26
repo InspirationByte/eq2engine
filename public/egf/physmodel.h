@@ -54,10 +54,10 @@ struct physjoint_s
 	int			objA{ -1 };							// physobject_t indices
 	int			objB{ -1 };
 
-	Vector3D	position{ 0 };
+	maVec3	position{ 0 };
 
-	Vector3D	minLimit{ 0 };
-	Vector3D	maxLimit{ 0 };
+	maVec3	minLimit{ 0 };
+	maVec3	maxLimit{ 0 };
 };
 ALIGNED_TYPE(physjoint_s, 4) physjoint_t;
 
@@ -85,8 +85,8 @@ struct physobject_s
 	int			numShapes{ 0 };							// shape count
 	int			shapeIndex[MAX_PHYS_GEOM_PER_OBJECT];	// indexes of geomdata
 
-	Vector3D	offset{ vec3_zero };					// object initial offset
-	Vector3D	massCenter{ vec3_zero };				// mass center of object
+	maVec3	offset{ vec3_zero };					// object initial offset
+	maVec3	massCenter{ vec3_zero };				// mass center of object
 	int			bodyPartId{ 0 };						// body part index set in script
 };
 ALIGNED_TYPE(physobject_s, 4) physobject_t;

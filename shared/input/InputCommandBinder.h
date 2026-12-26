@@ -25,7 +25,7 @@ enum EInputDeviceType : int
 
 struct InputCommand
 {
-	using Func = void(*)(void* userData, const Vector3D& value);
+	using Func = void(*)(void* userData, const maVec3& value);
 
 	Func				func{ nullptr };
 
@@ -48,7 +48,7 @@ struct InputBinding : public InputCommand
 
 struct InputVectorAction
 {
-	using Func = void (*)(void* userData, const Vector3D& value);
+	using Func = void (*)(void* userData, const maVec3& value);
 
 	EqString	name;
 	Func		func;
@@ -58,8 +58,8 @@ struct InputVectorAction
 
 struct InputTouchZone : public InputCommand
 {
-	Vector2D	position{ vec2_zero };
-	Vector2D	size{ 1.0f };
+	maVec2	position{ vec2_zero };
+	maVec2	size{ 1.0f };
 
 	EqString	name;
 	int			finger{ -1 };
@@ -112,18 +112,18 @@ public:
 	void					DeleteBinding(InputBinding* binding);
 
 	// debug render
-	void					DebugDraw(const Vector2D& screenSize, IGPURenderPassRecorder* rendPassRecorder);
+	void					DebugDraw(const maVec2& screenSize, IGPURenderPassRecorder* rendPassRecorder);
 
 	//
 	// Event processing
 	//
 	void					OnPressEvent( int keyIdent, bool down );
-	void					OnVectorEvent( int keyIdent, const Vector3D& value );
-	void					OnTouchEvent( int finger, const Vector2D& position, bool down );
+	void					OnVectorEvent( int keyIdent, const maVec3& value );
+	void					OnTouchEvent( int finger, const maVec2& position, bool down );
 
 protected:
-	static void				InputExecAxisActionCommand(void* userData, const Vector3D& value);
-	static void				InputExecInputCommand(void* userData, const Vector3D& value);
+	static void				InputExecAxisActionCommand(void* userData, const maVec3& value);
+	static void				InputExecInputCommand(void* userData, const maVec3& value);
 
 	InputBinding*			AllocBinding();
 	void					FreeBinding(InputBinding* binding);
@@ -131,8 +131,8 @@ protected:
 	InputBinding*			CreateCommandBinding(const char* pszKeyStr, const char* pszCommand, const char* pszArgs);
 
 	// executes binding with selected state
-	void					ExecuteBinding(InputBinding& binding, const Vector3D& value);
-	void					ExecuteTouchZone(InputTouchZone& zone, const Vector3D& value);
+	void					ExecuteBinding(InputBinding& binding, const maVec3& value);
+	void					ExecuteTouchZone(InputTouchZone& zone, const maVec3& value);
 
 	bool					CheckModifiersAndDepress(InputBinding& binding, int keyIdent, bool pressed);
 	bool					ResolveCommandBinding(InputBinding& binding, bool quiet);

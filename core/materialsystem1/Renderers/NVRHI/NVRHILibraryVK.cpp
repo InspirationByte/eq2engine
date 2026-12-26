@@ -35,8 +35,9 @@ DECLARE_CVAR_F(nvrhi_validation);
 DECLARE_CVAR_F(nvrhi_breakOnError);
 DECLARE_CVAR_F(nvrhi_profiling);
 
-// Triple buffering for NVRHI with command queue event query sync method
-static constexpr uint32 SWAP_CHAIN_BUFFERS = 3;
+// Compositors can hold two images. Unlike in DXGI the image is taken at the beginning of the frame, with 3 images
+// there is none left when the frame takes more than one refresh of the display: 48 FPS at 72 Hz.
+static constexpr uint32 VULKAN_SWAP_CHAIN_BUFFERS = 4;
 
 VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
 
@@ -433,9 +434,9 @@ bool CNVRHIRenderLibVK::InitAPI(const ShaderAPIParams& params)
 	// init device swapchain capabilities
 	{
 		auto surfaceCaps = m_vkPhysicalDevice.getSurfaceCapabilitiesKHR(m_defaultSwapChain->m_vkWindowSurface);
-		uint32 swapBufferCount = SWAP_CHAIN_BUFFERS;
-		swapBufferCount = max(surfaceCaps.minImageCount, swapBufferCount);
-		swapBufferCount = surfaceCaps.maxImageCount > 0 ? min(swapBufferCount, surfaceCaps.maxImageCount) : swapBufferCount;
+		uint32 swapBufferCount = VULKAN_SWAP_CHAIN_BUFFERS;
+		swapBufferCount = maMax(surfaceCaps.minImageCount, swapBufferCount);
+		swapBufferCount = surfaceCaps.maxImageCount > 0 ? maMin(swapBufferCount, surfaceCaps.maxImageCount) : swapBufferCount;
 		m_swapChainBufferCount = swapBufferCount;
 	}
 
@@ -1003,11 +1004,14 @@ void CNVRHIRenderLibVK::ExitAPI()
 	}
 #endif
 
-	CNVRHIRenderAPI::Instance.m_rhiDevice = nullptr;
-	m_nvrhiDevice = nullptr;
+	// NVRHI resources use the device when they are destroyed, so it goes last
+	m_defaultSwapChain = nullptr;
+	m_currentSwapChain = nullptr;
 	m_nvrhiFrameWaitQuery = nullptr;
 	m_nvrhiFramePresentCmdList = nullptr;
 	m_framePresentSemaphore = nullptr;
+	CNVRHIRenderAPI::Instance.m_rhiDevice = nullptr;
+	m_nvrhiDevice = nullptr;
 
 	for (VkSemaphore& semaphore : m_framePresentSemaphores)
 	{
@@ -1020,9 +1024,6 @@ void CNVRHIRenderLibVK::ExitAPI()
 
 	if (m_vkDebugReportCallback)
 		m_vkInstance.destroyDebugReportCallbackEXT(m_vkDebugReportCallback);
-
-	m_defaultSwapChain = nullptr;
-	m_currentSwapChain = nullptr;
 
 	if (m_vkDevice)
 	{

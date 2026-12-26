@@ -50,13 +50,13 @@ struct EmitParams
 	{
 	}
 
-	EmitParams( const char* pszName, const Vector3D& pos ) :
+	EmitParams( const char* pszName, const maVec3& pos ) :
 		name(pszName),
 		origin(pos)
 	{
 	}
 
-	EmitParams( const char* pszName, const Vector3D& pos, float volume, float pitch ) :
+	EmitParams( const char* pszName, const maVec3& pos, float volume, float pitch ) :
 		name(pszName),
 		origin(pos),
 		volume(volume), pitch(pitch)
@@ -78,7 +78,7 @@ struct EmitParams
 	};
 
 	EqString			name;
-	Vector3D			origin{ vec3_zero };
+	maVec3			origin{ vec3_zero };
 	float				volume{ 1.0f };
 	float				pitch{ 1.0f };
 	float				radiusMultiplier{ 1.0f };

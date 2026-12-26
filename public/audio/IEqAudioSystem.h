@@ -17,7 +17,6 @@ using AudioEffectId = uint;
 
 #define EQSND_EFFECT_SLOTS			(6)
 #define EQSND_MIXER_CHANNELS		(16)
-#define EQSND_STREAM_BUFFER_COUNT	(4)
 #define EQSND_SAMPLE_COUNT			(8)
 
 //-----------------------------------------------------------------
@@ -59,12 +58,12 @@ public:
 
 	struct Params
 	{
-		Vector3D			position{ 0.0f };
-		Vector3D			velocity{ 0.0f };
-		Vector3D			direction{ 0.0f };
-		Vector3D			volume{ 1.0f };					// [0.0, 1.0], x - inner cone volume, y - outer cone volume, z - outer cone high frequency volume
-		Vector2D			coneAngles{ 360.0f, 360.0f };	// [0.0f, 360.0f], inner and outer angles
-		Vector2D			bandPass{ 1.0f };				// low (x) and high (y) frequency gain
+		maVec3			position{ 0.0f };
+		maVec3			velocity{ 0.0f };
+		maVec3			direction{ 0.0f };
+		maVec3			volume{ 1.0f };					// [0.0, 1.0], x - inner cone volume, y - outer cone volume, z - outer cone high frequency volume
+		maVec2			coneAngles{ 360.0f, 360.0f };	// [0.0f, 360.0f], inner and outer angles
+		maVec2			bandPass{ 1.0f };				// low (x) and high (y) frequency gain
 		float				pitch{ 1.0f };					// [0.0, 100.0]
 		float				referenceDistance{ 1.0f };
 		float				rolloff{ 1.0f };
@@ -186,13 +185,13 @@ public:
 	virtual void				SetMasterVolume(float value) = 0;
 
 	// sets listener properties
-	virtual void				SetListener(const Vector3D& position,
-											const Vector3D& velocity,
-											const Vector3D& forwardVec,
-											const Vector3D& upVec) = 0;
+	virtual void				SetListener(const maVec3& position,
+											const maVec3& velocity,
+											const maVec3& forwardVec,
+											const maVec3& upVec) = 0;
 
 	// gets listener properties
-	virtual const Vector3D&		GetListenerPosition() const = 0;
+	virtual const maVec3&		GetListenerPosition() const = 0;
 
 	// loads sample source data
 	virtual ISoundSourcePtr		GetSample(const char* filename) = 0;

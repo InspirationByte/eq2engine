@@ -8,6 +8,7 @@
 #pragma once
 #include "egf/model.h"
 
+bool			Studio_CheckModel(const char* pszPath);		// only reads and checks the file header
 studioHdr_t*	Studio_LoadModel(const char* pszPath);
 bool			Studio_LoadMotionData(const char* pszPath, StudioMotionData& motionData);
 bool			Studio_LoadPhysModel(const char* pszPath, StudioPhysData& pModel);

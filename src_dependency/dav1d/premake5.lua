@@ -8,7 +8,8 @@ usage "dav1d"
 			"./lib"
 		}
 
-	filter "system:Linux"
+	-- the arm64 platform takes the library of the sysroot
+	filter { "system:Linux", "platforms:x64" }
 		libdirs {
 			"./lib/%{cfg.platform}"
 		}
@@ -23,7 +24,7 @@ usage "dav1d"
 			"{COPYDIR} %[%{!_WORKING_DIR}/src_dependency/dav1d/bin/dav1d*.dll] %[%{!cfg.targetdir}]",
 		}
 
-	filter "system:Linux"
+	filter { "system:Linux", "platforms:x64" }
 		postbuildcommands {
 			"{COPYFILE} %[%{!_WORKING_DIR}/src_dependency/dav1d/lib/%{!cfg.platform}/libdav1d.so.7] %[%{!cfg.targetdir}/libdav1d.so.7]",
 		}

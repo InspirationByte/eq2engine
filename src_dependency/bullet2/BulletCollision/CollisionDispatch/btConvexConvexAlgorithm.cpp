@@ -53,6 +53,158 @@ subject to the following restrictions:
 
 ///////////
 
+// EQ2: forwards contact points and counts them
+struct eqCountingResult : public btDiscreteCollisionDetectorInterface::Result
+{
+	btDiscreteCollisionDetectorInterface::Result* m_originalResult;
+	int m_numPoints;
+
+	eqCountingResult(btDiscreteCollisionDetectorInterface::Result* result)
+		: m_originalResult(result),
+		  m_numPoints(0)
+	{
+	}
+
+	virtual void setShapeIdentifiersA(int partId0, int index0) {}
+	virtual void setShapeIdentifiersB(int partId1, int index1) {}
+	virtual void addContactPoint(const btVector3& normalOnBInWorld, const btVector3& pointInWorld, btScalar depth)
+	{
+		++m_numPoints;
+		m_originalResult->addContactPoint(normalOnBInWorld, pointInWorld, depth);
+	}
+};
+
+// EQ2: separation of a hull and a triangle along the face normals of the hull from the support distances
+// of the faces, without the projection of the hull vertices. It differs from the projected separation
+// (eqSeparationTest) by less than m_tolerance
+struct eqTriangleFaceSeparation
+{
+	const btAlignedObjectArray<btVector3>& m_faceSupports;
+	btVector3 m_vertices[3];  // in the hull space
+	btScalar m_tolerance;
+
+	eqTriangleFaceSeparation(const btConvexPolyhedron& hull, const btTransform& trans, const btVertexArray& triangle)
+		: m_faceSupports(hull.m_faceSupports)
+	{
+		// rounding grows with the coordinates of the pair and of the triangle
+		btScalar verticesSize = btScalar(0);
+		for (int i = 0; i < 3; ++i)
+		{
+			m_vertices[i] = trans.invXform(triangle[i]);
+			verticesSize += m_vertices[i].length();
+		}
+		m_tolerance = btScalar(1e-3) + btScalar(2e-6) * (trans.getOrigin().length() + verticesSize);
+	}
+
+	btScalar operator()(int face) const
+	{
+		const btVector3& faceSupport = m_faceSupports[face];
+		const btVector3 dots = faceSupport.dot3(m_vertices[0], m_vertices[1], m_vertices[2]);
+		return btMin(dots.x(), btMin(dots.y(), dots.z())) - faceSupport.w();
+	}
+
+	// a face normal separates the shapes by more than the distance
+	bool isSeparated(btScalar distance) const
+	{
+		for (int i = 0; i < m_faceSupports.size(); ++i)
+		{
+			if ((*this)(i) > distance + m_tolerance)
+				return true;
+		}
+		return false;
+	}
+};
+
+// EQ2: separation of a hull (A) and a hull or a triangle (B) along the axis that points from B to A
+struct eqSeparationTest
+{
+	const btConvexPolyhedron& hullA;
+	const btTransform& transA;
+	const btConvexPolyhedron* hullB;
+	const btTransform* transB;
+	const btVertexArray* triangle;
+	const eqTriangleFaceSeparation* triangleFaces;	// set for a triangle
+
+	btScalar operator()(const btVector3& axis) const
+	{
+		btScalar minA, maxA, minB, maxB;
+		btVector3 witnessMin, witnessMax;
+		hullA.project(transA, axis, minA, maxA, witnessMin, witnessMax);
+
+		if (hullB)
+		{
+			hullB->project(*transB, axis, minB, maxB, witnessMin, witnessMax);
+		}
+		else
+		{
+			const btVertexArray& tri = *triangle;
+			maxB = btMax(tri[0].dot(axis), btMax(tri[1].dot(axis), tri[2].dot(axis)));
+		}
+		return minA - maxB;
+	}
+};
+
+// EQ2: tests the face normal as the separating axis, the best one is kept
+static void eqTestFaceAxis(const eqSeparationTest& test, const btVector3& candidate, const btVector3& gjkAxis, btScalar cosLimit, btVector3& axis, btScalar& separation)
+{
+	if (btFabs(candidate.dot(gjkAxis)) < cosLimit)
+		return;
+
+	const btScalar candidateSeparation = test(candidate);
+	if (candidateSeparation > separation)
+	{
+		separation = candidateSeparation;
+		axis = candidate;
+	}
+}
+
+// EQ2: GJK and EPA axes of touching shapes with near zero margins can be tilted, flipped or random.
+// The face normals are tested and the axis with the largest separation is used for clipping.
+// The faces near the GJK axis are tested first, all faces when the GJK axis is far from the result.
+static void eqRefineSeparatingAxis(const eqSeparationTest& test, const btVector3* triNormal, btScalar gjkDistance, btVector3& axis, btScalar& separation)
+{
+	static const btScalar FACE_AXIS_COS_LIMIT = btScalar(0.9);
+	static const btScalar GJK_DISTANCE_TOLERANCE = btScalar(0.01);
+
+	const btVector3 gjkAxis = axis;
+	separation = test(axis);
+
+	// the triangle face is always tested, both sides
+	if (triNormal)
+	{
+		eqTestFaceAxis(test, *triNormal, gjkAxis, btScalar(0), axis, separation);
+		eqTestFaceAxis(test, -*triNormal, gjkAxis, btScalar(0), axis, separation);
+	}
+
+	for (int pass = 0; pass < 2; ++pass)
+	{
+		const btScalar cosLimit = pass ? btScalar(0) : FACE_AXIS_COS_LIMIT;
+		if (pass && separation >= gjkDistance - GJK_DISTANCE_TOLERANCE)
+			break;
+
+		const btMatrix3x3& basisA = test.transA.getBasis();
+		for (int i = 0; i < test.hullA.m_faces.size(); ++i)
+		{
+			// the projection is needed only for the axes that can be better than the best one
+			if (test.triangleFaces && (*test.triangleFaces)(i) + test.triangleFaces->m_tolerance <= separation)
+				continue;
+
+			const btScalar* plane = test.hullA.m_faces[i].m_plane;
+			eqTestFaceAxis(test, -(basisA * btVector3(plane[0], plane[1], plane[2])), gjkAxis, cosLimit, axis, separation);
+		}
+
+		if (test.hullB)
+		{
+			const btMatrix3x3& basisB = test.transB->getBasis();
+			for (int i = 0; i < test.hullB->m_faces.size(); ++i)
+			{
+				const btScalar* plane = test.hullB->m_faces[i].m_plane;
+				eqTestFaceAxis(test, basisB * btVector3(plane[0], plane[1], plane[2]), gjkAxis, cosLimit, axis, separation);
+			}
+		}
+	}
+}
+
 static SIMD_FORCE_INLINE void segmentsClosestPoints(
 	btVector3& ptsVector,
 	btVector3& offsetA,
@@ -442,11 +594,16 @@ void btConvexConvexAlgorithm ::processCollision(const btCollisionObjectWrapper* 
 				btScalar m_reportedDistance;
 
 				bool m_foundResult;
+				bool m_hasResult;			// EQ2: any distance was reported
+				bool m_forward;				// EQ2: the point is sent to the original result later, when the hulls are not clipped
+				btVector3 m_reportedPointOnB;
 				btWithoutMarginResult(btDiscreteCollisionDetectorInterface::Result* result, btScalar marginOnA, btScalar marginOnB)
 					: m_originalResult(result),
 					  m_marginOnA(marginOnA),
 					  m_marginOnB(marginOnB),
-					  m_foundResult(false)
+					  m_foundResult(false),
+					  m_hasResult(false),
+					  m_forward(true)
 				{
 				}
 
@@ -456,14 +613,17 @@ void btConvexConvexAlgorithm ::processCollision(const btCollisionObjectWrapper* 
 				{
 					m_reportedDistance = depthOrg;
 					m_reportedNormalOnWorld = normalOnBInWorld;
+					m_hasResult = true;
 
 					btVector3 adjustedPointB = pointInWorldOrg - normalOnBInWorld * m_marginOnB;
 					m_reportedDistance = depthOrg + (m_marginOnA + m_marginOnB);
+					m_reportedPointOnB = adjustedPointB;
 					if (m_reportedDistance < 0.f)
 					{
 						m_foundResult = true;
 					}
-					m_originalResult->addContactPoint(normalOnBInWorld, adjustedPointB, m_reportedDistance);
+					if (m_forward)
+						m_originalResult->addContactPoint(normalOnBInWorld, adjustedPointB, m_reportedDistance);
 				}
 			};
 
@@ -501,6 +661,7 @@ void btConvexConvexAlgorithm ::processCollision(const btCollisionObjectWrapper* 
 					gjkPairDetector.getClosestPoints(input, *resultOut, dispatchInfo.m_debugDraw);
 #else
 
+					withoutMargin.m_forward = false;
 					gjkPairDetector.getClosestPoints(input, withoutMargin, dispatchInfo.m_debugDraw);
 					//gjkPairDetector.getClosestPoints(input,dummy,dispatchInfo.m_debugDraw);
 #endif  //ZERO_MARGIN
@@ -514,7 +675,16 @@ void btConvexConvexAlgorithm ::processCollision(const btCollisionObjectWrapper* 
 #ifdef ZERO_MARGIN
 						foundSepAxis = true;  //gjkPairDetector.getCachedSeparatingDistance()<0.f;
 #else
-						foundSepAxis = withoutMargin.m_foundResult && minDist < 0;  //-(min0->getMargin()+min1->getMargin());
+						// EQ2: clip the hulls for separated shapes within the threshold too, speculative contacts get the whole manifold
+						foundSepAxis = false;
+						if (withoutMargin.m_hasResult)
+						{
+							const eqSeparationTest test = { *polyhedronA->getConvexPolyhedron(), body0Wrap->getWorldTransform(),
+								polyhedronB->getConvexPolyhedron(), &body1Wrap->getWorldTransform(), nullptr, nullptr };
+							eqRefineSeparatingAxis(test, nullptr, minDist, sepNormalWorldSpace, minDist);
+
+							foundSepAxis = minDist < threshold;
+						}
 #endif
 					}
 				}
@@ -523,10 +693,19 @@ void btConvexConvexAlgorithm ::processCollision(const btCollisionObjectWrapper* 
 					//				printf("sepNormalWorldSpace=%f,%f,%f\n",sepNormalWorldSpace.getX(),sepNormalWorldSpace.getY(),sepNormalWorldSpace.getZ());
 
 					worldVertsB1.resize(0);
+					eqCountingResult countingResult(resultOut);
 					btPolyhedralContactClipping::clipHullAgainstHull(sepNormalWorldSpace, *polyhedronA->getConvexPolyhedron(), *polyhedronB->getConvexPolyhedron(),
 																	 body0Wrap->getWorldTransform(),
 																	 body1Wrap->getWorldTransform(), minDist - threshold, threshold, worldVertsB1, worldVertsB2,
-																	 *resultOut);
+																	 countingResult);
+
+					// EQ2: the GJK point is used when clipping gave nothing
+					if (!countingResult.m_numPoints && withoutMargin.m_hasResult && !withoutMargin.m_forward)
+						resultOut->addContactPoint(withoutMargin.m_reportedNormalOnWorld, withoutMargin.m_reportedPointOnB, withoutMargin.m_reportedDistance);
+				}
+				else if (withoutMargin.m_hasResult && !withoutMargin.m_forward)
+				{
+					resultOut->addContactPoint(withoutMargin.m_reportedNormalOnWorld, withoutMargin.m_reportedPointOnB, withoutMargin.m_reportedDistance);
 				}
 				if (m_ownManifold)
 				{
@@ -537,6 +716,60 @@ void btConvexConvexAlgorithm ::processCollision(const btCollisionObjectWrapper* 
 			else
 			{
 				//we can also deal with convex versus triangle (without connectivity data)
+				if (!dispatchInfo.m_enableSatConvex && polyhedronA->getConvexPolyhedron() && polyhedronB->getShapeType() == TRIANGLE_SHAPE_PROXYTYPE)
+				{
+					// EQ2: hull against a triangle without SAT: the GJK axis is refined with the faces
+					// and the triangle is clipped against the hull, speculative contacts get all points
+					btVertexArray worldSpaceVertices;
+					btTriangleShape* tri = (btTriangleShape*)polyhedronB;
+					worldSpaceVertices.push_back(body1Wrap->getWorldTransform() * tri->m_vertices1[0]);
+					worldSpaceVertices.push_back(body1Wrap->getWorldTransform() * tri->m_vertices1[1]);
+					worldSpaceVertices.push_back(body1Wrap->getWorldTransform() * tri->m_vertices1[2]);
+
+					const btScalar threshold = m_manifoldPtr->getContactBreakingThreshold() + resultOut->m_closestPointDistanceThreshold;
+
+					// a triangle farther than the largest distance GJK reports along a face normal of the hull
+					// has no contact: most triangles of a dense mesh inside the bounds of the hull
+					const eqTriangleFaceSeparation faceSeparation(*polyhedronA->getConvexPolyhedron(), body0Wrap->getWorldTransform(), worldSpaceVertices);
+					if (faceSeparation.isSeparated(btScalar(2) * (min0->getMargin() + min1->getMargin()) + threshold))
+						return;
+
+					withoutMargin.m_forward = false;
+					gjkPairDetector.getClosestPoints(input, withoutMargin, dispatchInfo.m_debugDraw);
+
+					if (withoutMargin.m_hasResult)
+					{
+						btVector3 sepNormalWorldSpace = withoutMargin.m_reportedNormalOnWorld;
+						btScalar minDist;
+						btVector3 triNormal = (worldSpaceVertices[1] - worldSpaceVertices[0]).cross(worldSpaceVertices[2] - worldSpaceVertices[0]);
+						const bool validTriangle = triNormal.length2() > SIMD_EPSILON;
+						if (validTriangle)
+							triNormal.normalize();
+
+						const eqSeparationTest test = { *polyhedronA->getConvexPolyhedron(), body0Wrap->getWorldTransform(), nullptr, nullptr, &worldSpaceVertices, &faceSeparation };
+						eqRefineSeparatingAxis(test, validTriangle ? &triNormal : nullptr, withoutMargin.m_reportedDistance, sepNormalWorldSpace, minDist);
+
+						eqCountingResult countingResult(resultOut);
+						if (minDist < threshold)
+						{
+							worldVertsB2.resize(0);
+							btPolyhedralContactClipping::clipFaceAgainstHull(sepNormalWorldSpace, *polyhedronA->getConvexPolyhedron(),
+								body0Wrap->getWorldTransform(), worldSpaceVertices, worldVertsB2, minDist - threshold, threshold, countingResult);
+						}
+
+						// the GJK point is used when clipping gave nothing
+						if (!countingResult.m_numPoints)
+							resultOut->addContactPoint(withoutMargin.m_reportedNormalOnWorld, withoutMargin.m_reportedPointOnB, withoutMargin.m_reportedDistance);
+					}
+
+					if (m_ownManifold)
+					{
+						resultOut->refreshContactPoints();
+					}
+
+					return;
+				}
+
 				if (dispatchInfo.m_enableSatConvex && polyhedronA->getConvexPolyhedron() && polyhedronB->getShapeType() == TRIANGLE_SHAPE_PROXYTYPE)
 				{
 					btVertexArray worldSpaceVertices;

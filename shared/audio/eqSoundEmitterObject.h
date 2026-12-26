@@ -56,9 +56,9 @@ public:
 	void		SetPitch(int uniqueId, float pitch);
 	void		SetVolume(int uniqueId, float volume);
 
-	void		SetPosition(int uniqueId, const Vector3D& position);
-	void		SetVelocity(int uniqueId, const Vector3D& velocity);
-	void		SetConeProperties(int uniqueId, const Vector3D& direction, float innerRadus, float outerRadius, float outerVolume, float outerVolumeHf = 1.0f);
+	void		SetPosition(int uniqueId, const maVec3& position);
+	void		SetVelocity(int uniqueId, const maVec3& velocity);
+	void		SetConeProperties(int uniqueId, const maVec3& direction, float innerRadus, float outerRadius, float outerVolume, float outerVolumeHf = 1.0f);
 
 	void		SetSamplePlaybackPosition(int uniqueId, int waveId, float seconds);
 	void		SetSampleVolume(int uniqueId, int waveId, float volume);
@@ -85,9 +85,9 @@ protected:
 	void		StartLoop(SoundEmitterData* emitter, float fadeInTime = 0.0f);
 	void		StopLoop(SoundEmitterData* emitter, float fadeOutTime = 0.0f);
 
-	void		SetPosition(SoundEmitterData* emitter, const Vector3D& position);
-	void		SetVelocity(SoundEmitterData* emitter, const Vector3D& velocity);
-	void		SetConeProperties(SoundEmitterData* emitter, const Vector3D& direction, float innerRadus, float outerRadius, float outerVolume, float outerVolumeHf = 1.0f);
+	void		SetPosition(SoundEmitterData* emitter, const maVec3& position);
+	void		SetVelocity(SoundEmitterData* emitter, const maVec3& velocity);
+	void		SetConeProperties(SoundEmitterData* emitter, const maVec3& direction, float innerRadus, float outerRadius, float outerVolume, float outerVolumeHf = 1.0f);
 
 	void		SetPitch(SoundEmitterData* emitter, float pitch);
 	void		SetVolume(SoundEmitterData* emitter, float volume);
@@ -98,7 +98,7 @@ protected:
 
 	void		SetInputValue(SoundEmitterData* emitter, int inputNameHash, float value);
 
-	bool		UpdateEmitters(const Vector3D& listenerPos);
+	bool		UpdateEmitters(const maVec3& listenerPos);
 	void		StopFirstEmitterByChannel(int chan);
 
 	void		FlushOldEmitters();
@@ -136,9 +136,9 @@ public:
 	void		StartLoop(float fadeInTime = 0.0f);
 	void		StopLoop(float fadeOutTime = 0.0f);
 
-	void		SetPosition(const Vector3D& position);
-	void		SetVelocity(const Vector3D& velocity);
-	void		SetConeProperties(const Vector3D& direction, float innerRadus, float outerRadius, float outerVolume, float outerVolumeHf = 1.0f); 
+	void		SetPosition(const maVec3& position);
+	void		SetVelocity(const maVec3& velocity);
+	void		SetConeProperties(const maVec3& direction, float innerRadus, float outerRadius, float outerVolume, float outerVolumeHf = 1.0f); 
 
 	void		SetPitch(float pitch);
 	void		SetVolume(float volume);

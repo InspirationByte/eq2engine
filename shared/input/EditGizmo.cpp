@@ -14,12 +14,12 @@
 #include "materialsystem1/MeshBuilder.h"
 #include "render/IDebugOverlay.h"
 
-static void GizmoMakePolyCone(float baseSize, float height, int segments, const Vector3D& pos, const Quaternion& rot, int axis, CMeshBuilder& mb)
+static void gizmoMakePolyCone(float baseSize, float height, int segments, const maVec3& pos, const maQuat& rot, int axis, CMeshBuilder& mb)
 {
-	Vector3D vertex = vec3_zero;
+	maVec3 vertex = vec3_zero;
 	vertex[axis] = height;
 
-	mb.Position3fv(pos + rotateVector(vertex, rot));
+	mb.Position3fv(pos + maRotateVector(vertex, rot));
 	const int startIndex = mb.AdvanceVertex();
 
 	const int u = (axis + 1) % 3;
@@ -30,10 +30,10 @@ static void GizmoMakePolyCone(float baseSize, float height, int segments, const 
 	{
 		const float step = (float(i) / static_cast<float>(segments)) * M_PI_F * 2.0f;
 
-		vertex[u] = sin(step) * baseSize;
-		vertex[v] = cos(step) * baseSize;
+		vertex[u] = maSin(static_cast<double>(step)) * baseSize;
+		vertex[v] = maCos(static_cast<double>(step)) * baseSize;
 
-		mb.Position3fv(pos + rotateVector(vertex, rot));
+		mb.Position3fv(pos + maRotateVector(vertex, rot));
 		mb.AdvanceVertex();
 	}
 
@@ -45,9 +45,9 @@ static void GizmoMakePolyCone(float baseSize, float height, int segments, const 
 	}
 }
 
-static void GizmoMakePolyCylinder(float baseSize, float height, int segments, const Vector3D& pos, const Quaternion& rot, int axis, CMeshBuilder& mb)
+static void gizmoMakePolyCylinder(float baseSize, float height, int segments, const maVec3& pos, const maQuat& rot, int axis, CMeshBuilder& mb)
 {
-	Vector3D vertex = vec3_zero;
+	maVec3 vertex = vec3_zero;
 
 	const int u = (axis + 1) % 3;
 	const int v = (axis + 2) % 3;
@@ -59,10 +59,10 @@ static void GizmoMakePolyCylinder(float baseSize, float height, int segments, co
 	{
 		const float step = float(i) / static_cast<float>(segments) * M_PI_F * 2.0f;
 
-		vertex[u] = sin(step) * baseSize;
-		vertex[v] = cos(step) * baseSize;
+		vertex[u] = maSin(static_cast<double>(step)) * baseSize;
+		vertex[v] = maCos(static_cast<double>(step)) * baseSize;
 
-		mb.Position3fv(pos + rotateVector(vertex, rot));
+		mb.Position3fv(pos + maRotateVector(vertex, rot));
 		const int idx = mb.AdvanceVertex();
 		if (startIndex == -1)
 			startIndex = idx;
@@ -73,10 +73,10 @@ static void GizmoMakePolyCylinder(float baseSize, float height, int segments, co
 	{
 		const float step = float(i) / static_cast<float>(segments) * M_PI_F * 2.0f;
 
-		vertex[u] = sin(step) * baseSize;
-		vertex[v] = cos(step) * baseSize;
+		vertex[u] = maSin(static_cast<double>(step)) * baseSize;
+		vertex[v] = maCos(static_cast<double>(step)) * baseSize;
 
-		mb.Position3fv(pos + rotateVector(vertex, rot));
+		mb.Position3fv(pos + maRotateVector(vertex, rot));
 		mb.AdvanceVertex();
 	}
 
@@ -92,16 +92,23 @@ static void GizmoMakePolyCylinder(float baseSize, float height, int segments, co
 	}
 }
 
-void CEditGizmo::SetProps(const Matrix3x3& rotate, const Vector3D& pos)
+void CEditGizmo::SetProps(const maMat3& rotate, const maVec3& pos)
 {
 	m_transform.t = pos;
 	m_transform.r = rotate;
 	m_transform.s = vec3_unit;
 }
 
-void CEditGizmo::SetProps(const Transform3D& transform)
+void CEditGizmo::SetProps(const maTransform& transform)
 {
 	m_transform = transform;
+}
+
+void CEditGizmo::ApplyTransform(const maTransform& transform)
+{
+	SetProps(maTransform(maTransformPoint(m_transform.t, transform), transform.r * m_transform.r));
+	m_dragStart = maRotateVector(m_dragStart, transform.r);
+	m_dragDirCur = maRotateVector(m_dragDirCur, transform.r);
 }
 
 void CEditGizmo::SetMode(EGizmoMode mode, int axes)
@@ -118,7 +125,7 @@ void CEditGizmo::SetDragHandlers(const DragBeginFunc& onBegin, const DragTransla
 	m_onComplete = onComplete;
 }
 
-bool CEditGizmo::HandleMouse(EGizmoMouseEvent event, const Vector3D& rayStart, const Vector3D& rayDir, float camDist)
+bool CEditGizmo::HandleMouse(EGizmoMouseEvent event, const maVec3& rayStart, const maVec3& rayDir, float camDist)
 {
 	if (IsDragging())
 	{
@@ -149,19 +156,19 @@ bool CEditGizmo::HandleMouse(EGizmoMouseEvent event, const Vector3D& rayStart, c
 	if (rotate)
 	{
 		m_dragRotStarted = false;
-		BeginDragRotate(axes, [this](const Matrix3x3& rotation) {
+		BeginDragRotate(axes, [this](const maMat3& rotation) {
 			if (!m_dragRotStarted)
 			{
 				m_dragInitRot = rotation;
 				m_dragRotStarted = true;
 			}
 			if (m_onRotate)
-				m_onRotate(transpose(!m_dragInitRot * rotation));
+				m_onRotate(maTranspose(!m_dragInitRot * rotation));
 		}, m_onComplete);
 	}
 	else
 	{
-		BeginDragTranslate(axes, [this](const Vector3D& movement) {
+		BeginDragTranslate(axes, [this](const maVec3& movement) {
 			if (m_onTranslate)
 				m_onTranslate(movement);
 		}, m_onComplete);
@@ -221,7 +228,7 @@ void CEditGizmo::BeginDragRotate(int initAxes, const DragRotateFunc& dragFunc, c
 	m_dragFuncComplete = onComplete;
 }
 
-void CEditGizmo::ProcessDrag(const Vector3D& rayStart, const Vector3D& rayDir)
+void CEditGizmo::ProcessDrag(const maVec3& rayStart, const maVec3& rayDir)
 {
 	if (!IsDragging())
 		return;
@@ -232,26 +239,26 @@ void CEditGizmo::ProcessDrag(const Vector3D& rayStart, const Vector3D& rayDir)
 		ASSERT(!m_dragFuncRotate);
 
 		// calc movement plane
-		const Vector3D planeNormal = m_transform.t - rayStart;
-		const Plane pl(planeNormal, -dot(planeNormal, m_transform.t), true);
+		const maVec3 planeNormal = m_transform.t - rayStart;
+		const maPlane pl(planeNormal, -maDot(planeNormal, m_transform.t), true);
 
-		Vector3D point;
+		maVec3 point;
 		if (!pl.GetIntersectionWithRay(rayStart, rayDir, point))
 			return;
 
 		if(!m_dragMode)
 			m_dragStart = m_transform.t - point;
 
-		const Vector3D v_x = m_transform.right();
-		const Vector3D v_y = m_transform.up();
-		const Vector3D v_z = m_transform.forward();
+		const maVec3 v_x = m_transform.right();
+		const maVec3 v_y = m_transform.up();
+		const maVec3 v_z = m_transform.forward();
 
-		const Vector3D movement = (point - m_transform.t) + m_dragStart;
-		const float movementXAmount = (m_draggedAxes & AXIS_X) ? dot(movement, v_x) : 0.0f;
-		const float movementYAmount = (m_draggedAxes & AXIS_Y) ? dot(movement, v_y) : 0.0f;
-		const float movementZAmount = (m_draggedAxes & AXIS_Z) ? dot(movement, v_z) : 0.0f;
+		const maVec3 movement = (point - m_transform.t) + m_dragStart;
+		const float movementXAmount = (m_draggedAxes & AXIS_X) ? maDot(movement, v_x) : 0.0f;
+		const float movementYAmount = (m_draggedAxes & AXIS_Y) ? maDot(movement, v_y) : 0.0f;
+		const float movementZAmount = (m_draggedAxes & AXIS_Z) ? maDot(movement, v_z) : 0.0f;
 
-		const Vector3D movementAmount = movementXAmount * v_x + movementYAmount * v_y + movementZAmount * v_z;
+		const maVec3 movementAmount = movementXAmount * v_x + movementYAmount * v_y + movementZAmount * v_z;
 		m_dragFuncTranslate(movementAmount);
 		m_dragMode = true;
 
@@ -261,25 +268,25 @@ void CEditGizmo::ProcessDrag(const Vector3D& rayStart, const Vector3D& rayDir)
 	{
 		ASSERT(!m_dragFuncTranslate);
 
-		const Vector3D axsMod(	(m_draggedAxes & AXIS_X) ? 1.0f : 0.0f,
+		const maVec3 axsMod(	(m_draggedAxes & AXIS_X) ? 1.0f : 0.0f,
 								(m_draggedAxes & AXIS_Y) ? 1.0f : 0.0f,
 								(m_draggedAxes & AXIS_Z) ? 1.0f : 0.0f);
 
-		const Vector3D edAxis = rotateVector(axsMod, m_transform.r);
+		const maVec3 edAxis = maRotateVector(axsMod, m_transform.r);
 
 		// movement plane
-		const Plane pl(edAxis, -dot(edAxis, m_transform.t), true);
-		Vector3D point;
+		const maPlane pl(edAxis, -maDot(edAxis, m_transform.t), true);
+		maVec3 point;
 		if (!pl.GetIntersectionWithRay(rayStart, rayDir, point))
 			return;
 
-		const Vector3D dirVec = normalize(point - m_transform.t);
+		const maVec3 dirVec = maNormalize(point - m_transform.t);
 		m_dragDirCur = dirVec;
 
 		if (!m_dragMode)
 			m_dragStart = dirVec;
 
-		const Vector3D perpDirVec = normalize(cross(edAxis, dirVec));
+		const maVec3 perpDirVec = maNormalize(maCross(edAxis, dirVec));
 
 		// process rotation
 		int axisId = (m_draggedAxes == AXIS_X) ? 0 :
@@ -287,10 +294,10 @@ void CEditGizmo::ProcessDrag(const Vector3D& rayStart, const Vector3D& rayDir)
 			(m_draggedAxes == AXIS_Z) ? -2 : -1;
 		axisId += 3;
 
-		const Matrix3x3 rotation(edAxis, dirVec, perpDirVec);
+		const maMat3 rotation(edAxis, dirVec, perpDirVec);
 
 		// swap axes
-		const Matrix3x3 swappedAxesRotation(rotation.rows[axisId % 3], rotation.rows[(axisId + 1) % 3], rotation.rows[(axisId + 2) % 3]);
+		const maMat3 swappedAxesRotation(rotation.rows[axisId % 3], rotation.rows[(axisId + 1) % 3], rotation.rows[(axisId + 2) % 3]);
 
 		m_dragFuncRotate(swappedAxesRotation);
 		m_dragMode = true;
@@ -312,13 +319,13 @@ void CEditGizmo::Draw(float camDist, int axes, EGizmoMode mode, IGPURenderPassRe
 	defaultPass.depthTest = false;
 	defaultPass.depthWrite = false;
 
-	const Vector3D v_x = m_transform.right();
-	const Vector3D v_y = m_transform.up();
-	const Vector3D v_z = m_transform.forward();
+	const maVec3 v_x = m_transform.right();
+	const maVec3 v_y = m_transform.up();
+	const maVec3 v_z = m_transform.forward();
 
-	const Vector3D xPos = m_transform.t + v_x * fLength;
-	const Vector3D yPos = m_transform.t + v_y * fLength;
-	const Vector3D zPos = m_transform.t + v_z * fLength;
+	const maVec3 xPos = m_transform.t + v_x * fLength;
+	const maVec3 yPos = m_transform.t + v_y * fLength;
+	const maVec3 zPos = m_transform.t + v_z * fLength;
 
 	const int highlightAxes = GetHighlightAxes();
 
@@ -328,19 +335,19 @@ void CEditGizmo::Draw(float camDist, int axes, EGizmoMode mode, IGPURenderPassRe
 	{
 		if ((axes & AXIS_X) && m_draggedAxes == 0 || (m_draggedAxes & AXIS_X))
 		{
-			meshBuilder.Color3fv((highlightAxes & AXIS_X) ? color_red : MColor(0.5f, 0.0f, 0.0f));
+			meshBuilder.Color3fv((highlightAxes & AXIS_X) ? color_red : maColor(0.5f, 0.0f, 0.0f));
 			meshBuilder.Line3fv(m_transform.t, xPos);
 		}
 
 		if ((axes & AXIS_Y) && m_draggedAxes == 0 || (m_draggedAxes & AXIS_Y))
 		{
-			meshBuilder.Color3fv((highlightAxes & AXIS_Y) ? color_green : MColor(0.0f, 0.5f, 0.0f));
+			meshBuilder.Color3fv((highlightAxes & AXIS_Y) ? maColor(m_axisColorY) : maColor(m_axisColorY * 0.5f));
 			meshBuilder.Line3fv(m_transform.t, yPos);
 		}
 
 		if ((axes & AXIS_Z) && m_draggedAxes == 0 || (m_draggedAxes & AXIS_Z))
 		{
-			meshBuilder.Color3fv((highlightAxes & AXIS_Z) ? color_blue : MColor(0.0f, 0.0f, 0.5f));
+			meshBuilder.Color3fv((highlightAxes & AXIS_Z) ? color_blue : maColor(0.0f, 0.0f, 0.5f));
 			meshBuilder.Line3fv(m_transform.t, zPos);
 		}
 	}
@@ -352,8 +359,8 @@ void CEditGizmo::Draw(float camDist, int axes, EGizmoMode mode, IGPURenderPassRe
 	{
 		if (m_draggedAxes)
 		{
-			Quaternion circleAngle = (m_draggedAxes & AXIS_X) ? rotateZ(DEG2RAD(90)) :
-				(m_draggedAxes & AXIS_Z) ? rotateX(DEG2RAD(90)) : qidentity;
+			maQuat circleAngle = (m_draggedAxes & AXIS_X) ? maRotateZ(maDeg2Rad(90)) :
+				(m_draggedAxes & AXIS_Z) ? maRotateX(maDeg2Rad(90)) : qidentity;
 
 			circleAngle = m_transform.r * circleAngle;
 
@@ -369,8 +376,8 @@ void CEditGizmo::Draw(float camDist, int axes, EGizmoMode mode, IGPURenderPassRe
 					float angle = 360.0f * (float)i / 32.0f;
 
 					float si, co;
-					SinCos(DEG2RAD(angle), &si, &co);
-					const Vector3D circleAngleVec = rotateVector(Vector3D(si, 0, co), circleAngle) * fLength;
+					maSinCos(maDeg2Rad(angle), &si, &co);
+					const maVec3 circleAngleVec = maRotateVector(maVec3(si, 0, co), circleAngle) * fLength;
 
 					meshBuilder.Position3fv(m_transform.t + circleAngleVec);
 					meshBuilder.AdvanceVertex();
@@ -443,63 +450,63 @@ void CEditGizmo::Draw(float camDist, int axes, EGizmoMode mode, IGPURenderPassRe
 
 		if ((axes & AXIS_X) && m_draggedAxes == 0 || (m_draggedAxes & AXIS_X))
 		{
-			meshBuilder.Color4fv((highlightAxes& AXIS_X) ? color_yellow : MColor(0.75f, 0.0f, 0.0f, 0.5f));
+			meshBuilder.Color4fv((highlightAxes& AXIS_X) ? color_yellow : maColor(0.75f, 0.0f, 0.0f, 0.5f));
 			if (mode == EGizmoMode::ROTATE)
-				GizmoMakePolyCylinder(size, height, segments, xPos, m_transform.r, 0, meshBuilder);
+				gizmoMakePolyCylinder(size, height, segments, xPos, m_transform.r, 0, meshBuilder);
 			else
-				GizmoMakePolyCone(size, height, segments, xPos, m_transform.r, 0, meshBuilder);
+				gizmoMakePolyCone(size, height, segments, xPos, m_transform.r, 0, meshBuilder);
 		}
 
 		if ((axes & AXIS_Y) && m_draggedAxes == 0 || (m_draggedAxes & AXIS_Y))
 		{
-			meshBuilder.Color4fv((highlightAxes& AXIS_Y) ? color_yellow : MColor(0.0f, 0.75f, 0.0f, 0.5f));
+			meshBuilder.Color4fv((highlightAxes& AXIS_Y) ? color_yellow : maColor(m_axisColorY * 0.75f, 0.5f));
 			if (mode == EGizmoMode::ROTATE)
-				GizmoMakePolyCylinder(size, height, segments, yPos, m_transform.r, 1, meshBuilder);
+				gizmoMakePolyCylinder(size, height, segments, yPos, m_transform.r, 1, meshBuilder);
 			else
-				GizmoMakePolyCone(size, height, segments, yPos, m_transform.r, 1, meshBuilder);
+				gizmoMakePolyCone(size, height, segments, yPos, m_transform.r, 1, meshBuilder);
 		}
 
 		if ((axes & AXIS_Z) && m_draggedAxes == 0 || (m_draggedAxes & AXIS_Z))
 		{
-			meshBuilder.Color4fv((highlightAxes& AXIS_Z) ? color_yellow : MColor(0.0f, 0.0f, 0.75f, 0.5f));
+			meshBuilder.Color4fv((highlightAxes& AXIS_Z) ? color_yellow : maColor(0.0f, 0.0f, 0.75f, 0.5f));
 			if (mode == EGizmoMode::ROTATE)
-				GizmoMakePolyCylinder(size, height, segments, zPos, m_transform.r, 2, meshBuilder);
+				gizmoMakePolyCylinder(size, height, segments, zPos, m_transform.r, 2, meshBuilder);
 			else
-				GizmoMakePolyCone(size, height, segments, zPos, m_transform.r, 2, meshBuilder);
+				gizmoMakePolyCone(size, height, segments, zPos, m_transform.r, 2, meshBuilder);
 		}
 	}
 	if (meshBuilder.End(drawCmd))
 		g_matSystem->SetupDrawCommand(drawCmd, defaultPassContext);
 }
 
-int	CEditGizmo::TestRay(const Vector3D& start, const Vector3D& dir, float camDist, bool testPlanes /*= true*/) const
+int	CEditGizmo::TestRay(const maVec3& start, const maVec3& dir, float camDist, bool testPlanes /*= true*/) const
 {
 	const float fLength = camDist * EDAXIS_SCALE;
 	const float fLengthHalf = fLength*0.5f;
 	const float fBoxSize = 0.1f*fLength;
 
-	const Vector3D v_x = m_transform.right();
-	const Vector3D v_y = m_transform.up();
-	const Vector3D v_z = m_transform.forward();
+	const maVec3 v_x = m_transform.right();
+	const maVec3 v_y = m_transform.up();
+	const maVec3 v_z = m_transform.forward();
 
 	float frac = 1.0f;
 	if(testPlanes)
 	{
 		// check the 2D coords
-		if(IsRayIntersectsTriangle(m_transform.t, m_transform.t +v_z*fLengthHalf, m_transform.t +v_x*fLengthHalf, start, dir, frac, true))
+		if(maIsRayIntersectsTriangle(m_transform.t, m_transform.t +v_z*fLengthHalf, m_transform.t +v_x*fLengthHalf, start, dir, frac, true))
 			return (AXIS_X | AXIS_Z);
 
-		if(IsRayIntersectsTriangle(m_transform.t, m_transform.t +v_y*fLengthHalf, m_transform.t +v_z*fLengthHalf, start, dir, frac, true))
+		if(maIsRayIntersectsTriangle(m_transform.t, m_transform.t +v_y*fLengthHalf, m_transform.t +v_z*fLengthHalf, start, dir, frac, true))
 			return (AXIS_Y | AXIS_Z);
 
-		if(IsRayIntersectsTriangle(m_transform.t, m_transform.t +v_x*fLengthHalf, m_transform.t +v_y*fLengthHalf, start, dir, frac, true))
+		if(maIsRayIntersectsTriangle(m_transform.t, m_transform.t +v_x*fLengthHalf, m_transform.t +v_y*fLengthHalf, start, dir, frac, true))
 			return (AXIS_X | AXIS_Y);
 	}
 
 	// test box
-	const BoundingBox boxX(m_transform.t+v_x*fLength - fBoxSize, m_transform.t+v_x*fLength + fBoxSize);
-	const BoundingBox boxY(m_transform.t+v_y*fLength - fBoxSize, m_transform.t+v_y*fLength + fBoxSize);
-	const BoundingBox boxZ(m_transform.t+v_z*fLength - fBoxSize, m_transform.t+v_z*fLength + fBoxSize);
+	const maBox boxX(m_transform.t+v_x*fLength - fBoxSize, m_transform.t+v_x*fLength + fBoxSize);
+	const maBox boxY(m_transform.t+v_y*fLength - fBoxSize, m_transform.t+v_y*fLength + fBoxSize);
+	const maBox boxZ(m_transform.t+v_z*fLength - fBoxSize, m_transform.t+v_z*fLength + fBoxSize);
 
 	// test axis volumes
 	float n,f;

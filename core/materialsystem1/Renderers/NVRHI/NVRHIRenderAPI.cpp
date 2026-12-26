@@ -7,6 +7,7 @@
 
 #include "core/core_common.h"
 #include "core/ConCommand.h"
+#include "core/IConsoleCommands.h"
 #include "core/IFileSystem.h"
 #include "core/IPackFileReader.h"
 #include "core/ConVar.h"
@@ -58,6 +59,7 @@ static Threading::CEqMutex s_transientHeapsMutex;
 static Threading::CEqMutex s_cmdListMutex;
 // shader modules are created lazily from parallel job threads (async pipeline creation)
 static Threading::CEqMutex s_shaderModuleMutex;
+static Threading::CEqMutex s_computePipelinesMutex;
 
 CNVRHIRenderAPI CNVRHIRenderAPI::Instance;
 ShaderAPI_Base& ShaderAPI_Base::Instance = CNVRHIRenderAPI::Instance;
@@ -140,11 +142,14 @@ void CNVRHIRenderAPI::FreeShaderPackage(int id)
 	}
 
 	DevMsg(DEVMSG_RENDER, "Freed shader package %s\n", it->shaderName.ToCString());
+	m_computePipelines.remove(id);
 	m_shaderCache.remove(it);
 }
 
 void CNVRHIRenderAPI::ClearShaderPackages()
 {
+	m_computePipelines.clear(true);
+
 	for (auto it = m_shaderCache.begin(); !it.atEnd(); ++it)
 	{
 		for (ShaderInfo::Module module : it->modules)
@@ -240,6 +245,7 @@ int CNVRHIRenderAPI::ReloadShaderPackage(int id)
 	}
 
 	// re-initialize shader info
+	m_computePipelines.remove(id);
 	shaderInfo = {};
 
 	int filesFound = 0;
@@ -268,13 +274,42 @@ void CNVRHIRenderAPI::PrintAPIInfo() const
 	Msg("  Maximum texture size: %d x %d\n", m_caps.maxTextureSize, m_caps.maxTextureSize);
 
 	Msg("  Vertex format count: %d\n", m_VFList.numElem());
-	Msg("  Texture count: %d\n", m_TextureList.size());
 
-	CScopedMutex scoped(g_sapi_TextureMutex);
-	for (auto it = m_TextureList.begin(); !it.atEnd(); ++it)
+	constexpr double BYTES_TO_MB = 1.0 / (1024.0 * 1024.0);
+
 	{
-		CNVRHITexture* pTexture = static_cast<CNVRHITexture*>(*it);
-		MsgInfo("     %s (%d) - %dx%d (%.2f MB)\n", pTexture->GetName(), pTexture->Ref_Count(), pTexture->GetWidth(), pTexture->GetHeight(), pTexture->m_texSize / 1024.0f / 1024.0f);
+		CScopedMutex scoped(g_sapi_TextureMutex);
+
+		int64 textureMem = 0;
+		Array<CNVRHITexture*> textures(PP_SL);
+		textures.reserve(m_TextureList.size());
+		for (auto it = m_TextureList.begin(); !it.atEnd(); ++it)
+		{
+			CNVRHITexture* texture = static_cast<CNVRHITexture*>(*it);
+			textures.append(texture);
+			textureMem += texture->m_texSize;
+		}
+
+		arraySort(textures, [](const CNVRHITexture* a, const CNVRHITexture* b) {
+			return sortCompare(b->m_texSize, a->m_texSize);
+		});
+
+		Msg("  Textures: %d (%.2f MB)\n", textures.numElem(), textureMem * BYTES_TO_MB);
+		for (const CNVRHITexture* texture : textures)
+			MsgInfo("     %s (%d) - %dx%d (%.2f MB)\n", texture->GetName(), texture->Ref_Count(), texture->GetWidth(), texture->GetHeight(), texture->m_texSize * BYTES_TO_MB);
+	}
+
+	Msg("  Buffers: %.2f MB\n", GetStats().bufferMem * BYTES_TO_MB);
+
+	{
+		CScopedMutex m(s_transientHeapsMutex);
+
+		nvrhi::HeapDesc textureHeapDesc, bufferHeapDesc;
+		nvrhiFillTransientTextureHeapDesc(textureHeapDesc);
+		nvrhiFillTransientBufferHeapDesc(bufferHeapDesc);
+
+		Msg("  Transient texture heaps: %d (%.2f MB)\n", m_rhiTransientTextureHeaps.numElem(), m_rhiTransientTextureHeaps.numElem() * textureHeapDesc.capacity * BYTES_TO_MB);
+		Msg("  Transient buffer heaps: %d (%.2f MB)\n", m_rhiTransientBufferHeaps.numElem(), m_rhiTransientBufferHeaps.numElem() * bufferHeapDesc.capacity * BYTES_TO_MB);
 	}
 }
 
@@ -401,9 +436,11 @@ nvrhi::CommandListHandle CNVRHIRenderAPI::AcquireRHICommandList(int& cmdListIdx)
 	cmdListIdx = -1;
 	if (m_rhiFreeCommandLists.isEmpty())
 	{
+		// every pooled command list keeps its upload chunks of this size, even for small buffer updates.
+		// Larger uploads get their own chunk which is freed after execution
 		auto rhiCmdListParams = nvrhi::CommandListParameters()
 			.setEnableImmediateExecution(false)
-			.setUploadChunkSize(512 * 1024)
+			.setUploadChunkSize(128 * 1024)
 			.setScratchChunkSize(64 * 1024);
 
 		cmdListIdx = m_rhiCommandLists.append(m_rhiDevice->createCommandList(rhiCmdListParams));
@@ -505,7 +542,7 @@ void CNVRHIRenderAPI::ResizeRenderTarget(ITexture* renderTarget, const TextureEx
 
 	ShaderAPIStats& stats = GetStatsMutable();
 	Atomic::Add(stats.textureMem, -texture->m_texSize);
-	texture->m_texSize = imgCalcMipMappedSize(texture->GetFormat(), newSize.width, newSize.height, 1, 0, mipmapCount) * newSize.arraySize;
+	texture->m_texSize = imgCalcMipMappedSize(texture->GetFormat(), newSize.width, newSize.height, 1, 0, mipmapCount) * arrayLayerCount * sampleCount;
 	Atomic::Add(stats.textureMem, texture->m_texSize);
 
 	texture->m_rhiTexture = rhiTexture;
@@ -581,7 +618,7 @@ IGPUBindingLayoutPtr CNVRHIRenderAPI::CreateBindingLayout(const BindingLayoutDes
 		for (const BindGroupLayoutDesc::Entry& entry : bindGroupDesc.entries)
 		{
 			layoutOrder.append(CNVRHIBindingLayout::EntryId{ entry.nameId, entry.visibility });
-			pipelineLayout->m_maxBindingIndex[bindGroupIdx] = max(pipelineLayout->m_maxBindingIndex[bindGroupIdx], entry.binding);
+			pipelineLayout->m_maxBindingIndex[bindGroupIdx] = maMax(pipelineLayout->m_maxBindingIndex[bindGroupIdx], entry.binding);
 		}
 		++bindGroupIdx;
 	}
@@ -792,13 +829,22 @@ void CNVRHIRenderAPI::LoadShaderModules(const char* shaderName, ArrayCRef<EqStri
 
 nvrhi::SamplerHandle CNVRHIRenderAPI::GetRHISampler(const SamplerStateParams& samplerStateParams)
 {
-	const uint samplerId = *reinterpret_cast<const uint*>(&samplerStateParams);
+	HOOK_TO_CVAR(r_anisotropic);
+
+	// anisotropy is limited by the user setting, the limited value is a part of the cache key
+	SamplerStateParams params = samplerStateParams;
+	params.maxAnisotropy = maMin<int>(params.maxAnisotropy, r_anisotropic->GetInt());
+
+	const uint samplerId = *reinterpret_cast<const uint*>(&params);
+
+	// binding sets are filled by parallel render jobs
+	CScopedMutex m(m_rhiSamplersMutex);
 	auto it = m_rhiSamplers.find(samplerId);
 	if (it)
 		return *it;
 
 	auto rhiSamplerDesc = nvrhi::SamplerDesc();
-	nvrhiFillSamplerDesc(samplerStateParams, rhiSamplerDesc);
+	nvrhiFillSamplerDesc(params, rhiSamplerDesc);
 
 	nvrhi::SamplerHandle rhiSampler = m_rhiDevice->createSampler(rhiSamplerDesc);
 	m_rhiSamplers.insert(samplerId, rhiSampler);
@@ -891,6 +937,7 @@ IGPURenderPipelinePtr CNVRHIRenderAPI::CreateRenderPipeline(const RenderPipeline
 		ASSERT_FAIL("Render pipeline %s has unknown vertex layout specified", pipelineDesc.shaderName.ToCString());
 		return nullptr;
 	}
+	const int requestedVertexLayoutIdx = vertexLayoutIdx;
 	if (shaderInfo.vertexLayouts[vertexLayoutIdx].aliasOf != -1)
 		vertexLayoutIdx = shaderInfo.vertexLayouts[vertexLayoutIdx].aliasOf;
 
@@ -955,37 +1002,76 @@ IGPURenderPipelinePtr CNVRHIRenderAPI::CreateRenderPipeline(const RenderPipeline
 		BitArray usedVertexAttribs(PP_SL, vertexAttribIds.numElem());
 
 		FixedArray<nvrhi::VertexAttributeDesc, 48> rhiVertexAttribList;
-		int bufferIndex = 0;
-		for (const VertexLayoutDesc& vertexLayout : pipelineDesc.vertex.vertexLayout)
-		{
-			for (const VertexLayoutDesc::AttribDesc& attrib : vertexLayout.attributes)
-			{
-				if (attrib.format == ATTRIBUTEFORMAT_NONE)
-					continue;
+		FixedArray<int, MAX_VERTEXSTREAM> numBufferAttribs;	// attributes the vertex shader reads from each buffer
+		for (int i = 0; i < pipelineDesc.vertex.vertexLayout.numElem(); ++i)
+			numBufferAttribs.append(0);
 
-				const int attribIdIdx = arrayFindIndexF(vertexAttribIds, [&](const int attribIdx) {
-					const ShaderInfo::VertexAttrib& shaderAttrib = shaderInfo.vertexAttribs[attribIdx];
-					return shaderAttrib.nameId == attrib.nameId;
+		// NVRHI numbers the Vulkan input locations by the order of this list,
+		// so it has the order of the shader inputs and not of the buffer attributes
+		for (int i = 0; i < vertexAttribIds.numElem(); ++i)
+		{
+			const ShaderInfo::VertexAttrib& shaderAttrib = shaderInfo.vertexAttribs[vertexAttribIds[i]];
+			for (int bufferIndex = 0; bufferIndex < pipelineDesc.vertex.vertexLayout.numElem(); ++bufferIndex)
+			{
+				const VertexLayoutDesc& vertexLayout = pipelineDesc.vertex.vertexLayout[bufferIndex];
+				const int attribIdx = arrayFindIndexF(vertexLayout.attributes, [&](const VertexLayoutDesc::AttribDesc& attrib) {
+					return attrib.format != ATTRIBUTEFORMAT_NONE && attrib.nameId == shaderAttrib.nameId;
 				});
 
-				if (attribIdIdx == -1)
-					continue;	// not used, check later
+				if (attribIdx == -1)
+					continue;	// not in this buffer, check later
 
-				const ShaderInfo::VertexAttrib& shaderAttrib = shaderInfo.vertexAttribs[vertexAttribIds[attribIdIdx]];
-				usedVertexAttribs.setTrue(attribIdIdx);
+				const VertexLayoutDesc::AttribDesc& attrib = vertexLayout.attributes[attribIdx];
+				usedVertexAttribs.setTrue(i);
+				++numBufferAttribs[bufferIndex];
 
 				ASSERT_MSG(!rhiVertexAttribList.isFull(), "Too many vertex attributes");
 
-				auto rhiVertAttr = rhiVertexAttribList.append()
+				rhiVertexAttribList.append()
 					.setName(shaderAttrib.semantic.ToCString())
 					.setFormat(g_nvrhiVertexFormats[attrib.format][attrib.count - 1])
 					.setOffset(attrib.offset)
-					.setBufferIndex(bufferIndex)	// TODO
+					.setBufferIndex(bufferIndex)
 					.setIsInstanced(vertexLayout.stepMode == VERTEX_STEPMODE_INSTANCE)
 					.setElementStride(vertexLayout.stride);
+				break;
 			}
-			++bufferIndex;
 		}
+		// A buffer without attributes gets no input binding, it is read with stride 0. When the vertex
+		// shader also has attributes no buffer provides, the pipeline was created for another vertex layout.
+		EqString missingAttribs;
+		if (usedVertexAttribs.numTrue() < vertexAttribIds.numElem() && arrayFindIndex(numBufferAttribs, 0) != -1)
+		{
+			for (int i = 0; i < vertexAttribIds.numElem(); ++i)
+			{
+				// system values (SV_VertexID) are not read from the buffers
+				const EqString& semantic = shaderInfo.vertexAttribs[vertexAttribIds[i]].semantic;
+				if (usedVertexAttribs[i] || strncmp(semantic.ToCString(), "SV_", 3) == 0)
+					continue;
+				if (missingAttribs.Length())
+					missingAttribs.Append(", ");
+				missingAttribs.Append(semantic);
+			}
+		}
+
+		if (missingAttribs.Length())
+		{
+			EqString buffers;
+			for (int i = 0; i < pipelineDesc.vertex.vertexLayout.numElem(); ++i)
+			{
+				const VertexLayoutDesc& vertexLayout = pipelineDesc.vertex.vertexLayout[i];
+				buffers.Append(EqString::Format(" [%d: userId %x stride %d attribs %d/%d%s]", i,
+					vertexLayout.userId, vertexLayout.stride, numBufferAttribs[i], vertexLayout.attributes.numElem(),
+					vertexLayout.stepMode == VERTEX_STEPMODE_INSTANCE ? " instance" : ""));
+			}
+
+			MsgError("Pipeline %s (%s) vertex layout %s: vertex shader attributes %s are not in the buffers, buffers:%s\n",
+				pipelineDesc.shaderName.ToCString(),
+				shaderInfo.GetShaderQueryStr(pipelineDesc.shaderQuery).ToCString(),
+				shaderInfo.vertexLayouts[requestedVertexLayoutIdx].name.ToCString(),
+				missingAttribs.ToCString(), buffers.ToCString());
+		}
+
 #ifdef DEBUG_SHADER_BINDINGS
 		if (usedVertexAttribs.numTrue() < vertexAttribIds.numElem())
 		{
@@ -1014,7 +1100,7 @@ IGPURenderPipelinePtr CNVRHIRenderAPI::CreateRenderPipeline(const RenderPipeline
 	
 	auto& rhiRasterState = rhiGraphicsPipelineDesc.renderState.rasterState;
 	rhiRasterState.scissorEnable = true;
-	//rhiRasterState.fillMode = nvrhi::RasterFillMode::Solid;	// TODO
+	rhiRasterState.fillMode = pipelineDesc.primitive.wireframe ? nvrhi::RasterFillMode::Wireframe : nvrhi::RasterFillMode::Solid;
 	//rhiRasterState.frontCounterClockwise = false;				// TODO
 	//rhiRasterState.antialiasedLineEnable = true;				// TODO: use this setting, cool feature
 
@@ -1143,11 +1229,9 @@ IGPURenderPipelinePtr CNVRHIRenderAPI::CreateRenderPipeline(const RenderPipeline
 #if 1
 	{
 		PROF_EVENT(EqString::Format("CreateRenderPipeline for %s", pipelineName.ToCString()));
-		nvrhi::GraphicsPipelineHandle rhiRenderPipeline;
-		g_renderWorker.WaitForExecute(__func__, [&]() {
-			rhiRenderPipeline = m_rhiDevice->createGraphicsPipeline(rhiGraphicsPipelineDesc, rhiFramebufferInfo);
-			return 0;
-		});
+
+		// not on the render worker: the driver may compile for tens of milliseconds, BeginFrame waits for the worker
+		nvrhi::GraphicsPipelineHandle rhiRenderPipeline = m_rhiDevice->createGraphicsPipeline(rhiGraphicsPipelineDesc, rhiFramebufferInfo);
 		if (!rhiRenderPipeline)
 		{
 			ASSERT_FAIL("Render pipeline %s creation failed", pipelineName.ToCString());
@@ -1170,6 +1254,17 @@ IGPURenderPipelinePtr CNVRHIRenderAPI::CreateRenderPipeline(const RenderPipeline
 	renderPipeline->m_vertexShaderModuleIdx = vertexShaderModuleIdx;
 	renderPipeline->m_fragmentShaderModuleIdx = fragmentShaderModuleIdx;
 	renderPipeline->m_pipelineId = ShaderInfo::PackShaderModuleId(queryStrHash, vertexLayoutIdx, 0, StringId24(pipelineDesc.vertex.shaderEntryPoint));
+
+	if (rhiInputLayout)
+	{
+		renderPipeline->m_vertexStridesInState = m_rhiDevice->getGraphicsAPI() != nvrhi::GraphicsAPI::VULKAN;
+		for (uint i = 0; i < rhiInputLayout->getNumAttributes(); ++i)
+		{
+			const nvrhi::VertexAttributeDesc* attribDesc = rhiInputLayout->getAttributeDesc(i);
+			if (attribDesc->bufferIndex < MAX_VERTEXSTREAM)
+				renderPipeline->m_vertexStrides[attribDesc->bufferIndex] = static_cast<uint16>(attribDesc->elementStride);
+		}
+	}
 
 	return IGPURenderPipelinePtr(renderPipeline);
 }
@@ -1211,6 +1306,19 @@ IGPUComputePipelinePtr CNVRHIRenderAPI::CreateComputePipeline(const ComputePipel
 	}
 	if (shaderInfo.vertexLayouts[layoutIdx].aliasOf != -1)
 		layoutIdx = shaderInfo.vertexLayouts[layoutIdx].aliasOf;
+
+	const uint pipelineId = ShaderInfo::PackShaderModuleId(queryStrHash, layoutIdx, 0, StringId24(pipelineDesc.shaderEntryPoint));
+
+	// pipelines with a custom binding layout are not shared
+	if (!bindingLayout)
+	{
+		CScopedMutex m(s_computePipelinesMutex);
+		for (const CRefPtr<CNVRHIComputePipeline>& computePipeline : m_computePipelines[shaderNameHash])
+		{
+			if (computePipeline->m_pipelineId == pipelineId)
+				return IGPUComputePipelinePtr(computePipeline);
+		}
+	}
 
 	const ShaderInfo::Module* computeShaderModule = nullptr;
 	int computeShaderModuleIdx = -1;
@@ -1258,10 +1366,16 @@ IGPUComputePipelinePtr CNVRHIRenderAPI::CreateComputePipeline(const ComputePipel
 		computePipeline->m_dbgName = std::move(pipelineName);
 #endif
 		computePipeline->m_computeShaderModuleIdx = computeShaderModuleIdx;
-		computePipeline->m_pipelineId = ShaderInfo::PackShaderModuleId(queryStrHash, layoutIdx, 0, StringId24(pipelineDesc.shaderEntryPoint));
+		computePipeline->m_pipelineId = pipelineId;
 
 		for(int i = 0; i < rhiComputePipelineDesc.bindingLayouts.size(); ++i)
 			computePipeline->m_rhiBindingLayout.append(rhiComputePipelineDesc.bindingLayouts[i]);
+
+		if (!bindingLayout)
+		{
+			CScopedMutex m(s_computePipelinesMutex);
+			m_computePipelines[shaderNameHash].append(computePipeline);
+		}
 
 		return IGPUComputePipelinePtr(computePipeline);
 	}
@@ -1269,11 +1383,6 @@ IGPUComputePipelinePtr CNVRHIRenderAPI::CreateComputePipeline(const ComputePipel
 
 IGPUCommandRecorderPtr CNVRHIRenderAPI::CreateCommandRecorder(const char* name, void* userData) const
 {
-	auto rhiCmdListParams = nvrhi::CommandListParameters()
-		.setEnableImmediateExecution(false)
-		.setUploadChunkSize(512 * 1024)
-		.setScratchChunkSize(64 * 1024);
-
 	int cmdListIdx = -1;
 	nvrhi::CommandListHandle rhiCommandList = AcquireRHICommandList(cmdListIdx);
 	rhiCommandList->open();
@@ -1422,6 +1531,7 @@ void CNVRHIRenderAPI::WaitForDeviceIdle()
 
 	g_renderWorker.WaitForExecute(__func__, [this]() {
 		m_rhiDevice->waitForIdle();
+		g_renderWorker.ExecuteReadyWork();	// the buffer locks that waited for the GPU
 		return 0;
 	});
 }
@@ -1449,6 +1559,26 @@ void CNVRHIRenderAPI::ReleaseCachedFramebuffers()
 {
 	CScopedMutex m(m_rhiFramebuffersMutex);
 	m_rhiFramebuffers.clear();
+}
+
+void CNVRHIRenderAPI::ReleaseCachedFramebuffers(const nvrhi::ITexture* texture)
+{
+	if (!texture)
+		return;
+
+	CScopedMutex m(m_rhiFramebuffersMutex);
+	for (auto it = m_rhiFramebuffers.begin(); !it.atEnd();)
+	{
+		const nvrhi::FramebufferDesc& desc = (*it)->getDesc();
+		bool usesTexture = desc.depthAttachment.texture == texture;
+		for (const nvrhi::FramebufferAttachment& attachment : desc.colorAttachments)
+			usesTexture = usesTexture || attachment.texture == texture;
+
+		if (usesTexture)
+			it = m_rhiFramebuffers.remove(it);
+		else
+			++it;
+	}
 }
 
 

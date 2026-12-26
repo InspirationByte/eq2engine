@@ -62,6 +62,7 @@ static constexpr int DEFAULT_THREAD_STACK_SIZE = 3072 * 1024;
 void			YieldCurrentThread();
 uintptr_t		GetCurrentThreadID();
 void			SetCurrentThreadName(const char* name);
+void			SetCurrentThreadPriority(ThreadPriority_e priority);
 void			SetCurrentThreadAffinity(uintptr_t affinityMask);
 void			GetCurrentProcessAffinity(uintptr_t& processAffinityMask, uintptr_t& systemAffinityMask);
 void			SetCurrentProcessAffinity(uintptr_t processAffinityMask);

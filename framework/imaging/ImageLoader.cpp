@@ -490,8 +490,8 @@ ubyte* CImage::GetPixels(const int mipMapLevel, const int arraySlice) const
 
 int CImage::GetMipMapCountFromDimesions() const
 {
-	int m = max(m_nWidth, m_nHeight);
-	m = max(m, m_nDepth);
+	int m = maMax(m_nWidth, m_nHeight);
+	m = maMax(m, m_nDepth);
 
 	int i = 0;
 	while (m > 0)
@@ -589,6 +589,8 @@ bool CImage::LoadDDS(IFileStreamPtr fileHandle, uint flags)
 	if (!fileHandle)
 		return false;
 
+	PROF_EVENT("Load DDS");
+
 	DDSHeader header;
 	fileHandle->Read(&header, sizeof(header), 1);
 
@@ -604,6 +606,9 @@ bool CImage::LoadDDS(IFileStreamPtr fileHandle, uint flags)
 	m_nMipMaps = ((flags & SKIP_MIPMAPS) || (header.dwMipMapCount == 0)) ? 1 : header.dwMipMapCount;
 	m_nArraySize = 1;
 
+	// BGR(A) pixel data is converted to RGB(A) after loading
+	bool isBGR = false;
+
 	if (header.ddpfPixelFormat.dwFourCC == MAKECHAR4('D', 'X', '1', '0'))
 	{
 		DDSHeaderDXT10 dxt10Header;
@@ -615,6 +620,9 @@ bool CImage::LoadDDS(IFileStreamPtr fileHandle, uint flags)
 		case DXGI_FORMAT_R8G8_UNORM: m_nFormat = FORMAT_RG8; break;
 		case DXGI_FORMAT_B8G8R8A8_UNORM:
 		case DXGI_FORMAT_B8G8R8X8_UNORM:
+			m_nFormat = FORMAT_RGBA8;
+			isBGR = true;
+			break;
 		case DXGI_FORMAT_R8G8B8A8_UNORM: m_nFormat = FORMAT_RGBA8; break;
 		case DXGI_FORMAT_R16_UNORM: m_nFormat = FORMAT_R16; break;
 		case DXGI_FORMAT_R16G16_UNORM: m_nFormat = FORMAT_RG16; break;
@@ -720,7 +728,7 @@ bool CImage::LoadDDS(IFileStreamPtr fileHandle, uint flags)
 			fileHandle->Read(m_pPixels, 1, size);
 	}
 
-	if ((m_nFormat == FORMAT_RGB8 || m_nFormat == FORMAT_RGBA8) && header.ddpfPixelFormat.dwBBitMask == 0xFF)
+	if ((m_nFormat == FORMAT_RGB8 || m_nFormat == FORMAT_RGBA8) && (isBGR || header.ddpfPixelFormat.dwBBitMask == 0xFF))
 	{
 		int nChannels = GetChannelCount(m_nFormat);
 		_SwapChannels(m_pPixels, size / nChannels, nChannels, 0, 2);
@@ -1297,10 +1305,10 @@ bool CImage::CreateMipMaps(const int mipMaps)
 	if (IsCompressedFormat(m_nFormat))
 		return false;
 
-	if (!isPowerOf2(m_nWidth) || !isPowerOf2(m_nHeight) || !isPowerOf2(m_nDepth))
+	if (!maIsPowerOf2(m_nWidth) || !maIsPowerOf2(m_nHeight) || !maIsPowerOf2(m_nDepth))
 		return false;
 
-	int actualMipMaps = min(mipMaps, GetMipMapCountFromDimesions());
+	int actualMipMaps = maMin(mipMaps, GetMipMapCountFromDimesions());
 
 	if (m_nMipMaps != actualMipMaps)
 	{
@@ -1386,7 +1394,7 @@ bool CImage::RemoveMipMaps(const int firstMipMap, int mipMapsToSave)
 	if (m_nArraySize > 1) return false;
 	if (firstMipMap > m_nMipMaps) return false;
 
-	int newMipCount = min(firstMipMap + mipMapsToSave, m_nMipMaps) - firstMipMap;
+	int newMipCount = maMin(firstMipMap + mipMapsToSave, m_nMipMaps) - firstMipMap;
 
 	int size = GetMipMappedSize(firstMipMap, newMipCount);
 	ubyte* newPixels = PPNew ubyte[size];
@@ -1420,7 +1428,7 @@ bool CImage::Convert(const ETextureFormat newFormat)
 		ubyte* src = m_pPixels;
 		do
 		{
-			*((Vector3D*)dest) = rgbeToRGB(src).rgb();
+			*((maVec3*)dest) = maRgbeToRGB(src).rgb();
 			if (writeAlpha)
 			{
 				dest[3] = 1.0f;
@@ -1522,30 +1530,30 @@ bool CImage::Convert(const ETextureFormat newFormat)
 					{
 						if (newFormat == FORMAT_RGBE8)
 						{
-							*(uint32*)dest = rgbToRGBE8(MColor(rgba[0], rgba[1], rgba[2]));
+							*(uint32*)dest = maRgbToRGBE8(maColor(rgba[0], rgba[1], rgba[2]));
 						}
 						else
 						{
-							*(uint32*)dest = rgbToRGB9E5(MColor(rgba[0], rgba[1], rgba[2]));
+							*(uint32*)dest = maRgbToRGB9E5(maColor(rgba[0], rgba[1], rgba[2]));
 						}
 					}
 				}
 				else if (newFormat >= FORMAT_I16 && newFormat <= FORMAT_RGBA16)
 				{
-					for (int i = 0; i < nDestChannels; i++)	((ushort*)dest)[i] = (ushort)(65535 * saturate(rgba[i]) + 0.5f);
+					for (int i = 0; i < nDestChannels; i++)	((ushort*)dest)[i] = (ushort)(65535 * maSaturate(rgba[i]) + 0.5f);
 				}
 				else if (/*isPackedFormat(newFormat)*/newFormat == FORMAT_RGB10A2)
 				{
 					*(uint*)dest =
-						(uint(1023.0f * saturate(rgba[0]) + 0.5f) << 22) |
-						(uint(1023.0f * saturate(rgba[1]) + 0.5f) << 12) |
-						(uint(1023.0f * saturate(rgba[2]) + 0.5f) << 2) |
-						(uint(3.0f * saturate(rgba[3]) + 0.5f));
+						(uint(1023.0f * maSaturate(rgba[0]) + 0.5f) << 22) |
+						(uint(1023.0f * maSaturate(rgba[1]) + 0.5f) << 12) |
+						(uint(1023.0f * maSaturate(rgba[2]) + 0.5f) << 2) |
+						(uint(3.0f * maSaturate(rgba[3]) + 0.5f));
 				}
 				else
 				{
 					for (int i = 0; i < nDestChannels; i++)
-						dest[i] = (unsigned char)(255 * saturate(rgba[i]) + 0.5f);
+						dest[i] = (unsigned char)(255 * maSaturate(rgba[i]) + 0.5f);
 				}
 
 				src += srcSize;

@@ -90,6 +90,7 @@
 #include "ds/List.h"
 
 #include "platform/eqthread.h"
+#include "platform/eqaccess.h"
 #include "ds/future.h"
 
 // TODO: include individually when needed

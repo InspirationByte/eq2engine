@@ -14,6 +14,7 @@ public:
 	virtual void		Clear(bool dealloc) = 0;
 	virtual void		SetUpdated(int idx) = 0;
 	virtual void		Remove(int idx) = 0;
+	virtual void		RemoveItems(ArrayCRef<int> idxs) = 0;	// under one lock
 
 	virtual int			NumSlots() const = 0;
 	virtual int			NumElem() const = 0;
@@ -73,6 +74,7 @@ public:
 	void			Clear(bool dealloc) override { POOL_WRITE; DataPool::Clear(dealloc); }
 	void			SetUpdated(int idx) override { POOL_WRITE; DataPool::SetUpdated(idx); }
 	void			Remove(int idx) override { POOL_WRITE; DataPool::Remove(idx); }
+	void			RemoveItems(ArrayCRef<int> idxs) override { POOL_WRITE; for (const int idx : idxs) DataPool::Remove(idx); }
 
 	int				NumSlots() const override { return DataPool::NumSlots(); }
 	int				NumElem() const override { return DataPool::NumElem(); }
@@ -116,6 +118,7 @@ public:
 	void			Clear(bool dealloc) override { POOL_WRITE; DataPool::Clear(dealloc); }
 	void			SetUpdated(int idx) override { POOL_WRITE; DataPool::SetUpdated(idx); }
 	void			Remove(int idx) override { POOL_WRITE; DataPool::Remove(idx); }
+	void			RemoveItems(ArrayCRef<int> idxs) override { POOL_WRITE; for (const int idx : idxs) DataPool::Remove(idx); }
 
 	int				NumSlots() const override { return DataPool::NumSlots(); }
 	int				NumElem() const override { return DataPool::NumElem(); }
@@ -158,6 +161,7 @@ public:
 	void			Clear(bool dealloc) override { POOL_WRITE; DataPool::clear(dealloc); }
 	void			SetUpdated(int idx) override {}
 	void			Remove(int idx) override { POOL_WRITE; DataPool::remove(idx); }
+	void			RemoveItems(ArrayCRef<int> idxs) override { POOL_WRITE; for (const int idx : idxs) DataPool::remove(idx); }
 
 	int				NumSlots() const override { return DataPool::numSlots(); }
 	int				NumElem() const override { return DataPool::numElem(); }
@@ -175,6 +179,18 @@ public:
 
 #undef POOL_WRITE
 #undef POOL_READ 
+
+// A component whose values change the instance bounds in the spatial grid declares
+// INSTANCE_COMPONENT_UPDATES_GRID after its DEFINE_*_INSTANCE_COMPONENT.
+// Set / Add / Remove of other components do not mark the instance in the grid.
+#define INSTANCE_COMPONENT_UPDATES_GRID \
+	static constexpr bool UPDATES_GRID = true
+
+template<typename T, typename = void>
+struct GRIMComponentUpdatesGrid : std::false_type {};
+
+template<typename T>
+struct GRIMComponentUpdatesGrid<T, std::void_t<decltype(T::UPDATES_GRID)>> : std::bool_constant<T::UPDATES_GRID> {};
 
 #define DEFINE_INSTANCE_COMPONENT_GUTS(PoolType, ID, Name) \
 	using POOL_T = PoolType<Name>; \
@@ -196,7 +212,7 @@ public:
 // defines texture instance component that is synced with GPU
 #define DEFINE_GPU_TEXTURE_INSTANCE_COMPONENT(ID, Name, Format, SizeX, SizeY) \
 	static constexpr ETextureFormat POOL_TEXTURE_FORMAT = Format; \
-	static constexpr IVector2D POOL_TEXTURE_SIZE = IVector2D(SizeX, SizeY); \
+	static constexpr maIntVec2 POOL_TEXTURE_SIZE = maIntVec2(SizeX, SizeY); \
 	DEFINE_INSTANCE_COMPONENT_GUTS(GRIMTextureComponentPool, ID, Name) \
 	static void InitPipeline(GRIMBaseSyncrhronizedPool& pool)
 

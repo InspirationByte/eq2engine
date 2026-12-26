@@ -78,7 +78,7 @@ public:
 	bool					AssignCoords(float& width, float& height, COMPRECTFUNC compRectFunc = OriginalAreaComp);
 
 	// returns rectangle
-	void					GetRectangle(AARectangle& rect, void** userData, int index) const;
+	void					GetRectangle(maRect& rect, void** userData, int index) const;
 	void*					GetRectangleUserData(int index) const			{ return m_rectUserData[index]; }
 	void					SetRectangleUserData(int index, void* userData)	{ m_rectUserData[index] = userData; }
 

@@ -24,6 +24,13 @@ void nvrhiFillSamplerDesc(const SamplerStateParams& samplerParams, nvrhi::Sample
 		.setMaxAnisotropy(rhiSamplerDesc.minFilter == TEXFILTER_NEAREST ? 1 : samplerParams.maxAnisotropy);
 }
 
+// D3D12 takes the element size of a structured buffer from the view: with a raw view AMD reads the element 0 for all indices.
+// Vulkan views have no element size
+static bool nvrhiIsStructuredBinding(const ShaderInfo::Binding& binding)
+{
+	return binding.structStride > 0 && CNVRHIRenderAPI::Instance.GetBackendType() == NVRHI_BACKEND_D3D12;
+}
+
 void nvrhiFillBindingDesc(const BindGroupDesc::Entry& bindGroupEntry, const ShaderInfo::Binding& binding, nvrhi::BindingSetDesc& rhiBindingSetDesc)
 {
 	nvrhi::IDevice* rhiDevice = CNVRHIRenderAPI::Instance.GetNVRHIDevice();
@@ -47,8 +54,11 @@ void nvrhiFillBindingDesc(const BindGroupDesc::Entry& bindGroupEntry, const Shad
 			CNVRHIRenderAPI::Instance.GetCaps().minUniformBufferOffsetAlignment :
 			CNVRHIRenderAPI::Instance.GetCaps().minStorageBufferOffsetAlignment;
 
-		const int64 alignedSize = min(ALIGN(bindGroupEntry.buffer.size, minAligment), buffer->GetSize() - bindGroupEntry.buffer.offset);
+		const int64 alignedSize = maMin(ALIGN(bindGroupEntry.buffer.size, minAligment), buffer->GetSize() - bindGroupEntry.buffer.offset);
 		nvrhi::BufferRange bufferRange = bindGroupEntry.buffer.size < 0 ? nvrhi::EntireBuffer : nvrhi::BufferRange(bindGroupEntry.buffer.offset, alignedSize);
+
+		const bool isStructured = nvrhiIsStructuredBinding(binding);
+		ASSERT_MSG(!isStructured || bindGroupEntry.buffer.offset % binding.structStride == 0, "Offset %d of buffer %s is not a multiple of the shader structure size %d", (int)bindGroupEntry.buffer.offset, buffer->GetDbgName(), binding.structStride);
 
 		auto rhiBindingSetItemDesc = nvrhi::BindingSetItem();
 		switch (binding.rangeType)
@@ -57,10 +67,14 @@ void nvrhiFillBindingDesc(const BindGroupDesc::Entry& bindGroupEntry, const Shad
 			rhiBindingSetItemDesc = nvrhi::BindingSetItem::ConstantBuffer(bindingIndex, rhiBuffer, bufferRange);
 			break;
 		case BINDING_RANGE_SRV:
-			rhiBindingSetItemDesc = nvrhi::BindingSetItem::RawBuffer_SRV(bindingIndex, rhiBuffer, bufferRange);
+			rhiBindingSetItemDesc = isStructured ?
+				nvrhi::BindingSetItem::StructuredBuffer_SRV(bindingIndex, rhiBuffer, nvrhi::Format::UNKNOWN, bufferRange, binding.structStride) :
+				nvrhi::BindingSetItem::RawBuffer_SRV(bindingIndex, rhiBuffer, bufferRange);
 			break;
 		case BINDING_RANGE_UAV:
-			rhiBindingSetItemDesc = nvrhi::BindingSetItem::RawBuffer_UAV(bindingIndex, rhiBuffer, bufferRange);
+			rhiBindingSetItemDesc = isStructured ?
+				nvrhi::BindingSetItem::StructuredBuffer_UAV(bindingIndex, rhiBuffer, nvrhi::Format::UNKNOWN, bufferRange, binding.structStride) :
+				nvrhi::BindingSetItem::RawBuffer_UAV(bindingIndex, rhiBuffer, bufferRange);
 			break;
 		default:
 			ASSERT_FAIL("Unsupported binding range %d", binding.rangeType);
@@ -247,10 +261,10 @@ static void nvrhiAddBindingToLayout(nvrhi::BindingLayoutDesc& layoutDesc, const 
 			layoutDesc.addItem(nvrhi::BindingLayoutItem::ConstantBuffer(bindingIndex));
 			break;
 		case BINDING_RANGE_SRV:
-			layoutDesc.addItem(nvrhi::BindingLayoutItem::RawBuffer_SRV(bindingIndex));
+			layoutDesc.addItem(nvrhiIsStructuredBinding(binding) ? nvrhi::BindingLayoutItem::StructuredBuffer_SRV(bindingIndex) : nvrhi::BindingLayoutItem::RawBuffer_SRV(bindingIndex));
 			break;
 		case BINDING_RANGE_UAV:
-			layoutDesc.addItem(nvrhi::BindingLayoutItem::RawBuffer_UAV(bindingIndex));
+			layoutDesc.addItem(nvrhiIsStructuredBinding(binding) ? nvrhi::BindingLayoutItem::StructuredBuffer_UAV(bindingIndex) : nvrhi::BindingLayoutItem::RawBuffer_UAV(bindingIndex));
 			break;
 		}
 		break;
@@ -303,7 +317,7 @@ void nvrhiCreateBindingLayouts(const ShaderInfo& shaderInfo, const CNVRHIBinding
 					continue;
 
 				const ShaderInfo::Binding& binding = shaderInfo.bindings[bindingIdx];
-				maxBindGroupIdx = max(maxBindGroupIdx, binding.descriptorSetIdx);
+				maxBindGroupIdx = maMax(maxBindGroupIdx, binding.descriptorSetIdx);
 
 #ifdef USE_ASSERTS
 				const int registerId = binding.rangeType | (binding.registerIdx << 2);

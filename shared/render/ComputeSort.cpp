@@ -105,7 +105,7 @@ void ComputeSortShader::InitParamBuffer(PipelineData& pipelineData, IGPUCommandR
 	const uint N = 1u << (32 - leadingZeroCnt(keysCount - 1));
 	const uint L = (N >= 2) ? (32 - leadingZeroCnt(N)) - 1 : 0;
 	const int paramsDataCount = static_cast<size_t>(L) * (L + 1) / 2;
-	const int alignedParamSize = max(sizeof(ParamsData), rhiCaps.minStorageBufferOffsetAlignment);
+	const int alignedParamSize = maMax(sizeof(ParamsData), rhiCaps.minStorageBufferOffsetAlignment);
 
 	const BufferInfo paramBufferInfo(alignedParamSize, paramsDataCount);
 

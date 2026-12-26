@@ -19,11 +19,11 @@ using DSWeightList = FixedArray<DSWeight, 48>;
 
 struct DSVertex
 {
-	Vector3D		position{ 0.0f };
-	Vector3D		normal{ 0.5f };
-	MColor			color{ color_white };
+	maVec3		position{ 0.0f };
+	maVec3		normal{ 0.5f };
+	maColor			color{ color_white };
 
-	Vector2D		texcoord{ 0.0f };
+	maVec2		texcoord{ 0.0f };
 	int				vertexId{ 0 };
 
 	DSWeightList	weights;
@@ -44,8 +44,8 @@ struct DSBone
 	int				boneIdx{ -1 };
 	int				parentIdx{ -1 };
 
-	Vector3D		position{ 0 };
-	Vector3D		angles{ 0 };
+	maVec3		position{ 0 };
+	maVec3		angles{ 0 };
 };
 
 struct DSModel
@@ -64,8 +64,8 @@ using DSModelPtr = CRefPtr<DSModel>;
 
 struct DSAnimFrame
 {
-	Vector3D		position;
-	Vector3D		angles;
+	maVec3		position;
+	maVec3		angles;
 };
 
 struct DSBoneFrames
@@ -85,7 +85,12 @@ struct DSAnimData
 int		SortAndBalanceBones(int count, int maxCount, int* bones, float* weights, const float minWeight = 0.05f);
 
 bool	LoadSharedModel(DSModel& model, const char* filename);
-bool	SaveSharedModel(const DSModel& model, const char* filename);
+// .esm (binary ESM2) or .obj; pass SP_DIRECT for an absolute path
+bool	SaveSharedModel(const DSModel& model, const char* filename, int searchPath = -1);
+
+struct DSShapeData;
+bool	SaveSharedShapes(const DSShapeData& shapeData, const char* filename, int searchPath = -1);	// binary ESX2
+bool	SaveSharedAnimation(const DSModel& skeleton, const DSAnimData& animData, const char* filename, int searchPath = -1);	// binary ESA2
 
 int		GetTotalVertsOfDSM(const DSModel& model);
 

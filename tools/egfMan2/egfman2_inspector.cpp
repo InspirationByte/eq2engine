@@ -9,6 +9,8 @@
 #include <imgui.h>
 
 #include "core/core_common.h"
+#include "core/ConVar.h"
+#include "imgui_backend/imgui_scale.h"
 #include "studio/StudioCache.h"
 #include "studio/StudioGeom.h"
 #include "materialsystem1/IMaterialSystem.h"
@@ -23,11 +25,14 @@ static constexpr ImGuiTableFlags s_inspectorTableFlags = ImGuiTableFlags_RowBg |
 static constexpr int s_inspectorOverlayBatch = 30000;		// vertices of one dynamic mesh draw (it holds 32767)
 
 static const ImVec4 s_inspectorErrorColor(1.0f, 0.4f, 0.4f, 1.0f);
+static constexpr float s_autoPreviewDelay = 0.5f;		// seconds from the last script edit to its preview
+
+DECLARE_CVAR(egfman_autoPreview, "0", "Script tab: preview the script after the edits", CV_ARCHIVE);
 
 //-------------------------------------------------------------------------------------------------
 
 // a label and a formatted value row of a two column table
-static void InspectorRow(const char* label, const char* fmt, ...)
+static void inspectorRow(const char* label, const char* fmt, ...)
 {
 	ImGui::TableNextRow();
 	ImGui::TableNextColumn();
@@ -40,7 +45,7 @@ static void InspectorRow(const char* label, const char* fmt, ...)
 	va_end(args);
 }
 
-static EqString InspectorVertexStreams(int vertexType)
+static EqString inspectorVertexStreams(int vertexType)
 {
 	EqString streams;
 	if (vertexType & STUDIO_VERTFLAG_POS_UV)
@@ -54,18 +59,18 @@ static EqString InspectorVertexStreams(int vertexType)
 	return streams;
 }
 
-static int InspectorTriangleCount(const studioMeshDesc_t& mesh)
+static int inspectorTriangleCount(const studioMeshDesc_t& mesh)
 {
 	if (mesh.primitiveType == STUDIO_PRIM_TRI_STRIP)
-		return max(static_cast<int>(mesh.numIndices) - 2, 0);
+		return maMax(static_cast<int>(mesh.numIndices) - 2, 0);
 	return mesh.numIndices / 3;
 }
 
 // the mesh group a body group draws at lod: a missing LOD falls back to a lower one, as the renderer does
-static int InspectorBodyGroupMeshGroup(const studioHdr_t& studio, int bodyGroupIdx, int lod)
+static int inspectorBodyGroupMeshGroup(const studioHdr_t& studio, int bodyGroupIdx, int lod)
 {
 	const studioLodModel_t* lodModel = studio.pLodModel(studio.pBodyGroups(bodyGroupIdx)->lodModelIndex);
-	for (int i = clamp(lod, 0, MAX_MODEL_LODS - 1); i >= 0; --i)
+	for (int i = maClamp(lod, 0, MAX_MODEL_LODS - 1); i >= 0; --i)
 	{
 		if (lodModel->meshIndexes[i] != EGF_INVALID_IDX)
 			return lodModel->meshIndexes[i];
@@ -73,14 +78,14 @@ static int InspectorBodyGroupMeshGroup(const studioHdr_t& studio, int bodyGroupI
 	return -1;
 }
 
-static const char* InspectorBoneName(const studioHdr_t& studio, int boneIdx)
+static const char* inspectorBoneName(const studioHdr_t& studio, int boneIdx)
 {
 	if (boneIdx < 0 || boneIdx >= studio.numBones)
 		return "-";
 	return studio.pBone(boneIdx)->name;
 }
 
-static const char* InspectorPhysObjectName(const StudioPhysData& physData, int objectIdx)
+static const char* inspectorPhysObjectName(const StudioPhysData& physData, int objectIdx)
 {
 	if (!physData.objects.inRange(objectIdx))
 		return "-";
@@ -96,41 +101,178 @@ void CState_EGFViewer::DrawInspector(const ImVec2& pos, const ImVec2& size)
 
 	if (ImGui::Begin("##egfman2Inspector", nullptr, s_inspectorFlags))
 	{
-		if (!g_viewerModel.m_model)
+		if (!g_viewerModel.m_model && !m_script.IsOpen())
 		{
 			ImGui::TextDisabled("No model is open");
 		}
 		else if (ImGui::BeginTabBar("##egfman2Tabs"))
 		{
-			if (ImGui::BeginTabItem("Model"))
+			const ImGuiTabItemFlags scriptTabFlags = m_selectScriptTab ? ImGuiTabItemFlags_SetSelected : 0;
+			m_selectScriptTab = false;
+			if (m_script.IsOpen() && ImGui::BeginTabItem(m_script.HasUnsavedChanges() ? "Script *###script" : "Script###script", nullptr, scriptTabFlags))
 			{
-				DrawModelTab();
+				DrawScriptTab();
 				ImGui::EndTabItem();
 			}
 
-			if (ImGui::BeginTabItem("Skeleton"))
+			if (g_viewerModel.m_model)
 			{
-				DrawSkeletonTab();
-				ImGui::EndTabItem();
-			}
+				if (ImGui::BeginTabItem("Model"))
+				{
+					DrawModelTab();
+					ImGui::EndTabItem();
+				}
 
-			const ImGuiTabItemFlags motionTabFlags = m_selectMotionTab ? ImGuiTabItemFlags_SetSelected : 0;
-			m_selectMotionTab = false;
-			if (ImGui::BeginTabItem("Motion", nullptr, motionTabFlags))
-			{
-				DrawMotionTab();
-				ImGui::EndTabItem();
-			}
+				if (ImGui::BeginTabItem("Skeleton"))
+				{
+					DrawSkeletonTab();
+					ImGui::EndTabItem();
+				}
 
-			if (ImGui::BeginTabItem("Physics"))
-			{
-				DrawPhysicsTab();
-				ImGui::EndTabItem();
+				const ImGuiTabItemFlags motionTabFlags = m_selectMotionTab ? ImGuiTabItemFlags_SetSelected : 0;
+				m_selectMotionTab = false;
+				if (ImGui::BeginTabItem("Motion", nullptr, motionTabFlags))
+				{
+					DrawMotionTab();
+					ImGui::EndTabItem();
+				}
+
+				if (ImGui::BeginTabItem("Physics"))
+				{
+					DrawPhysicsTab();
+					ImGui::EndTabItem();
+				}
 			}
 			ImGui::EndTabBar();
 		}
 	}
 	ImGui::End();
+}
+
+//-------------------------------------------------------------------------------------------------
+// Script tab
+
+void CState_EGFViewer::DrawScriptTab()
+{
+	if (ImGui::BeginTable("##script", 2, s_inspectorTableFlags))
+	{
+		inspectorRow("File", "%s", m_script.fileName.ToCString());
+		inspectorRow("Type", "%s", m_script.IsMotion() ? "motion script (animCa)" : "model script (egfCa)");
+
+		// all scripts of the chain are in the directory of the script
+		for (int i = m_script.chain.numElem() - 2; i >= 0; --i)
+			inspectorRow(i == m_script.chain.numElem() - 2 ? "Base" : "", "%s", fnmPathExtractName(m_script.chain[i]).ToCString());
+
+		if (m_script.IsBase())
+			inspectorRow("Writes", "nothing: a base script, compiled through the scripts based on it");
+
+		Array<EqString> outputs(PP_SL);
+		m_script.GetOutputs(outputs);
+		for (int i = 0; i < outputs.numElem(); ++i)
+			inspectorRow(i ? "" : "Writes", "%s", outputs[i].ToCString());
+
+		// BLINK: written with the script by Save
+		Array<EqString> receivedSources(PP_SL);
+		m_script.GetReceivedSources(receivedSources);
+		for (int i = 0; i < receivedSources.numElem(); ++i)
+			inspectorRow(i ? "" : "From Blender", "%s (not saved)", receivedSources[i].ToCString());
+
+		ImGui::EndTable();
+	}
+
+	ImGui::BeginDisabled(m_script.IsBase());
+	if (ImGui::Button("Preview (F5)"))
+		PreviewScript();
+	ImGui::SameLine();
+	bool autoPreview = egfman_autoPreview.GetBool();
+	if (ImGui::Checkbox("Auto update", &autoPreview))
+		egfman_autoPreview.SetBool(autoPreview);
+	ImGui::SetItemTooltip("Preview the script %g s after the last edit", s_autoPreviewDelay);
+	ImGui::SameLine();
+	ImGui::BeginDisabled(m_script.HasUnsavedChanges());
+	if (ImGui::Button("Compile to disk"))
+		CompileScriptToDisk();
+	ImGui::EndDisabled();
+	if (m_script.HasUnsavedChanges() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("Save the script and the received source files before compiling it to disk");
+	ImGui::EndDisabled();
+
+	if (ImGui::Button("Save (Ctrl+S)"))
+		SaveScript();
+
+	ImGui::SameLine();
+	if (ImGui::Button("Reload"))
+		SwitchScript(m_script.fileName);
+
+	ImGui::SameLine();
+	if (ImGui::Button("Close script"))
+		SwitchScript(nullptr);
+
+	DrawScriptErrors();
+
+	ImGui::Separator();
+
+	// the G / R buttons of the editors move the gizmo, the viewer state is the one place it is kept
+	EGFManScriptGizmo gizmo;
+	gizmo.globalOffset = m_gizmoGlobalOffset;
+	gizmo.mode = m_transformGizmo.GetMode();
+	if (IsScriptModelShown())
+		gizmo.attachment = GetSelectedTransformName();
+	const EGFManScriptGizmo shownGizmo = gizmo;
+
+	if (m_script.DrawUI(gizmo))
+		ScriptEdited();
+
+	if (gizmo.globalOffset != shownGizmo.globalOffset || gizmo.attachment != shownGizmo.attachment || gizmo.mode != shownGizmo.mode)
+		SetScriptGizmo(gizmo);
+}
+
+// the errors of the last preview with their places, the editors below mark the places too
+void CState_EGFViewer::DrawScriptErrors()
+{
+	const Array<EGFScriptError>& errors = m_script.errors;
+	if (errors.isEmpty())
+		return;
+
+	int numErrors = 0;
+	for (const EGFScriptError& error : errors)
+		numErrors += !error.warning;
+	const int numWarnings = errors.numElem() - numErrors;
+
+	static const ImVec4 s_errorColor(1.0f, 0.4f, 0.4f, 1.0f);
+	static const ImVec4 s_warningColor(1.0f, 0.8f, 0.3f, 1.0f);
+
+	ImGui::PushStyleColor(ImGuiCol_Text, numErrors ? s_errorColor : s_warningColor);
+	const bool open = ImGui::TreeNodeEx("##scriptErrors", ImGuiTreeNodeFlags_DefaultOpen, "Preview: %d error%s, %d warning%s",
+		numErrors, numErrors == 1 ? "" : "s", numWarnings, numWarnings == 1 ? "" : "s");
+	ImGui::PopStyleColor();
+	if (!open)
+		return;
+
+	ImGui::PushTextWrapPos(0.0f);
+	for (const EGFScriptError& error : errors)
+	{
+		EqString place;
+		if (error.key.Length())
+		{
+			place = error.key;
+			if (error.element.Length())
+				place.AppendFmt(" \"%s\"", error.element.ToCString());
+			if (error.field.Length())
+				place.AppendFmt(" %s", error.field.ToCString());
+			place.Append(": ");
+		}
+		ImGui::TextColored(error.warning ? s_warningColor : s_errorColor, "%s%s", place.ToCString(), error.message.ToCString());
+	}
+	ImGui::PopTextWrapPos();
+	ImGui::TreePop();
+}
+
+void CState_EGFViewer::ScriptEdited()
+{
+	m_script.modified = true;
+	if (egfman_autoPreview.GetBool() && !m_script.IsBase())
+		m_autoPreviewTimer = s_autoPreviewDelay;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -149,7 +291,7 @@ void CState_EGFViewer::DrawModelTab()
 		int drawnTriangles = 0;
 		for (int i = 0; i < studio.numBodyGroups; ++i)
 		{
-			const int meshGroupIdx = (g_viewerModel.m_bodyGroupFlags & (1 << i)) ? InspectorBodyGroupMeshGroup(studio, i, drawnLod) : -1;
+			const int meshGroupIdx = (g_viewerModel.m_bodyGroupFlags & (1 << i)) ? inspectorBodyGroupMeshGroup(studio, i, drawnLod) : -1;
 			if (meshGroupIdx == -1)
 				continue;
 
@@ -157,29 +299,29 @@ void CState_EGFViewer::DrawModelTab()
 			for (int j = 0; j < meshGroup->numMeshes; ++j)
 			{
 				drawnVertices += meshGroup->pMesh(j)->numVertices;
-				drawnTriangles += InspectorTriangleCount(*meshGroup->pMesh(j));
+				drawnTriangles += inspectorTriangleCount(*meshGroup->pMesh(j));
 			}
 		}
 
-		const BoundingBox& bbox = geom.GetBoundingBox();
-		const Vector3D bboxSize = bbox.GetSize();
-		InspectorRow("File", "%s", geom.GetName());
-		InspectorRow("Name", "%s", studio.modelName);
-		InspectorRow("Version", "%d", studio.version);
-		InspectorRow("Bounds min", "%.3f %.3f %.3f", bbox.minPoint.x, bbox.minPoint.y, bbox.minPoint.z);
-		InspectorRow("Bounds max", "%.3f %.3f %.3f", bbox.maxPoint.x, bbox.maxPoint.y, bbox.maxPoint.z);
-		InspectorRow("Size", "%.3f %.3f %.3f", bboxSize.x, bboxSize.y, bboxSize.z);
-		InspectorRow("Drawn", "LOD %d: %d vertices, %d triangles", drawnLod, drawnVertices, drawnTriangles);
-		InspectorRow("Mesh groups", "%d", studio.numMeshGroups);
-		InspectorRow("Body groups", "%d", studio.numBodyGroups);
-		InspectorRow("LODs", "%d (%d LOD models)", studio.numLodParams, studio.numLods);
-		InspectorRow("Materials", "%d, %d skins", geom.GetMaterials(0).numElem(), geom.GetSkinCount());
-		InspectorRow("Bones", "%d", studio.numBones);
+		const maBox& bbox = geom.GetBoundingBox();
+		const maVec3 bboxSize = bbox.GetSize();
+		inspectorRow("File", "%s", geom.GetName());
+		inspectorRow("Name", "%s", studio.modelName);
+		inspectorRow("Version", "%d", studio.version);
+		inspectorRow("Bounds min", "%.3f %.3f %.3f", bbox.minPoint.x, bbox.minPoint.y, bbox.minPoint.z);
+		inspectorRow("Bounds max", "%.3f %.3f %.3f", bbox.maxPoint.x, bbox.maxPoint.y, bbox.maxPoint.z);
+		inspectorRow("Size", "%.3f %.3f %.3f", bboxSize.x, bboxSize.y, bboxSize.z);
+		inspectorRow("Drawn", "LOD %d: %d vertices, %d triangles", drawnLod, drawnVertices, drawnTriangles);
+		inspectorRow("Mesh groups", "%d", studio.numMeshGroups);
+		inspectorRow("Body groups", "%d", studio.numBodyGroups);
+		inspectorRow("LODs", "%d (%d LOD models)", studio.numLodParams, studio.numLods);
+		inspectorRow("Materials", "%d, %d skins", geom.GetMaterials(0).numElem(), geom.GetSkinCount());
+		inspectorRow("Bones", "%d", studio.numBones);
 		int numAttachments = 0;
 		for (int i = 0; i < studio.numTransforms; ++i)
 			numAttachments += studio.pTransform(i)->attachBoneIdx != EGF_INVALID_IDX;
-		InspectorRow("Transforms", "%d (%d attachments)", studio.numTransforms, numAttachments);
-		InspectorRow("IK chains", "%d", studio.numIKChains);
+		inspectorRow("Transforms", "%d (%d attachments)", studio.numTransforms, numAttachments);
+		inspectorRow("IK chains", "%d", studio.numIKChains);
 		ImGui::EndTable();
 	}
 
@@ -188,17 +330,22 @@ void CState_EGFViewer::DrawModelTab()
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextUnformatted("LOD");
 		ImGui::SameLine();
-		ImGui::SetNextItemWidth(90.0f);
+		ImGui::SetNextItemWidth(ImGuiScaled(90.0f));
 		if (ImGui::InputInt("##lod", &m_lod))
-			m_lod = clamp(m_lod, 0, MAX_MODEL_LODS - 1);
+			m_lod = maClamp(m_lod, 0, MAX_MODEL_LODS - 1);
 		ImGui::SameLine();
 		ImGui::Checkbox("override", &m_lodOverride);
 		ImGui::SameLine();
 		ImGui::TextDisabled(m_lodOverride ? "(the LOD drawn)" : "(added to the distance LOD)");
 
 		// a column per LOD: the mesh group of each body group, the drawn one highlighted
-		const int numLods = clamp(static_cast<int>(studio.numLodParams), 1, MAX_MODEL_LODS);
-		if (ImGui::BeginTable("##bodyGroups", numLods + 1, s_inspectorTableFlags | ImGuiTableFlags_ScrollX))
+		const int numLods = maClamp(static_cast<int>(studio.numLodParams), 1, MAX_MODEL_LODS);
+
+		// a scrolling table without a height fills the window: the header, the rows and the scroll bar
+		const ImGuiStyle& style = ImGui::GetStyle();
+		const float rowHeight = ImGui::GetFrameHeight() + style.CellPadding.y * 2.0f;
+		const ImVec2 tableSize(0.0f, rowHeight * (studio.numBodyGroups + 1) + style.ScrollbarSize);
+		if (ImGui::BeginTable("##bodyGroups", numLods + 1, s_inspectorTableFlags | ImGuiTableFlags_ScrollX, tableSize))
 		{
 			ImGui::TableSetupColumn("Body group", ImGuiTableColumnFlags_WidthFixed);
 			for (int j = 0; j < numLods; ++j)
@@ -257,14 +404,26 @@ void CState_EGFViewer::DrawModelTab()
 
 		if (geom.GetSkinCount() > 1)
 		{
+			// skin 0 is the default one, the named skins come from the .skin file
+			auto skinLabel = [&geom](int skinIdx) {
+				const char* name = geom.GetSkinName(skinIdx);
+				return EqString(skinIdx == 0 ? "0: default" : name ? EqString::Format("%d: %s", skinIdx, name) : EqString::Format("%d", skinIdx));
+			};
+
+			const int skinIdx = maClamp(g_viewerModel.m_skinIdx, 0, geom.GetSkinCount() - 1);
 			ImGui::AlignTextToFramePadding();
 			ImGui::TextUnformatted("Skin");
 			ImGui::SameLine();
-			ImGui::SetNextItemWidth(120.0f);
-			if (ImGui::InputInt("##skin", &g_viewerModel.m_skinIdx))
-				g_viewerModel.m_skinIdx = clamp(g_viewerModel.m_skinIdx, 0, geom.GetSkinCount() - 1);
-			ImGui::SameLine();
-			ImGui::TextDisabled("of %d", geom.GetSkinCount());
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			if (ImGui::BeginCombo("##skin", skinLabel(skinIdx)))
+			{
+				for (int i = 0; i < geom.GetSkinCount(); ++i)
+				{
+					if (ImGui::Selectable(skinLabel(i), i == skinIdx))
+						g_viewerModel.m_skinIdx = i;
+				}
+				ImGui::EndCombo();
+			}
 		}
 	}
 
@@ -290,7 +449,7 @@ void CState_EGFViewer::DrawMeshGroups()
 		for (int j = 0; j < meshGroup->numMeshes; ++j)
 		{
 			numVertices += meshGroup->pMesh(j)->numVertices;
-			numTriangles += InspectorTriangleCount(*meshGroup->pMesh(j));
+			numTriangles += inspectorTriangleCount(*meshGroup->pMesh(j));
 		}
 
 		ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
@@ -318,7 +477,7 @@ void CState_EGFViewer::DrawMeshGroups()
 		for (int j = 0; j < meshGroup->numMeshes; ++j)
 		{
 			const studioMeshDesc_t* mesh = meshGroup->pMesh(j);
-			const IMaterialPtr& material = geom.GetMaterial(mesh->materialIndex, clamp(g_viewerModel.m_skinIdx, 0, max(0, geom.GetSkinCount() - 1)));
+			const IMaterialPtr& material = geom.GetMaterial(mesh->materialIndex, maClamp(g_viewerModel.m_skinIdx, 0, maMax(0, geom.GetSkinCount() - 1)));
 
 			ImGui::PushID(j);
 			if (ImGui::Selectable(EqString::Format("%d: %s", j, material ? material->GetName() : "-"), m_selectedMeshGroup == i && m_selectedMesh == j))
@@ -329,8 +488,8 @@ void CState_EGFViewer::DrawMeshGroups()
 			ImGui::PopID();
 
 			ImGui::Indent();
-			ImGui::TextDisabled("%d vertices, %d triangles (%s), %s", mesh->numVertices, InspectorTriangleCount(*mesh),
-				mesh->primitiveType == STUDIO_PRIM_TRI_STRIP ? "strip" : "list", InspectorVertexStreams(mesh->vertexType).ToCString());
+			ImGui::TextDisabled("%d vertices, %d triangles (%s), %s", mesh->numVertices, inspectorTriangleCount(*mesh),
+				mesh->primitiveType == STUDIO_PRIM_TRI_STRIP ? "strip" : "list", inspectorVertexStreams(mesh->vertexType).ToCString());
 			ImGui::Unindent();
 		}
 		ImGui::TreePop();
@@ -341,7 +500,7 @@ void CState_EGFViewer::DrawMaterials()
 {
 	const CEqStudioGeom& geom = *g_viewerModel.m_model;
 	const studioHdr_t& studio = geom.GetStudioHdr();
-	const int skinIdx = clamp(g_viewerModel.m_skinIdx, 0, max(0, geom.GetSkinCount() - 1));
+	const int skinIdx = maClamp(g_viewerModel.m_skinIdx, 0, maMax(0, geom.GetSkinCount() - 1));
 	ArrayCRef<IMaterialPtr> materials = geom.GetMaterials(skinIdx);
 
 	// the skins of the EGF follow the first one; the ones of a .skin file have no EGF names
@@ -402,13 +561,13 @@ void CState_EGFViewer::DrawSkeletonTab()
 		if (g_viewerModel.m_selectedBone >= 0 && g_viewerModel.m_selectedBone < studio.numBones && ImGui::BeginTable("##bone", 2, s_inspectorTableFlags))
 		{
 			const studioBoneDesc_t* bone = studio.pBone(g_viewerModel.m_selectedBone);
-			const Vector3D rotation = bone->rotation * M_RAD2DEG;
-			InspectorRow("Bone", "%d: %s", g_viewerModel.m_selectedBone, bone->name);
-			InspectorRow("Parent", "%s", InspectorBoneName(studio, bone->parent));
-			InspectorRow("Position", "%.3f %.3f %.3f", bone->position.x, bone->position.y, bone->position.z);
-			InspectorRow("Rotation", "%.1f %.1f %.1f", rotation.x, rotation.y, rotation.z);
+			const maVec3 rotation = bone->rotation * M_RAD2DEG;
+			inspectorRow("Bone", "%d: %s", g_viewerModel.m_selectedBone, bone->name);
+			inspectorRow("Parent", "%s", inspectorBoneName(studio, bone->parent));
+			inspectorRow("Position", "%.3f %.3f %.3f", bone->position.x, bone->position.y, bone->position.z);
+			inspectorRow("Rotation", "%.1f %.1f %.1f", rotation.x, rotation.y, rotation.z);
 			if (joints.inRange(g_viewerModel.m_selectedBone) && joints[g_viewerModel.m_selectedBone].ikChainId != -1)
-				InspectorRow("IK chain", "%s, link %d", studio.pIkChain(joints[g_viewerModel.m_selectedBone].ikChainId)->name, joints[g_viewerModel.m_selectedBone].ikLinkId);
+				inspectorRow("IK chain", "%s, link %d", studio.pIkChain(joints[g_viewerModel.m_selectedBone].ikChainId)->name, joints[g_viewerModel.m_selectedBone].ikLinkId);
 			ImGui::EndTable();
 			ImGui::TextDisabled("View > Weights of the selected bone shows its vertices");
 		}
@@ -423,14 +582,15 @@ void CState_EGFViewer::DrawSkeletonTab()
 		for (int i = 0; i < studio.numTransforms; ++i)
 		{
 			const studioTransform_t& transform = g_viewerModel.GetTransform(i);
-			const Vector3D position = transform.transform.rows[3].xyz();
+			const maVec3 position = transform.transform.rows[3].xyz();
 			const bool onBone = transform.attachBoneIdx != EGF_INVALID_IDX;
 
 			ImGui::PushID(i);
-			if (ImGui::Selectable(EqString::Format("%s (%s%s)%s", transform.name, onBone ? "attachment, bone " : "model", onBone ? InspectorBoneName(studio, transform.attachBoneIdx) : "",
+			if (ImGui::Selectable(EqString::Format("%s (%s%s)%s", transform.name, onBone ? "attachment, bone " : "model", onBone ? inspectorBoneName(studio, transform.attachBoneIdx) : "",
 				g_viewerModel.IsTransformEdited(i) ? " *" : ""), g_viewerModel.m_selectedAttachment == i))
 			{
 				m_transformGizmo.Cancel();
+				m_gizmoGlobalOffset = false;
 				g_viewerModel.m_selectedAttachment = (g_viewerModel.m_selectedAttachment == i) ? -1 : i;
 			}
 			ImGui::PopID();
@@ -438,17 +598,18 @@ void CState_EGFViewer::DrawSkeletonTab()
 			ImGui::TextDisabled("%.3f %.3f %.3f", position.x, position.y, position.z);
 		}
 
-		// the gizmo edits a copy of the transform, a preview that is not saved
+		// the gizmo edits a copy of the transform; the model of the open script sets the attachment of
+		// the same name in the script after the drag
 		const int selected = g_viewerModel.m_selectedAttachment;
 		if (selected >= 0 && selected < studio.numTransforms)
 		{
-			const Matrix4x4& local = g_viewerModel.GetTransform(selected).transform;
-			const Vector3D rotation = EulerMatrixXYZ(Matrix3x3(local.rows[0].xyz(), local.rows[1].xyz(), local.rows[2].xyz())) * M_RAD2DEG;
+			const maMat4& local = g_viewerModel.GetTransform(selected).transform;
+			const maVec3 rotation = EGFManRotationAngles(maMat3(maNormalize(local.rows[0].xyz()), maNormalize(local.rows[1].xyz()), maNormalize(local.rows[2].xyz())));
 
 			if (ImGui::BeginTable("##transform", 2, s_inspectorTableFlags))
 			{
-				InspectorRow("Position", "%.3f %.3f %.3f", local.rows[3].x, local.rows[3].y, local.rows[3].z);
-				InspectorRow("Rotation", "%.1f %.1f %.1f", rotation.x, rotation.y, rotation.z);
+				inspectorRow("Position", "%.3f %.3f %.3f", local.rows[3].x, local.rows[3].y, local.rows[3].z);
+				inspectorRow("Rotation", "%.1f %.1f %.1f", rotation.x, rotation.y, rotation.z);
 				ImGui::EndTable();
 			}
 
@@ -467,6 +628,8 @@ void CState_EGFViewer::DrawSkeletonTab()
 
 			if (g_viewerModel.IsPhysicsEnabled())
 				ImGui::TextDisabled("The gizmo is hidden while physics runs");
+			else if (IsScriptModelShown() && m_script.model.FindAttachment(g_viewerModel.GetTransform(selected).name) != -1)
+				ImGui::TextDisabled("A drag sets the attachment in the script; Esc cancels a drag");
 			else
 				ImGui::TextDisabled("Preview only, the edits are not saved; Esc cancels a drag");
 		}
@@ -495,7 +658,7 @@ void CState_EGFViewer::DrawSkeletonTab()
 					const studioIkLink_t* link = chain->pLink(j);
 					ImGui::TableNextRow();
 					ImGui::TableNextColumn();
-					if (ImGui::Selectable(InspectorBoneName(studio, link->bone), g_viewerModel.m_selectedBone == link->bone, ImGuiSelectableFlags_SpanAllColumns))
+					if (ImGui::Selectable(inspectorBoneName(studio, link->bone), g_viewerModel.m_selectedBone == link->bone, ImGuiSelectableFlags_SpanAllColumns))
 						g_viewerModel.m_selectedBone = link->bone;
 					ImGui::TableNextColumn();
 					ImGui::Text("%g %g %g", link->mins.x, link->mins.y, link->mins.z);
@@ -539,7 +702,73 @@ void CState_EGFViewer::DrawBoneTree(int boneIdx)
 
 void CState_EGFViewer::DrawMotionTab()
 {
-	if (ImGui::BeginTable("##motion", 2, ImGuiTableFlags_SizingStretchProp))
+	// the sequence timers play their sequences at once: slot 0 with the weight 1
+	// (CAnimatingEGF::RecalcBoneTransforms), the others are blended over it by their weights
+	if (ImGui::CollapsingHeader("Sequence timers", ImGuiTreeNodeFlags_DefaultOpen) && ImGui::BeginTable("##timers", 3, s_inspectorTableFlags))
+	{
+		ImGui::TableSetupColumn("##slot", ImGuiTableColumnFlags_WidthFixed);
+		ImGui::TableSetupColumn("Sequence", ImGuiTableColumnFlags_WidthStretch, 2.0f);
+		ImGui::TableSetupColumn("Weight", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+		ImGui::TableHeadersRow();
+
+		for (int slot = 0; slot < MAX_SEQUENCE_TIMERS; ++slot)
+		{
+			MotionTimer& motionTimer = m_motionTimers[slot];
+			ImGui::PushID(slot);
+			ImGui::TableNextRow();
+
+			// the row selects the timer of the frame and the playback rate
+			ImGui::TableNextColumn();
+			ImGui::AlignTextToFramePadding();
+			const bool playing = motionTimer.selection != -1 && g_viewerModel.IsSequencePlaying(slot);
+			if (ImGui::Selectable(EqString::Format("%d%s", slot, playing ? " >" : ""), m_motionSlot == slot, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap))
+				m_motionSlot = slot;
+
+			ImGui::TableNextColumn();
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			if (ImGui::BeginCombo("##sequence", motionTimer.selection != -1 ? m_motionItems[motionTimer.selection].name.ToCString() : "None"))
+			{
+				int selection = motionTimer.selection;
+				if (ImGui::Selectable("None", selection == -1))
+					selection = -1;
+
+				for (int i = 0; i < m_motionItems.numElem(); ++i)
+				{
+					ImGui::PushID(i);
+					if (ImGui::Selectable(m_motionItems[i].name.ToCString(), i == motionTimer.selection))
+						selection = i;
+					ImGui::PopID();
+				}
+				ImGui::EndCombo();
+
+				if (selection != motionTimer.selection)
+				{
+					motionTimer.selection = selection;
+					m_motionSlot = slot;
+					OnSequenceSelected(slot);
+				}
+			}
+
+			ImGui::TableNextColumn();
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			float slot0Weight = 1.0f;
+			ImGui::BeginDisabled(slot == 0 || motionTimer.selection == -1);
+			if (ImGui::SliderFloat("##weight", slot == 0 ? &slot0Weight : &motionTimer.weight, 0.0f, 1.0f, "%.2f"))
+				g_viewerModel.SetSequenceBlending(motionTimer.weight, slot);
+			ImGui::EndDisabled();
+			if (slot == 0 && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+				ImGui::SetTooltip("Slot 0 always plays with the weight 1");
+
+			ImGui::PopID();
+		}
+		ImGui::EndTable();
+	}
+
+	// the frame and the playback rate of the selected timer
+	const int slot = m_motionSlot;
+	MotionTimer& motionTimer = m_motionTimers[slot];
+	ImGui::BeginDisabled(motionTimer.selection == -1);
+	if (ImGui::BeginTable("##playback", 2, ImGuiTableFlags_SizingStretchProp))
 	{
 		ImGui::TableSetupColumn("##label", ImGuiTableColumnFlags_WidthFixed);
 		ImGui::TableSetupColumn("##value");
@@ -547,88 +776,57 @@ void CState_EGFViewer::DrawMotionTab()
 		ImGui::TableNextRow();
 		ImGui::TableNextColumn();
 		ImGui::AlignTextToFramePadding();
-		ImGui::TextUnformatted("Sequence");
+		ImGui::Text("Frame (%d)", slot);
 		ImGui::TableNextColumn();
 		ImGui::SetNextItemWidth(-FLT_MIN);
-		const char* motionPreview = m_motionSelection != -1 ? m_motionItems[m_motionSelection].name.ToCString() : "select sequence...";
-		if (ImGui::BeginCombo("##motion", motionPreview))
-		{
-			for (int i = 0; i < m_motionItems.numElem(); ++i)
-			{
-				ImGui::PushID(i);
-				if (ImGui::Selectable(m_motionItems[i].name.ToCString(), i == m_motionSelection))
-				{
-					m_motionSelection = i;
-					OnSequenceSelected();
-				}
-				ImGui::PopID();
-			}
-			ImGui::EndCombo();
-		}
-
-		ImGui::TableNextRow();
-		ImGui::TableNextColumn();
-		ImGui::AlignTextToFramePadding();
-		ImGui::TextUnformatted("Frame");
-		ImGui::TableNextColumn();
-		ImGui::SetNextItemWidth(-FLT_MIN);
-		if (ImGui::SliderInt("##timeline", &m_timelineFrame, 0, max(m_timelineMax, 0)))
-			g_viewerModel.SetSequenceTime(m_timelineFrame, 0);
+		if (ImGui::SliderInt("##timeline", &motionTimer.frame, 0, maMax(motionTimer.frameMax, 0)))
+			g_viewerModel.SetSequenceTime(motionTimer.frame, slot);
 
 		ImGui::TableNextRow();
 		ImGui::TableNextColumn();
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextUnformatted("FPS");
 		ImGui::TableNextColumn();
-		ImGui::SetNextItemWidth(60.0f);
-		ImGui::InputText("##fps", m_animFramerate, sizeof(m_animFramerate), ImGuiInputTextFlags_CharsDecimal);
+		ImGui::SetNextItemWidth(ImGuiScaled(60.0f));
+		ImGui::InputText("##fps", motionTimer.framerate, sizeof(motionTimer.framerate), ImGuiInputTextFlags_CharsDecimal);
 		ImGui::SameLine();
 		if (ImGui::Button("Play"))
 		{
-			g_viewerModel.ResetSequenceTime(0);
-			g_viewerModel.PlaySequence(0);
+			g_viewerModel.ResetSequenceTime(slot);
+			g_viewerModel.PlaySequence(slot);
 		}
 		ImGui::SameLine();
 		if (ImGui::Button("Stop"))
-			g_viewerModel.StopSequence(0);
-
-		ArrayCRef<AnimPoseController> poseControllers = g_viewerModel.GetPoseControllers();
-
-		ImGui::TableNextRow();
-		ImGui::TableNextColumn();
-		ImGui::AlignTextToFramePadding();
-		ImGui::TextUnformatted("Pose controller");
-		ImGui::TableNextColumn();
-		ImGui::SetNextItemWidth(-FLT_MIN);
-		const char* posePreview = poseControllers.inRange(m_poseControllerSelection) ? poseControllers[m_poseControllerSelection].desc->name : "select controller...";
-		if (ImGui::BeginCombo("##poseController", posePreview))
-		{
-			for (int i = 0; i < poseControllers.numElem(); ++i)
-			{
-				ImGui::PushID(i);
-				if (ImGui::Selectable(poseControllers[i].desc->name, i == m_poseControllerSelection))
-				{
-					m_poseControllerSelection = i;
-					OnPoseControllerSelected();
-				}
-				ImGui::PopID();
-			}
-			ImGui::EndCombo();
-		}
-
-		ImGui::TableNextRow();
-		ImGui::TableNextColumn();
-		ImGui::AlignTextToFramePadding();
-		ImGui::TextUnformatted("Value");
-		ImGui::TableNextColumn();
-		ImGui::SetNextItemWidth(-FLT_MIN);
-		if (ImGui::SliderFloat("##poseValue", &m_poseValue, m_poseValueMin, m_poseValueMax) && m_poseControllerSelection != -1)
-			g_viewerModel.SetPoseControllerValue(m_poseControllerSelection, m_poseValue);
+			g_viewerModel.StopSequence(slot);
 
 		ImGui::EndTable();
 	}
+	ImGui::EndDisabled();
 
-	if (m_motionSelection != -1 && ImGui::CollapsingHeader("Sequence", ImGuiTreeNodeFlags_DefaultOpen))
+	ArrayCRef<AnimPoseController> poseControllers = g_viewerModel.GetPoseControllers();
+	if (poseControllers.numElem() && ImGui::CollapsingHeader("Pose controllers", ImGuiTreeNodeFlags_DefaultOpen) && ImGui::BeginTable("##poseControllers", 2, s_inspectorTableFlags))
+	{
+		ImGui::TableSetupColumn("##name", ImGuiTableColumnFlags_WidthFixed);
+		ImGui::TableSetupColumn("##value", ImGuiTableColumnFlags_WidthStretch);
+		for (int i = 0; i < poseControllers.numElem(); ++i)
+		{
+			const posecontroller_t& desc = *poseControllers[i].desc;
+			ImGui::PushID(i);
+			ImGui::TableNextRow();
+			ImGui::TableNextColumn();
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextUnformatted(desc.name);
+			ImGui::TableNextColumn();
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			float value = poseControllers[i].value;
+			if (ImGui::SliderFloat("##value", &value, desc.blendRange[0], desc.blendRange[1]))
+				g_viewerModel.SetPoseControllerValue(i, value);
+			ImGui::PopID();
+		}
+		ImGui::EndTable();
+	}
+
+	if (m_motionTimers[m_motionSlot].selection != -1 && ImGui::CollapsingHeader("Sequence", ImGuiTreeNodeFlags_DefaultOpen))
 		DrawSequenceInfo();
 
 	if (ImGui::CollapsingHeader("Motion packages"))
@@ -644,7 +842,9 @@ void CState_EGFViewer::DrawMotionTab()
 
 void CState_EGFViewer::DrawSequenceInfo()
 {
-	const AnimSequence* seq = g_viewerModel.m_sequencesList[m_motionSelection];
+	const int slot = m_motionSlot;
+	MotionTimer& motionTimer = m_motionTimers[slot];
+	const AnimSequence* seq = g_viewerModel.m_sequencesList[motionTimer.selection];
 	const sequencedesc_t* desc = seq->desc;
 	ArrayCRef<AnimPoseController> poseControllers = g_viewerModel.GetPoseControllers();
 
@@ -656,13 +856,13 @@ void CState_EGFViewer::DrawSequenceInfo()
 		if (desc->flags & SEQFLAG_SLOTBLEND)
 			flags.Append("slot blend ");
 
-		InspectorRow("Name", "%s", desc->name);
-		InspectorRow("Activity", "%s, slot %d", desc->activity[0] ? desc->activity : "-", desc->activityslot);
-		InspectorRow("Flags", "%s", flags.Length() ? flags.ToCString() : "-");
-		InspectorRow("Frame rate", "%g", desc->framerate);
-		InspectorRow("Transition", "%g s", desc->transitiontime);
-		InspectorRow("Time controller", "%s", poseControllers.inRange(desc->timecontroller) ? poseControllers[desc->timecontroller].desc->name : "-");
-		InspectorRow("Pose controller", "%s", poseControllers.inRange(desc->posecontroller) ? poseControllers[desc->posecontroller].desc->name : "-");
+		inspectorRow("Name", "%s", desc->name);
+		inspectorRow("Activity", "%s, slot %d", desc->activity[0] ? desc->activity : "-", desc->activityslot);
+		inspectorRow("Flags", "%s", flags.Length() ? flags.ToCString() : "-");
+		inspectorRow("Frame rate", "%g", desc->framerate);
+		inspectorRow("Transition", "%g s", desc->transitiontime);
+		inspectorRow("Time controller", "%s", poseControllers.inRange(desc->timecontroller) ? poseControllers[desc->timecontroller].desc->name : "-");
+		inspectorRow("Pose controller", "%s", poseControllers.inRange(desc->posecontroller) ? poseControllers[desc->posecontroller].desc->name : "-");
 		ImGui::EndTable();
 	}
 
@@ -687,8 +887,18 @@ void CState_EGFViewer::DrawSequenceInfo()
 		ImGui::Unindent();
 	}
 
-	if (desc->numEvents && ImGui::BeginTable("##events", 3, s_inspectorTableFlags))
+	ImGui::TextUnformatted("Events");
+	if (!desc->numEvents)
 	{
+		ImGui::Indent();
+		ImGui::TextDisabled("None");
+		ImGui::Unindent();
+	}
+	else if (ImGui::BeginTable("##events", 3, s_inspectorTableFlags))
+	{
+		// the events the sequence time has passed are highlighted, RaiseSequenceEvents raised them
+		const float seqTime = g_viewerModel.GetSequenceTimer(slot).seqTime;
+
 		ImGui::TableSetupColumn("Frame", ImGuiTableColumnFlags_WidthFixed);
 		ImGui::TableSetupColumn("Command");
 		ImGui::TableSetupColumn("Parameter");
@@ -700,11 +910,13 @@ void CState_EGFViewer::DrawSequenceInfo()
 				continue;
 
 			ImGui::TableNextRow();
+			if (event->frame <= seqTime)
+				ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(ImGuiCol_Header));
 			ImGui::TableNextColumn();
-			if (ImGui::Selectable(EqString::Format("%g##event%d", event->frame, i), static_cast<int>(event->frame) == m_timelineFrame, ImGuiSelectableFlags_SpanAllColumns))
+			if (ImGui::Selectable(EqString::Format("%g##event%d", event->frame, i), static_cast<int>(event->frame) == motionTimer.frame, ImGuiSelectableFlags_SpanAllColumns))
 			{
-				m_timelineFrame = static_cast<int>(event->frame);
-				g_viewerModel.SetSequenceTime(event->frame, 0);
+				motionTimer.frame = static_cast<int>(event->frame);
+				g_viewerModel.SetSequenceTime(event->frame, slot);
 			}
 			ImGui::TableNextColumn();
 			ImGui::TextUnformatted(event->command);
@@ -767,7 +979,7 @@ void CState_EGFViewer::DrawPhysicsTab()
 			ImGui::PushID(i);
 			ImGui::TableNextRow();
 			ImGui::TableNextColumn();
-			if (ImGui::Selectable(InspectorPhysObjectName(physData, i), g_viewerModel.m_selectedPhysObject == i, ImGuiSelectableFlags_SpanAllColumns))
+			if (ImGui::Selectable(inspectorPhysObjectName(physData, i), g_viewerModel.m_selectedPhysObject == i, ImGuiSelectableFlags_SpanAllColumns))
 				g_viewerModel.m_selectedPhysObject = (g_viewerModel.m_selectedPhysObject == i) ? -1 : i;
 			ImGui::TableNextColumn();
 			ImGui::Text("%g", desc.mass);
@@ -782,9 +994,9 @@ void CState_EGFViewer::DrawPhysicsTab()
 		if (physData.objects.inRange(g_viewerModel.m_selectedPhysObject) && ImGui::BeginTable("##physObject", 2, s_inspectorTableFlags))
 		{
 			const physobject_t& desc = physData.objects[g_viewerModel.m_selectedPhysObject].desc;
-			InspectorRow("Offset", "%.3f %.3f %.3f", desc.offset.x, desc.offset.y, desc.offset.z);
-			InspectorRow("Mass center", "%.3f %.3f %.3f", desc.massCenter.x, desc.massCenter.y, desc.massCenter.z);
-			InspectorRow("Body part", "%d", desc.bodyPartId);
+			inspectorRow("Offset", "%.3f %.3f %.3f", desc.offset.x, desc.offset.y, desc.offset.z);
+			inspectorRow("Mass center", "%.3f %.3f %.3f", desc.massCenter.x, desc.massCenter.y, desc.massCenter.z);
+			inspectorRow("Body part", "%d", desc.bodyPartId);
 			ImGui::EndTable();
 			ImGui::TextDisabled("View > Show physics objects draws the others dimmed");
 		}
@@ -800,14 +1012,14 @@ void CState_EGFViewer::DrawPhysicsTab()
 
 		for (const physjoint_t& joint : physData.joints)
 		{
-			const Vector3D minLimit = joint.minLimit * M_RAD2DEG;
-			const Vector3D maxLimit = joint.maxLimit * M_RAD2DEG;
+			const maVec3 minLimit = joint.minLimit * M_RAD2DEG;
+			const maVec3 maxLimit = joint.maxLimit * M_RAD2DEG;
 
 			ImGui::TableNextRow();
 			ImGui::TableNextColumn();
 			ImGui::TextUnformatted(joint.name);
 			ImGui::TableNextColumn();
-			ImGui::Text("%s - %s", InspectorPhysObjectName(physData, joint.objA), InspectorPhysObjectName(physData, joint.objB));
+			ImGui::Text("%s - %s", inspectorPhysObjectName(physData, joint.objA), inspectorPhysObjectName(physData, joint.objB));
 			ImGui::TableNextColumn();
 			ImGui::Text("%.0f %.0f %.0f", minLimit.x, minLimit.y, minLimit.z);
 			ImGui::TableNextColumn();
@@ -842,7 +1054,7 @@ public:
 		Flush(false);
 	}
 
-	void Vertex(const Vector3D& position, const ColorRGBA& color)
+	void Vertex(const maVec3& position, const ColorRGBA& color)
 	{
 		m_meshBuilder.Color4fv(color);
 		m_meshBuilder.Position3fv(position);
@@ -877,16 +1089,16 @@ private:
 // a studio mesh moved by the skinning matrices of the current pose, as the renderer draws it
 struct InspectorSkinnedVertex
 {
-	Vector3D	position;
-	Vector3D	normal;
-	Vector3D	tangent;
-	Vector3D	binormal;
+	maVec3	position;
+	maVec3	normal;
+	maVec3	tangent;
+	maVec3	binormal;
 };
 
-static InspectorSkinnedVertex InspectorSkinVertex(const studioMeshDesc_t& mesh, int vertexIdx, ArrayCRef<Matrix4x4> skinning)
+static InspectorSkinnedVertex inspectorSkinVertex(const studioMeshDesc_t& mesh, int vertexIdx, ArrayCRef<maMat4> skinning)
 {
 	InspectorSkinnedVertex result;
-	const Vector3D position = mesh.pPosUvs(vertexIdx)->point;
+	const maVec3 position = mesh.pPosUvs(vertexIdx)->point;
 	const bool hasTBN = mesh.vertexType & STUDIO_VERTFLAG_TBN;
 	const studioVertexTBN_t* tbn = hasTBN ? mesh.pTBNs(vertexIdx) : nullptr;
 
@@ -906,14 +1118,14 @@ static InspectorSkinnedVertex InspectorSkinVertex(const studioMeshDesc_t& mesh, 
 		if (!skinning.inRange(weights->bones[i]))
 			continue;
 
-		const Matrix4x4& matrix = skinning[weights->bones[i]];
+		const maMat4& matrix = skinning[weights->bones[i]];
 		const float weight = weights->weight[i];
-		result.position += transformPoint(position, matrix) * weight;
+		result.position += maTransformPoint(position, matrix) * weight;
 		if (tbn)
 		{
-			result.normal += rotateVector(tbn->normal, matrix) * weight;
-			result.tangent += rotateVector(tbn->tangent, matrix) * weight;
-			result.binormal += rotateVector(tbn->binormal, matrix) * weight;
+			result.normal += maRotateVector(tbn->normal, matrix) * weight;
+			result.tangent += maRotateVector(tbn->tangent, matrix) * weight;
+			result.binormal += maRotateVector(tbn->binormal, matrix) * weight;
 		}
 	}
 	return result;
@@ -921,7 +1133,7 @@ static InspectorSkinnedVertex InspectorSkinVertex(const studioMeshDesc_t& mesh, 
 
 // the triangles of a studio mesh as vertex index triples, the strips flipped every second one
 template<typename F>
-static void InspectorForEachTriangle(const studioMeshDesc_t& mesh, F func)
+static void inspectorForEachTriangle(const studioMeshDesc_t& mesh, F func)
 {
 	const uint32* indices = mesh.pVertexIdx(0);
 	const bool strip = mesh.primitiveType == STUDIO_PRIM_TRI_STRIP;
@@ -937,7 +1149,7 @@ static void InspectorForEachTriangle(const studioMeshDesc_t& mesh, F func)
 	}
 }
 
-static float InspectorBoneWeight(const studioMeshDesc_t& mesh, int vertexIdx, int boneIdx)
+static float inspectorBoneWeight(const studioMeshDesc_t& mesh, int vertexIdx, int boneIdx)
 {
 	if (!(mesh.vertexType & STUDIO_VERTFLAG_BONEWEIGHT))
 		return 0.0f;
@@ -952,17 +1164,17 @@ static float InspectorBoneWeight(const studioMeshDesc_t& mesh, int vertexIdx, in
 	return weight;
 }
 
-static ColorRGBA InspectorVertexColor(const studioMeshDesc_t& mesh, int vertexIdx, int display, int boneIdx)
+static ColorRGBA inspectorVertexColor(const studioMeshDesc_t& mesh, int vertexIdx, int display, int boneIdx)
 {
 	if (display == VERTEX_DISPLAY_WEIGHTS)
 	{
-		const float weight = InspectorBoneWeight(mesh, vertexIdx, boneIdx);
+		const float weight = inspectorBoneWeight(mesh, vertexIdx, boneIdx);
 		return weight > 0.0f ? ColorRGBA(weight, 0.2f, 1.0f - weight, 1.0f) : ColorRGBA(0.15f, 0.15f, 0.15f, 1.0f);
 	}
 
 	if (!(mesh.vertexType & STUDIO_VERTFLAG_COLOR))
 		return ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f);
-	return MColor(mesh.pColor(vertexIdx)->color).v;
+	return maColor(mesh.pColor(vertexIdx)->color).v;
 }
 
 void CState_EGFViewer::RenderOverlays(IGPURenderPassRecorder* rendPassRecorder)
@@ -973,10 +1185,10 @@ void CState_EGFViewer::RenderOverlays(IGPURenderPassRecorder* rendPassRecorder)
 	const CEqStudioGeom& geom = *g_viewerModel.m_model;
 	const studioHdr_t& studio = geom.GetStudioHdr();
 	ArrayCRef<StudioJoint> joints = geom.GetJoints();
-	const Matrix4x4* boneMatrices = g_viewerModel.GetBoneMatrices();
+	const maMat4* boneMatrices = g_viewerModel.GetBoneMatrices();
 
 	// the matrices of ConvertBoneMatricesToQuaternions: the bind pose to the current one
-	Array<Matrix4x4> skinning(PP_SL);
+	Array<maMat4> skinning(PP_SL);
 	if (boneMatrices)
 	{
 		skinning.setNum(joints.numElem());
@@ -986,7 +1198,7 @@ void CState_EGFViewer::RenderOverlays(IGPURenderPassRecorder* rendPassRecorder)
 
 	g_matSystem->SetMatrix(MATRIXMODE_WORLD, g_viewerModel.GetWorldMatrix());
 
-	const float vectorLength = length(geom.GetBoundingBox().GetSize()) * 0.01f;
+	const float vectorLength = maLength(geom.GetBoundingBox().GetSize()) * 0.01f;
 	const float colorOffset = vectorLength * 0.05f;		// the colored triangles are moved out of the model surface
 
 	// vertex data of the drawn meshes: the enabled body groups at the drawn LOD
@@ -997,7 +1209,7 @@ void CState_EGFViewer::RenderOverlays(IGPURenderPassRecorder* rendPassRecorder)
 
 		for (int i = 0; i < studio.numBodyGroups; ++i)
 		{
-			const int meshGroupIdx = (g_viewerModel.m_bodyGroupFlags & (1 << i)) ? InspectorBodyGroupMeshGroup(studio, i, g_viewerModel.GetDrawnLod()) : -1;
+			const int meshGroupIdx = (g_viewerModel.m_bodyGroupFlags & (1 << i)) ? inspectorBodyGroupMeshGroup(studio, i, g_viewerModel.GetDrawnLod()) : -1;
 			if (meshGroupIdx == -1)
 				continue;
 
@@ -1009,7 +1221,7 @@ void CState_EGFViewer::RenderOverlays(IGPURenderPassRecorder* rendPassRecorder)
 				{
 					for (int k = 0; k < mesh.numVertices; ++k)
 					{
-						const InspectorSkinnedVertex vertex = InspectorSkinVertex(mesh, k, skinning);
+						const InspectorSkinnedVertex vertex = inspectorSkinVertex(mesh, k, skinning);
 						if (m_vertexDisplay == VERTEX_DISPLAY_NORMALS)
 						{
 							overlay.Vertex(vertex.position, ColorRGBA(0.2f, 1.0f, 0.2f, 1.0f));
@@ -1024,11 +1236,11 @@ void CState_EGFViewer::RenderOverlays(IGPURenderPassRecorder* rendPassRecorder)
 					continue;
 				}
 
-				InspectorForEachTriangle(mesh, [&](uint32 a, uint32 b, uint32 c) {
+				inspectorForEachTriangle(mesh, [&](uint32 a, uint32 b, uint32 c) {
 					for (const uint32 vertexIdx : { a, b, c })
 					{
-						const InspectorSkinnedVertex vertex = InspectorSkinVertex(mesh, vertexIdx, skinning);
-						overlay.Vertex(vertex.position + vertex.normal * colorOffset, InspectorVertexColor(mesh, vertexIdx, m_vertexDisplay, g_viewerModel.m_selectedBone));
+						const InspectorSkinnedVertex vertex = inspectorSkinVertex(mesh, vertexIdx, skinning);
+						overlay.Vertex(vertex.position + vertex.normal * colorOffset, inspectorVertexColor(mesh, vertexIdx, m_vertexDisplay, g_viewerModel.m_selectedBone));
 					}
 				});
 			}
@@ -1048,10 +1260,10 @@ void CState_EGFViewer::RenderOverlays(IGPURenderPassRecorder* rendPassRecorder)
 				continue;
 
 			const studioMeshDesc_t& mesh = *meshGroup->pMesh(j);
-			InspectorForEachTriangle(mesh, [&](uint32 a, uint32 b, uint32 c) {
-				const Vector3D pa = InspectorSkinVertex(mesh, a, skinning).position;
-				const Vector3D pb = InspectorSkinVertex(mesh, b, skinning).position;
-				const Vector3D pc = InspectorSkinVertex(mesh, c, skinning).position;
+			inspectorForEachTriangle(mesh, [&](uint32 a, uint32 b, uint32 c) {
+				const maVec3 pa = inspectorSkinVertex(mesh, a, skinning).position;
+				const maVec3 pb = inspectorSkinVertex(mesh, b, skinning).position;
+				const maVec3 pc = inspectorSkinVertex(mesh, c, skinning).position;
 				overlay.Vertex(pa, outlineColor);
 				overlay.Vertex(pb, outlineColor);
 				overlay.Vertex(pb, outlineColor);

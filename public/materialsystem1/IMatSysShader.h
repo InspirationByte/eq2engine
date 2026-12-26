@@ -78,7 +78,7 @@ struct MatSysShaderPipelineCache
 	PipelineMap						pipelines{ PP_SL };
 	SharedBindGroup					sharedBindGroups[BINDGROUP_COUNT];
 	Threading::CEqReadWriteLock		rwLock;
-	int								users{ 0 };	// shader objects using the cache; unused caches are dropped by ReleaseUnusedMaterials
+	int								users{ 0 };	// shader objects using the cache; unused caches are dropped by ApplyDeferredChanges
 };
 
 class IShaderMeshInstanceProvider
@@ -108,6 +108,7 @@ public:
 	virtual int					GetNameHash() const = 0;
 
 	virtual int					GetFlags() const = 0;
+	virtual uint				GetPipelineKey() const { return GetNameHash(); }
 
 	virtual const ITexturePtr&	GetBaseTexture(int stage = 0) const = 0;
 	virtual const ITexturePtr&	GetBumpTexture(int stage = 0) const = 0;

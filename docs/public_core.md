@@ -105,4 +105,5 @@ Token-based localized strings, language files and `LocalizedString` / `DKLOC` he
 
 `GetFrequency()`, `GetCPUCount()`, `GetCPUVendor()`, `GetBrandName()`, `GetCPUFamily()` and
 instruction set checks (`IsCPUHasSSE2()`, `IsCPUHasSSE41()`, `IsCPUHasSSE42()`, ...).
+On Linux `GetCPUCount()` is the number of cores that the process may use (its affinity), not all cores of the machine.
 `cpuInstrDefs.h` contains SIMD helper macros and vector types for intrinsics.

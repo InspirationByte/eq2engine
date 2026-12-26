@@ -115,6 +115,7 @@ TypeInfo ScriptClass<T>::GetTypeInfo()
 template<typename T, typename... Args>
 Object<T> ScriptState::MakeObject(Args&&... args)
 {
+	ESL_ACCESS();
 	runtime::New<T>(m_state, std::forward<Args>(args)...);
 	return Object<T>(m_state, lua_gettop(m_state));
 }
@@ -122,42 +123,49 @@ Object<T> ScriptState::MakeObject(Args&&... args)
 template<typename T>
 void ScriptState::SetGlobal(const char* name, const T& value) const
 {
+	ESL_ACCESS();
 	runtime::SetGlobal(m_state, name, value);
 }
 
 template<typename T>
 void ScriptState::SetGlobal(const char* name, T& value) const
 {
+	ESL_ACCESS();
 	runtime::SetGlobal(m_state, name, value);
 }
 
 template<typename T>
 decltype(auto) ScriptState::GetGlobal(const char* name) const
 {
+	ESL_ACCESS();
 	return runtime::GetGlobal<T>(m_state, name);
 }
 
 template<typename T>
 void ScriptState::PushValue(const T& value) const
 {
+	ESL_ACCESS();
 	runtime::PushValue(m_state, value);
 }
 
 template<typename T>
 decltype(auto) ScriptState::GetValue(int index) const
 {
+	ESL_ACCESS();
 	return runtime::GetValue<T, true>(m_state, index);
 }
 
 template<typename T>
 void ScriptState::RegisterClass() const
 {
+	ESL_ACCESS();
 	runtime::RegisterType(m_state, ScriptClass<T>::GetTypeInfo());
 }
 
 template<typename T, typename K, typename V>
 void ScriptState::RegisterClassStatic(const K& k, const V& v) const
 {
+	ESL_ACCESS();
 	lua_getglobal(m_state, ScriptClass<T>::className);
 	const int top = lua_gettop(m_state);
 	LuaTable metaTable(m_state, top);
@@ -168,6 +176,7 @@ void ScriptState::RegisterClassStatic(const K& k, const V& v) const
 template<typename T>
 LuaTable ScriptState::GetClassTable() const
 {
+	ESL_ACCESS();
 	lua_getglobal(m_state, ScriptClass<T>::className);
 	const int top = lua_gettop(m_state);
 	LuaTable metaTable(m_state, top);
@@ -178,6 +187,7 @@ LuaTable ScriptState::GetClassTable() const
 template<typename T, typename V, typename K>
 decltype(auto) ScriptState::GetClassStatic(const K& k) const
 {
+	ESL_ACCESS();
 	lua_getglobal(m_state, ScriptClass<T>::className);
 	const int top = GetStackTop();
 	LuaTable metaTable(m_state, top);
@@ -188,6 +198,7 @@ decltype(auto) ScriptState::GetClassStatic(const K& k) const
 template<typename R, typename ... Args>
 decltype(auto) ScriptState::CallFunction(const char* name, Args...args) const
 {
+	ESL_ACCESS();
 	using FuncSignature = runtime::FunctionCall<R, Args...>;
 	lua_getglobal(m_state, name);
 	const int top = GetStackTop();

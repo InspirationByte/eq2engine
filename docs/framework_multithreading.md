@@ -1,7 +1,7 @@
 # framework/core/platform — multithreading
 
 Threads, synchronization primitives, thread-local storage and atomics from
-`framework/core/platform/` (`coreLib`). `eqthread.h` and `eqatomic.h` are included by
+`framework/core/platform/` (`coreLib`). `eqthread.h`, `eqaccess.h` and `eqatomic.h` are included by
 `core/core_common.h`. Use them instead of `std::thread`, `std::mutex`, `std::condition_variable`,
 `std::atomic` and OS APIs in engine code. For running many short tasks in parallel use the job
 manager (`framework_job_manager.md`).
@@ -51,6 +51,33 @@ The context pointer lives in the lock object (`m_tracyCtx`) and is deleted in th
   An auto-reset signal (`manualReset = false`) clears itself when a wait succeeds; a manual-reset
   signal stays raised until `Clear()`.
 
+### Race detection — `eqaccess.h`
+
+Markers for data that must not be changed while another thread uses it. They are not locks: they assert when a write
+overlaps with an access of another thread, and are compiled out together with the asserts (`Profile`, `Retail`).
+
+```cpp
+MT_ACCESS_DETECTOR(m_itemsAccess);	// member next to the data, or a global
+
+void CMyCache::Update()
+{
+	MT_WRITE(m_itemsAccess);		// until the end of the scope
+	...
+}
+
+int CMyCache::GetCount() const
+{
+	MT_READ(m_itemsAccess);
+	return m_items.numElem();
+}
+```
+
+- Many threads may read, one may write. Accesses of one thread can be nested, but a write inside of a read asserts:
+  the outer code still walks the data.
+- Only a real overlap in time is found, so mark the whole work with the data rather than single operations.
+- The assert names the functions on both sides, the call stack is the one of the thread that came second.
+- ESL marks every use of Lua this way, see `scripting_esl_overview.md`.
+
 ### Threads
 
 Derive from `CEqThread` and override `Run()`.
@@ -84,9 +111,13 @@ thread.WaitForThread();		// wait until Run() finished
 
 - `StartThread(name, priority, stackSize)` — `Run()` executes once; `StartWorkerThread(...)` —
   `Run()` executes on every `SignalWork()`.
+- Starting is not thread safe: `if (!IsRunning()) StartWorkerThread(...)` reached by two threads at once
+  starts two workers, `StopThread` stops one of them and the destructor waits for the other forever. Start
+  the thread once in the initialization of its owner (`CMaterialSystem::Init`) instead of on first use.
 - `StopThread(wait = true)`, `IsRunning()`, `IsTerminating()` (check it in long loops inside
   `Run()`), `IsWorkDone()`, `GetName()`, `GetThreadID()`.
-- Priorities: `TP_LOWEST` … `TP_HIGHEST`; default stack size `DEFAULT_THREAD_STACK_SIZE` (3 MB).
+- Priorities: `TP_LOWEST` … `TP_HIGHEST` (Windows only), `SetCurrentThreadPriority` changes the one of the calling
+  thread; default stack size `DEFAULT_THREAD_STACK_SIZE` (3 MB).
 - For many short tasks use the job manager instead of own threads.
 
 ### Thread-local storage

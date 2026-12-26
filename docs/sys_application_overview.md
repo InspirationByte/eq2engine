@@ -30,6 +30,7 @@ WinMain / main
  ├─ g_eqCore->Init(appName, commandLine)       E2.CONFIG, core interfaces (public_core.md)
  └─ sysMain()
      ├─ g_fileSystem->Init()                   (public_filesystem.md)
+     ├─ eqAppStateMng::AppStartup(exitCode)    ← application: false exits here
      ├─ sysHostInit()
      │   ├─ SDL_Init(events, game controller, haptic)
      │   ├─ g_pHost->InitSystems()
@@ -56,6 +57,11 @@ WinMain / main
 shader overrides and debug menus there, and create GPU resources in a state's `OnEnter` (the first
 state is entered on the first frame).
 
+`AppStartup` runs after the file system init. An application with a command line mode (egfMan2
+compiling scripts) does its work there and returns `false`: `sysMain` shuts down the file system and
+the core and returns `exitCode`, without the host, the window and the app states. Other
+applications return `true`.
+
 On Android, `main` also initializes JNI, extracts `E2.CONFIG` from the APK and mounts the OBB file
 system before `sysMain`.
 
@@ -68,6 +74,8 @@ The application provides these functions (see `samples/GPUDriven/states.cpp`,
 namespace eqAppStateMng
 {
 const char* GetAppNameTitle() { return "My Game"; }
+
+bool AppStartup(int& exitCode) { return true; }	// false exits with exitCode before the host
 
 CAppStateBase* GetAppStateByType(int stateType) { return s_appStates[stateType]; }
 
@@ -100,7 +108,10 @@ A state is one mode of the application (menu, game, editor). Derive from `CAppSt
 | `OnEnter(from)` / `OnLeave(to)` | When the state becomes current / stops being current |
 | `PreUpdate(dt)` | Before `Update` |
 | `Update(dt)` | Every frame (required); return `false` to switch to the next state |
+| `Render()` | After `Update`: records the frame from the data `Update` prepared. Reads no game logic or script state, so it can run apart from the next `Update` |
+| `UsesRenderThread()` | `true` when the frame may be presented by the render thread while the next `Update` runs (see [Render thread](#render-thread)); `false` by default |
 | `HandleKeyPress`, `HandleMouseClick`, `HandleMouseMove`, `HandleMouseWheel`, `HandleJoyAxis` | Input not consumed by console / ImGui / EqUI |
+| `HandleTextInput(utfText)` | Typed UTF-8 text not consumed by ImGui and console |
 | `GetMouseCursorProperties(visible, centered)` | Cursor visibility and relative (centered) mouse mode |
 | `GetTimescale()` | Time scale for this state's `dt` |
 | `GetViewport()` | `CHostViewport` the state renders to, `nullptr` for the whole window (see [Host viewport](#host-viewport--chostviewport)) |
@@ -109,7 +120,8 @@ State management (`eqAppStateMng`):
 
 - `SetCurrentState(state)` / `SetCurrentStateType(type)` — switch at the start of the next frame
   (`OnLeave` / `OnEnter` are called from `UpdateStates`).
-- `ChangeState(state)` / `ChangeStateType(type)` — switch immediately.
+- `ChangeState(state)` / `ChangeStateType(type)` — switch immediately. The left state loses its
+  scheduled next state (`SetNextState`).
 - `ScheduleNextState(state)` / `ScheduleNextStateType(type)` — set the state to switch to when the
   current state's `Update` returns `false` (`CAppStateBase::SetNextState(state, force)` does the
   same from inside a state).
@@ -126,27 +138,59 @@ Lua scripts control states through `EqStateMgr` (`ChangeStateType`, `SetCurrentS
 `sysHostGameLoop` polls SDL events and calls `g_pHost->Frame()` until quit (`exit` / `quit`
 commands, window close, `HostQuitToDesktop()`). While the window is out of focus and
 `IsPauseAllowed()` returns `true`, frames are skipped and `SignalPause()` is called. After every
-frame the loop sleeps `sys_sleep` ms (default 1).
+frame the loop sleeps `sys_sleep` ms (default 0, no sleep).
 
 `CGameHost::Frame()`:
 
 1. Measures time. With `sys_maxfps` set, the frame is skipped until enough time passed; the frame
    time is clamped to 0.001–0.1 s.
 2. `g_onBeginFrame`, controller button repeats, cursor state.
-3. `BeginScene`: `g_matSystem->BeginFrame`, console frame start, ImGui frame start
-   (`g_imGuiHost->BeginFrame`, debug menus while the console is open), `r_wireframe` /
-   `r_overdraw`.
+3. `BeginScene`: decides whether the frame uses the render thread, otherwise `BeginRender`; console
+   frame start, ImGui frame start (`g_imGuiHost->BeginFrame`, debug menus while the console is
+   open).
 4. `eqAppStateMng::UpdateStates(dt × state timescale × sys_timescale)` — the current state
-   renders and queues its command buffers.
-5. EqUI render, full-screen edge AA, `g_matSystem->SubmitQueuedCommandsAwaitable()`.
+   updates and prepares its frame, then `BeginRender` (when the state did not call it) and
+   `eqAppStateMng::RenderStates()` calls its `Render`, which queues the command buffers. A state
+   without `Render` still records in `Update`.
+5. EqUI render, full-screen edge AA, `g_matSystem->SubmitQueuedCommandsAwaitable()` (skipped while
+   work given to `QueueRenderWork` waits for the render thread).
 6. Debug overlay with engine statistics (FPS, draw / dispatch counts, GPU and system memory),
    `r_showFPS`, `r_showFPSGraph`. Screenshot (without console / ImGui), then one render pass with
    the debug overlay, input debug drawing, console (`g_consoleInput->EndFrame`) and ImGui
    (`g_imGuiHost->EndFrame`). With a visible state viewport, EqUI, debug overlays, input debug
    drawing and the console go to the viewport target, ImGui is drawn in a separate backbuffer pass
    and the screenshot is taken after it (see [Host viewport](#host-viewport--chostviewport)).
-7. `EndScene`: `g_matSystem->EndFrame()`.
+7. `EndScene`: `g_matSystem->EndFrame()`, or hands the frame to the render thread.
 8. Pending fullscreen toggle, `g_onEndFrame`.
+
+### Render thread
+
+`CGameHost` owns a worker thread (`HostRenderThread`) that presents the frame of a state that
+uses it while the main thread runs the next frame: `Update`, Lua and spawns stay on the main
+thread. Both run with `TP_ABOVE_NORMAL`: the frame goes before the loading jobs, and the threads which the main
+thread wakes do not take its core. The frame uses the render thread when `sys_renderThread` is on (default), the current state
+returns `UsesRenderThread()`, no state change is pending, no state viewport is shown, no screenshot
+is requested and no ImGui debug menu or window is shown (they run in `BeginScene`, before
+`BeginRender`, and may record rendering, like the EqUI scheme editor); otherwise it is drawn inline
+as before.
+
+| Method | Contract |
+|---|---|
+| `BeginRender()` | Waits for the render thread, then `g_matSystem->BeginFrame`, `r_wireframe` / `r_overdraw`. Once per frame; the state calls it at its snapshot point, before it records any rendering. The host calls it before `Render` and, for an inline frame, in `BeginScene` |
+| `QueueRenderWork(work)` | Inline frame: runs `work` at once. Frame on the render thread: submits the commands queued so far and keeps `work` for the render thread |
+| `WaitForRender()` | Waits until the render thread presents the previous frame. Window resize, focus, video mode changes and shutdown call it; the game calls it before it unloads or resets the world |
+
+Order of a frame on the render thread:
+
+```
+main:    Update (… BeginRender: wait for frame N-1, BeginFrame …)  Render: QueueRenderWork(work), UI
+         EndScene: g_matSystem->TakeQueuedCommands(UI) → signal      next Update …
+render:                                                              work, queue UI, EndFrame (present)
+```
+
+The material system command queue is shared by both threads under a lock. Commands the main
+thread queues in the next `Update` are submitted with the work's commands, before the UI of the
+frame. A screenshot request draws the next frame inline.
 
 ### Full-screen anti-aliasing — `shared/render/EdgeAA.cpp`
 
@@ -166,6 +210,9 @@ EqUI, before the debug overlay, console and ImGui. It is skipped while a state v
   SMAA ones for 2).
 - `PreRender(cmdRecorder)` records the copy and, for SMAA, the edge and weight passes;
   `Render(rendPassRecorder)` draws the final pass inside the host's back buffer render pass.
+- `PreRender(cmdRecorder, source)` takes another texture instead of the back buffer (it needs `TEXFLAG_STORAGE`),
+  for example an offscreen image. Such an instance is created with its own name suffix. SMAA keeps the alpha of
+  the target.
 - SMAA tuning: `r_smaaThreshold` (0.1), `r_smaaMaxSearchSteps` (16), `r_smaaMaxSearchStepsDiag` (8),
   `r_smaaCornerRounding` (25) — the defaults are the SMAA `HIGH` preset, `0.05` / `32` / `16` / `25`
   is `ULTRA`. They are written into the `SMAAParams` uniform buffer every frame.
@@ -184,6 +231,51 @@ which hold up to 32767 vertices and indices. It sets `ImGuiBackendFlags_Renderer
 ImGui can put more than 65535 vertices into one draw list with 16-bit indices, and splits draw
 commands by triangles into chunks that are packed into dynamic meshes. User callbacks draw the
 pending chunks first.
+
+Dear ImGui (`src_dependency/imgui`, 1.93) makes its textures itself: the renderer backend sets
+`ImGuiBackendFlags_RendererHasTextures` and handles the texture requests of each frame
+(`ImDrawData::Textures`) before drawing. A requested texture (the font atlas, which grows when new
+glyphs or font sizes are used) becomes a lockable RGBA8 texture `_imgui<id>`, `ImTextureData::TexID`
+is the `ITexture` pointer; an update uploads the whole texture from the ImGui copy. Other textures
+are drawn by passing an `ITexture` pointer as `ImTextureID`.
+
+The platform backend (`imgui_impl_sys.cpp`) gets the input as events from the host: engine key codes
+(SDL scancodes and the gamepad buttons `KEY_JOY_*`) are mapped to `ImGuiKey` with the modifier keys,
+mouse buttons, wheel and text are queued with `io.Add*Event`, and the mouse position and cursor are
+updated each frame while an ImGui item is shown. Code checks keys with `ImGuiKey_*`
+(`ImGui::IsKeyPressed(ImGuiKey_Escape)`), not with engine key codes. The style is read from
+`resources/imgui/style.txt` (E2Base): the `Colors` section by `ImGuiCol_` names and the
+`ImGuiStyle` fields.
+
+The places and sizes of the windows are kept in `imgui_<application name>.ini` of the working directory
+(`imgui_DrvSyn.ini`, `imgui_LevelEditor.ini`, `imgui_egfMan2.ini`). If it has no windows yet, they are
+taken from `imgui.ini`, which was common for all programs.
+
+Tools (LevelEditor, egfMan2) turn on the interface scale with `g_imGuiHost->EnableScale()` in
+`InitAppStates`, before the user configuration is loaded. In the game and other programs there is no
+scale: it is always 1 and the ConVar below is not registered.
+
+The archived ConVar `imgui_scale` is the scale of the ImGui interface: `0` (default) is the scale of
+the display the window is on (the process is per-monitor DPI aware, `sysHostInit`), other values are
+the own scale of the user, up to 4 and not less than 0.5. The scale of the display is known on Windows
+only, it is 1 on other systems. The host checks it before each frame, so a changed value and a window
+moved to a display with another scale are applied at once:
+
+- the fonts are drawn at the scaled size (`ImGuiStyle::FontScaleDpi`), so they stay sharp; the style of
+  `style.txt` is scaled with `ScaleAllSizes` (above the scale 1 only). The ImNodes style is not scaled;
+- the sizes of the windows are multiplied by the change of the scale, their positions are kept.
+  The scale they were made for is in the ini file (`[EqScale][Windows]`), so sizes saved at another
+  scale are converted at the start. Tables rescale their columns themselves.
+
+ImGui coordinates stay window pixels: the mouse, host viewports and render targets need no conversion.
+Sizes written in the code of the tools are made for the scale 1 and go through `imgui_backend/imgui_scale.h`:
+`ImGuiScaled(size)` / `ImGuiScaled(x, y)` for sizes in whole pixels and `ImGuiScale()` as a factor
+for line thickness and radiuses. Sizes kept in ConVars or files are stored at the scale 1. Sizes made
+of the font and the style (`GetFontSize`, `GetFrameHeight`, `ItemSpacing`) are scaled already.
+
+The Lua bindings of ImGui (`src_dependency/imgui_lua`) are generated from `imgui.h`: run
+`perl generate_imgui_bindings.pl < ../imgui/imgui.h > imgui_iterator.inl` in that directory after
+updating ImGui.
 
 ImGui draws everything with translucent blending, so a texture's alpha is treated as coverage.
 Render targets whose alpha is not coverage (scene targets, previews) are drawn without blending:
@@ -211,7 +303,8 @@ at the start of each draw list and on `ImDrawCallback_ResetRenderState`.
 - Text input for on-screen keyboards: `RequestTextInput()`, `ReleaseTextInput()`,
   `IsTextInputShown()`.
 - Cursor: controlled by the current state (`GetMouseCursorProperties`); it is always shown and
-  never centered while the console or EqUI windows are open. `SetCursorPosition(x, y)`.
+  never centered while the console or EqUI windows are open. `SetCursorPosition(x, y)`,
+  `IsCursorVisible()` (false when centered; `host.IsCursorVisible()` in Lua).
 
 ## Input routing
 
@@ -226,7 +319,7 @@ dispatched by `CGameHost`:
 | Mouse wheel | ImGui → console → binder (`MOU_MOVE`) → state `HandleMouseWheel` |
 | Controller buttons / axes | binder → state `HandleKeyPress` / `HandleJoyAxis` |
 | Touch | binder touch zones |
-| Text input | ImGui → console |
+| Text input | ImGui → console → state `HandleTextInput` (not while the console is visible) |
 
 With a visible state viewport (`GetViewport()`), the console, EqUI and the state receive mouse
 buttons, movement and wheel only over the viewport, in viewport coordinates. Keys and text go past
@@ -259,8 +352,8 @@ if (ImGui::Begin("Scene"))
 ImGui::End();
 
 // Update
-const IVector2D viewSize = m_viewport.GetSize();
-projMat = perspectiveMatrixY(fov, viewSize.x, viewSize.y, zNear, zFar);
+const maIntVec2 viewSize = m_viewport.GetSize();
+projMat = maPerspectiveMatrixY(fov, viewSize.x, viewSize.y, zNear, zFar);
 g_renderAPI->BeginRenderPass(
 	Builder<RenderPassDesc>()
 	.ColorTarget(m_viewport.GetColorTarget(), true, clearColor)
@@ -282,8 +375,9 @@ g_renderAPI->BeginRenderPass(
 - Input: mouse coordinates passed to the state handlers are relative to the viewport. A button
   pressed over the viewport captures the mouse until all captured buttons are released, so drags
   continue outside the viewport. Mouse movement and wheel reach the state while the mouse is over
-  the viewport or captured. Key releases always reach the state, so keys do not stick when focus
-  moves away.
+  the viewport or captured. The release of a key the state got pressed always reaches it, so
+  keys do not stick when focus moves away; keys pressed while ImGui had the keyboard (typing into
+  a text field) are not released in the state.
 - `CGameHost::SetCursorPosition` takes viewport coordinates, and a centered cursor
   (`GetMouseCursorProperties`) is warped to the viewport center.
 - `GetScreenRect`, `ToViewport`, `ToWindow` convert between window and viewport coordinates.

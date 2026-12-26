@@ -106,7 +106,7 @@ BEGIN_SHADER_CLASS(
 					break;
 				case SHADER_BLEND_MODULATE:
 					colorBlend = BlendStateModulate;
-					alphaBlend = BlendStateModulate; // TODO: figure out
+					alphaBlend = BlendStateModulateAlpha;
 					break;
 				}
 
@@ -172,7 +172,7 @@ BEGIN_SHADER_CLASS(
 			const TextureView& baseTexture = rendPassInfo->texture ? rendPassInfo->texture : whiteTexView;
 
 			// can use either fixed array or CMemoryStream with on-stack storage
-			FixedArray<Vector4D, 4> bufferData;
+			FixedArray<maVec4, 4> bufferData;
 			bufferData.append(rendPassInfo->drawColor);
 			bufferData.append(GetTextureTransform(m_baseTextureTransformVar, m_baseTextureScaleVar));
 			AppendMaterialParams(bufferData, setupParams);
@@ -213,7 +213,7 @@ BEGIN_SHADER_CLASS(
 	}
 
 	// the parameters of the derived shaders after the color and the texture transform
-	virtual void AppendMaterialParams(FixedArray<Vector4D, 4>& bufferData, const BindGroupSetupParams& setupParams) const {}
+	virtual void AppendMaterialParams(FixedArray<maVec4, 4>& bufferData, const BindGroupSetupParams& setupParams) const {}
 
 	MatTextureProxy		m_baseTexture;
 	mutable GPUBufferView	m_currentCameraBuffer;
@@ -243,16 +243,16 @@ public:
 	int				GetNameHash() const override { return StringIdConst24("DebugDraw"); }
 
 	// the viewport size for the lines in pixels and the camera position for Lit
-	void AppendMaterialParams(FixedArray<Vector4D, 4>& bufferData, const BindGroupSetupParams& setupParams) const override
+	void AppendMaterialParams(FixedArray<maVec4, 4>& bufferData, const BindGroupSetupParams& setupParams) const override
 	{
-		const IVector2D targetSize = setupParams.passContext.recorder->GetRenderTargetDimensions();
-		const float width = static_cast<float>(max(targetSize.x, 1));
-		const float height = static_cast<float>(max(targetSize.y, 1));
-		bufferData.append(Vector4D(width, height, 1.0f / width, 1.0f / height));
+		const maIntVec2 targetSize = setupParams.passContext.recorder->GetRenderTargetDimensions();
+		const float width = static_cast<float>(maMax(targetSize.x, 1));
+		const float height = static_cast<float>(maMax(targetSize.y, 1));
+		bufferData.append(maVec4(width, height, 1.0f / width, 1.0f / height));
 
-		Matrix4x4 view;
+		maMat4 view;
 		g_matSystem->GetMatrix(MATRIXMODE_VIEW, view);
-		bufferData.append(Vector4D(inverse(view).getTranslationComponentTransposed(), 0.0f));
+		bufferData.append(maVec4(maInverse(view).getTranslationComponentTransposed(), 0.0f));
 	}
 };
 DEFINE_SHADER(ThisClassNameStr, CDebugDrawShader)

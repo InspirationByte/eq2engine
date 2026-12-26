@@ -7,7 +7,7 @@
 
 #pragma once
 
-struct Quaternion;
+struct maQuat;
 
 template <class T>
 struct TMat2 // Matrix2x2
@@ -114,12 +114,12 @@ struct TMat3 // Matrix3x3
 		: rows{ {m00, m01, m02}, {m10, m11, m12}, {m20, m21, m22} }
 	{}
 
-	TMat3<T>(const Quaternion &q);
+	TMat3<T>(const maQuat &q);
 
 	TMat3<T>(const TVec3D<T>& axis, const float angle)
 	{
 		float sinA, cosA;
-		SinCos(angle, &sinA, &cosA);
+		maSinCos(angle, &sinA, &cosA);
 
 		rows[0] = TVec3D<T>(axis.x * axis.x * (1 - cosA) + cosA,
 			axis.x * axis.y * (cosA - 1) + axis.z * sinA,
@@ -220,12 +220,12 @@ struct TMat4 // Matrix4x4
 	{
 	}
 
-	TMat4<T>(const Quaternion &q);
+	TMat4<T>(const maQuat &q);
 
 	TMat4<T>(const TVec3D<T> &axis, const float angle)
 	{
 		float sinA,cosA;
-		SinCos(angle, &sinA, &cosA);
+		maSinCos(angle, &sinA, &cosA);
 
 		rows[0] = TVec4D<T>(axis.x * axis.x * (1 - cosA) + cosA,
 							axis.x * axis.y * (cosA - 1) + axis.z * sinA,
@@ -298,135 +298,135 @@ TMat4<T> operator ! (const TMat4<T> &m);
 
 // Define common matrix types:
 
-typedef TMat2<float> Matrix2x2;
-typedef TMat3<float> Matrix3x3;
-typedef TMat4<float> Matrix4x4;
+typedef TMat2<float> maMat2;
+typedef TMat3<float> maMat3;
+typedef TMat4<float> maMat4;
 
-typedef TMat2<int> IMatrix2x2;
-typedef TMat3<int> IMatrix3x3;
-typedef TMat4<int> IMatrix4x4;
+typedef TMat2<int> maIntMat2;
+typedef TMat3<int> maIntMat3;
+typedef TMat4<int> maIntMat4;
 
 /* --------------------------------------------------------------------------------- */
 
 // finds matrix2 determinant
 template <typename T>
-T det(const TMat2<T> &m);
+T maDet(const TMat2<T> &m);
 
 // finds matrix3 determinant
 template <typename T>
-T det(const TMat3<T> &m);
+T maDet(const TMat3<T> &m);
 
 // does swap (rows-columns) of matrix4
 template <typename T>
-TMat2<T> transpose(const TMat2<T> &m);
+TMat2<T> maTranspose(const TMat2<T> &m);
 
 // does swap (rows-columns) of matrix3
 template <typename T>
-TMat3<T> transpose(const TMat3<T> &m);
+TMat3<T> maTranspose(const TMat3<T> &m);
 
 // does swap (rows-columns) of matrix4
 template <typename T>
-TMat4<T> transpose(const TMat4<T> &m);
+TMat4<T> maTranspose(const TMat4<T> &m);
 
 //----------------------------------------------------------------------------------
 
 // matrix rotation
 template <typename T>
-TMat2<T> rotate2(const T angle);
+TMat2<T> maRotate2(const T angle);
 
 //----------------------------------------------------------------------------------
 
 // matrix3 x rotation
 template <typename T>
-TMat3<T> rotateX3(const T angle);
+TMat3<T> maRotateX3(const T angle);
 
 // matrix3 y rotation
 template <typename T>
-TMat3<T> rotateY3(const T angle);
+TMat3<T> maRotateY3(const T angle);
 
 // matrix3 z rotation
 template <typename T>
-TMat3<T> rotateZ3(const T angle);
+TMat3<T> maRotateZ3(const T angle);
 
 // matrix3 x-y rotation
 template <typename T>
-TMat3<T> rotateXY3(const T angleX, const T angleY);
+TMat3<T> maRotateXY3(const T angleX, const T angleY);
 
 // matrix3 y-x rotation
 template <typename T>
-TMat3<T> rotateYX3(const T angleX, const T angleY);
+TMat3<T> maRotateYX3(const T angleX, const T angleY);
 
 // matrix3 x-y-z rotation
 template <typename T>
-TMat3<T> rotateXYZ3(const T angleX, const T angleY, const T angleZ);
+TMat3<T> maRotateXYZ3(const T angleX, const T angleY, const T angleZ);
 
 // matrix3 z-x-y rotation
 template <typename T>
-TMat3<T> rotateZXY3(const T angleX, const T angleY, const T angleZ);
+TMat3<T> maRotateZXY3(const T angleX, const T angleY, const T angleZ);
 
 // matrix3 y-z-x rotation
 template <typename T>
-TMat3<T> rotateYZX3(const T angleX, const T angleY, const T angleZ);
+TMat3<T> maRotateYZX3(const T angleX, const T angleY, const T angleZ);
 
 // maxtrix3 axis angle rotation
 template <typename T>
-TMat3<T> rotateAxis3(const TVec3D<T>& axis, T angle);
+TMat3<T> maRotateAxis3(const TVec3D<T>& axis, T angle);
 
 //----------------------------------------------------------------------------------
 
 // matrix4 x rotation
 template <typename T>
-TMat4<T> rotateX4(const T angle);
+TMat4<T> maRotateX4(const T angle);
 
 // matrix4 y rotation
 template <typename T>
-TMat4<T> rotateY4(const T angle);
+TMat4<T> maRotateY4(const T angle);
 
 // matrix4 z rotation
 template <typename T>
-TMat4<T> rotateZ4(const T angle);
+TMat4<T> maRotateZ4(const T angle);
 
 // matrix4 x-y rotation
 template <typename T>
-TMat4<T> rotateXY4(const T angleX, const T angleY);
+TMat4<T> maRotateXY4(const T angleX, const T angleY);
 
 // matrix4 y-x rotation
 template <typename T>
-TMat4<T> rotateYX4(const T angleX, const T angleY);
+TMat4<T> maRotateYX4(const T angleX, const T angleY);
 
 // matrix4 x-y-z rotation
 template <typename T>
-TMat4<T> rotateXYZ4(const T angleX, const T angleY, const T angleZ);
+TMat4<T> maRotateXYZ4(const T angleX, const T angleY, const T angleZ);
 
 // matrix4 z-x-y rotation
 template <typename T>
-TMat4<T> rotateZXY4(const T angleX, const T angleY, const T angleZ);
+TMat4<T> maRotateZXY4(const T angleX, const T angleY, const T angleZ);
 
 // matrix4 y-z-x rotation
 template <typename T>
-TMat4<T> rotateYZX4(const T angleX, const T angleY, const T angleZ);
+TMat4<T> maRotateYZX4(const T angleX, const T angleY, const T angleZ);
 
 //----------------------------------------------------------------------------------
 
 // matrix4 vector translation
 template <typename T>
-TMat4<T> translate(const TVec3D<T> &v);
+TMat4<T> maTranslate(const TVec3D<T> &v);
 
 // matrix4 xyz translation
 template <typename T>
-TMat4<T> translate(const T x, const T y, const T z);
+TMat4<T> maTranslate(const T x, const T y, const T z);
 
 // matrix2 uv scaling
 template <typename T>
-TMat2<T> scale2(const T u, const T v);
+TMat2<T> maScale2(const T u, const T v);
 
 // matrix3 xyz scaling
 template <typename T>
-TMat3<T> scale3(const T x, const T y, const T z);
+TMat3<T> maScale3(const T x, const T y, const T z);
 
 // matrix4 xyz scaling
 template <typename T>
-TMat4<T> scale4(const T x, const T y, const T z);
+TMat4<T> maScale4(const T x, const T y, const T z);
 
 // makes identity matrix2
 template <typename T>
@@ -442,86 +442,81 @@ TMat4<T> _identity4();
 
 // rotates vector by matrix3
 template <typename T>
-TVec3D<T> rotateVector(const TVec3D<T> &in, const TMat3<T>& mat);
+TVec3D<T> maRotateVector(const TVec3D<T> &in, const TMat3<T>& mat);
 
 // rotates vector by matrix4
 template <typename T>
-TVec3D<T> rotateVector(const TVec3D<T>& in, const TMat4<T>& mat);
+TVec3D<T> maRotateVector(const TVec3D<T>& in, const TMat4<T>& mat);
 
 // rotates vector by transposed matrix3
 template <typename T>
-TVec3D<T> rotateVectorTransposed(const TVec3D<T>& in, const TMat3<T>& mat);
+TVec3D<T> maRotateVectorTransposed(const TVec3D<T>& in, const TMat3<T>& mat);
 
 // rotates vector by transposed matrix4
 template <typename T>
-TVec3D<T> rotateVectorTransposed(const TVec3D<T>& in, const TMat4<T>& mat);
+TVec3D<T> maRotateVectorTransposed(const TVec3D<T>& in, const TMat4<T>& mat);
 
 // transforms point by matrix4
 template <typename T>
-TVec3D<T> transformPoint(const TVec3D<T> &in, const TMat4<T>& mat);
+TVec3D<T> maTransformPoint(const TVec3D<T> &in, const TMat4<T>& mat);
 
 // transforms point by transposed matrix4
 template <typename T>
-TVec3D<T> transformPointTransposed(const TVec3D<T>& in, const TMat4<T>& mat);
+TVec3D<T> maTransformPointTransposed(const TVec3D<T>& in, const TMat4<T>& mat);
 
 // translates vector by matrix4
 template <typename T>
-TVec3D<T> translateVector(const TVec3D<T>& in, const TMat4<T>& mat);
+TVec3D<T> maTranslateVector(const TVec3D<T>& in, const TMat4<T>& mat);
 
 // translate vector by transposed matrix
 template <typename T>
-TVec3D<T> translateVectorTransposed(const TVec3D<T>& in, const TMat4<T>& mat);
+TVec3D<T> maTranslateVectorTransposed(const TVec3D<T>& in, const TMat4<T>& mat);
 
 // inverts matrix
 template <typename T>
-TMat4<T> inverse(const TMat4<T> &m);
+TMat4<T> maInverse(const TMat4<T> &m);
 
 // generates perspective projection matrix
-Matrix4x4 perspectiveMatrix(const float fov, const float zNear, const float zFar);
+maMat4 maPerspectiveMatrix(const float fov, const float zNear, const float zFar);
 
 // generates perspective projection matrix with view width/height x aspect
-Matrix4x4 perspectiveMatrixX(const float fov, const int width, const int height, const float zNear, const float zFar);
+maMat4 maPerspectiveMatrixX(const float fov, const int width, const int height, const float zNear, const float zFar);
 
 // generates perspective projection matrix with view width/height y aspect
-Matrix4x4 perspectiveMatrixY(const float fov, const int width, const int height, const float zNear, const float zFar);
+maMat4 maPerspectiveMatrixY(const float fov, const int width, const int height, const float zNear, const float zFar);
 
 // generates right-handed orthographic projection matrix correct for rendering
-Matrix4x4 orthoMatrixR(const float left, const float right, const float top, const float bottom, const float zNear, const float zFar);
+maMat4 maOrthoMatrixR(const float left, const float right, const float top, const float bottom, const float zNear, const float zFar);
 
 // generates right-handed orthographic projection matrix correct for computations
-Matrix4x4 orthoMatrix(const float left, const float right, const float top, const float bottom, const float zNear, const float zFar);
+maMat4 maOrthoMatrix(const float left, const float right, const float top, const float bottom, const float zNear, const float zFar);
 
 // generates right-handed, screen-oriented 2D matrix
-Matrix4x4 projection2DScreen(float wide, float tall);
+maMat4 maProjection2DScreen(float wide, float tall);
 
 // converts projection to Direct3D
-Matrix4x4 toD3DProjection(const Matrix4x4 &m);
+maMat4 maToD3DProjection(const maMat4 &m);
 
 // converts projection to OpenGL (NDC depth)
-Matrix4x4 toGLProjection(const Matrix4x4 &m);
+maMat4 maToGLProjection(const maMat4 &m);
 
 // generates cubic modelview matrix
-Matrix4x4 cubeViewMatrix(ECubeSide side);
+maMat4 maCubeViewMatrix(ECubeSide side);
 
 // generates cubeprojection matrix for OpenGL
-Matrix4x4 cubeProjectionMatrixGL(const float zNear, const float zFar);
+maMat4 maCubeProjectionMatrixGL(const float zNear, const float zFar);
 
 // generates cubeprojection matrix for Direct3D
-Matrix4x4 cubeProjectionMatrixD3D(const float zNear, const float zFar);
+maMat4 maCubeProjectionMatrixD3D(const float zNear, const float zFar);
 
 // converts matrix3 to euler angles of X-Y-Z order
-Vector3D EulerMatrixXYZ(const Matrix3x3 &matrix);
+maVec3 maEulerMatrixXYZ(const maMat3 &matrix);
 
 // converts matrix3 to euler angles of Z-X-Y order
-Vector3D EulerMatrixZXY(const Matrix3x3 &matrix);
-
-// Like D3D
-typedef TMat2<float> float2x2;
-typedef TMat3<float> float3x3;
-typedef TMat4<float> float4x4;
+maVec3 maEulerMatrixZXY(const maMat3 &matrix);
 
 // template specialization
-static const Matrix2x2 identity2 = _identity2<float>();
-static const Matrix3x3 identity3 = _identity3<float>();
-static const Matrix4x4 identity4 = _identity4<float>();
+static const maMat2 identity2 = _identity2<float>();
+static const maMat3 identity3 = _identity3<float>();
+static const maMat4 identity4 = _identity4<float>();
 

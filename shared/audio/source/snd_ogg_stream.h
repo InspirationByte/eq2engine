@@ -14,7 +14,6 @@ class CSoundSource_OggStream : public CSoundSource_OggCache
 {
 public:
 	virtual int     GetSamples(void* out, int samplesToRead, int startOffset, bool loop) const;
-	void*			GetDataPtr(int& dataSize) const { dataSize = 0; return nullptr; }
 
 	virtual bool	Load();
 	virtual void	Unload();
@@ -27,6 +26,4 @@ protected:
 
 	IFileStreamPtr	m_oggFile;
 	OggVorbis_File	m_oggStream;
-
-	int				m_dataSize;     // in bytes
 };

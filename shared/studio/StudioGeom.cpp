@@ -17,28 +17,31 @@
 #include "StudioCache.h"
 
 #include "physics/IStudioShapeCache.h"
-#include "render/Decals.h"
 #include "render/StudioRenderDefs.h"
 #include "materialsystem1/IMaterialSystem.h"
 
 using namespace Threading;
 
 DECLARE_CVAR_CLAMP(r_egf_LodTest, "-1", -1.0f, MAX_MODEL_LODS, "Studio LOD test", CV_CHEAT);
-DECLARE_CVAR(r_egf_NoTempDecals, "0", "Disables temp decals", CV_CHEAT);
 DECLARE_CVAR(r_egf_LodScale, "1.0", "Studio model LOD scale", CV_ARCHIVE);
 DECLARE_CVAR_CLAMP(r_egf_LodStart, "0", 0, MAX_MODEL_LODS, "Studio LOD start index", CV_ARCHIVE);
 DECLARE_CVAR(r_force_softwareskinning, "0", "Force software skinning", CV_UNREGISTERED);
+DECLARE_CVAR(r_egf_impostors, "1", "Draw octahedral impostors of the models as the last LOD", CV_ARCHIVE);
+
+static constexpr int s_maxImpostorSlices = 32;
+static constexpr int s_impostorSliceVerts = 4;
+static constexpr int s_impostorSliceIndices = 6;
 
 
 // Software vertex transformation, only for compatibility
-static bool TransformEGFVertex(EGFHwVertex::PositionUV& vertPos, EGFHwVertex::TBN& tbn, EGFHwVertex::BoneWeights& vertWeight, Matrix4x4* pMatrices)
+static bool TransformEGFVertex(EGFHwVertex::PositionUV& vertPos, EGFHwVertex::TBN& tbn, EGFHwVertex::BoneWeights& vertWeight, maMat4* pMatrices)
 {
 	bool bAffected = false;
 
-	Vector3D pos = vec3_zero;
-	Vector3D normal = vec3_zero;
-	Vector3D tangent = vec3_zero;
-	Vector3D binormal = vec3_zero;
+	maVec3 pos = vec3_zero;
+	maVec3 normal = vec3_zero;
+	maVec3 tangent = vec3_zero;
+	maVec3 binormal = vec3_zero;
 
 	for (int i = 0; i < MAX_MODEL_VERTEX_WEIGHTS; ++i)
 	{
@@ -47,18 +50,18 @@ static bool TransformEGFVertex(EGFHwVertex::PositionUV& vertPos, EGFHwVertex::TB
 			continue;
 
 		const float weight = vertWeight.boneWeights[i];
-		pos += transformPoint(Vector3D(vertPos.pos.xyz()), pMatrices[boneIdx]) * weight;
+		pos += maTransformPoint(maVec3(vertPos.pos.xyz()), pMatrices[boneIdx]) * weight;
 
-		normal += rotateVector(Vector3D(tbn.normal), pMatrices[boneIdx]) * weight;
-		tangent += rotateVector(Vector3D(tbn.tangent), pMatrices[boneIdx]) * weight;
-		binormal += rotateVector(Vector3D(tbn.binormal), pMatrices[boneIdx]) * weight;
+		normal += maRotateVector(maVec3(tbn.normal), pMatrices[boneIdx]) * weight;
+		tangent += maRotateVector(maVec3(tbn.tangent), pMatrices[boneIdx]) * weight;
+		binormal += maRotateVector(maVec3(tbn.binormal), pMatrices[boneIdx]) * weight;
 
 		bAffected = true;
 	}
 
 	if (bAffected)
 	{
-		vertPos.pos = Vector4D(pos, 1.0f);
+		vertPos.pos = maVec4(pos, 1.0f);
 
 		tbn.normal = normal;
 		tbn.tangent = tangent;
@@ -85,27 +88,24 @@ CEqStudioGeom::~CEqStudioGeom()
 	DestroyModel();
 }
 
-void CEqStudioGeom::Ref_DeleteObject()
-{
-	g_studioCache->FreeModel(m_cacheIdx);
-	RefCountedObject::Ref_DeleteObject();
-}
-
-int CEqStudioGeom::ConvertBoneMatricesToQuaternions(const Matrix4x4* boneMatrices, RenderBoneTransform* bquats) const
+int CEqStudioGeom::ConvertBoneMatricesToQuaternions(const maMat4* boneMatrices, RenderBoneTransform* bquats) const
 {
 	const studioHdr_t& studio = GetStudioHdr();
 	const int numBones = studio.numBones;
 
-	ASSERT(!fisNan(boneMatrices[0].rows[0].x));
+	ASSERT(!maIsNan(boneMatrices[0].rows[0].x));
 
 	for (int i = 0; i < numBones; i++)
 	{
-		const Matrix4x4 transform = m_joints[i].invAbsTrans * boneMatrices[i];
+		const maMat4 transform = m_joints[i].invAbsTrans * boneMatrices[i];
 
 		// cast matrices to quaternions
 		// note that quaternions uses transposes matrix set.
-		bquats[i].quat = Quaternion(transform.getRotationComponentTransposed());
-		bquats[i].origin = Vector4D(transform.getTranslationComponent(), 1);
+		bquats[i].quat = maQuat(transform.getRotationComponentTransposed());
+		// the shader rotates by the quaternion as it is: a non-unit one (the matrix is never exactly
+		// orthonormal in floats) scales the vertices
+		bquats[i].quat.normalize();
+		bquats[i].origin = maVec4(transform.getTranslationComponent(), 1);
 	}
 
 	return numBones;
@@ -116,7 +116,7 @@ int CEqStudioGeom::ConvertBoneMatricesToQuaternions(const Matrix4x4* boneMatrice
 // Software skinning of model. Very slow, but recomputes bounding box for all model
 // Mobile GPUs could benefit from that at some point
 //------------------------------------------
-bool CEqStudioGeom::PrepareForSkinning(Matrix4x4* jointMatrices) const
+bool CEqStudioGeom::PrepareForSkinning(maMat4* jointMatrices) const
 {
 	const studiohdr_t* studio = m_studio;
 
@@ -149,7 +149,7 @@ bool CEqStudioGeom::PrepareForSkinning(Matrix4x4* jointMatrices) const
 		m_skinningDirty = true;
 
 		// multiply since jointMatrices are relative to bones
-		Matrix4x4 tempMatrixArray[128];
+		maMat4 tempMatrixArray[128];
 		for (int i = 0; i < studio->numBones; i++)
 			tempMatrixArray[i] = (!m_joints[i].absTrans * jointMatrices[i]);
 
@@ -182,12 +182,13 @@ void CEqStudioGeom::DestroyModel()
 	Atomic::Exchange(m_readyState, MODEL_LOAD_ERROR);
 
 	for (int i = 0; i < EGFHwVertex::VERT_COUNT; ++i)
-		m_vertexBuffers[i] = nullptr;
-	m_indexBuffer = nullptr;
+		m_vertexBuffers[i] = {};
+	m_indexBuffer = {};
 
 	m_motionData.clear();
 	m_materials.clear(true);
-	m_skinNameIds.clear(true);
+	m_impostor = {};
+	m_skinNames.clear(true);
 	m_materialCount = 0;
 	m_boundingBox.Reset();
 
@@ -197,6 +198,7 @@ void CEqStudioGeom::DestroyModel()
 
 	if (m_studio)
 		Studio_FreeModel(m_studio);
+	m_studio = nullptr;
 
 	for (HWGeomRef& geomRef : m_hwGeomRefs)
 		PPDeleteArrayRef(geomRef.meshRefs);
@@ -216,7 +218,7 @@ void CEqStudioGeom::LoadPhysicsData()
 	g_studioShapeCache->InitStudioCache(m_physModel);
 }
 
-static int CopyGroupVertexDataToHWList(EGFHwVertex::PositionUV* hwVertPosList, EGFHwVertex::TBN* hwVertTbnList, EGFHwVertex::BoneWeights* hwVertWeightList, EGFHwVertex::Color* hwVertColorList, int currentVertexCount, const studioMeshDesc_t* pMesh, BoundingBox& aabb)
+static int CopyGroupVertexDataToHWList(EGFHwVertex::PositionUV* hwVertPosList, EGFHwVertex::TBN* hwVertTbnList, EGFHwVertex::BoneWeights* hwVertWeightList, EGFHwVertex::Color* hwVertColorList, int currentVertexCount, const studioMeshDesc_t* pMesh, maBox& aabb)
 {
 	for (int32 i = 0; i < pMesh->numVertices; i++)
 	{
@@ -290,88 +292,91 @@ bool CEqStudioGeom::LoadModel(const char* pszPath, bool useJob)
 	// first we switch to loading
 	Atomic::Exchange(m_readyState, MODEL_LOAD_IN_PROGRESS);
 
-	if (!LoadFromFile())
-	{
-		DestroyModel();
-		return false;
-	}
-
 	if (useJob)
 	{
+		// the rest of the file is read by the job
+		if (!Studio_CheckModel(m_name))
+		{
+			DestroyModel();
+			return false;
+		}
+
 		Promise<bool> loadingPromise;
 		m_loadingFuture = loadingPromise.CreateFuture();
 
+		// jobs after it check m_studio in case if the file could not be read
+		FunctionJob* readFileJob = PPNew FunctionJob("ReadEGF", [this](void*, int) {
+			LoadFromFile();
+		});
+		readFileJob->DeleteOnFinish();
+		readFileJob->InitJob();
+
 		FunctionJob* loadModelJob = PPNew FunctionJob("LoadEGF", [this](void*, int) {
+			if (!m_studio)
+				return;
+
 			LoadMaterials();
 			LoadPhysicsData();
 			LoadSetupBones();
 		});
 		loadModelJob->DeleteOnFinish();
 		loadModelJob->InitJob();
-
-		CEqJobManager& jobMng = *g_studioCache->GetJobMng();
-
-		const int numPackages = m_studio->numMotionPackages
-			+ g_fileSystem->FileExist(fnmPathApplyExt(m_name, s_egfMotionPackageExt), SP_MOD);
+		loadModelJob->AddWait(readFileJob);
 
 		FunctionJob* loadGeomJob = PPNew FunctionJob("LoadEGFHWGeom", [this](void*, int) {
 			DevMsg(DEVMSG_CORE, "Loading HW geom for %s, state: %d\n", GetName(), m_readyState);
 
-			if (!LoadGenerateVertexBuffer())
-			{
-				DestroyModel();
-				return;
-			}
+			if (m_studio)
+				LoadGenerateVertexBuffer();
 		});
 		loadGeomJob->DeleteOnFinish();
 		loadGeomJob->InitJob();
+		loadGeomJob->AddWait(readFileJob);
+
+		FunctionJob* loadMotionsJob = PPNew FunctionJob("LoadStudioMotion", [this](void*, int) {
+			if (!m_studio)
+				return;
+			DevMsg(DEVMSG_CORE, "Loading motions for %s, state: %d\n", GetName(), m_readyState);
+
+			LoadMotionPackages();
+		});
+		loadMotionsJob->DeleteOnFinish();
+		loadMotionsJob->InitJob();
+		loadMotionsJob->AddWait(loadModelJob);
 
 		FunctionJob* finishJob = PPNew FunctionJob("FinishSyncJob", [this, loadingPromise](void*, int) {
-			if (m_readyState != MODEL_LOAD_ERROR)
-				Atomic::Exchange(m_readyState, MODEL_LOAD_OK);
+			const EModelLoadingState newState = m_studio ? MODEL_LOAD_OK : MODEL_LOAD_ERROR;
+			DevMsg(DEVMSG_CORE, "Finished loading %s, state: %d\n", GetName(), newState);
 
-			DevMsg(DEVMSG_CORE, "Finished loading %s, state: %d\n", GetName(), m_readyState);
-			loadingPromise.SetResult(m_readyState == MODEL_LOAD_OK);
-			m_loadingFuture = nullptr;
+			// the model can be deleted since the state is changed, don't access it after
+			Atomic::Exchange(m_readyState, newState);
+			loadingPromise.SetResult(newState == MODEL_LOAD_OK);
 		});
 		finishJob->DeleteOnFinish();
 		finishJob->InitJob();
 		finishJob->AddWait(loadModelJob);
 		finishJob->AddWait(loadGeomJob);
+		finishJob->AddWait(loadMotionsJob);
 
-		if (numPackages)
-		{
-			FunctionJob* loadMotionsJob = PPNew FunctionJob("LoadStudioMotion", [this](void*, int) {
-				if (m_readyState == MODEL_LOAD_ERROR)
-					return;
-				DevMsg(DEVMSG_CORE, "Loading motions for %s, state: %d\n", GetName(), m_readyState);
-
-				LoadMotionPackages();
-			});
-			loadMotionsJob->DeleteOnFinish();
-			loadMotionsJob->InitJob();
-			loadMotionsJob->AddWait(loadModelJob);
-			finishJob->AddWait(loadMotionsJob);
-
-			jobMng.StartJob(loadMotionsJob);
-		}
-
-		jobMng.StartJob(loadModelJob);
-		jobMng.StartJob(loadGeomJob);
+		CEqJobManager& jobMng = *g_studioCache->GetJobMng();
 		jobMng.StartJob(finishJob);
+		jobMng.StartJob(loadMotionsJob);
+		jobMng.StartJob(loadGeomJob);
+		jobMng.StartJob(loadModelJob);
+		jobMng.StartJob(readFileJob);
 
 		return true;
 	}
 
 	// single-thread version
-	LoadMaterials();
-	
-	if (!LoadGenerateVertexBuffer())
+	if (!LoadFromFile())
 	{
 		DestroyModel();
 		return false;
 	}
 
+	LoadMaterials();
+	LoadGenerateVertexBuffer();
 	LoadSetupBones();
 	LoadMotionPackages();
 	LoadPhysicsData();
@@ -388,12 +393,48 @@ bool CEqStudioGeom::LoadFromFile()
 	if (!pHdr)
 		return false; // get out, nothing to load
 
-	m_studio = pHdr;
+	// GetStudioHdr of other threads waits for it
+	Atomic::Exchange(m_studio, pHdr);
+
+	// before other jobs: the geometry job needs the slice count, the material is loaded with the model ones
+	LoadImpostorDesc();
 
 	return true;
 }
 
-bool CEqStudioGeom::LoadGenerateVertexBuffer()
+void CEqStudioGeom::LoadImpostorDesc()
+{
+	KVSection kvs;
+	if (!KV_LoadFromFile(fnmPathApplyExt(m_name, s_egfImpostorExt), SP_MOD, kvs))
+		return;
+
+	if (m_studio->numLodParams >= MAX_MODEL_LODS)
+	{
+		MsgWarning("Model '%s' has %d LODs, no room for impostor\n", m_name.ToCString(), m_studio->numLodParams);
+		return;
+	}
+
+	EqStringRef materialName;
+	if (const KVSection* materialSec = kvs.FindSection("material"))
+		materialSec->GetValues(materialName);
+
+	if (!materialName.Length())
+	{
+		MsgError("Impostor of '%s' has no material\n", m_name.ToCString());
+		return;
+	}
+
+	int slices = 1;
+	if (const KVSection* distanceSec = kvs.FindSection("distance"))
+		distanceSec->GetValues(m_impostor.distance);
+	if (const KVSection* slicesSec = kvs.FindSection("slices"))
+		slicesSec->GetValues(slices);
+
+	m_impostor.slices = maClamp(slices, 1, s_maxImpostorSlices);
+	m_impostor.material = g_matSystem->GetMaterial(materialName.ToCString(), s_studioInstanceFormatId);
+}
+
+void CEqStudioGeom::LoadGenerateVertexBuffer()
 {
 	const studioHdr_t* studio = m_studio;
 
@@ -417,6 +458,14 @@ bool CEqStudioGeom::LoadGenerateVertexBuffer()
 		}
 	}
 
+	// impostor quads are made from the index values, so vertex fetch of the model streams must stay in range
+	const int numImpostorIndices = m_impostor.material ? m_impostor.slices * s_impostorSliceIndices : 0;
+	if (numImpostorIndices && numVertices < m_impostor.slices * s_impostorSliceVerts)
+	{
+		MsgWarning("Model '%s' has %d vertices, impostor with %d slices needs %d\n", m_name.ToCString(), numVertices, m_impostor.slices, m_impostor.slices * s_impostorSliceVerts);
+		m_impostor = {};
+	}
+
 	const int indexSize = numVertices > int(USHRT_MAX) ? sizeof(int) : sizeof(short);
 
 	// FIXME: separate per each mesh since each mesh has different features?
@@ -437,7 +486,7 @@ bool CEqStudioGeom::LoadGenerateVertexBuffer()
 	if (allVertexFeatureFlags & STUDIO_VERTFLAG_COLOR)
 		allColorList = PPNew EGFHwVertex::Color[numVertices];
 
-	ubyte* allIndices = PPNew ubyte[indexSize * numIndices + 4];
+	ubyte* allIndices = PPNew ubyte[indexSize * (numIndices + numImpostorIndices) + 4];
 
 	numVertices = 0;
 	numIndices = 0;
@@ -481,17 +530,44 @@ bool CEqStudioGeom::LoadGenerateVertexBuffer()
 		m_hwGeomRefs[i].meshRefs = meshRefs;
 	}
 
-	// create hardware buffers
-	if(allPositionUvsList)
-		m_vertexBuffers[EGFHwVertex::VERT_POS_UV] = g_renderAPI->CreateBuffer({ allPositionUvsList, numVertices }, BUFFERUSAGE_VERTEX, "EGFPosUVBuf");
-	if(allTbnList)
-		m_vertexBuffers[EGFHwVertex::VERT_TBN] = g_renderAPI->CreateBuffer({ allTbnList, numVertices }, BUFFERUSAGE_VERTEX, "EGFTBNBuf");
-	if(allBoneWeightsList)
-		m_vertexBuffers[EGFHwVertex::VERT_BONEWEIGHT] = g_renderAPI->CreateBuffer({ allBoneWeightsList, numVertices }, BUFFERUSAGE_VERTEX, "EGFBoneWBuf");
-	if(allColorList)
-		m_vertexBuffers[EGFHwVertex::VERT_COLOR] = g_renderAPI->CreateBuffer({ allColorList, numVertices }, BUFFERUSAGE_VERTEX, "EGFColBuf");
+	if (m_impostor.material)
+	{
+		// two triangles per slice, corners (0,0) (1,0) (0,1) (1,1) of the slice in the vertex id
+		static const int s_sliceIndices[s_impostorSliceIndices] = { 0, 1, 2, 2, 1, 3 };
 
-	m_indexBuffer = g_renderAPI->CreateBuffer(BufferInfo(allIndices, indexSize, numIndices), BUFFERUSAGE_INDEX, "EGFIdxBuffer");
+		m_impostor.firstIndex = numIndices;
+		m_impostor.indexCount = m_impostor.slices * s_impostorSliceIndices;
+		for (int i = 0; i < m_impostor.slices; ++i)
+		{
+			for (int j = 0; j < s_impostorSliceIndices; ++j)
+			{
+				const int index = i * s_impostorSliceVerts + s_sliceIndices[j];
+				if (indexSize == sizeof(int))
+					reinterpret_cast<uint32*>(allIndices)[numIndices++] = index;
+				else
+					reinterpret_cast<uint16*>(allIndices)[numIndices++] = static_cast<uint16>(index);
+			}
+		}
+	}
+
+	// create hardware buffer, vertex streams and indices are placed in it one after another
+	BufferInfo geomInfos[EGFHwVertex::VERT_COUNT + 1];
+	if(allPositionUvsList)
+		geomInfos[EGFHwVertex::VERT_POS_UV] = { allPositionUvsList, numVertices };
+	if(allTbnList)
+		geomInfos[EGFHwVertex::VERT_TBN] = { allTbnList, numVertices };
+	if(allBoneWeightsList)
+		geomInfos[EGFHwVertex::VERT_BONEWEIGHT] = { allBoneWeightsList, numVertices };
+	if(allColorList)
+		geomInfos[EGFHwVertex::VERT_COLOR] = { allColorList, numVertices };
+	geomInfos[EGFHwVertex::VERT_COUNT] = BufferInfo(allIndices, indexSize, numIndices);
+
+	GPUBufferView geomViews[elementsOf(geomInfos)];
+	g_renderAPI->CreateSharedBuffer(geomInfos, geomViews, BUFFERUSAGE_VERTEX | BUFFERUSAGE_INDEX, "EGFGeomBuf");
+
+	for (int i = 0; i < EGFHwVertex::VERT_COUNT; ++i)
+		m_vertexBuffers[i] = geomViews[i];
+	m_indexBuffer = geomViews[EGFHwVertex::VERT_COUNT];
 	m_indexFmt = (indexSize == 2) ? INDEXFMT_UINT16 : INDEXFMT_UINT32;
 
 	// if we using software skinning, we need to create temporary vertices
@@ -510,8 +586,6 @@ bool CEqStudioGeom::LoadGenerateVertexBuffer()
 	delete[] allColorList;
 
 	delete[] allIndices;
-
-	return true;
 }
 
 void CEqStudioGeom::AddMotionPackage(const char* filename)
@@ -657,7 +731,7 @@ void CEqStudioGeom::LoadMaterials()
 	{
 		const studioMeshGroupDesc_t* pMeshGroupDesc = studio.pMeshGroupDesc(i);
 		for (int j = 0; j < pMeshGroupDesc->numMeshes; j++)
-			maxMaterialIdx = max(pMeshGroupDesc->pMesh(j)->materialIndex, maxMaterialIdx);
+			maxMaterialIdx = maMax(pMeshGroupDesc->pMesh(j)->materialIndex, maxMaterialIdx);
 	}
 	m_materialCount = maxMaterialIdx + 1;
 
@@ -668,6 +742,9 @@ void CEqStudioGeom::QueueMaterialsLoading() const
 {
 	for(const IMaterialPtr& material : m_materials)
 		g_matSystem->QueueLoading(material);
+
+	if (m_impostor.material)
+		g_matSystem->QueueLoading(m_impostor.material);
 }
 
 const IMaterialPtr& CEqStudioGeom::GetMaterial(int materialIdx, int skinIdx) const
@@ -678,7 +755,7 @@ const IMaterialPtr& CEqStudioGeom::GetMaterial(int materialIdx, int skinIdx) con
 	ASSERT_MSG(skinIdx >= 0, "Invalid skin idx %d for %s", skinIdx, GetName());
 	ASSERT_MSG(skinIdx < GetSkinCount(), "Invalid skin idx %d for %s", skinIdx, GetName());
 
-	skinIdx = clamp(skinIdx, 0, max(0, GetSkinCount() - 1));
+	skinIdx = maClamp(skinIdx, 0, maMax(0, GetSkinCount() - 1));
 	return m_materials[m_materialCount * skinIdx + materialIdx];
 }
 
@@ -687,7 +764,7 @@ ArrayCRef<IMaterialPtr>	CEqStudioGeom::GetMaterials(int skinIdx) const
 	ASSERT_MSG(skinIdx >= 0, "Invalid skin idx %d for %s", skinIdx, GetName());
 	ASSERT_MSG(skinIdx < GetSkinCount(), "Invalid skin idx %d for %s", skinIdx, GetName());
 
-	skinIdx = clamp(skinIdx, 0, max(0, GetSkinCount() - 1));
+	skinIdx = maClamp(skinIdx, 0, maMax(0, GetSkinCount() - 1));
 	return ArrayCRef(&m_materials[m_materialCount * skinIdx], m_materialCount);
 }
 
@@ -698,9 +775,14 @@ int CEqStudioGeom::GetSkinCount() const
 
 int	CEqStudioGeom::GetSkinIdx(const char* name) const
 {
-	const int nameHash = StringId24(name, true);
-	auto it = m_skinNameIds.find(nameHash);
-	return it.atEnd() ? -1 : it.value();
+	return arrayFindIndexF(m_skinNames, [name](const EqString& skinName) { return skinName.Length() && !skinName.CompareCaseIns(name); });
+}
+
+const char* CEqStudioGeom::GetSkinName(int skinIdx) const
+{
+	if (!m_skinNames.inRange(skinIdx) || !m_skinNames[skinIdx].Length())
+		return nullptr;
+	return m_skinNames[skinIdx];
 }
 
 bool CEqStudioGeom::LoadSkinDescFile()
@@ -746,8 +828,9 @@ bool CEqStudioGeom::LoadSkinDescFile()
 		for (EqStringRef strValues : skinSec.Values<EqStringRef>())
 			materialNames.append(strValues);
 
-		const int nameHash = StringId24(skinSec.GetName(), true);
-		m_skinNameIds.insert(nameHash, GetSkinCount());
+		// the skins before have no names
+		m_skinNames.setNum(GetSkinCount());
+		m_skinNames.append(skinSec.GetName());
 
 		// add skin materials
 		LoadMaterials(materialNames, materialSearchPaths);
@@ -822,7 +905,12 @@ int CEqStudioGeom::SelectLod(float distance) const
 	if (r_egf_LodTest.GetInt() != -1)
 		return r_egf_LodTest.GetInt();
 
-	const int numLods = m_studio->numLodParams;
+	const studioHdr_t& studio = GetStudioHdr();
+	const int numLods = studio.numLodParams;
+
+	const int impostorLod = GetImpostorLod();
+	if (impostorLod != -1 && distance > m_impostor.distance * r_egf_LodScale.GetFloat())
+		return impostorLod;
 
 	if (numLods < 2)
 		return 0;
@@ -831,7 +919,7 @@ int CEqStudioGeom::SelectLod(float distance) const
 
 	for (int i = r_egf_LodStart.GetInt(); i < numLods; i++)
 	{
-		const studioLodParams_t* lodParam = m_studio->pLodParams(i);
+		const studioLodParams_t* lodParam = studio.pLodParams(i);
 		if (lodParam->flags & STUDIO_LOD_FLAG_MANUAL)
 			continue;
 
@@ -844,15 +932,16 @@ int CEqStudioGeom::SelectLod(float distance) const
 
 int CEqStudioGeom::FindManualLod(float value) const
 {
-	const int numLods = m_studio->numLodParams;
+	const studioHdr_t& studio = GetStudioHdr();
+	const int numLods = studio.numLodParams;
 
 	for (int i = 0; i < numLods; i++)
 	{
-		const studioLodParams_t* lodParam = m_studio->pLodParams(i);
+		const studioLodParams_t* lodParam = studio.pLodParams(i);
 		if (!(lodParam->flags & STUDIO_LOD_FLAG_MANUAL))
 			continue;
 
-		if (fsimilar(lodParam->distance, value))
+		if (maSimilar(lodParam->distance, value))
 		{
 			return i;
 			break;
@@ -862,9 +951,51 @@ int CEqStudioGeom::FindManualLod(float value) const
 	return -1;
 }
 
-IGPUBufferPtr CEqStudioGeom::GetVertexBuffer(EGFHwVertex::VertexStreamId vertStream) const
+int CEqStudioGeom::GetImpostorLod() const
+{
+	if (!m_impostor.indexCount || !r_egf_impostors.GetBool())
+		return -1;
+	return m_studio->numLodParams;
+}
+
+const GPUBufferView& CEqStudioGeom::GetVertexBuffer(EGFHwVertex::VertexStreamId vertStream) const
 {
 	return m_vertexBuffers[vertStream];
+}
+
+void CEqStudioGeom::GetMorphVertexBuffers(const CEqStudioGeom& morphGeom, GPUBufferView& posUvs, GPUBufferView& tbns) const
+{
+	posUvs = morphGeom.GetVertexBuffer(EGFHwVertex::VERT_POS_UV);
+	tbns = morphGeom.GetVertexBuffer(EGFHwVertex::VERT_TBN);
+
+	const GPUBufferView& ownPosUvs = GetVertexBuffer(EGFHwVertex::VERT_POS_UV);
+	if (!posUvs || !tbns || posUvs.size >= ownPosUvs.size)
+		return;
+
+	const int numVertices = ownPosUvs.size / sizeof(EGFHwVertex::PositionUV);
+	Array<EGFHwVertex::PositionUV> posUvList(PP_SL);
+	Array<EGFHwVertex::TBN> tbnList(PP_SL);
+	posUvList.setNum(numVertices);
+	tbnList.setNum(numVertices);
+
+	// morphGeom goes over the vertices of this model
+	maBox tmpBox;
+	for (const studioHdr_t* studio : { m_studio, morphGeom.m_studio })
+	{
+		int vertexCount = 0;
+		for (int i = 0; i < studio->numMeshGroups; ++i)
+		{
+			const studioMeshGroupDesc_t* meshGroup = studio->pMeshGroupDesc(i);
+			for (int j = 0; j < meshGroup->numMeshes; ++j)
+				vertexCount += CopyGroupVertexDataToHWList(posUvList.ptr(), tbnList.ptr(), nullptr, nullptr, vertexCount, meshGroup->pMesh(j), tmpBox);
+		}
+	}
+
+	const BufferInfo infos[] = { { posUvList.ptr(), numVertices }, { tbnList.ptr(), numVertices } };
+	GPUBufferView views[elementsOf(infos)];
+	g_renderAPI->CreateSharedBuffer(infos, views, BUFFERUSAGE_VERTEX, "EGFMorphBuf");
+	posUvs = views[0];
+	tbns = views[1];
 }
 
 void CEqStudioGeom::Draw(const DrawProps& drawProperties, const MeshInstanceData& instData, const RenderPassContext& passContext) const
@@ -872,13 +1003,15 @@ void CEqStudioGeom::Draw(const DrawProps& drawProperties, const MeshInstanceData
 	if (!drawProperties.bodyGroupFlags)
 		return;
 
+	const bool isImpostor = drawProperties.lod == GetImpostorLod();
+
 	RenderDrawCmd drawCmd;
 	drawCmd.SetInstanceFormat(drawProperties.vertexFormat ? drawProperties.vertexFormat : g_studioCache->GetGeomVertexFormat())
 		.SetInstanceData(instData)
-		.SetIndexBuffer(m_indexBuffer, static_cast<EIndexFormat>(m_indexFmt));
+		.SetIndexBufferView(m_indexBuffer, static_cast<EIndexFormat>(m_indexFmt));
 
 	const bool isSkinned = [&]() -> bool{
-		if (!m_vertexBuffers[EGFHwVertex::VERT_BONEWEIGHT])
+		if (isImpostor || !m_vertexBuffers[EGFHwVertex::VERT_BONEWEIGHT])
 			return false;
 
 		if (!drawProperties.boneTransforms)
@@ -917,7 +1050,8 @@ void CEqStudioGeom::Draw(const DrawProps& drawProperties, const MeshInstanceData
 				continue;
 			}
 
-			if (streamLayout.userId & EGFHwVertex::EGF_FLAG)
+			// impostor is made from the vertex ids, the shader has no vertex attributes
+			if (!isImpostor && (streamLayout.userId & EGFHwVertex::EGF_FLAG))
 			{
 				const EGFHwVertex::VertexStreamId vertStreamId = static_cast<EGFHwVertex::VertexStreamId>(streamLayout.userId & EGFHwVertex::EGF_MASK);
 				if (!m_vertexBuffers[vertStreamId])
@@ -926,20 +1060,42 @@ void CEqStudioGeom::Draw(const DrawProps& drawProperties, const MeshInstanceData
 				if (setVertStreams & (1 << vertStreamId))
 					continue;
 
-				drawCmd.SetVertexBuffer(i, m_vertexBuffers[vertStreamId]);
+				drawCmd.SetVertexBufferView(i, m_vertexBuffers[vertStreamId]);
 				setVertStreams |= (1 << int(vertStreamId));
 				++numBitsSet;
 			}
 		}
 
-		meshInstFormat.usedLayoutBits &= ~7;
-		meshInstFormat.usedLayoutBits |= setVertStreams;
+		if (isImpostor)
+		{
+			meshInstFormat.usedLayoutBits = setVertStreams;	// only the instance stream
+		}
+		else
+		{
+			meshInstFormat.usedLayoutBits &= ~7;
+			meshInstFormat.usedLayoutBits |= setVertStreams;
+		}
 	}
 
 	if (drawProperties.setupDrawCmd)
 		drawProperties.setupDrawCmd(drawCmd);
 
-	const studioHdr_t& studio = *m_studio;
+	if (isImpostor)
+	{
+		IMaterial* material = m_impostor.material;
+		const int materialFlagsMask = material->GetFlags() & drawProperties.materialFlags;
+		if (drawProperties.excludeMaterialFlags ? materialFlagsMask > 0 : (material->GetFlags() && !materialFlagsMask))
+			return;
+
+		if (!drawProperties.skipMaterials)
+			drawCmd.SetMaterial(material);
+
+		drawCmd.SetDrawIndexed(PRIM_TRIANGLES, m_impostor.indexCount, m_impostor.firstIndex);
+		g_matSystem->SetupDrawCommand(drawCmd, passContext);
+		return;
+	}
+
+	const studioHdr_t& studio = GetStudioHdr();
 	for (int i = 0; i < studio.numBodyGroups; ++i)
 	{
 		// check bodygroups for rendering
@@ -991,7 +1147,7 @@ void CEqStudioGeom::Draw(const DrawProps& drawProperties, const MeshInstanceData
 	}
 }
 
-const BoundingBox& CEqStudioGeom::GetBoundingBox() const
+const maBox& CEqStudioGeom::GetBoundingBox() const
 {
 	while (!m_studio && GetLoadingState() == MODEL_LOAD_IN_PROGRESS) // wait for hwdata
 		Platform_Sleep(1);
@@ -1022,13 +1178,15 @@ const studioHdr_t& CEqStudioGeom::GetStudioHdr() const
 	while (!m_studio && GetLoadingState() == MODEL_LOAD_IN_PROGRESS) // wait for hwdata
 		Platform_Sleep(1);
 
-	return *m_studio; 
+	// the file header is checked before the loading job, so it's a file that could not be read by the job
+	static const studioHdr_t s_emptyStudioHdr{};
+	return m_studio ? *m_studio : s_emptyStudioHdr;
 }
 
 const StudioPhysData& CEqStudioGeom::GetPhysData() const 
 {
-	while (!m_studio && GetLoadingState() == MODEL_LOAD_IN_PROGRESS) // wait for hwdata
-		Platform_Sleep(1);
+	// physics data is loaded after the header, objects are created right after the model is requested
+	EGF_LOADING_CRITICAL_SECTION(this);
 
 	return m_physModel;
 }
@@ -1043,285 +1201,10 @@ ArrayCRef<int> CEqStudioGeom::GetMotionDataIdxs() const
 
 ArrayCRef<StudioJoint> CEqStudioGeom::GetJoints() const
 {
-	return ArrayCRef(m_joints, m_studio->numBones);
+	return ArrayCRef(m_joints, GetStudioHdr().numBones);
 }
 
-static void MakeDecalTexCoord(Array<EGFHwVertex>& verts, Array<int>& indices, const DecalMakeInfo& info)
-{
-	ASSERT_FAIL("Not implemented");
-#if 0
-	const Vector3D decalSize = info.size * 2.0f;
-
-	if (info.flags & DECAL_MAKE_FLAG_TEX_NORMAL)
-	{
-		int texSizeW = 1;
-		int texSizeH = 1;
-
-		ITexturePtr pTex = info.material->GetBaseTexture();
-
-		if (pTex)
-		{
-			texSizeW = pTex->GetWidth();
-			texSizeH = pTex->GetHeight();
-		}
-
-		Vector3D uaxis;
-		Vector3D vaxis;
-
-		Vector3D axisAngles = VectorAngles(info.normal);
-		AngleVectors(axisAngles, nullptr, uaxis, vaxis);
-
-		vaxis *= -1;
-
-		//VectorVectors(m_surftex.Plane.normal, m_surftex.UAxis.normal, m_surftex.VAxis.normal);
-
-		Matrix3x3 texMatrix(uaxis, vaxis, info.normal);
-
-		const Matrix3x3 rotationMat = rotateZXY3(0.0f, 0.0f, DEG2RAD(info.texRotation));
-		texMatrix = rotationMat * texMatrix;
-
-		uaxis = texMatrix.rows[0];
-		vaxis = texMatrix.rows[1];
-
-		for (int i = 0; i < verts.numElem(); i++)
-		{
-			const float one_over_w = 1.0f / fabs(dot(decalSize, uaxis * uaxis) * info.texScale.x);
-			const float one_over_h = 1.0f / fabs(dot(decalSize, vaxis * vaxis) * info.texScale.y);
-
-			const float U = dot(uaxis, info.origin - verts[i].pos.xyz()) * one_over_w + 0.5f;
-			const float V = dot(vaxis, info.origin - verts[i].pos.xyz()) * one_over_h - 0.5f;
-
-			verts[i].texcoord.x = U;
-			verts[i].texcoord.y = -V;
-		}
-	}
-	else
-	{
-		// generate new texture coordinates
-		for (int i = 0; i < verts.numElem(); i++)
-		{
-			verts[i].tangent = fastNormalize(verts[i].tangent);
-			verts[i].binormal = fastNormalize(verts[i].binormal);
-			verts[i].normal = fastNormalize(verts[i].normal);
-
-			const float one_over_w = 1.0f / fabs(dot(decalSize, Vector3D(verts[i].tangent)));
-			const float one_over_h = 1.0f / fabs(dot(decalSize, Vector3D(verts[i].binormal)));
-
-			const Vector3D t(verts[i].tangent);
-			const Vector3D b(verts[i].binormal);
-
-			verts[i].texcoord.x = fabs(dot(info.origin - verts[i].pos.xyz(), t * sign(t)) * one_over_w + 0.5f);
-			verts[i].texcoord.y = fabs(dot(info.origin - verts[i].pos.xyz(), b * sign(b)) * one_over_h + 0.5f);
-		}
-	}
-
-	// it needs TBN refreshing
-	for (int i = 0; i < indices.numElem(); i += 3)
-	{
-		const int idxs[3] = { indices[i], indices[i + 1], indices[i + 2] };
-
-		Vector3D t, b, n;
-
-		ComputeTriangleTBN(
-			Vector3D(verts[idxs[0]].pos.xyz()),
-			Vector3D(verts[idxs[1]].pos.xyz()),
-			Vector3D(verts[idxs[2]].pos.xyz()),
-			verts[idxs[0]].texcoord,
-			verts[idxs[1]].texcoord,
-			verts[idxs[2]].texcoord,
-			n,
-			t,
-			b);
-
-		verts[idxs[0]].tangent = t;
-		verts[idxs[0]].binormal = b;
-		verts[idxs[1]].tangent = t;
-		verts[idxs[1]].binormal = b;
-		verts[idxs[2]].tangent = t;
-		verts[idxs[2]].binormal = b;
-	}
-#endif
-}
-
-// makes dynamic temporary decal
-CRefPtr<DecalData> CEqStudioGeom::MakeDecal(const DecalMakeInfo& info, Matrix4x4* jointMatrices, int bodyGroupFlags, int lod) const
-{
-	ASSERT_FAIL("Not implemented");
-#if 0
-	if (r_egf_NoTempDecals.GetBool())
-		return nullptr;
-
-	const studioHdr_t* studio = m_studio;
-
-	Vector3D decal_origin = info.origin;
-	Vector3D decal_normal = info.normal;
-
-	Array<EGFHwVertex> verts(PP_SL);
-	Array<int> indices(PP_SL);
-
-	Matrix4x4 tempMatrixArray[128];
-
-	if (jointMatrices)
-	{
-		// Send all matrices as 4x3
-		for (int i = 0; i < studio->numBones; i++)
-		{
-			// FIXME: kind of slowness
-			tempMatrixArray[i] = (!m_joints[i].absTrans * jointMatrices[i]);
-		}
-	}
-
-	BoundingBox bbox(decal_origin - info.size, decal_origin + info.size);
-
-	// we should transform every vertex and find an intersecting ones
-	for (int i = 0; i < studio->numBodyGroups; i++)
-	{
-		if (!(bodyGroupFlags & (1 << i)))
-			continue;
-
-		const int bodyGroupLodIndex = studio->pBodyGroups(i)->lodModelIndex;
-		const studioLodModel_t* lodModel = studio->pLodModel(bodyGroupLodIndex);
-
-		// get the right LOD model number
-		int bodyGroupLOD = lod;
-		uint8 modelDescId = EGF_INVALID_IDX;
-		do
-		{
-			modelDescId = lodModel->meshIndexes[bodyGroupLOD];
-			bodyGroupLOD--;
-		} while (modelDescId == EGF_INVALID_IDX && bodyGroupLOD >= 0);
-
-		if (modelDescId == EGF_INVALID_IDX)
-			continue;
-
-		const studioMeshGroupDesc_t* modDesc = studio->pMeshGroupDesc(modelDescId);
-
-		Array<EGFHwVertex> g_verts(PP_SL);
-		Array<int> g_indices(PP_SL);
-		Array<int> g_orig_indices(PP_SL);
-
-		for (int j = 0; j < modDesc->numMeshes; j++)
-		{
-			const studioMeshDesc_t* pMesh = modDesc->pMesh(j);
-
-			const uint32* pIndices = pMesh->pVertexIdx(0);
-
-			g_verts.clear();
-			g_indices.clear();
-			g_orig_indices.clear();
-
-			g_verts.reserve(pMesh->numIndices);
-			g_indices.reserve(pMesh->numIndices);
-			g_orig_indices.reserve(pMesh->numIndices);
-
-			const int numIndices = (pMesh->primitiveType == STUDIO_PRIM_TRI_STRIP) ? pMesh->numIndices - 2 : pMesh->numIndices;
-			const int indexStep = (pMesh->primitiveType == STUDIO_PRIM_TRI_STRIP) ? 1 : 3;
-
-			for (int k = 0; k < numIndices; k += indexStep)
-			{
-				// skip strip degenerates
-				if (pIndices[k] == pIndices[k + 1] || pIndices[k] == pIndices[k + 2] || pIndices[k + 1] == pIndices[k + 2])
-					continue;
-
-				const int even = k % 2;	// handle flipped triangles on STUDIO_PRIM_TRI_STRIP
-				
-				int i0, i1, i2;
-				if (even && pMesh->primitiveType == STUDIO_PRIM_TRI_STRIP)
-				{
-					i0 = pIndices[k + 2];
-					i1 = pIndices[k + 1];
-					i2 = pIndices[k];
-				}
-				else
-				{
-					i0 = pIndices[k];
-					i1 = pIndices[k + 1];
-					i2 = pIndices[k + 2];
-				}
-
-				EGFHwVertex v0(*pMesh->pVertex(i0));
-				EGFHwVertex v1(*pMesh->pVertex(i1));
-				EGFHwVertex v2(*pMesh->pVertex(i2));
-
-				// for skinning we transform vertices but we add raw verts to decal later
-				if (jointMatrices)
-				{
-					TransformEGFVertex(v0, tempMatrixArray);
-					TransformEGFVertex(v1, tempMatrixArray);
-					TransformEGFVertex(v2, tempMatrixArray);
-				}
-
-				BoundingBox vbox;
-				vbox.AddVertex(v0.pos.xyz());
-				vbox.AddVertex(v1.pos.xyz());
-				vbox.AddVertex(v2.pos.xyz());
-
-				// make and check surface normal
-				const Vector3D normal = (v0.normal + v1.normal + v2.normal) / 3.0f;
-
-				auto egf_vertex_comp = [](const EGFHwVertex& a, const EGFHwVertex& b) -> bool
-				{
-					return (a.pos == b.pos) && (a.texcoord == b.texcoord);
-				};
-
-				if (bbox.Intersects(vbox) && dot(normal, decal_normal) < 0)
-				{
-					// TODO: optimize using Map and HashVector3D
-					g_indices.append(g_verts.addUnique(v0, egf_vertex_comp));
-					g_indices.append(g_verts.addUnique(v1, egf_vertex_comp));
-					g_indices.append(g_verts.addUnique(v2, egf_vertex_comp));
-
-					g_orig_indices.append(pIndices[k]);
-					g_orig_indices.append(pIndices[k + 1]);
-					g_orig_indices.append(pIndices[k + 2]);
-				}
-			}
-
-			MakeDecalTexCoord(g_verts, g_indices, info);
-
-			const int start = verts.numElem();
-
-			verts.resize(g_indices.numElem());
-			indices.resize(g_indices.numElem());
-
-			for (int k = 0; k < g_indices.numElem(); k++)
-			{
-				indices.append(start + g_indices[k]);
-
-				// restore vertex position in case of skinning
-				g_verts[g_indices[k]].pos = Vector4D(pMesh->pVertex(g_orig_indices[k])->point, 1.0f);
-			}
-
-			verts.append(g_verts);
-		}
-	}
-
-	if (verts.numElem() && indices.numElem())
-	{
-		CRefPtr<DecalData> decal = CRefPtr_new(DecalData);
-
-		decal->material = info.material;
-		decal->flags = DECAL_FLAG_STUDIODECAL;
-		decal->numVerts = verts.numElem();
-		decal->numIndices = indices.numElem();
-		decal->verts = PPAllocStructArray(EGFHwVertex, decal->numVerts);
-		decal->indices = PPAllocStructArray(uint16, decal->numIndices);
-
-		// copy geometry
-		memcpy(decal->verts, verts.ptr(), sizeof(EGFHwVertex) * decal->numVerts);
-
-		for (int i = 0; i < decal->numIndices; i++)
-			decal->indices[i] = indices[i];
-
-		return decal;
-	}
-
-#endif
-	return nullptr;
-}
-
-
-float CEqStudioGeom::CheckIntersectionWithRay(const Vector3D& rayStart, const Vector3D& rayDir, int bodyGroupFlags, int lod) const
+float CEqStudioGeom::CheckIntersectionWithRay(const maVec3& rayStart, const maVec3& rayDir, int bodyGroupFlags, int lod, int ignoreMaterialFlags) const
 {
 	float f1, f2;
 	if(!m_boundingBox.IntersectsRay(rayStart, rayDir, f1, f2))
@@ -1329,68 +1212,35 @@ float CEqStudioGeom::CheckIntersectionWithRay(const Vector3D& rayStart, const Ve
 
 	float best_dist = F_INFINITY;
 
-	const studioHdr_t& studio = *m_studio;
+	const studioHdr_t& studio = GetStudioHdr();
 
 	for(int i = 0; i < studio.numBodyGroups; i++)
 	{
 		if (!(bodyGroupFlags & (1 << i)))
 			continue;
 
-		const int bodyGroupLodIndex = studio.pBodyGroups(i)->lodModelIndex;
-		const studioLodModel_t* lodModel = studio.pLodModel(bodyGroupLodIndex);
-
-		// get the right LOD model number
-		int bodyGroupLOD = lod;
-		uint8 modelDescId = EGF_INVALID_IDX;
-		do
-		{
-			modelDescId = lodModel->meshIndexes[bodyGroupLOD];
-			bodyGroupLOD--;
-		} while (modelDescId == EGF_INVALID_IDX && bodyGroupLOD >= 0);
-
-		if (modelDescId == EGF_INVALID_IDX)
+		const studioMeshGroupDesc_t* modDesc = Studio_GetBodyGroupMeshes(&studio, i, lod);
+		if (!modDesc)
 			continue;
-
-		const studioMeshGroupDesc_t* modDesc = studio.pMeshGroupDesc(modelDescId);
 
 		for(int j = 0; j < modDesc->numMeshes; j++)
 		{
 			const studioMeshDesc_t* pMesh = modDesc->pMesh(j);
-
-			const uint32* pIndices = pMesh->pVertexIdx(0);
-
-			const int numIndices = (pMesh->primitiveType == STUDIO_PRIM_TRI_STRIP) ? pMesh->numIndices - 2 : pMesh->numIndices;
-			const int indexStep = (pMesh->primitiveType == STUDIO_PRIM_TRI_STRIP) ? 1 : 3;
-
-			for (int k = 0; k < numIndices; k += indexStep)
+			if (ignoreMaterialFlags && pMesh->materialIndex != -1)
 			{
-				// skip strip degenerates
-				if (pIndices[k] == pIndices[k+1] || pIndices[k] == pIndices[k+2] || pIndices[k+1] == pIndices[k+2])
+				const IMaterial* material = GetMaterial(pMesh->materialIndex);
+				if (material && (material->GetFlags() & ignoreMaterialFlags))
 					continue;
-
-				const int even = k % 2; // handle flipped triangles on STUDIO_PRIM_TRI_STRIP
-
-				Vector3D v0, v1, v2;
-				if (even && pMesh->primitiveType == STUDIO_PRIM_TRI_STRIP)
-				{
-					v0 = pMesh->pPosUvs(pIndices[k + 2])->point;
-					v1 = pMesh->pPosUvs(pIndices[k + 1])->point;
-					v2 = pMesh->pPosUvs(pIndices[k])->point;
-				}
-				else
-				{
-					v0 = pMesh->pPosUvs(pIndices[k])->point;
-					v1 = pMesh->pPosUvs(pIndices[k + 1])->point;
-					v2 = pMesh->pPosUvs(pIndices[k + 2])->point;
-				}
-
-				float dist = F_INFINITY;
-				if(IsRayIntersectsTriangle(v0,v1,v2, rayStart, rayDir, dist, true))
-				{
-					if(dist < best_dist && dist > 0)
-						best_dist = dist;
-				}
 			}
+
+			Studio_ForEachTriangle(pMesh, [&](int i0, int i1, int i2) {
+				float dist = F_INFINITY;
+				if (!maIsRayIntersectsTriangle(pMesh->pPosUvs(i0)->point, pMesh->pPosUvs(i1)->point, pMesh->pPosUvs(i2)->point, rayStart, rayDir, dist, true))
+					return;
+
+				if (dist < best_dist && dist > 0)
+					best_dist = dist;
+			});
 		}
 	}
 

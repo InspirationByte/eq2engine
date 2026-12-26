@@ -15,6 +15,7 @@ static constexpr const int MAX_SEQUENCE_TIMERS = 5;
 //--------------------------------------------------------------------------------------
 
 class CEqStudioGeom;
+using CEqStudioGeomPtr = CRefPtr<CEqStudioGeom>;
 struct StudioJoint;
 
 class CAnimatingEGF
@@ -27,23 +28,23 @@ public:
 	void				InitMotionData(const char* name);
 
 	void				DestroyAnimating();
-	bool				IsAnimatingInitialized() const { return m_geomReference; }
+	bool				IsAnimatingInitialized() const { return m_geomReference != nullptr; }
 
 	int					FindBone(const char* boneName) const;			// finds bone
 
-	const Vector3D&		GetLocalBoneOrigin(int nBone) const;			// gets local bone position
-	const Vector3D&		GetLocalBoneDirection(int nBone) const;			// gets local bone direction
+	const maVec3&		GetLocalBoneOrigin(int nBone) const;			// gets local bone position
+	const maVec3&		GetLocalBoneDirection(int nBone) const;			// gets local bone direction
 
-	Matrix4x4			GetLocalStudioTransformMatrix(int transformIdx) const;
+	maMat4			GetLocalStudioTransformMatrix(int transformIdx) const;
 
-	Matrix4x4*			GetBoneMatrices() const;						// returns transformed bones
+	maMat4*			GetBoneMatrices() const;						// returns transformed bones
 	bool				RecalcBoneTransforms();
 
 	// advances frame (and computes interpolation between all blended animations)
 	void				AdvanceFrame(float fDt);
-	void				UpdateIK(float fDt, const Matrix4x4& worldTransform);
+	void				UpdateIK(float fDt, const maMat4& worldTransform);
 
-	void				DebugRender(const Matrix4x4& worldTransform);
+	void				DebugRender(const maMat4& worldTransform);
 
 // activity control (simple sequence state machine)
 
@@ -87,8 +88,8 @@ public:
 
 // inverse kinematics
 
-	void				SetIKWorldTarget(int chainId, const Vector3D &world_position, const Matrix4x4& worldTransform); // sets ik world point, use external transform if model transform differs from entity transform
-	void				SetIKLocalTarget(int chainId, const Vector3D &local_position);	// sets local, model-space ik point target
+	void				SetIKWorldTarget(int chainId, const maVec3 &world_position, const maMat4& worldTransform); // sets ik world point, use external transform if model transform differs from entity transform
+	void				SetIKLocalTarget(int chainId, const maVec3 &local_position);	// sets local, model-space ik point target
 
 	void				SetIKChainEnabled(int chainId, bool enabled);				// enables or disables ik chain.
 	bool				IsIKChainEnabled(int chainId);								// returns status if ik chain
@@ -104,18 +105,28 @@ protected:
 	virtual Activity	TranslateActivity(Activity act, int slotindex = 0) const;			// translates activity
 	virtual void		HandleAnimatingEvent(AnimationEvent nEvent, const char* options);
 
+	// the slot pose stored when the slot switched sequence, faded out over the transition time
+	struct SlotTransition
+	{
+		Array<AnimFrame>	boneFrames{ PP_SL };
+		float				time{ 0.0f };
+		float				remainingTime{ 0.0f };
+	};
+
 	using SequenceTimers = FixedArray<AnimSequenceTimer, MAX_SEQUENCE_TIMERS>;
+	using SlotTransitions = FixedArray<SlotTransition, MAX_SEQUENCE_TIMERS>;
 	using StudioTransforms = ArrayCRef<studioTransform_t>;
 
-	// transition time from previous
-	// sequence timers. first timer is main, and transitional is last
-	SequenceTimers				m_sequenceTimers;
-	SequenceTimers				m_transitionTimers;
+	AnimFrame			CalculateSlotBoneFrame(int slot, int boneId) const;
 
-	CEqStudioGeom*				m_geomReference{ nullptr };
+	// sequence timers, the first is the main one
+	SequenceTimers				m_sequenceTimers;
+	SlotTransitions				m_transitions;
+
+	CEqStudioGeomPtr			m_geomReference;
 
 	// computed ready-to-use matrices
-	Matrix4x4*					m_boneTransforms{ nullptr };
+	maMat4*					m_boneTransforms{ nullptr };
 
 	// local bones/base pose
 	ArrayCRef<StudioJoint>		m_joints{ nullptr };

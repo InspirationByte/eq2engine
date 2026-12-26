@@ -10,8 +10,7 @@
 
 struct AnimSequence;
 struct AnimPoseController;
-class CPhysicsRagdoll;
-class CEqStudioGeom;
+class CEqRagdoll;
 class CEqRigidBody;
 class IGPURenderPassRecorder;
 
@@ -34,7 +33,7 @@ public:
 	virtual void				RenderPhysModel(IGPURenderPassRecorder* rendPassRecorder);
 
 	// the transform of the model: the physics body or the ragdoll while physics runs
-	Matrix4x4					GetWorldMatrix() const;
+	maMat4					GetWorldMatrix() const;
 	int							GetDrawnLod() const { return m_drawnLod; }
 
 	ArrayCRef<AnimPoseController>	GetPoseControllers() const { return m_poseControllers; }
@@ -44,8 +43,8 @@ public:
 	// the transforms (attachments) are edited on a copy of the EGF ones, as a preview;
 	// a model space transform is the local one times the bone matrix of the current pose
 	const studioTransform_t&	GetTransform(int transformIdx) const { return m_transforms[transformIdx]; }
-	Matrix4x4					GetTransformParentMatrix(int transformIdx) const;
-	void						SetModelSpaceTransform(int transformIdx, const Matrix4x4& transform);
+	maMat4					GetTransformParentMatrix(int transformIdx) const;
+	void						SetModelSpaceTransform(int transformIdx, const maMat4& transform);
 	bool						IsTransformEdited(int transformIdx) const;
 	void						ResetTransform(int transformIdx);
 
@@ -58,8 +57,8 @@ public:
 	bool						IsPhysicsEnabled() const { return m_physicsEnable; }
 	void						ResetPhysics();
 
-	int							GetCurrentAnimationFrame() const;
-	int							GetCurrentAnimationDurationInFrames() const;
+	int							GetCurrentAnimationFrame(int slot = 0) const;
+	int							GetCurrentAnimationDurationInFrames(int slot = 0) const;
 
 protected:
 
@@ -75,9 +74,9 @@ protected:
 
 public:
 
-	CEqStudioGeom*				m_model;
+	CEqStudioGeomPtr			m_model;
 	CEqRigidBody*				m_physObj;
-	CPhysicsRagdoll*			m_ragdoll;
+	CEqRagdoll*				m_ragdoll;
 	bool						m_physicsEnable;
 
 	Array<AnimSequence*>		m_sequencesList{ PP_SL };

@@ -46,6 +46,22 @@ a configuration and platform `x64` and build. From the command line:
 msbuild /m /p:Configuration=Release /p:Platform=x64 build\auto_tests\auto_tests.sln
 ```
 
+### Compiling a single file
+
+A unity build compiles several `.cpp` files as one, so a file can use an include of its neighbour and
+break when the files are grouped differently or built without unity (Linux, `BUILD_SINGLE_FILE`). The
+unity build is on when the generated project has `<EnableUnitySupport>true</EnableUnitySupport>` in
+its `.vcxproj`; the makefiles always compile the files separately. Compile a changed file alone (agents do it once,
+before a commit):
+
+```
+msbuild <project>.vcxproj /t:ClCompile /p:SelectedFiles=<file> /p:Configuration=Release /p:Platform=x64
+```
+
+`<file>` is one path, exactly as in the `ClCompile Include` of the project (relative to the `.vcxproj`,
+with backslashes). A list of files or a path that does not match compiles the whole project file by
+file, so run the command once per file.
+
 ## Linux
 
 ### Prerequisites
@@ -84,6 +100,36 @@ workspace, `build/auto_tests/` for tests, `samples/<name>/build/` for samples). 
 names are the lowercase configuration and platform: `debug_x64`, `release_x64`,
 `releaseasan_x64`, `profile_x64`, `retail_x64`.
 
+### ARM64
+
+The ARM64 (aarch64) build is a cross build with clang and lld on an x86_64 machine. It needs the root
+folder of an ARM64 system with development packages; the Steam Runtime 4 SDK has all of them (glibc
+2.41, SDL2, OpenAL, dav1d):
+
+```
+IMAGE=registry.gitlab.steamos.cloud/steamrt/steamrt4/sdk/arm64
+podman pull --arch arm64 $IMAGE
+mkdir -p ~/arm64/sysroot
+container=$(podman create --arch arm64 $IMAGE true)
+podman export $container | tar -x -C ~/arm64/sysroot usr lib
+podman rm $container
+```
+
+`ARM64_SYSROOT` adds the `arm64` platform to the generated workspace, next to `x64`:
+
+```
+export ARM64_SYSROOT=$HOME/arm64/sysroot
+./utils/premake5 gmake2
+make -C build config=release_arm64 AR=llvm-ar -j$(nproc)
+```
+
+- The tools (`tools` property) and `eqWGPURHI` are not built: there are no ARM64 Slang and Dawn
+  libraries in `src_dependency/`. The renderer is `eqNVRHI` (Vulkan).
+- `-ffp-contract=off` keeps the math the same as on x64: clang fuses multiply and add on ARM64 by
+  default. There is no SSE2 there, the scalar paths of the math library are used.
+- With `qemu-user-static` installed the binaries run in the same image:
+  `podman run --rm --arch arm64 -v <folder>:/game $IMAGE <command>`.
+
 For VS Code, additionally run the `vscode` action for the same script
 (`./utils/premake5 --file=samples/GPUDriven/premake5.lua vscode`), open the folder and press F5.
 The generated `.vscode/tasks.json` contains a `Build All (<configuration>|<platform>)` task per
@@ -104,7 +150,8 @@ Everything a workspace generates goes into its `BUILD_DIR` (see [architecture.md
 | `<BUILD_DIR>/thirdpartylib/<platform>/<configuration>/` | Third-party static libraries |
 | `<BUILD_DIR>/bin/<platform>/<configuration>/` | Executables and shared libraries |
 
-Test executables (`ds_tests`, `ppmem_tests`, `scripting_tests`, `network_tests`) are placed in
+Test executables (`ds_tests`, `math_tests`, `ppmem_tests`, `scripting_tests`, `network_tests`,
+`physics_tests`) are placed in
 `build/auto_tests/bin/x64/<configuration>/`.
 
 The Python RPC package has its own tests, run from `tools/python` after `network_tests` is built

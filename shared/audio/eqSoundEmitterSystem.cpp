@@ -20,6 +20,7 @@
 #include "eqSoundEmitterPrivateTypes.h"
 #include "eqSoundEmitterObject.h"
 #include "eqSoundEmitterSystem.h"
+#include "SoundScriptEditorUI.h"
 
 
 #define SOUND_DEFAULT_PATH		"sounds/"
@@ -244,7 +245,7 @@ int CSoundEmitterSystem::EmitSoundInternal(EmitParams* ep, int objUniqueId, CSou
 		return CHAN_INVALID;
 	}
 
-	const Vector3D listenerPos = g_audioSystem->GetListenerPosition();
+	const maVec3 listenerPos = g_audioSystem->GetListenerPosition();
 
 	const bool releaseOnStop = soundingObj == nullptr || (ep->flags & EMITSOUND_FLAG_RELEASE_ON_STOP);
 	const bool is2Dsound = script->is2d || (ep->flags & EMITSOUND_FLAG_FORCE_2D);
@@ -252,8 +253,8 @@ int CSoundEmitterSystem::EmitSoundInternal(EmitParams* ep, int objUniqueId, CSou
 	bool isAudibleToStart = !startSilent;
 	if (!is2Dsound)
 	{
-		const float distToSoundSqr = lengthSqr(ep->origin - listenerPos);
-		isAudibleToStart = !startSilent && (distToSoundSqr < M_SQR(script->maxDistance));
+		const float distToSoundSqr = maLengthSqr(ep->origin - listenerPos);
+		isAudibleToStart = !startSilent && (distToSoundSqr < maSqr(script->maxDistance));
 	}
 	
 	if (!isAudibleToStart && releaseOnStop)
@@ -294,7 +295,7 @@ int CSoundEmitterSystem::EmitSoundInternal(EmitParams* ep, int objUniqueId, CSou
 	edata->soundingObj = soundingObj;
 	edata->channelType = channelType;
 
-	const float randPitch = (ep->flags & EMITSOUND_FLAG_RANDOM_PITCH) ? RandomFloat(-0.05f, 0.05f) : 0.0f;
+	const float randPitch = (ep->flags & EMITSOUND_FLAG_RANDOM_PITCH) ? maRandomFloat(-0.05f, 0.05f) : 0.0f;
 	edata->epPitch = ep->pitch + randPitch;
 	edata->epVolume = ep->volume;
 	edata->epRadiusMultiplier = ep->radiusMultiplier;
@@ -425,7 +426,7 @@ bool CSoundEmitterSystem::SwitchSourceState(SoundEmitterData* emit, bool isVirtu
 				const SoundNodeDesc& nodeDesc = script->nodeDescs[i];
 				if (nodeDesc.type != SOUND_NODE_INPUT)
 					continue;
-				inputParams.AppendFmt("  %s: %.2f\n", nodeDesc.name, emit->inputs[i].values[0]);
+				inputParams.AppendFmt("  %s: %.2f\n", nodeDesc.name, emit->GetInputValue(i, 0));
 			}
 
 			DbgText3D()
@@ -506,10 +507,10 @@ int CSoundEmitterSystem::EmitterUpdateCallback(IEqAudioSource* soundSource, IEqA
 		float loopRemainTimeFactor = emitter->loopCommandTimeFactor;
 		const float remainTimeFactorTarget = (loopCommand == LOOPCMD_FADE_IN) ? 1.0f : 0.0f;
 		const float diff = remainTimeFactorTarget - loopRemainTimeFactor;
-		if (fabs(diff) > F_EPS)
+		if (maAbs(static_cast<double>(diff)) > F_EPS)
 		{
-			loopRemainTimeFactor += g_sounds->m_deltaTime * emitter->loopCommandRatePerSecond * sign(diff);
-			loopRemainTimeFactor = clamp(loopRemainTimeFactor, 0.0f, 1.0f);
+			loopRemainTimeFactor += g_sounds->m_deltaTime * emitter->loopCommandRatePerSecond * maSign(diff);
+			loopRemainTimeFactor = maClamp(loopRemainTimeFactor, 0.0f, 1.0f);
 
 			emitter->SetInputValue(s_loopRemainTimeFactorNameHash, 0, loopRemainTimeFactor);
 			emitter->loopCommandTimeFactor = loopRemainTimeFactor;
@@ -549,7 +550,7 @@ int CSoundEmitterSystem::EmitterUpdateCallback(IEqAudioSource* soundSource, IEqA
 			const SoundNodeDesc& nodeDesc = script->nodeDescs[i];
 			if (nodeDesc.type != SOUND_NODE_INPUT)
 				continue;
-			inputParams.AppendFmt("  %s: %.2f\n", nodeDesc.name, emitter->inputs[i].values[0]);
+			inputParams.AppendFmt("  %s: %.2f\n", nodeDesc.name, emitter->GetInputValue(i, 0));
 		}
 
 		DbgText3D()
@@ -583,10 +584,10 @@ int CSoundEmitterSystem::EmitterUpdateCallback(IEqAudioSource* soundSource, IEqA
 
 	if (!params.relative)
 	{
-		const Vector3D listenerPos = g_audioSystem->GetListenerPosition();
+		const maVec3 listenerPos = g_audioSystem->GetListenerPosition();
 
-		const float distToSoundSqr = lengthSqr(params.position - listenerPos);
-		const float maxDistSqr = M_SQR(script->maxDistance);
+		const float distToSoundSqr = maLengthSqr(params.position - listenerPos);
+		const float maxDistSqr = maSqr(script->maxDistance);
 		const bool isAudible = distToSoundSqr < maxDistSqr;
 
 		// switch emitter between virtual and real here
@@ -601,10 +602,10 @@ int CSoundEmitterSystem::LoopSourceUpdateCallback(IEqAudioSource* source, IEqAud
 	if (params.relative)
 		return 0;
 
-	const Vector3D listenerPos = g_audioSystem->GetListenerPosition();
+	const maVec3 listenerPos = g_audioSystem->GetListenerPosition();
 
-	const float distToSoundSqr = lengthSqr(params.position - listenerPos);
-	const float maxDistSqr = M_SQR(script->maxDistance);
+	const float distToSoundSqr = maLengthSqr(params.position - listenerPos);
+	const float maxDistSqr = maSqr(script->maxDistance);
 	if (distToSoundSqr > maxDistSqr)
 	{
 		params.set_state(IEqAudioSource::STOPPED);
@@ -616,7 +617,7 @@ void CSoundEmitterSystem::Execute()
 {
 	g_audioSystem->BeginUpdate();
 
-	const Vector3D listenerPos = g_audioSystem->GetListenerPosition();
+	const maVec3 listenerPos = g_audioSystem->GetListenerPosition();
 	{
 		CScopedMutex m(s_soundEmitterSystemMutex);
 
@@ -665,7 +666,15 @@ void CSoundEmitterSystem::OnRemoveSoundingObject(CSoundingObject* obj)
 //
 void CSoundEmitterSystem::LoadScriptBank(const char* scriptFileName)
 {
-	const uint nameHash = StringId(scriptFileName, true);
+#ifdef SOUNDSCRIPT_EDITOR
+	// the edits stay after the bank is loaded again
+	const KVSection* editedBank = SoundScriptEditorGetBank(scriptFileName);
+	if (editedBank)
+	{
+		LoadScriptBank(scriptFileName, *editedBank);
+		return;
+	}
+#endif
 
 	KVSection kvs;
 	if(!KV_LoadFromFile(scriptFileName, -1, kvs))
@@ -674,34 +683,54 @@ void CSoundEmitterSystem::LoadScriptBank(const char* scriptFileName)
 		return;
 	}
 
+	LoadScriptBank(scriptFileName, kvs);
+}
+
+// default <key> <value>
+static void AddBankDefault(KVSection& defaultsSec, const KVSection& bankKey)
+{
+	if (CString::CompareCaseIns("default", bankKey.GetName()))
+		return;
+
+	EqStringRef paramName, value;
+	bankKey.GetValues(paramName, value);
+	defaultsSec.AddKey(paramName, value.ToCString());
+}
+
+//
+// Loads sound scripts from the section, bankName is used to free the bank
+//
+void CSoundEmitterSystem::LoadScriptBank(const char* bankName, const KVSection& bankSection)
+{
+	const uint nameHash = StringId(bankName, true);
+
+	CScopedMutex m(s_soundEmitterSystemMutex);
 	if (!m_allSounds.find(nameHash).atEnd())
 		return;
 
 	ScriptBank& scriptBank = *m_allSounds.insert(nameHash);
-	scriptBank.name = scriptFileName;
+	scriptBank.name = bankName;
 
-	DevMsg(DEVMSG_SOUND, "Loading sound script bank file '%s'\n", scriptFileName);
+	DevMsg(DEVMSG_SOUND, "Loading sound script bank '%s'\n", bankName);
 
 	KVSection defaultsSec;
-	for(const KVSection& sec : kvs.Keys())
+	for(const KVSection& sec : bankSection.Keys())
 	{
 		if (sec.IsSection())
 		{
 			CreateSoundScript(scriptBank, sec, &defaultsSec);
 		}
-		else if (!CString::CompareCaseIns("default", sec.GetName()))
+		else
 		{
-			EqStringRef paramName, value;
-			sec.GetValues(paramName, value);
-			defaultsSec.AddKey(paramName, value.ToCString());
+			AddBankDefault(defaultsSec, sec);
 		}
 	}
 }
 
-void CSoundEmitterSystem::FreeScriptBank(const char* scriptFileName)
+void CSoundEmitterSystem::FreeScriptBank(const char* bankName)
 {
 	CScopedMutex m(s_soundEmitterSystemMutex);
-	const uint nameHash = StringId(scriptFileName, true);
+	const uint nameHash = StringId(bankName, true);
 	m_allSounds.remove(nameHash);
 }
 
@@ -725,7 +754,14 @@ bool CSoundEmitterSystem::CreateSoundScript(ScriptBank& scriptBank, const KVSect
 	SoundScriptDesc& newSound = *scriptBank.sounds.insert(nameHash);
 	newSound.name = soundName;
 
-	SoundScriptDesc::ParseDesc(newSound, scriptSection, defaultsSec);
+	ParseSoundScript(newSound, scriptSection, defaultsSec);
+
+	return true;
+}
+
+void CSoundEmitterSystem::ParseSoundScript(SoundScriptDesc& script, const KVSection& scriptSection, const KVSection* defaultsSec) const
+{
+	SoundScriptDesc::ParseDesc(script, scriptSection, defaultsSec);
 
 	auto sectionGetOrDefault = [&, defaultsSec](const char* name) {
 		const KVSection* sec = scriptSection.FindSection(name);
@@ -734,11 +770,11 @@ bool CSoundEmitterSystem::CreateSoundScript(ScriptBank& scriptBank, const KVSect
 		return sec;
 	};
 
-	newSound.maxDistance = KV_GetValueFloat(sectionGetOrDefault("maxDistance"), 0, m_defaultMaxDistance);
-	newSound.startLoopTime = KV_GetValueFloat(sectionGetOrDefault("startLoopTime"), 0, 0.0f);
-	newSound.stopLoopTime = KV_GetValueFloat(sectionGetOrDefault("stopLoopTime"), 0, 0.0f);
-	newSound.loop = KV_GetValueBool(sectionGetOrDefault("loop"), 0, false);
-	newSound.is2d = KV_GetValueBool(sectionGetOrDefault("is2d"), 0, false);
+	script.maxDistance = KV_GetValueFloat(sectionGetOrDefault("maxDistance"), 0, m_defaultMaxDistance);
+	script.startLoopTime = KV_GetValueFloat(sectionGetOrDefault("startLoopTime"), 0, 0.0f);
+	script.stopLoopTime = KV_GetValueFloat(sectionGetOrDefault("stopLoopTime"), 0, 0.0f);
+	script.loop = KV_GetValueBool(sectionGetOrDefault("loop"), 0, false);
+	script.is2d = KV_GetValueBool(sectionGetOrDefault("is2d"), 0, false);
 
 	{
 		const KVSection* chanKey = sectionGetOrDefault("channel");
@@ -746,19 +782,17 @@ bool CSoundEmitterSystem::CreateSoundScript(ScriptBank& scriptBank, const KVSect
 		if (chanKey)
 		{
 			const char* chanName = KV_GetValueString(chanKey);
-			newSound.channelType = ChannelTypeByName(chanName);
+			script.channelType = ChannelTypeByName(chanName);
 
-			if (newSound.channelType == CHAN_INVALID)
+			if (script.channelType == CHAN_INVALID)
 			{
-				Msg("Invalid channel '%s' for sound %s\n", chanName, newSound.name.ToCString());
-				newSound.channelType = 0;
+				Msg("Invalid channel '%s' for sound %s\n", chanName, script.name.ToCString());
+				script.channelType = 0;
 			}
 		}
 		else
-			newSound.channelType = 0;
+			script.channelType = 0;
 	}
-	
-	return true;
 }
 
 int CSoundEmitterSystem::ChannelTypeByName(const char* str) const
@@ -786,26 +820,112 @@ const char* CSoundEmitterSystem::GetScriptName(SoundScriptDesc* desc)
 	return desc->name;
 }
 
-void CSoundEmitterSystem::RestartEmittersByScript(SoundScriptDesc* script)
+#ifdef SOUNDSCRIPT_EDITOR
+
+// Applies the edited bank. Sounds with the same section as in oldBankSection are not touched
+void CSoundEmitterSystem::UpdateScriptBank(const char* bankName, const KVSection& bankSection, const KVSection* oldBankSection)
 {
-#ifndef _RETAIL
+	// emitters are updated by the job
+	GetSignal()->Wait();
+
+	CScopedMutex m(s_soundEmitterSystemMutex);
+
+	auto bankIt = m_allSounds.find(StringId(bankName, true));
+	if (bankIt.atEnd())
+		return;
+
+	ScriptBank& scriptBank = *bankIt;
+	for (auto it = scriptBank.sounds.begin(); !it.atEnd();)
+	{
+		SoundScriptDesc& script = *it;
+		if (bankSection.FindSection(script.name, KV_FLAG_SECTION))
+		{
+			++it;
+			continue;
+		}
+
+		if (m_isolateSound == &script)
+			m_isolateSound = nullptr;
+		if (m_dbgFilterSound == &script)
+			m_dbgFilterSound = nullptr;
+
+		// voices without an owner use the script
+		for (ISoundSource* sample : script.samples)
+			g_audioSystem->OnSampleDeleted(sample);
+		it = scriptBank.sounds.remove(it);
+	}
+
+	KVSection defaultsSec;
+	for (const KVSection& sec : bankSection.Keys())
+	{
+		if (!sec.IsSection())
+		{
+			AddBankDefault(defaultsSec, sec);
+			continue;
+		}
+
+		const KVSection* oldSec = oldBankSection ? oldBankSection->FindSection(sec.GetName(), KV_FLAG_SECTION) : nullptr;
+		if (oldSec && oldSec->Equals(sec))
+			continue;
+
+		auto it = scriptBank.sounds.find(StringId(sec.GetName(), true));
+		if (it.atEnd())
+			CreateSoundScript(scriptBank, sec, &defaultsSec);
+		else
+			UpdateSoundScript(*it, sec, &defaultsSec);
+	}
+}
+
+// Running emitters get the new parameters, they start again only when the samples or their playback are changed
+void CSoundEmitterSystem::UpdateSoundScript(SoundScriptDesc& script, const KVSection& scriptSection, const KVSection* defaultsSec)
+{
+	const Array<EqString> oldFileNames = script.soundFileNames;
+	const bool oldRandomSample = script.randomSample;
+	const bool oldLoop = script.loop;
+	const bool wasPrecached = script.samples.numElem() > 0;
+
+	script.nodeDescs.clear();
+	script.splineDescs.clear();
+	script.soundFileNames.clear();
+	ParseSoundScript(script, scriptSection, defaultsSec);
+
+	bool sameSamples = oldFileNames.numElem() == script.soundFileNames.numElem();
+	for (int i = 0; i < oldFileNames.numElem() && sameSamples; ++i)
+		sameSamples = !oldFileNames[i].Compare(script.soundFileNames[i]);
+
+	if (!sameSamples)
+	{
+		script.samples.clear();
+		if (wasPrecached)
+			PrecacheSound(script.name);
+	}
+
+	const bool needRestart = !sameSamples || oldRandomSample != script.randomSample || oldLoop != script.loop;
+
 	for (auto it = m_soundingObjects.begin(); !it.atEnd(); ++it)
 	{
-		CSoundingObject* obj = it.key();
-		for (auto emIt = obj->m_emitters.begin(); !emIt.atEnd(); ++emIt)
+		for (SoundEmitterData* emitter : it.key()->m_emitters)
 		{
-			SoundEmitterData* emitter = emIt.value();
-
-			if (emitter->script != script)
+			if (emitter->script != &script)
 				continue;
 
-			// this will ensure emitter recreation
+			// the emitter is deleted when it has nothing to play
+			if (script.samples.isEmpty())
+			{
+				emitter->script = nullptr;
+				continue;
+			}
+
 			emitter->nodesNeedUpdate = true;
 			emitter->CreateNodeRuntime();
+			if (!needRestart)
+				continue;
+
 			emitter->SetInputValue(s_loopRemainTimeFactorNameHash, 0, 1.0f);
 			SwitchSourceState(emitter, true);
 			SwitchSourceState(emitter, false);
 		}
 	}
-#endif
 }
+
+#endif // SOUNDSCRIPT_EDITOR

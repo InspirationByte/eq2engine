@@ -101,6 +101,7 @@ struct dtTileCacheMeshProcess
 
 	virtual void processLayer(const dtCompressedTileRef ref, struct dtTileCacheLayer* layer) = 0;
 
+	/// Called by buildNavMeshTileData, on several threads at once if it is.
 	virtual void process(struct dtNavMeshCreateParams* params,
 						 unsigned char* polyAreas, unsigned short* polyFlags) = 0;
 };
@@ -166,6 +167,17 @@ public:
 	dtStatus buildNavMeshTilesAt(const int tx, const int ty, class dtNavMesh* navmesh);
 	
 	dtStatus buildNavMeshTile(const dtCompressedTileRef ref, class dtNavMesh* navmesh);
+	
+	/// Builds the navmesh tile data of a decompressed layer. Reads only the parameters of the tile cache:
+	/// can be called on several threads if the allocator and the mesh process allow it.
+	///  @param[in,out]	layer			The decompressed layer, its regions are built here.
+	///  @param[out]	navData			The tile data allocated with dtAlloc, null when the layer has no polygons.
+	///  @param[out]	navDataSize		The size of the tile data.
+	dtStatus buildNavMeshTileData(struct dtTileCacheLayer& layer, unsigned char** navData, int* navDataSize) const;
+	
+	/// Replaces the navmesh tile at the location. The navmesh owns the data after; null data leaves the location empty.
+	static dtStatus replaceNavMeshTile(const int tx, const int ty, const int tlayer,
+									   unsigned char* navData, const int navDataSize, class dtNavMesh* navmesh);
 	
 	void calcTightTileBounds(const struct dtTileCacheLayerHeader* header, float* bmin, float* bmax) const;
 	

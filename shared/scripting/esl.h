@@ -280,9 +280,18 @@ namespace binder {
 	struct ObjectIndexGetter;
 }
 
+// Asserts when another thread uses Lua at the same time. Reading a value changes the stack, so every use is a write.
+// One for all states: scripts run in one thread at a time
+#define ESL_ACCESS()	MT_WRITE(esl::runtime::g_luaAccess)
+
 namespace bindings {}
 
 namespace runtime {
+#ifdef USE_ASSERTS
+extern Threading::CEqAccessDetector g_luaAccess;
+#endif
+
+// Also marks the use of Lua by this thread, see ESL_ACCESS
 class StackGuard
 {
 public:
@@ -389,6 +398,10 @@ public:
 
 	// performs an incremental step of garbage collection.
 	void			GCStep(int stepSize) const;
+
+	// GCStep for another thread, scripts must not run meanwhile. The collector is stopped before and after it.
+	// The collected C++ objects are destroyed by the next call of any other GC function or when the state is closed
+	void			GCStepInThread(int stepSize) const;
 
 	// perform full garbage collection cycle
 	void			GCCollect() const;

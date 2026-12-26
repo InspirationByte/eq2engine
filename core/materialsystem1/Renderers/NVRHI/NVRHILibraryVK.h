@@ -12,6 +12,7 @@
 
 #include "../IRenderLibrary.h"
 #include "../RenderWorker.h"
+#include "NVRHIBackend.h"	// NVRHI_WITH_VALIDATION, it changes the size of the class
 #include "NVRHISwapChainVK.h"
 
 class CNVRHISwapChainVK;
@@ -79,7 +80,7 @@ protected:
 	// signaled by an empty submission at the end of the frame, the presentation
 	// waits it so the late passes (console, HUD) don't race the present;
 	// rotated per frame in flight (same scheme as the swapchain semaphores)
-	VkSemaphore					m_framePresentSemaphores[3];
+	VkSemaphore					m_framePresentSemaphores[4];
 	uint32_t					m_framePresentSemaphoreIdx = 0;
 	// the semaphore signaled for the current frame (set in EndFrame before the present)
 	VkSemaphore					m_framePresentSemaphore = nullptr;

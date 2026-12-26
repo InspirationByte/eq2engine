@@ -1,4 +1,5 @@
 #include "core/core_common.h"
+#include "core/IDkCore.h"
 #include "core/IFileSystem.h"
 #include "core/IConsoleCommands.h"
 #include "core/ConVar.h"
@@ -23,12 +24,21 @@ CEqImGuiHost* g_imGuiHost = &s_imGuiHost;
 
 #ifdef IMGUI_ENABLED
 
-static ImVec4 ParseImGuiColorValue(const KVSection& key)
+static constexpr const float s_imguiMinScale = 0.5f;
+static constexpr const float s_imguiMaxScale = 4.0f;
+
+DECLARE_CVAR_CLAMP(imgui_scale, "0", 0.0f, s_imguiMaxScale, "Scale of ImGui interfaces. 0 - scale of the display set in the system, other values are the own scale", CV_UNREGISTERED | CV_ARCHIVE);
+
+static EqString s_imguiIniFilename;			// ImGui keeps the pointer
+static ImGuiStyle s_imguiBaseStyle;			// the style at the scale 1
+static float s_imguiWindowsScale = 1.0f;	// the scale the window sizes were made for, kept in the ini file
+
+static ImVec4 imguiParseColorValue(const KVSection& key)
 {
 	const char* valueStr = key.ValueAt(0).GetString();
 	if (key.ValueCount() == 1 && valueStr[0] == '#')
 	{
-		MColor hexColor = hexToColor4(valueStr + 1);
+		maColor hexColor = maHexToColor4(valueStr + 1);
 		return ImVec4(hexColor.r, hexColor.g, hexColor.b, hexColor.a);
 	}
 
@@ -53,6 +63,7 @@ struct KVPairValuesGetter<ImGuiStyleValue<T>>
 {
 	using CompGetter = KVPairValuesGetter<T>;
 	static float Get(const KVSection& section, int index) { return CompGetter::Get(section, index); }
+	static constexpr EKVPairType vtype = CompGetter::vtype;
 	static const int vcount = 1;
 };
 
@@ -63,12 +74,21 @@ template<> struct KVPairValuesGetter<ImGuiStyleValue<ImVec2>>
 	{
 		return ImVec2(CompGetter::Get(section, index), CompGetter::Get(section, index + 1));
 	}
+	static constexpr EKVPairType vtype = CompGetter::vtype;
 	static const int vcount = 2;
+};
+
+template<> struct KVPairValuesGetter<ImGuiStyleValue<ImGuiDir>>
+{
+	static ImGuiDir Get(const KVSection& section, int index) { return static_cast<ImGuiDir>(KVPairValuesGetter<int>::Get(section, index)); }
+	static constexpr EKVPairType vtype = KVPAIR_INT;
+	static const int vcount = 1;
 };
 
 template<> struct KVPairValuesGetter<ImGuiStyleValue<ImVec4>>
 {
-	static ImVec4 Get(const KVSection& section, int index) { return ParseImGuiColorValue(section); }
+	static ImVec4 Get(const KVSection& section, int index) { return imguiParseColorValue(section); }
+	static constexpr EKVPairType vtype = KVPAIR_FLOAT;
 	static const int vcount = 1;
 };
 
@@ -92,6 +112,7 @@ template<> struct KVPairValuesGetter<ImGuiStyleValue<ImVec4>>
 	X(ScrollbarGrabHovered) \
 	X(ScrollbarGrabActive) \
 	X(CheckMark) \
+	X(CheckboxSelectedBg) \
 	X(SliderGrab) \
 	X(SliderGrabActive) \
 	X(Button) \
@@ -106,11 +127,14 @@ template<> struct KVPairValuesGetter<ImGuiStyleValue<ImVec4>>
 	X(ResizeGrip) \
 	X(ResizeGripHovered) \
 	X(ResizeGripActive) \
-	X(Tab) \
+	X(InputTextCursor) \
 	X(TabHovered) \
-	X(TabActive) \
-	X(TabUnfocused) \
-	X(TabUnfocusedActive) \
+	X(Tab) \
+	X(TabSelected) \
+	X(TabSelectedOverline) \
+	X(TabDimmed) \
+	X(TabDimmedSelected) \
+	X(TabDimmedSelectedOverline) \
 	X(PlotLines) \
 	X(PlotLinesHovered) \
 	X(PlotHistogram) \
@@ -120,9 +144,13 @@ template<> struct KVPairValuesGetter<ImGuiStyleValue<ImVec4>>
 	X(TableBorderLight) \
 	X(TableRowBg) \
 	X(TableRowBgAlt) \
+	X(TextLink) \
 	X(TextSelectedBg) \
+	X(TreeLines) \
 	X(DragDropTarget) \
-	X(NavHighlight) \
+	X(DragDropTargetBg) \
+	X(UnsavedMarker) \
+	X(NavCursor) \
 	X(NavWindowingHighlight) \
 	X(NavWindowingDimBg) \
 	X(ModalWindowDimBg)
@@ -135,7 +163,7 @@ template<> struct KVPairValuesGetter<ImGuiStyleValue<ImVec4>>
 	X(WindowBorderSize, float) \
 	X(WindowMinSize, ImVec2) \
 	X(WindowTitleAlign, ImVec2) \
-	X(WindowMenuButtonPosition, int) \
+	X(WindowMenuButtonPosition, ImGuiDir) \
 	X(ChildRounding, float) \
 	X(ChildBorderSize, float) \
 	X(PopupRounding, float) \
@@ -156,8 +184,8 @@ template<> struct KVPairValuesGetter<ImGuiStyleValue<ImVec4>>
 	X(LogSliderDeadzone, float) \
 	X(TabRounding, float) \
 	X(TabBorderSize, float) \
-	X(TabMinWidthForCloseButton, float) \
-	X(ColorButtonPosition, int) \
+	X(TabCloseButtonMinWidthUnselected, float) \
+	X(ColorButtonPosition, ImGuiDir) \
 	X(ButtonTextAlign, ImVec2) \
 	X(SelectableTextAlign, ImVec2) \
 	X(DisplayWindowPadding, ImVec2) \
@@ -210,7 +238,7 @@ END_KEYVALUES_DESC
 #undef IMGUI_STYLE_COLOR_LIST
 #undef IMGUI_STYLE_FIELD_LIST
 
-static void LoadImGuiStyle(const char* fileName)
+static void imguiLoadStyle(const char* fileName)
 {
 	KVSection styleKvs;
 	if (!KV_LoadFromFile(fileName, SP_DATA | SP_MOD, styleKvs))
@@ -218,6 +246,64 @@ static void LoadImGuiStyle(const char* fileName)
 
 	ImGuiStyleDesc styleDesc;
 	KeyValues::ParseDesc(styleDesc, styleKvs);
+}
+
+static void* imguiScaleSettingsReadOpen(ImGuiContext*, ImGuiSettingsHandler*, const char*)
+{
+	return &s_imguiWindowsScale;
+}
+
+static void imguiScaleSettingsReadLine(ImGuiContext*, ImGuiSettingsHandler*, void*, const char* line)
+{
+	float scale = 1.0f;
+	if (sscanf(line, "Scale=%f", &scale) == 1)
+		s_imguiWindowsScale = maClamp(scale, s_imguiMinScale, s_imguiMaxScale);
+}
+
+static void imguiScaleSettingsWriteAll(ImGuiContext*, ImGuiSettingsHandler* handler, ImGuiTextBuffer* buf)
+{
+	buf->appendf("[%s][Windows]\nScale=%g\n\n", handler->TypeName, s_imguiWindowsScale);
+}
+
+// Window sizes follow the scale, also of the windows that are in the ini file and not opened yet.
+// The positions are kept, so windows don't leave the screen. Tables rescale their columns themselves.
+static void imguiScaleWindows(float scale)
+{
+	ImGuiContext& ctx = *ImGui::GetCurrentContext();
+	for (ImGuiWindow* window : ctx.Windows)
+	{
+		window->Size = ImTrunc(ImVec2(window->Size.x * scale, window->Size.y * scale));
+		window->SizeFull = ImTrunc(ImVec2(window->SizeFull.x * scale, window->SizeFull.y * scale));
+		window->ContentSize = ImTrunc(ImVec2(window->ContentSize.x * scale, window->ContentSize.y * scale));
+	}
+
+	for (ImGuiWindowSettings* settings = ctx.SettingsWindows.begin(); settings; settings = ctx.SettingsWindows.next_chunk(settings))
+		settings->Size = ImVec2ih(ImVec2(settings->Size.x * scale, settings->Size.y * scale));
+}
+
+// must be called between frames
+static void imguiUpdateScale()
+{
+	const float userScale = imgui_scale.GetFloat();
+	const float scale = maClamp(userScale > 0.0f ? userScale : ImGui_ImplEq_GetSystemScale(), s_imguiMinScale, s_imguiMaxScale);
+
+	ImGuiStyle& style = ImGui::GetStyle();
+	if (style.FontScaleDpi != scale)
+	{
+		const float fontSizeBase = style.FontSizeBase;
+		style = s_imguiBaseStyle;
+		if (scale > 1.0f)
+			style.ScaleAllSizes(scale);	// truncates, a smaller scale would remove the lines and borders
+		style.FontSizeBase = fontSizeBase;
+		style.FontScaleDpi = scale;
+	}
+
+	if (s_imguiWindowsScale != scale)
+	{
+		imguiScaleWindows(scale / s_imguiWindowsScale);
+		s_imguiWindowsScale = scale;
+		ImGui::MarkIniSettingsDirty();
+	}
 }
 
 static void ImGuiBeginMenuPath(const char* path, bool& selected)
@@ -259,6 +345,14 @@ static void ImGuiBeginMenuPath(const char* path, bool& selected)
 }
 #endif // IMGUI_ENABLED
 
+void CEqImGuiHost::EnableScale()
+{
+#ifdef IMGUI_ENABLED
+	g_consoleCommands->RegisterCommand(&imgui_scale);
+	m_scaleEnabled = true;
+#endif // IMGUI_ENABLED
+}
+
 void CEqImGuiHost::Init(EQWNDHANDLE window)
 {
 #ifdef IMGUI_ENABLED
@@ -288,7 +382,30 @@ void CEqImGuiHost::Init(EQWNDHANDLE window)
 		io.Fonts->AddFontFromMemoryTTF(buffer, length, 16.0f, &font_cfg, io.Fonts->GetGlyphRangesCyrillic());
 	}
 
-	LoadImGuiStyle("resources/imgui/style.txt");
+	imguiLoadStyle("resources/imgui/style.txt");
+
+	if (m_scaleEnabled)
+	{
+		s_imguiBaseStyle = ImGui::GetStyle();
+
+		// must be added before the ini file is loaded
+		ImGuiSettingsHandler scaleSettings;
+		scaleSettings.TypeName = "EqScale";
+		scaleSettings.TypeHash = ImHashStr(scaleSettings.TypeName);
+		scaleSettings.ReadOpenFn = imguiScaleSettingsReadOpen;
+		scaleSettings.ReadLineFn = imguiScaleSettingsReadLine;
+		scaleSettings.WriteAllFn = imguiScaleSettingsWriteAll;
+		ImGui::AddSettingsHandler(&scaleSettings);
+	}
+
+	// every application has its own windows, the first start takes them from the file that was common
+	ImGuiIO& io = ImGui::GetIO();
+	const char* commonIniFilename = io.IniFilename;
+	s_imguiIniFilename = EqString::Format("imgui_%s.ini", g_eqCore->GetApplicationName());
+	io.IniFilename = s_imguiIniFilename;
+	ImGui::LoadIniSettingsFromDisk(io.IniFilename);
+	if (ImGui::GetCurrentContext()->SettingsWindows.empty())
+		ImGui::LoadIniSettingsFromDisk(commonIniFilename);
 
 	// TODO: ImGui networked console port (for Android)
 	if(window)
@@ -378,10 +495,12 @@ void CEqImGuiHost::BeginFrame(bool menuVisible)
 		ImGui_ImplEq_NewFrame();
 		if (anyItemShown)
 		{
-			ImGui_ImplEq_UpdateMousePosAndButtons();
-			ImGui_ImplEq_UpdateGamepads();
+			ImGui_ImplEq_UpdateMousePos();
 		}
 	}
+
+	if (m_scaleEnabled)
+		imguiUpdateScale();
 
 	ImGui_ImplMatSystem_NewFrame();
 	ImGui::NewFrame();
@@ -496,6 +615,15 @@ bool CEqImGuiHost::IsTextInputActive() const
 	return ImGui::GetIO().WantTextInput;
 #endif
 	return false;
+}
+
+float CEqImGuiHost::GetSystemScale() const
+{
+#ifdef IMGUI_ENABLED
+	if (GImGui)
+		return ImGui_ImplEq_GetSystemScale();
+#endif
+	return 1.0f;
 }
 
 void CEqImGuiHost::AddDebugHandler(const char* name, IMGUI_HANDLER func)
