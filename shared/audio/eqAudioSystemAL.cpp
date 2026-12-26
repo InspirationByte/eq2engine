@@ -38,14 +38,18 @@ static CEqMutex s_streamRingMutex;
 // Held by the stream thread while it uses a sample. Locked before s_streamRingMutex
 static CEqMutex s_streamReadMutex;
 
-// Reads streamed samples ahead, so neither long frames nor slow disk are heard
+// Held while a sample is loaded, so two threads do not load the same one. Locked before s_audioSysMutex
+static CEqMutex s_sampleLoadMutex;
+
+// Reads streamed samples ahead, so neither long frames nor slow disk are heard. Loads the requested samples
 class CEqAudioStreamThread : public CEqThread
 {
 	int Run() override
 	{
 		while (!IsTerminating())
 		{
-			if (!s_audioSystemAL.FillNextStreamRing())
+			const bool ringFilled = s_audioSystemAL.FillNextStreamRing();
+			if (!s_audioSystemAL.LoadNextSample() && !ringFilled)
 				Platform_Sleep(EQSND_STREAM_THREAD_SLEEP);
 		}
 		return 0;
@@ -400,6 +404,7 @@ void CEqAudioSystemAL::Shutdown()
 	s_audioStreamThread.StopThread();
 	FillNextStreamRing();
 	m_streamRings.clear(true);
+	m_sampleRequests.clear(true);
 
 	// delete sample sources
 	m_samples.clear(true);
@@ -501,8 +506,17 @@ void CEqAudioSystemAL::SetChannelPitch(int chanType, float value)
 // loads sample source data
 ISoundSourcePtr CEqAudioSystemAL::GetSample(const char* filename)
 {
+	const int nameHash = StringId24(filename, true);
 	{
-		const int nameHash = StringId24(filename, true);
+		CScopedMutex m(s_audioSysMutex);
+		auto it = m_samples.find(nameHash);
+		if (!it.atEnd())
+			return ISoundSourcePtr(*it);
+	}
+
+	CScopedMutex loadMutex(s_sampleLoadMutex);
+	{
+		// other thread could load it while this one waited
 		CScopedMutex m(s_audioSysMutex);
 		auto it = m_samples.find(nameHash);
 		if (!it.atEnd())
@@ -539,6 +553,37 @@ ISoundSourcePtr CEqAudioSystemAL::GetSample(const char* filename)
 	return sampleSource;
 }
 
+Future<ISoundSourcePtr> CEqAudioSystemAL::GetSampleAsync(const char* filename)
+{
+	// there is no thread without a sound device
+	if (!s_audioStreamThread.IsRunning())
+		return Future<ISoundSourcePtr>::Succeed(GetSample(filename));
+
+	CScopedMutex m(s_audioSysMutex);
+	SampleRequest& request = m_sampleRequests.append();
+	request.filename = filename;
+	return request.promise.CreateFuture();
+}
+
+// Loads one of the samples requested by GetSampleAsync. Returns false when there is nothing to load
+bool CEqAudioSystemAL::LoadNextSample()
+{
+	SampleRequest request;
+	{
+		CScopedMutex m(s_audioSysMutex);
+		if (m_sampleRequests.isEmpty())
+			return false;
+
+		request = m_sampleRequests.front();
+		m_sampleRequests.removeIndex(0);
+	}
+
+	PROF_EVENT("AudioSystemAL load sample");
+
+	request.promise.SetResult(GetSample(request.filename));
+	return true;
+}
+
 void CEqAudioSystemAL::AddSample(ISoundSource* sample)
 {
 	const int nameHash = sample->GetNameHash();
@@ -557,6 +602,14 @@ void CEqAudioSystemAL::OnSampleDeleted(ISoundSource* sampleSource)
 {
 	if (!sampleSource)
 		return;
+
+	{
+		// was not added: failed to load or replaced by the OpenAL cache
+		CScopedMutex m(s_audioSysMutex);
+		auto it = m_samples.find(sampleSource->GetNameHash());
+		if (it.atEnd() || *it != sampleSource)
+			return;
+	}
 
 	// stop voices using that sample
 	SuspendSourcesWithSample(sampleSource);
@@ -607,6 +660,7 @@ int	CEqAudioSystemAL::GetEffectSlotCount() const
 
 void CEqAudioSystemAL::SuspendSourcesWithSample(ISoundSource* sample)
 {
+	CScopedMutex m(s_audioSysMutex);
 	for (CEqAudioSourceAL* src : m_sources)
 	{
 		const int idx = arrayFindIndexF(src->m_streams, [&](const CEqAudioSourceAL::SourceStream& stream) {

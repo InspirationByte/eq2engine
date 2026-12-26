@@ -145,9 +145,11 @@ void IUIControl::InitFonts(const KVSection& sec)
 			textParamsSec->Get("textCase").GetValues(textCase);
 
 			if (!textCase.CompareCaseIns("upper") || !textCase.CompareCaseIns("upperCase"))
-				fontProps.textCase = FontProps::UPPER_CASE;
+				fontProps.textCase = TEXT_STYLE_UPPERCASE;
 			else if (!textCase.CompareCaseIns("lower") || !textCase.CompareCaseIns("lowerCase"))
-				fontProps.textCase = FontProps::LOWER_CASE;
+				fontProps.textCase = TEXT_STYLE_LOWERCASE;
+			else if (!textCase.CompareCaseIns("none"))
+				fontProps.textCase = 0;
 
 			textParamsSec->Get("fontScale").GetValues(fontProps.fontScale);
 			textParamsSec->Get("textColor").GetValues(fontProps.textColor);
@@ -693,17 +695,7 @@ IEqFont* IUIControl::GetFont() const
 
 void IUIControl::GetCalcFontStyle(FontStyleParam& style) const
 {
-	style.styleFlag |= TEXT_STYLE_SCISSOR | TEXT_STYLE_USE_TAGS | (m_font.monoSpace ? TEXT_STYLE_MONOSPACE : 0);
-
-	switch (m_font.textCase)
-	{
-	case FontProps::UPPER_CASE:
-		style.styleFlag |= TEXT_STYLE_UPPERCASE;
-		break;
-	case FontProps::LOWER_CASE:
-		style.styleFlag |= TEXT_STYLE_LOWERCASE;
-		break;
-	}
+	style.styleFlag |= TEXT_STYLE_SCISSOR | TEXT_STYLE_USE_TAGS | (m_font.monoSpace ? TEXT_STYLE_MONOSPACE : 0) | m_font.textCase;
 
 	style.align = m_font.textAlignment;
 	style.scale = m_font.fontScale * CalcScaling();

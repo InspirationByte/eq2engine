@@ -419,6 +419,8 @@ physics->TestConvexSweepCollision(shape, rotation, start, end, coll, mask, &filt
 - Only objects whose contents match `rayMask` are tested. Hits of triangle mesh subparts are kept
   if their surface param's `collideMask` matches `rayMask`.
 - Back faces of triangle meshes are ignored by line tests.
+- The shape is tested at its center (`GetShapeCenter`), so a box with asymmetric `boxMins` / `boxMaxs`
+  is hit at the same place as by contacts.
 - **Filter** (`eqPhysCollisionFilter`): up to 8 objects (`AddObject`), `type`
   `EQPHYS_FILTER_TYPE_EXCLUDE` (default) or `EQPHYS_FILTER_TYPE_INCLUDE_ONLY`, `flags` to choose
   static and / or dynamic objects, `EQPHYS_FILTER_FLAG_BY_USERDATA` to compare user data

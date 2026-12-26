@@ -40,6 +40,10 @@ public:
 
 	bool				IsValidSound(const char* pszName);
 	bool				PrecacheSound(const char* pszName);
+
+	// Loads the samples in the background, call it until it returns true: the sound can be emitted
+	// (or its files cannot be loaded). Use it for long sounds like music that are started during the game
+	bool				PrecacheSoundAsync(const char* pszName);
 	int					EmitSound(EmitParams* emit);
 	void				StopAllSounds();
 

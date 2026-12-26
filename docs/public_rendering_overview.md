@@ -386,8 +386,8 @@ const float width = font->GetStringWidth(L"Some text", params);
   `textWeight` (for SDF fonts), `layoutBuilder`.
 - Style flags: `TEXT_STYLE_SHADOW`, `TEXT_STYLE_MONOSPACE`, `TEXT_STYLE_FROM_CAP`,
   `TEXT_STYLE_USE_TAGS`, `TEXT_STYLE_SCISSOR`, `TEXT_STYLE_UPPERCASE`, `TEXT_STYLE_LOWERCASE`.
-- Tags (with `TEXT_STYLE_USE_TAGS`): `&#RRGGBB;text&;` — colored text; `&;` closes the tag. Only
-  color is supported.
+- Tags (with `TEXT_STYLE_USE_TAGS`): `&#RRGGBB;text&;` — colored text; `&;` closes the tag;
+  `&^;text&;` — upper case, `&_;text&;` — lower case.
 - Kerning pairs of `eqfont2` fonts are applied by `GetStringWidth` and text drawing.
 - Custom layouts: implement `ITextLayoutBuilder` (`OnNewLine`, `LayoutChar`) and set it in
   `params.layoutBuilder`; `CRectangleTextLayoutBuilder` (`shared/font/FontLayoutBuilders.h`) wraps

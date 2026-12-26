@@ -74,6 +74,10 @@ void CEqCollisionObject::InitAABB()
 	ConvertBulletToDKVectors(m_localAABB.minPoint, mins);
 	ConvertBulletToDKVectors(m_localAABB.maxPoint, maxs);
 
+	// the shape of a box is centered, the bounds are relative to the object position
+	m_localAABB.minPoint += m_center;
+	m_localAABB.maxPoint += m_center;
+
 	m_worldAABB = m_localAABB;
 }
 

@@ -7,7 +7,7 @@
 
 #pragma once
 
-#define SOUNDSYSTEM_INTERFACE_VERSION		"IEqAudioSystem_002"
+#define SOUNDSYSTEM_INTERFACE_VERSION		"IEqAudioSystem_003"
 
 class ISoundSource;
 using ISoundSourcePtr = CRefPtr<ISoundSource>;
@@ -195,6 +195,9 @@ public:
 
 	// loads sample source data
 	virtual ISoundSourcePtr		GetSample(const char* filename) = 0;
+
+	// same as GetSample but the file is loaded by the stream thread. The result is null if it cannot be loaded
+	virtual Future<ISoundSourcePtr>	GetSampleAsync(const char* filename) = 0;
 
 	virtual void				AddSample(ISoundSource* sample) = 0;
 	virtual void				OnSampleDeleted(ISoundSource* sample) = 0;

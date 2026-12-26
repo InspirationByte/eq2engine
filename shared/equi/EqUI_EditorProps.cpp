@@ -43,6 +43,7 @@ struct PropDesc
 };
 
 static const char* s_alignOptions[] = { "left", "hcenter", "right", "top", "vcenter", "bottom" };
+static const char* s_textCaseOptions[] = { "none", "upper", "lower" };
 static const char* s_anchorOptions[] = { "left", "top", "right", "bottom" };
 static const char* s_scalingOptions[] = { "none", "inherit", "inherit_min", "inherit_max", "aspectw", "aspecth", "uniform", "aspect_min", "aspect_max" };
 
@@ -66,6 +67,7 @@ static const PropDesc s_propDescs[] = {
 	{ "fontScale",		PROP_FLOAT2,	nullptr, nullptr, 0, { 1, 1 } },
 	{ "textColor",		PROP_COLOR,		nullptr, nullptr, 0, { 1, 1, 1, 1 } },
 	{ "textAlign",		PROP_FLAGS,		nullptr, PROP_OPTIONS(s_alignOptions), {} },
+	{ "textCase",		PROP_ENUM,		nullptr, PROP_OPTIONS(s_textCaseOptions), {} },
 
 	{ "color",			PROP_COLOR,		"panel", nullptr, 0, { 1, 1, 1, 1 } },
 	{ "window",			PROP_BOOL,		"panel", nullptr, 0, { 0 } },

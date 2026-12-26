@@ -3315,7 +3315,7 @@ bool CEqPhysicsWorld::TestLineSingleObject(
 		return false;
 
 	const maQuat& objQuat = object->m_orientation;
-	const maVec3& position = object->m_position;
+	const maVec3 position = maVec3(object->m_position) + maRotateVector(object->m_center, objQuat);
 
 	const btTransform objTransform(btQuaternion(-objQuat.x, -objQuat.y, -objQuat.z, objQuat.w));
 
@@ -3421,8 +3421,8 @@ bool CEqPhysicsWorld::TestConvexSweepSingleObject(CEqCollisionObject* object,
 
 	const SweptTestParams& params = *reinterpret_cast<SweptTestParams*>(args);
 
-	const maQuat objQuat = object->m_orientation;
-	const maVec3 position = object->m_position;
+	const maQuat& objQuat = object->m_orientation;
+	const maVec3 position = maVec3(object->m_position) + maRotateVector(object->m_center, objQuat);
 
 	const btTransform objTransform(btQuaternion(-objQuat.x, -objQuat.y, -objQuat.z, objQuat.w));
 

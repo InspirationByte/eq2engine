@@ -197,6 +197,10 @@ public:
 	void						SetTextAlignment(int alignmentFlags)	{ m_font.textAlignment = alignmentFlags; }
 	int							GetTextAlignment() const				{ return m_font.textAlignment; }
 
+	// 0, TEXT_STYLE_UPPERCASE or TEXT_STYLE_LOWERCASE
+	void						SetTextCase(int styleFlag)				{ m_font.textCase = styleFlag & (TEXT_STYLE_UPPERCASE | TEXT_STYLE_LOWERCASE); }
+	int							GetTextCase() const						{ return m_font.textCase; }
+
 	virtual	void				GetCalcFontStyle(FontStyleParam& style) const;
 
 	// PURE VIRTUAL
@@ -230,18 +234,12 @@ protected:
 
 	struct FontProps
 	{
-		enum TextCase 
-		{
-			DEFAULT,
-			UPPER_CASE,
-			LOWER_CASE,
-		};
 		IEqFont*	font{ nullptr };
 		maVec2	fontScale{ 1 };
 		ColorRGBA	textColor{ 1.0f };
 		float		textWeight{ 0.0f };
 		int			textAlignment{ TEXT_ALIGN_LEFT | TEXT_ALIGN_TOP };
-		int			textCase{ DEFAULT };
+		int			textCase{ 0 };		// 0, TEXT_STYLE_UPPERCASE or TEXT_STYLE_LOWERCASE
 
 		ColorRGBA	shadowColor{ 0.0f, 0.0f, 0.0f, 0.7f };
 		float		shadowOffset{ 1.0f };

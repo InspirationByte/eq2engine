@@ -14,7 +14,7 @@ class ISoundSource;
 using ISoundSourcePtr = CRefPtr<ISoundSource>;
 
 class ISoundSource
-	: public RefCountedObject<ISoundSource, RefCountDefaultPolicy, RefCountedUnsafe>
+	: public RefCountedObject<ISoundSource>	// samples are also loaded by the stream thread
 {
 public:
 	enum EFormatType

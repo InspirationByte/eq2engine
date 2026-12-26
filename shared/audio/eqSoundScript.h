@@ -212,6 +212,7 @@ struct SoundScriptDesc : public WeakRefObject<SoundScriptDesc>
 {
 	EqString				name;
 	Array<ISoundSourcePtr>	samples{ PP_SL };
+	Array<Future<ISoundSourcePtr>>	sampleRequests{ PP_SL };	// of PrecacheSoundAsync
 	Array<EqString>			soundFileNames{ PP_SL };
 
 	Array<SoundNodeDesc>	nodeDescs{ PP_SL };

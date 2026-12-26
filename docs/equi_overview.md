@@ -149,7 +149,7 @@ panel
 | `command <args>` | Handler for the `command` event, see [Events](#events) |
 | `font "Name" [size] [bold] [italic]` | Font of the control. A single name refers to an entry of `fonts` in this control or a parent |
 | `fonts { Name "Font" size; ... }` | Named fonts for children (text properties can be set per entry) |
-| `fontScale x y`, `textColor r g b a`, `textAlign ...`, `textCase upper/lower`, `textWeight`, `textMonospace`, `textShadowColor`, `textShadowOffset`, `textShadowWeight` | Text style |
+| `fontScale x y`, `textColor r g b a`, `textAlign ...`, `textCase upper/lower/none`, `textWeight`, `textMonospace`, `textShadowColor`, `textShadowOffset`, `textShadowWeight` | Text style |
 
 Control-specific keys:
 
@@ -215,7 +215,8 @@ if (equi::ProgressBar* bar = panel->FindChildRecursive("Health")->As<equi::Progr
 - Geometry: `SetPosition`, `SetSize`, `SetRectangle`, `SetAnchors`, `SetAlignment`, `SetScaling`,
   `SetTransform(translate, scale, rotate)` (leaves skew unchanged), `SetSkew(vec2 degrees)`, `GetSkew()`.
 - Text: `SetLabel` (UTF-8 or `#TOKEN`), `SetLabelText` (wide string), `SetFontScale`,
-  `SetTextColor`, `SetTextAlignment`. Labels support font tags (`TEXT_STYLE_USE_TAGS`).
+  `SetTextColor`, `SetTextAlignment`, `SetTextCase` (`TEXT_STYLE_UPPERCASE`, `TEXT_STYLE_LOWERCASE` or 0:
+  the text is drawn in this case, `GetLabel` is not changed). Labels support font tags (`TEXT_STYLE_USE_TAGS`).
 - `Image::SetMaterial`, `SetAtlasImage`, `SetColor`, `SetUVRegion` (in texture pixels);
   `ProgressBar::SetValue`, `SetColor`; `Panel::SetColor`, `CenterOnScreen`.
 

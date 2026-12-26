@@ -70,6 +70,7 @@ public:
 
 	// loads sample source data
 	ISoundSourcePtr				GetSample(const char* filename);
+	Future<ISoundSourcePtr>		GetSampleAsync(const char* filename);
 	void						AddSample(ISoundSource* sample);
 	void						OnSampleDeleted(ISoundSource* sample);
 
@@ -98,6 +99,12 @@ private:
 		int			updateFlags{ 0 }; // IAudioSource::Update enum
 	};
 
+	struct SampleRequest
+	{
+		EqString					filename;
+		Promise<ISoundSourcePtr>	promise;
+	};
+
 	using ContextParamsList = FixedArray<int, 32>;
 	using MixerChannelList = FixedArray<MixerChannel, EQSND_MIXER_CHANNELS>;
 	using EffectSlotList = FixedArray<ALuint, EQSND_EFFECT_SLOTS>;
@@ -113,6 +120,7 @@ private:
 	void			RestartStreamRing(AudioStreamRing* ring, int samplePos, bool looping);
 	int				ReadStreamRing(AudioStreamRing* ring, void* out, int numSamples, bool& starved);
 	bool			FillNextStreamRing();
+	bool			LoadNextSample();
 
 	void			GetContextParams(ContextParamsList& paramsList) const;
 
@@ -127,6 +135,7 @@ private:
 	EffectSlotList			m_effectSlots;
 	SourceList				m_sources{ PP_SL };	// tracked sources
 	SampleList				m_samples{ PP_SL };
+	Array<SampleRequest>	m_sampleRequests{ PP_SL };	// loaded by the stream thread
 	EffectsList				m_effects{ PP_SL };
 	Array<AudioStreamRing*>	m_streamRings{ PP_SL };
 

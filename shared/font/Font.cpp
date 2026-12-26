@@ -41,6 +41,13 @@ static int fontApplyCharCase( int chrId, const FontStyleParam& params )
 	return chrId;
 }
 
+// the last set case replaces the previous one
+static void fontSetCharCase( FontStyleParam& params, ETextStyleFlag caseFlag )
+{
+	params.styleFlag &= ~(TEXT_STYLE_UPPERCASE | TEXT_STYLE_LOWERCASE);
+	params.styleFlag |= caseFlag;
+}
+
 static uint fontKerningPairKey( int firstChrId, int secondChrId )
 {
 	return (static_cast<uint>(firstChrId & 0xFFFF) << 16) | static_cast<uint>(secondChrId & 0xFFFF);
@@ -251,13 +258,13 @@ void ProcessTaggedText(const CHAR_T* str, const FontStyleParam& initialStyle, co
 			{
 				// begin upper-case text
 				tagState.tagType = ETextTag::STYLE_FLAG;
-				tagState.curStyle.styleFlag |= TEXT_STYLE_UPPERCASE;
+				fontSetCharCase(tagState.curStyle, TEXT_STYLE_UPPERCASE);
 			}
 			else if (tagState.charIdx == '_')
 			{
 				// begin lower-case text
 				tagState.tagType = ETextTag::STYLE_FLAG;
-				tagState.curStyle.styleFlag |= TEXT_STYLE_LOWERCASE;
+				fontSetCharCase(tagState.curStyle, TEXT_STYLE_LOWERCASE);
 			}
 			else if (tagState.charIdx == ';')
 			{
@@ -390,7 +397,7 @@ float CFont::_GetStringWidth( const CHAR_T* str, const FontStyleParam& params, i
 				i++;
 				tagType = ETextTag::STYLE_FLAG;
 				parsedParams = stateParams;
-				parsedParams.styleFlag |= TEXT_STYLE_UPPERCASE;
+				fontSetCharCase(parsedParams, TEXT_STYLE_UPPERCASE);
 				continue;
 			}
 			else if (charIdx == '_')
@@ -399,7 +406,7 @@ float CFont::_GetStringWidth( const CHAR_T* str, const FontStyleParam& params, i
 				i++;
 				tagType = ETextTag::STYLE_FLAG;
 				parsedParams = stateParams;
-				parsedParams.styleFlag |= TEXT_STYLE_LOWERCASE;
+				fontSetCharCase(parsedParams, TEXT_STYLE_LOWERCASE);
 				continue;
 			}
 			else if (charIdx == ';')
@@ -726,13 +733,7 @@ const FontChar&	CFont::GetFontCharById( const int chrId ) const
 //
 void CFont::GetScaledCharacter( FontChar& chr, const int chrId, const FontStyleParam& params) const
 {
-	int charId = chrId;
-	if (params.styleFlag & TEXT_STYLE_UPPERCASE)
-		charId = CType::UpperChar<wchar_t>(chrId);
-	else if (params.styleFlag & TEXT_STYLE_LOWERCASE)
-		charId = CType::LowerChar<wchar_t>(chrId);
-
-	chr = GetFontCharById(charId);
+	chr = GetFontCharById(fontApplyCharCase(chrId, params));
 
 	if(IsDistanceField()) // only scale SDF characters
 	{

@@ -355,7 +355,9 @@ looping change                     GetSamples (file, decoding)       ReadStreamR
 
 - Only the `AudioStream` thread reads the file after loading, so long frames and slow disk are not
   heard while the ring has samples. Opening the file and decoding its beginning is done by the thread that
-  calls `PrecacheSound`.
+  calls `PrecacheSound`, which is a long frame when music is changed during the game. `PrecacheSoundAsync`
+  leaves it to the `AudioStream` thread (`IEqAudioSystem::GetSampleAsync`): call it every frame until it
+  returns true, then emit the sound.
 - `s_streamRingMutex` protects the rings and is locked by the mixer: do not read files or decode
   under it. `s_streamReadMutex` is held while a chunk is read; deleting a streamed sample waits for it.
 - A seek beyond the beginning kept in memory plays silence until the first chunk is read.

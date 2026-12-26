@@ -120,10 +120,10 @@ public:
 		return obj;
 	}
 
-	CEqCollisionObject* AddStaticBox(const maVec3& halfSize, const maVec3& position, const maQuat& orientation)
+	CEqCollisionObject* AddStaticBox(const maVec3& halfSize, const maVec3& position, const maQuat& orientation, const maVec3& center = vec3_zero)
 	{
 		CEqCollisionObject* obj = PPNew CEqCollisionObject();
-		obj->Initialize(-halfSize, halfSize);
+		obj->Initialize(center - halfSize, center + halfSize);
 		obj->SetTransform(maTransform(position, orientation));
 		m_world.AddStaticObject(obj);
 		m_statics.append(obj);
@@ -1805,6 +1805,37 @@ TEST(PHYSICS_SOLVER, MeshMaterialFilter)
 	ASSERT_TRUE(scene.GetWorld().TestLineCollision(maFixVec3(15.0f, 5.0f, 0.0f), maFixVec3(15.0f, -5.0f, 0.0f), coll, 2));
 	EXPECT_NEAR(coll.position.y, -2.0f, 0.01f);
 	EXPECT_EQ(coll.materialIndex, groundSurface);
+}
+
+// Lines and sweeps hit a box with the center off the object origin at the place of its contacts
+TEST(PHYSICS_SOLVER, QueriesOfBoxWithOffsetCenter)
+{
+	CPhysicsTestScene scene;
+
+	// the box is below its position, turned by 90 degrees around Z it is beside it
+	const CEqCollisionObject* obj = scene.AddStaticBox(maVec3(1.0f), maVec3(20.0f, 5.0f, 0.0f),
+		maRotateXYZ(0.0f, 0.0f, maDeg2Rad(90.0f)), maVec3(0.0f, -1.0f, 0.0f));
+
+	const maBox& bounds = obj->GetWorldAABB();
+	const float centerX = bounds.GetCenter().x;
+	EXPECT_NEAR(maAbs(centerX - 20.0f), 1.0f, 0.01f);
+
+	const maFixVec3 start(centerX, 10.0f, 0.0f);
+	const maFixVec3 end(centerX, 0.0f, 0.0f);
+
+	eqCollisionInfo coll;
+	ASSERT_TRUE(scene.GetWorld().TestLineCollision(start, end, coll));
+	EXPECT_NEAR(coll.position.y, 6.0f, 0.02f);
+	EXPECT_EQ(coll.hitobject, obj);
+
+	// the side of the position without the box
+	const float emptyX = 40.0f - centerX;
+	EXPECT_FALSE(scene.GetWorld().TestLineCollision(maFixVec3(emptyX, 10.0f, 0.0f), maFixVec3(emptyX, 0.0f, 0.0f), coll));
+
+	const btSphereShape sphere(0.25f);
+	ASSERT_TRUE(scene.GetWorld().TestConvexSweepCollision(&sphere, qidentity, start, end, coll));
+	EXPECT_NEAR(coll.fract, 0.375f, 0.01f);
+	EXPECT_FALSE(scene.GetWorld().TestConvexSweepCollision(&sphere, qidentity, maFixVec3(emptyX, 10.0f, 0.0f), maFixVec3(emptyX, 0.0f, 0.0f), coll));
 }
 
 // The internal edge info of a closed box and of an open floor with a separate triangle

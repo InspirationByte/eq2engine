@@ -144,6 +144,11 @@ bool CSoundEmitterSystem::IsValidSound(const char* pszName)
 	return script->samples.numElem() > 0;
 }
 
+static EqString GetSampleFileName(const char* name)
+{
+	return name[0] == '$' ? EqString(name + 1) : fnmPathCombine(SOUND_DEFAULT_PATH, name);
+}
+
 bool CSoundEmitterSystem::PrecacheSound(const char* pszName)
 {
 	if (*pszName == 0)
@@ -161,14 +166,10 @@ bool CSoundEmitterSystem::PrecacheSound(const char* pszName)
 	CScopedMutex m(s_soundEmitterSystemMutex);
 	if(script->samples.isEmpty())
 	{
-		EqStringRef soundName;
-		for(EqStringRef name : script->soundFileNames)
+		script->sampleRequests.clear();
+		for(const EqString& name : script->soundFileNames)
 		{
-			if (name[0] == '$')
-				soundName = name.ToCString() + 1;
-			else
-				soundName = fnmPathCombine(SOUND_DEFAULT_PATH, name);
-
+			const EqString soundName = GetSampleFileName(name);
 			ISoundSourcePtr sample = g_audioSystem->GetSample(soundName);
 			if (sample)
 				script->samples.append(sample);
@@ -178,6 +179,40 @@ bool CSoundEmitterSystem::PrecacheSound(const char* pszName)
 	}
 
 	return script->samples.numElem() > 0;
+}
+
+bool CSoundEmitterSystem::PrecacheSoundAsync(const char* pszName)
+{
+	CScopedMutex m(s_soundEmitterSystemMutex);
+
+	// unknown sounds are reported by EmitSound
+	SoundScriptDesc* script = FindSoundScript(pszName);
+	if (!script || script->samples.numElem())
+		return true;
+
+	Array<Future<ISoundSourcePtr>>& requests = script->sampleRequests;
+	if (requests.isEmpty())
+	{
+		for (const EqString& name : script->soundFileNames)
+			requests.append(g_audioSystem->GetSampleAsync(GetSampleFileName(name)));
+	}
+
+	for (const Future<ISoundSourcePtr>& request : requests)
+	{
+		if (!request.HasResult())
+			return false;
+	}
+
+	for (int i = 0; i < requests.numElem(); ++i)
+	{
+		const ISoundSourcePtr& sample = requests[i].GetResult();
+		if (sample)
+			script->samples.append(sample);
+		else
+			MsgError("Can't precache sample '%s' for '%s'\n", script->soundFileNames[i].ToCString(), pszName);
+	}
+	requests.clear();
+	return true;
 }
 
 SoundScriptDesc* CSoundEmitterSystem::FindSoundScript(const char* soundName) const
@@ -896,6 +931,7 @@ void CSoundEmitterSystem::UpdateSoundScript(SoundScriptDesc& script, const KVSec
 	if (!sameSamples)
 	{
 		script.samples.clear();
+		script.sampleRequests.clear();
 		if (wasPrecached)
 			PrecacheSound(script.name);
 	}
