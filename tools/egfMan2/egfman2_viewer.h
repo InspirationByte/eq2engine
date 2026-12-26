@@ -12,6 +12,7 @@
 #include "animating/Animating.h"
 #include "egfman2_script.h"
 #include "egfman2_blink.h"
+#include "egfman2_shape_editor.h"
 
 class CEqRigidBody;
 class CAnimatedModel;
@@ -34,6 +35,15 @@ enum EVertexDisplay : int
 	VERTEX_DISPLAY_WEIGHTS,			// of the selected bone
 };
 
+// the front of a model is +Z; all but the perspective one are orthographic
+enum ECameraView : int
+{
+	CAMERA_VIEW_PERSPECTIVE = 0,
+	CAMERA_VIEW_FRONT,
+	CAMERA_VIEW_SIDE,
+	CAMERA_VIEW_TOP,
+};
+
 class CState_EGFViewer : public CAppStateBase
 {
 public:
@@ -47,6 +57,7 @@ public:
 	void		HandleKeyPress(int key, bool down) override;
 	void		HandleMouseClick(int x, int y, int buttons, bool down) override;
 	void		HandleMouseMove(int x, int y, float deltaX, float deltaY) override;
+	void		HandleMouseWheel(int x, int y, int scroll) override;
 
 	void		GetMouseCursorProperties(bool& visible, bool& centered) override;
 	CHostViewport*	GetViewport() override { return &m_viewport; }
@@ -82,7 +93,8 @@ private:
 		Array<BrowserFile>	files{ PP_SL };
 	};
 
-	void		LoadModel(const char* modelPath);
+	// closes the shape editor, asks to save its shape when it is edited in the .pod
+	void		LoadModel(const char* modelPath, bool keepShapeEditor = false);
 	void		ReloadModel();
 	void		OpenModelDialog();
 	void		CompileScriptsDialog();
@@ -132,6 +144,29 @@ private:
 	// puts the gizmo where the G / R buttons of the script editors put it
 	void		SetScriptGizmo(const EGFManScriptGizmo& gizmo);
 	void		WrapCursor(int x, int y);
+
+	// the shape editor: a shape of the open model script is written into its source model, the shape
+	// of a model without a script into the .pod
+	bool		IsShapeInScript() const { return m_shapePhysIdx != -1; }
+
+	// the physics section of the script that makes the object of the shown model, -1 if none or
+	// the object has other shapes
+	int			FindScriptPhysics(int physObjectIdx) const;
+	const char*	GetShapeEditError(int physObjectIdx) const;
+	void		OpenShapeEditor(int physObjectIdx);	// -1: a new shape
+	void		CloseShapeEditor();
+	void		ShapeEdited();
+	bool		SavePhysShape();
+	void		DrawShapeEditor();
+
+	// the triangles of the shown body groups at LOD 0 in the bind pose
+	void		GetModelTriangles(Array<maVec3>& triangles) const;
+
+	// the cursor position in the viewport as a ray
+	void		GetMouseRay(int x, int y, maVec3& rayStart, maVec3& rayDir) const;
+	float		GetGizmoDistance(const maVec3& position) const;
+	EGFManShapeView	GetShapeView() const;
+	void		SetCameraView(ECameraView view);
 	void		RenderFloor(IGPURenderPassRecorder* rendPassRecorder);
 	void		ShowFPS(float frameTime);
 
@@ -181,6 +216,7 @@ private:
 	maVec3	m_cameraRotation{ 25.0f, 225.0f, 0.0f };
 	maVec3	m_cameraTarget{ 0.0f };
 	float		m_cameraDistance{ 10.0f };
+	bool		m_cameraOrtho{ false };
 	maMat4	m_projMat{ identity4 };
 	maMat4	m_viewMat{ identity4 };
 
@@ -230,6 +266,10 @@ private:
 
 	// Physics tab
 	float		m_simTimescale{ 1.0f };
+	CEGFManShapeEditor	m_shapeEditor;
+	int			m_shapeObjectIdx{ -1 };		// the edited object of the .pod
+	int			m_shapePhysIdx{ -1 };		// the physics section of the open script, -1: the .pod is edited
+	bool		m_shapeModified{ false };	// not saved into the .pod
 
 	bool		m_selectMotionTab{ true };
 	bool		m_selectScriptTab{ false };

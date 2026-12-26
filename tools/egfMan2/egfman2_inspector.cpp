@@ -6,6 +6,7 @@
 //              highlights and vertex data drawn over the model
 //////////////////////////////////////////////////////////////////////////////////
 
+#include <SDL_messagebox.h>
 #include <imgui.h>
 
 #include "core/core_common.h"
@@ -14,15 +15,14 @@
 #include "studio/StudioCache.h"
 #include "studio/StudioGeom.h"
 #include "materialsystem1/IMaterialSystem.h"
-#include "materialsystem1/MeshBuilder.h"
 
 #include "CAnimatedModel.h"
+#include "egfman2_overlay.h"
 #include "egfman2_viewer.h"
 
 static constexpr ImGuiWindowFlags s_inspectorFlags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove
 	| ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus;
 static constexpr ImGuiTableFlags s_inspectorTableFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp;
-static constexpr int s_inspectorOverlayBatch = 30000;		// vertices of one dynamic mesh draw (it holds 32767)
 
 static const ImVec4 s_inspectorErrorColor(1.0f, 0.4f, 0.4f, 1.0f);
 static constexpr float s_autoPreviewDelay = 0.5f;		// seconds from the last script edit to its preview
@@ -175,7 +175,7 @@ void CState_EGFViewer::DrawScriptTab()
 		Array<EqString> receivedSources(PP_SL);
 		m_script.GetReceivedSources(receivedSources);
 		for (int i = 0; i < receivedSources.numElem(); ++i)
-			inspectorRow(i ? "" : "From Blender", "%s (not saved)", receivedSources[i].ToCString());
+			inspectorRow(i ? "" : "New sources", "%s (not saved)", receivedSources[i].ToCString());
 
 		ImGui::EndTable();
 	}
@@ -937,9 +937,14 @@ void CState_EGFViewer::DrawPhysicsTab()
 	static const char* s_usageNames[] = { "none", "rigid (compound)", "ragdoll", "dynamic" };
 	static const char* s_shapeTypeNames[] = { "concave", "movable concave", "convex" };
 
+	if (m_shapeEditor.IsOpen())
+		DrawShapeEditor();
+
 	if (physData.objects.isEmpty())
 	{
 		ImGui::TextDisabled("No physics objects");
+		if (!m_shapeEditor.IsOpen() && ImGui::Button("Make a shape"))
+			OpenShapeEditor(-1);
 		return;
 	}
 
@@ -999,6 +1004,17 @@ void CState_EGFViewer::DrawPhysicsTab()
 			inspectorRow("Body part", "%d", desc.bodyPartId);
 			ImGui::EndTable();
 			ImGui::TextDisabled("View > Show physics objects draws the others dimmed");
+
+			if (!m_shapeEditor.IsOpen())
+			{
+				const char* error = GetShapeEditError(g_viewerModel.m_selectedPhysObject);
+				ImGui::BeginDisabled(error != nullptr);
+				if (ImGui::Button("Edit shape"))
+					OpenShapeEditor(g_viewerModel.m_selectedPhysObject);
+				ImGui::EndDisabled();
+				if (error && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+					ImGui::SetTooltip("%s", error);
+			}
 		}
 	}
 
@@ -1029,62 +1045,229 @@ void CState_EGFViewer::DrawPhysicsTab()
 	}
 }
 
+int CState_EGFViewer::FindScriptPhysics(int physObjectIdx) const
+{
+	const Array<PhysObjectDesc>& physics = m_script.model.physics;
+	const StudioPhysData& physData = g_viewerModel.m_model->GetPhysData();
+
+	// an object per section in their order, a section of several objects breaks the order
+	if (physics.numElem() == physData.objects.numElem())
+		return physObjectIdx;
+
+	const EqString& name = physData.objects[physObjectIdx].name;
+	return name.Length() ? arrayFindIndexF(physics, [&](const PhysObjectDesc& desc) { return !desc.name.CompareCaseIns(name); }) : -1;
+}
+
+const char* CState_EGFViewer::GetShapeEditError(int physObjectIdx) const
+{
+	const StudioPhysData& physData = g_viewerModel.m_model->GetPhysData();
+	if (physData.usageType == PHYSMODEL_USAGE_RAGDOLL || physData.usageType == PHYSMODEL_USAGE_DYNAMIC)
+		return "The shapes of ragdolls can't be edited";
+
+	const physobject_t& object = physData.objects[physObjectIdx].desc;
+	for (int i = 0; i < object.numShapes && object.numShapes > 1; ++i)
+	{
+		if (physData.shapes[object.shapeIndex[i]].desc.type != PHYSSHAPE_TYPE_CONVEX)
+			return "A compound object with concave shapes can't be edited";
+	}
+	if (IsScriptModelShown() && FindScriptPhysics(physObjectIdx) == -1)
+		return "The script makes several objects from one physics section, edit its source model";
+	return nullptr;
+}
+
+void CState_EGFViewer::OpenShapeEditor(int physObjectIdx)
+{
+	const StudioPhysData& physData = g_viewerModel.m_model->GetPhysData();
+	const bool inScript = IsScriptModelShown();
+
+	m_transformGizmo.Cancel();
+	m_shapeObjectIdx = physObjectIdx;
+	m_shapePhysIdx = -1;
+	m_shapeModified = false;
+
+	Array<EGFManShapePart> parts(PP_SL);
+	if (physObjectIdx != -1)
+	{
+		if (inScript)
+			m_shapePhysIdx = FindScriptPhysics(physObjectIdx);
+
+		// the compiled shapes have the vertices of every triangle
+		bool concave = false;
+		const physobject_t& object = physData.objects[physObjectIdx].desc;
+		for (int i = 0; i < object.numShapes; ++i)
+		{
+			const physgeominfo_t& shape = physData.shapes[object.shapeIndex[i]].desc;
+			EGFManShapePart& part = parts.append();
+			EGFManWeldPoints(physData.vertices, ArrayCRef<int>(physData.indices.ptr() + shape.startIndices, shape.numIndices), part.points, part.indices);
+			concave = shape.type != PHYSSHAPE_TYPE_CONVEX;
+		}
+		m_shapeEditor.Open(parts, concave);
+		return;
+	}
+
+	// a model without physics starts from its bounds
+	Array<maVec3> triangles(PP_SL);
+	GetModelTriangles(triangles);
+	EGFManShapePart& box = parts.append();
+	EGFManMakeBoxShape(triangles, box.points);
+	if (!EGFManBuildHullPoints(box.points, box.indices))
+	{
+		ErrorMsg("The model has no volume to make a shape from");
+		return;
+	}
+
+	if (inScript)
+	{
+		if (m_script.model.physics.isEmpty())
+			m_script.model.physics.append();
+		m_shapePhysIdx = 0;
+	}
+	m_shapeEditor.Open(parts, false);
+	ShapeEdited();
+}
+
+void CState_EGFViewer::CloseShapeEditor()
+{
+	if (!m_shapeEditor.IsOpen())
+		return;
+
+	// the last edit may not be taken yet
+	if (m_shapeEditor.PopEdited())
+		ShapeEdited();
+
+	if (m_shapeModified)
+	{
+		const EqString message(EqString::Format("Save the edited collision shape of %s?", g_viewerModel.m_model->GetName()));
+		const SDL_MessageBoxButtonData buttons[] = {
+			{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Yes" },
+			{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "No" },
+		};
+
+		SDL_MessageBoxData msgBox{};
+		msgBox.flags = SDL_MESSAGEBOX_WARNING;
+		msgBox.title = "Unsaved collision shape";
+		msgBox.message = message.ToCString();
+		msgBox.numbuttons = elementsOf(buttons);
+		msgBox.buttons = buttons;
+
+		int buttonId = 0;
+		if (SDL_ShowMessageBox(&msgBox, &buttonId) == 0 && buttonId == 1)
+			SavePhysShape();
+	}
+
+	m_shapeEditor.Close();
+	m_shapeObjectIdx = -1;
+	m_shapePhysIdx = -1;
+	m_shapeModified = false;
+}
+
+void CState_EGFViewer::ShapeEdited()
+{
+	if (!IsShapeInScript())
+	{
+		m_shapeModified = true;
+		return;
+	}
+
+	Array<EGFManShapePart> parts(PP_SL);
+	if (!m_shapeEditor.GetShape(parts))
+		return;
+
+	EqString error;
+	if (!m_script.SetPhysShape(m_shapePhysIdx, m_shapeEditor.IsConcave(), parts, error))
+	{
+		ErrorMsg("Can't set the shape of the script: %s", error.ToCString());
+		return;
+	}
+	ScriptEdited();
+}
+
+bool CState_EGFViewer::SavePhysShape()
+{
+	Array<EGFManShapePart> parts(PP_SL);
+	if (!m_shapeEditor.GetShape(parts))
+	{
+		ErrorMsg("The collision shape is empty, it is not saved");
+		return false;
+	}
+
+	const CEqStudioGeom* model = g_viewerModel.m_model;
+	const EqString fileName(fnmPathApplyExt(model->GetName(), s_egfPhysicsObjectExt));
+	if (!EGFManSavePhysShape(fileName, model->GetPhysData(), m_shapeObjectIdx, m_shapeEditor.IsConcave() ? PHYSSHAPE_TYPE_CONCAVE : PHYSSHAPE_TYPE_CONVEX, parts))
+	{
+		ErrorMsg("Can't write %s, see the console", fileName.ToCString());
+		return false;
+	}
+	m_shapeModified = false;
+	return true;
+}
+
+void CState_EGFViewer::DrawShapeEditor()
+{
+	// the section may be removed in the Script tab
+	if (IsShapeInScript() && !m_script.model.physics.inRange(m_shapePhysIdx))
+	{
+		CloseShapeEditor();
+		return;
+	}
+
+	ImGui::SeparatorText("Collision shape");
+	ImGui::PushTextWrapPos(0.0f);
+	if (IsShapeInScript())
+		ImGui::TextDisabled("Source model %s of the script, saved with it", m_script.model.physics[m_shapePhysIdx].model.ToCString());
+	else
+		ImGui::TextDisabled("Saved into the .pod. If the model has a script, open the script instead: its next compile writes the .pod again");
+	ImGui::PopTextWrapPos();
+
+	bool close = false;
+	if (IsShapeInScript())
+	{
+		if (ImGui::Button("Preview (F5)"))
+			PreviewScript();
+	}
+	else
+	{
+		ImGui::BeginDisabled(!m_shapeModified);
+		if (ImGui::Button("Save .pod (Ctrl+S)") && SavePhysShape())
+		{
+			// the physics runs with the saved shape
+			const EqString modelName(g_viewerModel.m_model->GetName());
+			const int bodyGroupFlags = g_viewerModel.m_bodyGroupFlags;
+			LoadModel(modelName, true);
+			RefreshGUI();
+			g_viewerModel.m_bodyGroupFlags = bodyGroupFlags;
+			m_shapeObjectIdx = maMax(m_shapeObjectIdx, 0);
+		}
+		ImGui::EndDisabled();
+	}
+	ImGui::SameLine();
+	if (ImGui::Button("Close shape"))
+		close = true;
+
+	ImGui::SameLine();
+	if (ImGui::Button("Front"))
+		SetCameraView(CAMERA_VIEW_FRONT);
+	ImGui::SameLine();
+	if (ImGui::Button("Side"))
+		SetCameraView(CAMERA_VIEW_SIDE);
+	ImGui::SameLine();
+	if (ImGui::Button("Top"))
+		SetCameraView(CAMERA_VIEW_TOP);
+	ImGui::SameLine();
+	if (ImGui::Button("3D"))
+		SetCameraView(CAMERA_VIEW_PERSPECTIVE);
+
+	Array<maVec3> triangles(PP_SL);
+	GetModelTriangles(triangles);
+	m_shapeEditor.DrawUI(triangles);
+	ImGui::Separator();
+
+	if (close)
+		CloseShapeEditor();
+}
+
 //-------------------------------------------------------------------------------------------------
 // Overlays
-
-// dynamic mesh draws of one primitive type, split before the dynamic mesh is full
-class CInspectorOverlay
-{
-public:
-	CInspectorOverlay(IGPURenderPassRecorder* recorder, EPrimTopology topology, int primitiveVertices, bool depthTest)
-		: m_meshBuilder(g_matSystem->GetDynamicMesh())
-		, m_topology(topology)
-		, m_primitiveVertices(primitiveVertices)
-		, m_recorder(recorder)
-	{
-		m_drawCmd.SetMaterial(g_matSystem->GetDefaultMaterial());
-		m_renderPass.blendMode = depthTest ? SHADER_BLEND_NONE : SHADER_BLEND_TRANSLUCENT;
-		m_renderPass.depthTest = depthTest;
-		m_renderPass.depthWrite = depthTest;
-		m_meshBuilder.Begin(m_topology);
-	}
-
-	~CInspectorOverlay()
-	{
-		Flush(false);
-	}
-
-	void Vertex(const maVec3& position, const ColorRGBA& color)
-	{
-		m_meshBuilder.Color4fv(color);
-		m_meshBuilder.Position3fv(position);
-		m_meshBuilder.AdvanceVertex();
-
-		if (++m_vertexCount >= s_inspectorOverlayBatch && m_vertexCount % m_primitiveVertices == 0)
-			Flush(true);
-	}
-
-private:
-	void Flush(bool restart)
-	{
-		if (m_vertexCount && m_meshBuilder.End(m_drawCmd))
-			g_matSystem->SetupDrawCommand(m_drawCmd, RenderPassContext(m_recorder, &m_renderPass));
-		else
-			m_meshBuilder.End();
-
-		m_vertexCount = 0;
-		if (restart)
-			m_meshBuilder.Begin(m_topology);
-	}
-
-	CMeshBuilder			m_meshBuilder;
-	RenderDrawCmd			m_drawCmd;
-	MatSysDefaultRenderPass	m_renderPass;
-	EPrimTopology			m_topology;
-	int						m_primitiveVertices;
-	int						m_vertexCount{ 0 };
-	IGPURenderPassRecorder*	m_recorder;
-};
 
 // a studio mesh moved by the skinning matrices of the current pose, as the renderer draws it
 struct InspectorSkinnedVertex
@@ -1177,6 +1360,30 @@ static ColorRGBA inspectorVertexColor(const studioMeshDesc_t& mesh, int vertexId
 	return maColor(mesh.pColor(vertexIdx)->color).v;
 }
 
+void CState_EGFViewer::GetModelTriangles(Array<maVec3>& triangles) const
+{
+	if (!g_viewerModel.m_model)
+		return;
+
+	const studioHdr_t& studio = g_viewerModel.m_model->GetStudioHdr();
+	for (int i = 0; i < studio.numBodyGroups; ++i)
+	{
+		const int meshGroupIdx = (g_viewerModel.m_bodyGroupFlags & (1 << i)) ? inspectorBodyGroupMeshGroup(studio, i, 0) : -1;
+		if (meshGroupIdx == -1)
+			continue;
+
+		const studioMeshGroupDesc_t* meshGroup = studio.pMeshGroupDesc(meshGroupIdx);
+		for (int j = 0; j < meshGroup->numMeshes; ++j)
+		{
+			const studioMeshDesc_t& mesh = *meshGroup->pMesh(j);
+			inspectorForEachTriangle(mesh, [&](uint32 a, uint32 b, uint32 c) {
+				for (const uint32 vertexIdx : { a, b, c })
+					triangles.append(mesh.pPosUvs(vertexIdx)->point);
+			});
+		}
+	}
+}
+
 void CState_EGFViewer::RenderOverlays(IGPURenderPassRecorder* rendPassRecorder)
 {
 	if (!g_viewerModel.m_model)
@@ -1205,7 +1412,7 @@ void CState_EGFViewer::RenderOverlays(IGPURenderPassRecorder* rendPassRecorder)
 	if (m_vertexDisplay != VERTEX_DISPLAY_NONE)
 	{
 		const bool lines = m_vertexDisplay == VERTEX_DISPLAY_NORMALS || m_vertexDisplay == VERTEX_DISPLAY_TANGENTS;
-		CInspectorOverlay overlay(rendPassRecorder, lines ? PRIM_LINES : PRIM_TRIANGLES, lines ? 2 : 3, !lines);
+		CEGFManOverlay overlay(rendPassRecorder, lines ? PRIM_LINES : PRIM_TRIANGLES, lines ? 2 : 3, !lines);
 
 		for (int i = 0; i < studio.numBodyGroups; ++i)
 		{
@@ -1250,7 +1457,8 @@ void CState_EGFViewer::RenderOverlays(IGPURenderPassRecorder* rendPassRecorder)
 	// the selected mesh group or mesh outlined, whatever the LOD and the body groups
 	if (m_selectedMeshGroup >= 0 && m_selectedMeshGroup < studio.numMeshGroups)
 	{
-		CInspectorOverlay overlay(rendPassRecorder, PRIM_LINES, 2, false);
+		CEGFManOverlay overlay(rendPassRecorder, PRIM_TRIANGLES, 3, false);
+		overlay.SetWireframe();
 		const ColorRGBA outlineColor(1.0f, 0.9f, 0.1f, 0.6f);
 
 		const studioMeshGroupDesc_t* meshGroup = studio.pMeshGroupDesc(m_selectedMeshGroup);
@@ -1261,15 +1469,8 @@ void CState_EGFViewer::RenderOverlays(IGPURenderPassRecorder* rendPassRecorder)
 
 			const studioMeshDesc_t& mesh = *meshGroup->pMesh(j);
 			inspectorForEachTriangle(mesh, [&](uint32 a, uint32 b, uint32 c) {
-				const maVec3 pa = inspectorSkinVertex(mesh, a, skinning).position;
-				const maVec3 pb = inspectorSkinVertex(mesh, b, skinning).position;
-				const maVec3 pc = inspectorSkinVertex(mesh, c, skinning).position;
-				overlay.Vertex(pa, outlineColor);
-				overlay.Vertex(pb, outlineColor);
-				overlay.Vertex(pb, outlineColor);
-				overlay.Vertex(pc, outlineColor);
-				overlay.Vertex(pc, outlineColor);
-				overlay.Vertex(pa, outlineColor);
+				for (const uint32 vertexIdx : { a, b, c })
+					overlay.Vertex(inspectorSkinVertex(mesh, vertexIdx, skinning).position, outlineColor);
 			});
 		}
 	}

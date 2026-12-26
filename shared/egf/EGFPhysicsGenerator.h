@@ -53,8 +53,17 @@ struct PhysObjectDesc
 	bool						concave{ false };
 };
 
-struct PhyNamedObject;
 struct RagdollJoint;
+
+struct PhyNamedObject
+{
+	char			name[32]{ 0 };
+	physobject_t	object;
+};
+
+// writes the physics model file (.pod)
+void EGFWritePhysModel(IFileStream* stream, const physmodelprops_t& props, ArrayCRef<physgeominfo_t> shapes, ArrayCRef<PhyNamedObject> objects,
+	ArrayCRef<physjoint_t> joints, ArrayCRef<maVec3> vertices, ArrayCRef<int> indices);
 
 // same as AdjacentTriangles::ITriangle & AdjacentTriangles::Island
 using IdxTriangle = maIntVec3;

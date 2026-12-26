@@ -116,41 +116,37 @@ int CAdjacentTriangleGraph::FindTriangle(int v1, int v2, int v3, bool ignore_ord
 
 //----------------------------------------------------------------------------------------------
 
-// adds triangle to index island recursively
-static void FloodFillIsland(Island& destIsland, const Triangle& startTriangle, Set<const Triangle*>& visited)
-{
-	Array<const Triangle*> openSet(PP_SL);
-	openSet.append(&startTriangle);
-
-	while (openSet.numElem())
-	{
-		const Triangle* tri = openSet.popBack();
-		destIsland.append({ tri->indices[0], tri->indices[1], tri->indices[2] });
-
-		for (Triangle* con : tri->vertexCon)
-		{
-			if (!visited.find(con).atEnd())
-				continue;
-			openSet.append(con);
-			visited.insert(con);
-		}
-	}
-}
-
 void CAdjacentTriangleGraph::GetIslands(Array<Island>& islands) const
 {
-	// sort triangles to new islands
-	Set<const Triangle*> visited(PP_SL);
+	Array<bool> visited(PP_SL);
+	visited.setNum(m_triangleList.numElem());
+	for (bool& isVisited : visited)
+		isVisited = false;
 
+	// sort triangles to new islands
+	Array<const Triangle*> openSet(PP_SL);
 	for (int i = 0; i < m_triangleList.numElem(); i++)
 	{
-		const Triangle& tri = m_triangleList[i];
-
-		if (!visited.find(&tri).atEnd())
+		if (visited[i])
 			continue;
+		visited[i] = true;
+		openSet.append(&m_triangleList[i]);
 
 		Island& island = islands.append();
-		FloodFillIsland(island, tri, visited);
+		while (openSet.numElem())
+		{
+			const Triangle* tri = openSet.popBack();
+			island.append({ tri->indices[0], tri->indices[1], tri->indices[2] });
+
+			for (const Triangle* con : tri->vertexCon)
+			{
+				bool& isVisited = visited[static_cast<int>(con - m_triangleList.ptr())];
+				if (isVisited)
+					continue;
+				isVisited = true;
+				openSet.append(con);
+			}
+		}
 	}
 }
 
@@ -180,93 +176,78 @@ void CAdjacentTriangleGraph::GenOptimizedStrips( Array<int>& output, bool usePri
 	ASSERT_FAIL("CAdjacentTriangleGraph::GenOptimizedStrips not implemented");
 }
 
-// builds neigbourhood table for specified triangle, also using a vertex information
-void CAdjacentTriangleGraph::BuildConnections( Triangle& forTri, int forTriIdx )
+// builds triangles and their neighbour tables, connected triangles have same vertexIds
+void CAdjacentTriangleGraph::BuildTriangles(ArrayCRef<int> indices, ArrayCRef<int> vertexIds)
 {
-	for(int i = 0; i < m_triangleList.numElem(); i++)
+	const int numTriangles = indices.numElem() / 3;
+
+	// neighbours are referenced by pointers, the list must not be reallocated
+	m_triangleList.clear();
+	m_triangleList.resize(numTriangles);
+	for (int i = 0; i < numTriangles; ++i)
 	{
-		Triangle& checkTri = m_triangleList[i];
-
-		// skip this triangle
-		if(forTriIdx == i)
-			continue;
-
-		// index/vertex connections
-		for(int j = 0; j < 3; j++)
-		{
-			bool foundCon = false;
-			for(int k = 0; k < 3; k++)
-			{
-				// if we have same index, so we have a connection
-				if(forTri.indices[j] == checkTri.indices[k])
-				{
-					// add it as unique
-					forTri.vertexCon.addUnique(&checkTri);
-					foundCon = true;
-					break; // k
-				}
-			}
-
-			if(foundCon)
-				break; // j
-		}
-
-		// edge connections
-		for(int j = 0; j < 3; j++)
-		{
-			int edge_idx;
-			if(forTri.GetValidEdge(checkTri.edges[j], edge_idx))
-				checkTri.edgeCon[j] = &forTri;
-		}
+		Triangle& newTri = m_triangleList.append();
+		for (int j = 0; j < 3; ++j)
+			newTri.indices[j] = indices[i * 3 + j];
+		for (int j = 0; j < 3; ++j)
+			newTri.InitEdge(j, newTri.edges[j]);
 	}
-}
 
-void CAdjacentTriangleGraph::BuildConnectionsUsingVerts(Triangle& forTri, int forTriIdx, const ubyte* input_verts, int vert_stride, int vert_ofs)
-{
-	for(int i = 0; i < m_triangleList.numElem(); i++)
+	// triangle corners of every vertex are linked one after another, the last one goes first
+	int numVertices = 0;
+	for (const int vertexId : vertexIds)
+		numVertices = maMax(numVertices, vertexId + 1);
+
+	Array<int> firstCorner(PP_SL);
+	firstCorner.setNum(numVertices);
+	for (int& corner : firstCorner)
+		corner = -1;
+
+	Array<int> nextCorner(PP_SL);
+	nextCorner.setNum(numTriangles * 3);
+	for (int i = 0; i < nextCorner.numElem(); ++i)
 	{
-		Triangle& checkTri = m_triangleList[i];
+		nextCorner[i] = firstCorner[vertexIds[i]];
+		firstCorner[vertexIds[i]] = i;
+	}
 
-		if(forTriIdx == i)
-			continue;
+	Array<int> neighbours(PP_SL);
+	for (int i = 0; i < numTriangles; ++i)
+	{
+		Triangle& tri = m_triangleList[i];
 
-		// index/vertex connections
-		for(int j = 0; j < 3; j++)
+		neighbours.clear();
+		for (int j = 0; j < 3; ++j)
 		{
-			bool foundCon = false;
-			for(int k = 0; k < 3; k++)
+			for (int corner = firstCorner[vertexIds[i * 3 + j]]; corner != -1; corner = nextCorner[corner])
 			{
-				auto vertexAtOfs = [](const ubyte* vertexBaseOffset, int stride, int vertexIndex) -> maVec3
+				if (corner / 3 != i)
+					neighbours.append(corner / 3);
+			}
+		}
+		arraySort(neighbours, [](int a, int b) { return a - b; });
+
+		for (int n = 0; n < neighbours.numElem(); ++n)
+		{
+			const int neighbourIdx = neighbours[n];
+			if (n > 0 && neighbours[n - 1] == neighbourIdx)
+				continue;
+			Triangle& neighbour = m_triangleList[neighbourIdx];
+			tri.vertexCon.append(&neighbour);
+
+			// edge connections in any direction
+			for (int j = 0; j < 3; ++j)
+			{
+				const int from = vertexIds[i * 3 + j];
+				const int to = vertexIds[i * 3 + (j + 1) % 3];
+				for (int k = 0; k < 3; ++k)
 				{
-					ubyte* pDataVertex = (ubyte*)vertexBaseOffset + vertexIndex * stride;
-					return *(maVec3*)pDataVertex;
-				};
-
-				// compare verts
-				const maVec3 vertexJ = vertexAtOfs(input_verts+vert_ofs, vert_stride, forTri.indices[j]);
-				const maVec3 vertexK = vertexAtOfs(input_verts+vert_ofs, vert_stride, checkTri.indices[k]);
-
-				// if we have same index, or same position, make it as neighbour
-				if(forTri.indices[j] == checkTri.indices[k] || (maLengthSqr(vertexJ - vertexK) < F_EPS))
-				{
-					// add it as unique
-					forTri.vertexCon.addUnique(&checkTri);
-					foundCon = true;
-
-					break; // k
+					const int otherFrom = vertexIds[neighbourIdx * 3 + k];
+					const int otherTo = vertexIds[neighbourIdx * 3 + (k + 1) % 3];
+					if ((from == otherFrom && to == otherTo) || (from == otherTo && to == otherFrom))
+						tri.edgeCon[j] = &neighbour;
 				}
 			}
-
-			if(foundCon)
-				break; // j
-		}
-
-		// edge connections
-		for (int k = 0; k < 3; k++)
-		{
-			int edge_idx;
-			if (forTri.GetValidEdge(checkTri.edges[k], edge_idx))
-				checkTri.edgeCon[k] = &forTri;
 		}
 	}
 }
@@ -274,52 +255,60 @@ void CAdjacentTriangleGraph::BuildConnectionsUsingVerts(Triangle& forTri, int fo
 // builds adjacency and neigbourhood data for triangles using only indices
 void CAdjacentTriangleGraph::Build( const int* in_trilistidxs, int num_indices)
 {
-	m_triangleList.resize(num_indices / 3);
-
-	// first, divide all indices on triangles
-	for(int tri_id = 0, i = 0; i < num_indices; i+=3, ++tri_id)
-	{
-		Triangle& newTri = m_triangleList.append();
-
-		newTri.indices[0] = in_trilistidxs[i];
-		newTri.indices[1] = in_trilistidxs[i+1];
-		newTri.indices[2] = in_trilistidxs[i+2];
-
-		newTri.InitEdge(0, newTri.edges[0]);
-		newTri.InitEdge(1, newTri.edges[1]);
-		newTri.InitEdge(2, newTri.edges[2]);
-	}
-
-	// next build neighbour table for each triangle
-	for(int i = 0; i < m_triangleList.numElem(); i++)
-		BuildConnections( m_triangleList[i], i );
-
-	// all done
+	const ArrayCRef<int> indices(in_trilistidxs, num_indices);
+	BuildTriangles(indices, indices);
 }
 
 // builds adjacency and neigbourhood data for triangles with vertex position comparison
 void CAdjacentTriangleGraph::BuildWithVertices(	const ubyte* input_verts, int vert_stride, int vert_ofs, const int* in_trilistidxs, int num_indices)
 {
-	m_triangleList.resize(num_indices / 3);
+	auto getPosition = [&](int index) -> const maVec3& {
+		return *(const maVec3*)(input_verts + vert_ofs + index * vert_stride);
+	};
 
-	// first, divide all indices on triangles
-	for(int i = 0; i < num_indices; i+=3)
+	// corners along the X axis, so the same positions are near each other
+	Array<int> corners(PP_SL);
+	corners.setNum(num_indices);
+	for (int i = 0; i < num_indices; ++i)
+		corners[i] = i;
+	arraySort(corners, [&](int a, int b) {
+		return sortCompare(getPosition(in_trilistidxs[a]).x, getPosition(in_trilistidxs[b]).x);
+	});
+
+	Array<int> vertexIds(PP_SL);
+	vertexIds.setNum(num_indices);
+	for (int& vertexId : vertexIds)
+		vertexId = -1;
+
+	// every group of the same positions has the id of its first corner
+	Array<int> openSet(PP_SL);
+	for (int i = 0; i < num_indices; ++i)
 	{
-		Triangle& newTri = m_triangleList.append();
-
-		newTri.indices[0] = in_trilistidxs[i];
-		newTri.indices[1] = in_trilistidxs[i+1];
-		newTri.indices[2] = in_trilistidxs[i+2];
-		newTri.InitEdge(0, newTri.edges[0]);
-		newTri.InitEdge(1, newTri.edges[1]);
-		newTri.InitEdge(2, newTri.edges[2]);
+		if (vertexIds[corners[i]] != -1)
+			continue;
+		vertexIds[corners[i]] = i;
+		openSet.append(i);
+		while (openSet.numElem())
+		{
+			const int current = openSet.popBack();
+			const maVec3& position = getPosition(in_trilistidxs[corners[current]]);
+			for (const int step : { -1, 1 })
+			{
+				for (int j = current + step; j >= 0 && j < num_indices; j += step)
+				{
+					const maVec3 offset = getPosition(in_trilistidxs[corners[j]]) - position;
+					if (maSqr(offset.x) >= F_EPS)
+						break;
+					if (vertexIds[corners[j]] != -1 || maLengthSqr(offset) >= F_EPS)
+						continue;
+					vertexIds[corners[j]] = i;
+					openSet.append(j);
+				}
+			}
+		}
 	}
 
-	// next build neighbour table for each triangle
-	for(int i = 0; i < m_triangleList.numElem(); i++)
-		BuildConnectionsUsingVerts( m_triangleList[i], i, input_verts, vert_stride, vert_ofs );
-
-	// all done
+	BuildTriangles(ArrayCRef<int>(in_trilistidxs, num_indices), vertexIds);
 }
 
 #if 0

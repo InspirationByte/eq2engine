@@ -53,6 +53,9 @@ static constexpr ImGuiWindowFlags s_panelFlags = ImGuiWindowFlags_NoTitleBar | I
 	| ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus;
 static constexpr const float s_dragSpring = 10.0f;
 static constexpr const float s_dragDamping = 0.5f;
+static constexpr const float s_orthoDepth = 500.0f;			// the depth of the orthographic view on both sides of the camera
+static constexpr const float s_minCameraDistance = 0.1f;
+static constexpr const float s_orthoRayDistance = 10000.0f;
 
 enum EMouseButtonBits
 {
@@ -187,6 +190,7 @@ void CState_EGFViewer::OnLeave(CAppStateBase* to)
 			SaveScript();
 	}
 
+	CloseShapeEditor();
 	m_blink.Stop();
 	m_transformGizmo.Cancel();
 	m_dragObj = nullptr;
@@ -256,8 +260,10 @@ void CState_EGFViewer::RenderImpostorSlices(IGPURenderPassRecorder* rendPassReco
 
 //-------------------------------------------------------------------------------------------------
 
-void CState_EGFViewer::LoadModel(const char* modelPath)
+void CState_EGFViewer::LoadModel(const char* modelPath, bool keepShapeEditor)
 {
+	if (!keepShapeEditor)
+		CloseShapeEditor();
 	m_transformGizmo.Cancel();
 	m_dragObj = nullptr;
 	m_impostorWireMaterial = nullptr;
@@ -581,6 +587,7 @@ void CState_EGFViewer::DrawSwitchScriptPopup()
 
 void CState_EGFViewer::OpenScript(const char* scriptFileName)
 {
+	CloseShapeEditor();
 	if (!m_script.Load(scriptFileName))
 	{
 		ErrorMsg("Can't open script %s, see the console", scriptFileName);
@@ -657,6 +664,8 @@ void CState_EGFViewer::CompileScriptToDisk()
 void CState_EGFViewer::CloseScript()
 {
 	m_gizmoGlobalOffset = false;
+	if (IsShapeInScript())
+		CloseShapeEditor();
 	m_script.Close();
 	s_previewPackage->Clear();
 	m_blink.ScriptChanged();
@@ -675,6 +684,7 @@ void CState_EGFViewer::ShowScriptModel(bool preview)
 	// the shown skin, the selected transform, the played sequences and the pose controller values
 	// stay when the script model is shown again, they are found by name
 	const int skinIdx = g_viewerModel.m_skinIdx;
+	const int bodyGroupFlags = g_viewerModel.m_bodyGroupFlags;
 	const EqString selectedTransform = GetSelectedTransformName();
 
 	struct TimerState
@@ -707,10 +717,14 @@ void CState_EGFViewer::ShowScriptModel(bool preview)
 		poseValues.append(PoseValue{ poseController.desc->name, poseController.value });
 
 	const EqString& modelPath = m_script.GetModelFileName();
-	LoadModel(preview ? CPreviewPackageReader::GetPreviewPath(modelPath) : modelPath);
+	LoadModel(preview ? CPreviewPackageReader::GetPreviewPath(modelPath) : modelPath, IsShapeInScript());
 	g_matSystem->PreloadNewMaterials();
 	RefreshGUI();
 	g_viewerModel.m_skinIdx = skinIdx;
+
+	// the shapes are made from the shown body groups
+	if (m_shapeEditor.IsOpen())
+		g_viewerModel.m_bodyGroupFlags = bodyGroupFlags;
 	if (!g_viewerModel.m_model)
 		return;
 
@@ -744,6 +758,9 @@ void CState_EGFViewer::ShowScriptModel(bool preview)
 
 void CState_EGFViewer::SaveScript()
 {
+	if (m_shapeModified)
+		SavePhysShape();
+
 	if (!m_script.IsOpen())
 		return;
 
@@ -758,7 +775,7 @@ void CState_EGFViewer::SaveScript()
 
 void CState_EGFViewer::ResetView()
 {
-	m_cameraRotation = maVec3(25, 225, 0);
+	SetCameraView(CAMERA_VIEW_PERSPECTIVE);
 	m_cameraTarget = vec3_zero;
 	SetOptimalCameraDistance();
 }
@@ -1043,7 +1060,15 @@ bool CState_EGFViewer::Update(float fDt)
 	fog.viewPos = s_cameraParams.GetOrigin();
 	g_matSystem->SetFogInfo(fog);
 
-	m_projMat = maPerspectiveMatrixY(maDeg2Rad(s_cameraParams.GetFOV()), screenSize.x, screenSize.y, 0.25f, 2500.0f);
+	if (m_cameraOrtho)
+	{
+		// as big as the perspective view shows the target
+		const float halfHeight = maTan(maDeg2Rad(s_cameraParams.GetFOV()) * 0.5f) * m_cameraDistance;
+		const float halfWidth = halfHeight * screenSize.x / screenSize.y;
+		m_projMat = maOrthoMatrixR(-halfWidth, halfWidth, -halfHeight, halfHeight, -s_orthoDepth, s_orthoDepth);
+	}
+	else
+		m_projMat = maPerspectiveMatrixY(maDeg2Rad(s_cameraParams.GetFOV()), screenSize.x, screenSize.y, 0.25f, 2500.0f);
 
 	m_viewMat = maRotateZXY4(maDeg2Rad(-s_cameraParams.GetAngles().x), maDeg2Rad(-s_cameraParams.GetAngles().y), maDeg2Rad(-s_cameraParams.GetAngles().z));
 	m_viewMat.translate(-s_cameraParams.GetOrigin());
@@ -1059,13 +1084,16 @@ bool CState_EGFViewer::Update(float fDt)
 
 		// spring with damping towards the target point
 		const maVec3 targetVelocity = (m_dragTargetPoint - worldDragPoint) * s_dragSpring;
-		const maVec3 dragImpulse = (targetVelocity - m_dragObj->GetVelocityAtWorldPoint(worldDragPoint)) * m_dragObj->GetMass() * s_dragDamping;
+		const maVec3 velocityDelta = targetVelocity - m_dragObj->GetVelocityAtWorldPoint(worldDragPoint);
 
 		DbgSphere().Position(worldDragPoint).Fill(true).Radius(0.05f);
 		DbgLine().Start(worldDragPoint).End(m_dragTargetPoint);
 
+		// the end of a long body is much lighter than the whole body, as it also turns
 		m_dragObj->Wake();
-		m_dragObj->ApplyWorldImpulse(worldDragPoint, dragImpulse);
+		const float invDragMass = m_dragObj->ComputeImpulseDenominator(m_dragObj->GetPosition() - worldDragPoint, maNormalize(velocityDelta));
+		if (invDragMass > 0.0f)
+			m_dragObj->ApplyWorldImpulse(worldDragPoint, velocityDelta * s_dragDamping / invDragMass);
 	}
 
 	PhysicsSimulate(fDt * m_simTimescale);
@@ -1085,8 +1113,12 @@ bool CState_EGFViewer::Update(float fDt)
 		motionTimer.frame = g_viewerModel.GetCurrentAnimationFrame(slot);
 	}
 
+	if (m_shapeEditor.PopEdited())
+		ShapeEdited();
+
+	// the edited shape is drawn instead of the compiled ones
 	int renderFlags = 0;
-	if (egfman_drawPhysics.GetBool())
+	if (egfman_drawPhysics.GetBool() && !m_shapeEditor.IsOpen())
 		renderFlags |= RFLAG_PHYSICS;
 	if (egfman_drawBones.GetBool())
 		renderFlags |= RFLAG_BONES;
@@ -1110,6 +1142,14 @@ bool CState_EGFViewer::Update(float fDt)
 		RenderImpostorSlices(modelDrawRenderPass);
 	RenderOverlays(modelDrawRenderPass);
 
+	if (m_shapeEditor.IsOpen())
+	{
+		Array<maVec3> modelTriangles(PP_SL);
+		GetModelTriangles(modelTriangles);
+		g_matSystem->SetMatrix(MATRIXMODE_WORLD, g_viewerModel.GetWorldMatrix());
+		m_shapeEditor.Render(modelDrawRenderPass, modelTriangles, GetShapeView());
+	}
+
 	g_matSystem->SetMatrix(MATRIXMODE_WORLD, identity4);
 
 	// floor 1x1 meters
@@ -1125,8 +1165,13 @@ bool CState_EGFViewer::Update(float fDt)
 	}
 
 	// over everything, the gizmo has no depth test
-	if (UpdateTransformGizmo())
-		m_transformGizmo.Draw(maDistance(m_transformGizmo.m_transform.t, s_cameraParams.GetOrigin()), modelDrawRenderPass);
+	if (m_shapeEditor.IsOpen())
+	{
+		if (!g_viewerModel.IsPhysicsEnabled())
+			m_shapeEditor.DrawGizmo(modelDrawRenderPass, GetShapeView(), GetGizmoDistance(m_shapeEditor.GetGizmoPosition()));
+	}
+	else if (UpdateTransformGizmo())
+		m_transformGizmo.Draw(GetGizmoDistance(m_transformGizmo.m_transform.t), modelDrawRenderPass);
 
 	g_matSystem->QueueCommandBuffer(modelDrawRenderPass->End());
 
@@ -1146,13 +1191,16 @@ void CState_EGFViewer::HandleKeyPress(int key, bool down)
 	if (!down)
 		return;
 
+	const bool ctrlDown = (SDL_GetModState() & KMOD_CTRL) != 0;
+	const bool shiftDown = (SDL_GetModState() & KMOD_SHIFT) != 0;
+	if (m_shapeEditor.IsOpen() && !g_viewerModel.IsPhysicsEnabled() && m_shapeEditor.HandleKey(key, ctrlDown, shiftDown))
+		return;
+
 	if (key == KEY_ESCAPE)
 	{
 		m_transformGizmo.Cancel();
 		return;
 	}
-
-	const bool ctrlDown = (SDL_GetModState() & KMOD_CTRL) != 0;
 
 	if (ctrlDown)
 	{
@@ -1200,6 +1248,11 @@ void CState_EGFViewer::HandleMouseMove(int x, int y, float deltaX, float deltaY)
 	ProcessMouse(x, y, maVec2(deltaX, -deltaY) * -20.0f, GIZMO_MOUSE_MOVE);
 }
 
+void CState_EGFViewer::HandleMouseWheel(int x, int y, int scroll)
+{
+	m_cameraDistance = maMax(m_cameraDistance * powf(0.9f, scroll), s_minCameraDistance);
+}
+
 void CState_EGFViewer::WrapCursor(int x, int y)
 {
 	// remaining motion events before the warp one still have old positions
@@ -1227,6 +1280,55 @@ void CState_EGFViewer::WrapCursor(int x, int y)
 	g_pHost->SetCursorPosition(wrapPos.x, wrapPos.y);
 }
 
+void CState_EGFViewer::GetMouseRay(int x, int y, maVec3& rayStart, maVec3& rayDir) const
+{
+	const maVec2 screenSize(m_viewport.GetSize());
+	const maVec3 origin = s_cameraParams.GetOrigin();
+	if (!m_cameraOrtho)
+	{
+		maScreenToDirection(maVec2(screenSize.x - x, y), screenSize, origin, m_projMat, m_viewMat, false, rayStart, rayDir);
+		return;
+	}
+
+	// the screen is a parallel projection, linear along the camera axes
+	maVec3 forward, right, up;
+	maAngleVectors(m_cameraRotation, forward, right, up);
+
+	const maMat4 viewProj = m_projMat * m_viewMat;
+	maVec2 screenTarget, screenRight, screenUp;
+	maPointToScreen(m_cameraTarget, screenTarget, viewProj, screenSize);
+	maPointToScreen(m_cameraTarget + right, screenRight, viewProj, screenSize);
+	maPointToScreen(m_cameraTarget + up, screenUp, viewProj, screenSize);
+
+	// the gizmo drags in the plane across the line to the ray start, it is across the view from far away
+	const maVec2 offset = maVec2(x, y) - screenTarget;
+	rayStart = m_cameraTarget + right * (offset.x / (screenRight.x - screenTarget.x)) + up * (offset.y / (screenUp.y - screenTarget.y)) - forward * s_orthoRayDistance;
+	rayDir = forward;
+}
+
+float CState_EGFViewer::GetGizmoDistance(const maVec3& position) const
+{
+	return m_cameraOrtho ? m_cameraDistance : maDistance(position, s_cameraParams.GetOrigin());
+}
+
+EGFManShapeView CState_EGFViewer::GetShapeView() const
+{
+	EGFManShapeView view;
+	view.viewProj = m_projMat * m_viewMat;
+	view.size = maVec2(m_viewport.GetSize());
+	view.ortho = m_cameraOrtho;
+	view.origin = s_cameraParams.GetOrigin();
+	maAngleVectors(m_cameraRotation, view.forward);
+	return view;
+}
+
+void CState_EGFViewer::SetCameraView(ECameraView view)
+{
+	static const maVec3 s_viewAngles[] = { maVec3(25.0f, 225.0f, 0.0f), maVec3(0.0f, 180.0f, 0.0f), maVec3(0.0f, 90.0f, 0.0f), maVec3(90.0f, 0.0f, 0.0f) };
+	m_cameraRotation = s_viewAngles[view];
+	m_cameraOrtho = view != CAMERA_VIEW_PERSPECTIVE;
+}
+
 void CState_EGFViewer::ProcessMouse(int x, int y, const maVec2& moveDelta, EGizmoMouseEvent gizmoEvent)
 {
 	// button release can be consumed by ImGui, so drop the buttons that are no longer held
@@ -1242,7 +1344,6 @@ void CState_EGFViewer::ProcessMouse(int x, int y, const maVec2& moveDelta, EGizm
 		m_cursorWrapPending = false;
 
 	const maIntVec2 screenSize = m_viewport.GetSize();
-	const int w = screenSize.x;
 	const int h = screenSize.y;
 
 	maVec3 camAngles = m_cameraRotation;
@@ -1257,23 +1358,22 @@ void CState_EGFViewer::ProcessMouse(int x, int y, const maVec2& moveDelta, EGizm
 	maAngleVectors(camAngles, forward, right, up);
 
 	// the release may be consumed by ImGui or come with Shift held
-	if (m_transformGizmo.IsDragging() && !(m_mouseButtons & MOUSE_BIT_LEFT))
+	const bool editShape = m_shapeEditor.IsOpen() && !g_viewerModel.IsPhysicsEnabled();
+	const bool dragging = editShape ? m_shapeEditor.IsDragging() : m_transformGizmo.IsDragging();
+	if (dragging && !(m_mouseButtons & MOUSE_BIT_LEFT))
 		gizmoEvent = GIZMO_MOUSE_UP;
 
-	if (!m_transformGizmo.IsDragging() && (SDL_GetModState() & KMOD_SHIFT))
+	const bool shiftDown = (SDL_GetModState() & KMOD_SHIFT) != 0;
+	if (!dragging && (shiftDown || (m_mouseButtons & (MOUSE_BIT_RIGHT | MOUSE_BIT_MIDDLE))))
 	{
-		if (m_mouseButtons & MOUSE_BIT_LEFT)
+		if (m_mouseButtons & (shiftDown ? MOUSE_BIT_LEFT : MOUSE_BIT_RIGHT))
 		{
 			camAngles.x += moveDelta.y * 0.1f;
 			camAngles.y -= moveDelta.x * 0.1f;
 		}
 
-		if (m_mouseButtons & MOUSE_BIT_RIGHT)
-		{
-			m_cameraDistance += moveDelta.y * 0.05f;
-			if (m_cameraDistance < 0.1f)
-				m_cameraDistance = 0.1f;
-		}
+		if (shiftDown && (m_mouseButtons & MOUSE_BIT_RIGHT))
+			m_cameraDistance = maMax(m_cameraDistance + moveDelta.y * 0.05f, s_minCameraDistance);
 
 		if (m_mouseButtons & MOUSE_BIT_MIDDLE)
 		{
@@ -1284,16 +1384,23 @@ void CState_EGFViewer::ProcessMouse(int x, int y, const maVec2& moveDelta, EGizm
 		if (m_mouseButtons)
 			WrapCursor(x, y);
 	}
+	else if (editShape)
+	{
+		maVec3 rayStart, rayDir;
+		GetMouseRay(x, y, rayStart, rayDir);
+		const bool ctrlDown = (SDL_GetModState() & KMOD_CTRL) != 0;
+		m_shapeEditor.HandleMouse(gizmoEvent, maVec2(x, y), ctrlDown, rayStart, rayDir, GetGizmoDistance(m_shapeEditor.GetGizmoPosition()), GetShapeView());
+	}
 	else if (UpdateTransformGizmo())
 	{
 		maVec3 rayStart, rayDir;
-		maScreenToDirection(maVec2(w - x, y), maVec2(w, h), s_cameraParams.GetOrigin(), m_projMat, m_viewMat, false, rayStart, rayDir);
-		m_transformGizmo.HandleMouse(gizmoEvent, rayStart, rayDir, maDistance(m_transformGizmo.m_transform.t, s_cameraParams.GetOrigin()));
+		GetMouseRay(x, y, rayStart, rayDir);
+		m_transformGizmo.HandleMouse(gizmoEvent, rayStart, rayDir, GetGizmoDistance(m_transformGizmo.m_transform.t));
 	}
 	else if (m_mouseButtons & MOUSE_BIT_LEFT)
 	{
 		maVec3 rayStart, rayDir;
-		maScreenToDirection(maVec2(w - x, y), maVec2(w, h), s_cameraParams.GetOrigin(), m_projMat, m_viewMat, false, rayStart, rayDir);
+		GetMouseRay(x, y, rayStart, rayDir);
 
 		if (g_viewerModel.IsPhysicsEnabled() && m_dragObj == nullptr)
 		{
@@ -1383,6 +1490,8 @@ void CState_EGFViewer::DrawSceneViewport(const ImVec2& pos, const ImVec2& size, 
 		}
 
 		m_viewport.DrawImGui(maVec2(maMax(viewportWidth, 1.0f), size.y));
+		if (m_shapeEditor.IsOpen() && !g_viewerModel.IsPhysicsEnabled())
+			m_shapeEditor.DrawPoints(ImGui::GetWindowDrawList(), ImGui::GetItemRectMin(), GetShapeView());
 		ImGui::SameLine();
 		viewerPanelSplitter("##inspectorSplitter", size.y, egfman_inspectorWidth, inspectorWidth, -1.0f);
 	}
@@ -1807,6 +1916,15 @@ void CState_EGFViewer::DrawMenuBar()
 	{
 		if (ImGui::MenuItem("Reset View", "R"))
 			ResetView();
+
+		if (ImGui::MenuItem("Front view"))
+			SetCameraView(CAMERA_VIEW_FRONT);
+		if (ImGui::MenuItem("Side view"))
+			SetCameraView(CAMERA_VIEW_SIDE);
+		if (ImGui::MenuItem("Top view"))
+			SetCameraView(CAMERA_VIEW_TOP);
+		ImGui::MenuItem("Orthographic", nullptr, &m_cameraOrtho);
+		ImGui::Separator();
 
 		viewerMenuItemConVar("Model browser", nullptr, egfman_showBrowser);
 		ImGui::Separator();

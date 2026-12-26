@@ -18,7 +18,8 @@ static uint GenDefaultPipelineId(ArrayCRef<ETextureFormat> colorTargetFormat, ET
 		| (renderPassInfo.depthWrite << 3)
 		| (renderPassInfo.depthFunc << 4)
 		| (static_cast<uint>(primitiveTopology) << 7)
-		| (renderPassInfo.blendMode << 10);
+		| (renderPassInfo.blendMode << 10)
+		| (renderPassInfo.wireframe << 13);
 
 	uint hash = pipelineFlags;
 	hash *= 31;
@@ -129,6 +130,7 @@ BEGIN_SHADER_CLASS(
 			Builder<PrimitiveDesc>(renderPipelineDesc.primitive)
 				.Topology(pipelineParams.primitiveTopology)
 				.Cull(rendPassInfo->cullMode)
+				.Wireframe(rendPassInfo->wireframe)
 				.StripIndex(isStripIdx ? STRIPINDEX_UINT16 : STRIPINDEX_NONE)
 				.End();
 

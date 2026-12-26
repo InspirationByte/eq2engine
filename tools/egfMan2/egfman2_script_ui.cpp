@@ -1241,7 +1241,9 @@ static bool scriptUIPhysics(EGFManModelScript& script, const Array<EqString>& mo
 			if (scriptUIBeginTable("##fields"))
 			{
 				fieldsChanged |= scriptUIField("Name", physObject.name, scriptUIInBase(base, &PhysObjectDesc::name, physObject));
-				fieldsChanged |= scriptUIRefField("Model", physObject.model, modelNames, s_scriptUIUnknownModel);
+				// the model is a model of the script or a source file
+				const bool isFile = !EGFManHasName(modelNames, physObject.model) && refs.sources.Get(refs.refsDir, physObject.model);
+				fieldsChanged |= scriptUIRefField("Model", physObject.model, modelNames, isFile ? nullptr : s_scriptUIUnknownModel);
 				fieldsChanged |= scriptUIField("Surface props###surfaceProps", physObject.surfaceProps);
 				ImGui::SetItemTooltip("The surface parameters; \"default\" when empty (the ragdoll bones have none)");
 				fieldsChanged |= scriptUIField("Mass", physObject.mass);

@@ -261,6 +261,8 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
     to its frame) and the motion packages.
   - Physics: the usage, the objects (mass, surface, shapes; the selected one is drawn brighter than
     the others), the joints with their limits in degrees, Run / Pause, Reset and the timescale.
+    Edit shape of the selected object and Make a shape (of a model without physics) open the
+    [collision shape editor](#collision-shape-editor).
 - Bones are wire octahedra from the joint to each child (a bone without children continues its
   parent), with their axes and names; the parts behind the model are hatched (`Dbg*` with
   `Occluded`). Transforms are axes with names.
@@ -410,8 +412,9 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   file are lost; keys are written in the description order, a new named element (a sequence, an
   attachment) whole with its default values. The script is checked out with source control when
   it is in the depot.
-- Camera: Shift + left / right / middle mouse button drag rotates, zooms and pans; the cursor wraps
-  around the scene viewport edges while the camera moves. Left button drag pulls physics objects while
+- Camera: right mouse button drag rotates, middle button drag pans, the wheel zooms; Shift + left /
+  right / middle button drag also rotates, zooms and pans. The cursor wraps around the scene viewport
+  edges while the camera moves. Left button drag pulls physics objects while
   physics simulation runs.
 - Physics preview runs eqPhysics with a fixed 1/60 s step on a floor box at zero height. All
   surface params of the model fall back to one built-in `default` param. Ragdolls
@@ -457,6 +460,59 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
 - The model browser and the inspector are resized by dragging the edges of the scene viewport
   (`egfman_browserWidth`, `egfman_inspectorWidth`, at the scale 1 of `imgui_scale`); the scene keeps at least 200 pixels
   (scaled too).
+
+### Collision shape editor
+
+Edits a collision shape over the model (`CEGFManShapeEditor`, `egfman2_shape_editor.h`; the
+geometry functions are in `egfman2_shape.h`). It opens from the Physics tab and is shown on top of
+it; the physics must not run.
+
+- A convex shape is a set of points. Their hull (`btConvexHullComputer`) is built again after every
+  change, so the shape is always convex. The points inside the hull are gray, they are dropped when
+  the shape is saved.
+- A convex shape may have several parts, each point is of one part and each part is a hull of its own
+  color. They are the shapes of one physics object, the game collides it as a compound. Select part
+  selects all points of a part; a part goes away with its last point.
+- A concave shape is a mesh of triangles for static objects (`PHYSSHAPE_TYPE_CONCAVE`; the physics has
+  no movable concave shapes), its triangles stay as they are. The faces turned away from the camera are not
+  filled, the edges of a single triangle are red. The Concave checkbox turns the hull into a mesh, or
+  the points of a mesh into their hull.
+- Where the shape is saved:
+  - The model of the open script: every finished edit writes the shape as the source model of the
+    `physics` section into the received sources (`EGFManScript::SetPhysShape`), it is previewed and
+    saved with the script. An `.esm` that only the physics uses is replaced; otherwise (an `.fbx`,
+    a drawn model, no physics) a new `<model>_physics.esm` is made and the section refers to it.
+    `dont_simplify` is set, also `concave` and `static` for a concave shape; `groupdivision` is turned off.
+    `compound` is set for several parts, which the compiler finds in the `.esm` as triangles without
+    common points.
+  - A model without the script: Save .pod or Ctrl+S (`EGFManSavePhysShape`). Only the shapes of the
+    object change, and its mass center when it was the center of the shape; the other objects and the
+    joints stay. The next compile of the script of the model writes the `.pod` again. Closing with
+    unsaved edits asks to save them.
+- Ragdolls, compound objects with concave shapes, and with an open script the sections that make
+  several objects can't be edited, the tooltip of the disabled button tells why.
+- Make from the model uses the enabled body groups at LOD 0: Car (vertical walls along the outline
+  of the body below Body top, the bottom and the roof follow the model, without mirrors), Body + cabin,
+  Hull (of the limited number of points) and Box. A concave shape has Mesh instead of Car: the surface of the
+  model simplified by meshoptimizer to about Mesh triangles.
+- Body + cabin (`EGFManMakeCarBodyCabin`) makes two convex parts of a sedan, a wagon or a pickup. The
+  cabin stands between the bends of the side view at the bottom of the front and the rear window, it
+  has up to Hull points and goes 4 cm into the body. The body has the walls of Car up to the cabin and
+  includes the bed of a pickup; the wheel arches are closed. Everything shorter than 0.5 m along the
+  car is left out of the cabin: mirrors, antennas, a taxi sign, a rear wing. A car without a hood and a
+  trunk (a van, a bus) is made as by Car.
+- Points: a click or a box selects (the box through the model), Ctrl adds, the gizmo or the Center
+  field moves. Symmetry repeats the edit on the other side of the X = 0 plane. Fit width moves the
+  points to the body outline, Vertical by top / by bottom puts one half of the points under or over
+  the other one, Add point adds the middle of the selected points.
+- Points of a concave shape: Split edge adds a point in the middle of the edge of two selected points,
+  Merge joins the points in their center, Add face fills the outline of the points towards the camera,
+  Flip faces turns the faces of the selected points over, Select linked selects the whole parts, Remove
+  removes the points with their faces. Symmetry is off when a concave shape is opened.
+- Section cuts the model (yellow) and the shape (magenta) across an axis and shows their sizes.
+- Front, Side and Top are orthographic views, also in the View menu.
+- Keys: Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z, Ctrl+A, Delete; Esc cancels the drag, then clears the
+  selection.
 
 ## FCompress — package builder (`tools/fcompress`)
 

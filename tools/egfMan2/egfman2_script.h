@@ -13,6 +13,7 @@
 #include "input/EditGizmo.h"
 #include "egfman2_sources.h"
 #include "egfman2_preview.h"
+#include "egfman2_shape.h"
 
 // what the viewer gizmo edits in the model script: the viewer fills it before the editors are drawn,
 // the G (move) and R (rotate) buttons of the fields change it
@@ -114,6 +115,13 @@ struct EGFManScript
 	// a binary ESM2 / ESX2 / ESA2 file received for fileName (relative to the source directory),
 	// read before it is kept; false with the error when it can't be read
 	bool				SetReceivedSource(const char* fileName, const CRefPtr<CMemoryStream>& data, EqString& error);
+
+	// The shape (outward triangles in the model space) as the source model of the physics
+	// section, kept with the received sources until Save. An .esm that only physics uses is replaced,
+	// otherwise the section gets a new "<model>_physics.esm". The compiler takes the triangles as they
+	// are (dont_simplify), a concave shape is a static mesh (concave, static), several
+	// convex parts are a compound object.
+	bool				SetPhysShape(int physicsIdx, bool concave, ArrayCRef<EGFManShapePart> parts, EqString& error);
 
 	// compiles the description into memory, keeps the errors of the compile with their places
 	bool				Compile(Array<EGFScriptOutputFile>& outputFiles);

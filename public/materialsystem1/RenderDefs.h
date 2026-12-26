@@ -389,6 +389,7 @@ struct MatSysDefaultRenderPass : public RenderPassBaseData
 	ECompareFunc		depthFunc{ COMPFUNC_GEQUAL };
 	bool				depthTest{ false };
 	bool				depthWrite{ false };
+	bool				wireframe{ false };		// edges of triangles, not supported by WebGPU
 };
 
 

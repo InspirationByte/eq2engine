@@ -199,6 +199,13 @@ void EGFManScript::GetSourceFiles(Array<EqString>& sourceFiles) const
 					EGFManAddUniqueName(sourceFiles, file);
 			}
 		}
+
+		// a physics model is a model of the script or a file
+		for (const PhysObjectDesc& physObject : model.physics)
+		{
+			if (fnmPathExtractExt(physObject.model).Length())
+				EGFManAddUniqueName(sourceFiles, physObject.model);
+		}
 		return;
 	}
 
@@ -330,6 +337,119 @@ bool EGFManScript::SetReceivedSource(const char* sourceFileName, const CRefPtr<C
 
 	data->Seek(0, FS_SEEK_SET);
 	receivedSources->SetFile(fnmPathCombine(GetSourceDir(), sourceFileName), data);
+	return true;
+}
+
+// the .esm file only the physics uses, empty if none
+static EqString scriptGetPhysicsSource(const ModelScriptDesc& script, const EqString& modelName)
+{
+	const int modelIdx = arrayFindIndexF(script.models, [&](const EGFModelRefDesc& model) { return !model.name.CompareCaseIns(modelName); });
+	EqString file(modelName);
+	if (modelIdx != -1)
+	{
+		const EGFModelRefDesc& model = script.models[modelIdx];
+		if (model.files.numElem() != 1)
+			return EqString::EmptyStr;
+		file = model.files[0];
+	}
+	if (fnmPathExtractExt(file).CompareCaseIns("esm"))
+		return EqString::EmptyStr;
+
+	// the drawn models: by the model names and by the files
+	auto isPhysics = [&](const EqString& name) { return name.CompareCaseIns(modelName) != 0 && name.CompareCaseIns(file) != 0; };
+	for (const EGFBodyGroupDesc& bodyGroup : script.bodyGroups)
+	{
+		if (!isPhysics(bodyGroup.model))
+			return EqString::EmptyStr;
+	}
+	for (const EGFLodDesc& lod : script.lods)
+	{
+		for (const EGFLodReplaceDesc& replace : lod.replace)
+		{
+			if (!isPhysics(replace.target) || !isPhysics(replace.replaceBy))
+				return EqString::EmptyStr;
+		}
+	}
+	for (int i = 0; i < script.models.numElem(); ++i)
+	{
+		if (i != modelIdx && EGFManHasName(script.models[i].files, file))
+			return EqString::EmptyStr;
+	}
+	return file;
+}
+
+bool EGFManScript::SetPhysShape(int physicsIdx, bool concave, ArrayCRef<EGFManShapePart> parts, EqString& error)
+{
+	for (int i = 0; i < 3; ++i)
+	{
+		if (maAbs(model.globalScale[i]) < F_EPS)
+		{
+			error = "global_scale is zero";
+			return false;
+		}
+	}
+
+	// the inverse of CEGFGenerator::PostProcessDSM, a mirroring scale turns the triangles over
+	DSModel shapeModel;
+	DSMesh* mesh = PPNew DSMesh();
+	shapeModel.meshes.append(mesh);
+	mesh->texture = "physics";
+	const bool mirrored = model.globalScale.x * model.globalScale.y * model.globalScale.z < 0.0f;
+	Array<maVec3> usedPoints(PP_SL);
+	for (const EGFManShapePart& part : parts)
+	{
+		// the compiler separates the parts by their common points, there must be none
+		Array<maVec3> points(PP_SL);
+		points = part.points;
+		for (maVec3& point : points)
+		{
+			while (arrayFindIndex(usedPoints, point) != -1)
+				point.y += 0.0005f;
+		}
+		usedPoints.append(points);
+
+		for (int i = 0; i < part.indices.numElem(); i += 3)
+		{
+			const maVec3& a = points[part.indices[i]];
+			const maVec3& b = points[part.indices[i + (mirrored ? 2 : 1)]];
+			const maVec3& c = points[part.indices[i + (mirrored ? 1 : 2)]];
+			const maVec3 normal = maNormalize(maCross(b - a, c - a));
+			for (const maVec3& position : { a, b, c })
+			{
+				DSVertex& vertex = mesh->verts.append();
+				vertex.position = (position - model.globalOffset) / model.globalScale;
+				vertex.normal = normal;
+				vertex.vertexId = mesh->verts.numElem() - 1;
+			}
+		}
+	}
+
+	PhysObjectDesc& physObject = model.physics[physicsIdx];
+	EqString sourceFile = scriptGetPhysicsSource(model, physObject.model);
+	const bool newFile = sourceFile.Length() == 0;
+	if (newFile)
+		sourceFile = fnmPathExtractName(fnmPathStripExt(model.modelFileName)) + "_physics.esm";
+
+	CRefPtr<CMemoryStream> data = CRefPtr_new(CMemoryStream, PP_SL);
+	data->Open(FS_OPEN_WRITE | FS_OPEN_READ, nullptr, 0);
+	WriteESM(data, shapeModel);
+	if (!SetReceivedSource(sourceFile, data, error))
+		return false;
+
+	if (newFile)
+		physObject.model = sourceFile;
+	physObject.dontSimplify = true;
+	physObject.concave = concave;
+	if (concave)
+		physObject.isStatic = true;		// there are no movable concave shapes
+
+	// one object
+	if (physObject.groupDivision.set)
+		physObject.groupDivision.value = false;
+	if (parts.numElem() > 1)
+		physObject.compound.set = true;
+	if (physObject.compound.set)
+		physObject.compound.value = parts.numElem() > 1;
 	return true;
 }
 

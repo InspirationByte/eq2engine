@@ -29,12 +29,6 @@ struct RagdollJoint
 	maMat4 absTrans;
 };
 
-struct PhyNamedObject
-{
-	char			name[32]{ 0 };
-	physobject_t	object;
-};
-
 //---------------------------------------------------------------------------------------------------
 // physics section description
 
@@ -315,22 +309,27 @@ void CEGFPhysicsGenerator::SubdivideModelParts( Array<DSVertex>& vertices, Array
 		{
 			indices.append(vertices.numElem());
 			vertices.append(group->verts[j]);
-			m_bbox.AddVertex(vertices[i].position);
+			m_bbox.AddVertex(group->verts[j].position);
 		}
 	}
 
-	// connect same vertices
-	for(int i = 0; i < indices.numElem(); i++)
+	// connect same vertices, sorted they go one after another and the first one is used
+	Array<int> sorted(PP_SL);
+	sorted.append(indices);
+	arraySort(sorted, [&](int a, int b) {
+		const maVec3& posA = vertices[a].position;
+		const maVec3& posB = vertices[b].position;
+		for (int i = 0; i < 3; ++i)
+		{
+			if (posA[i] != posB[i])
+				return posA[i] < posB[i] ? -1 : 1;
+		}
+		return a - b;
+	});
+	for (int i = 1; i < sorted.numElem(); ++i)
 	{
-		const int index = indices[i];
-		DSVertex& vertex = vertices[index];
-
-		const int found_index = arrayFindIndexF(vertices, [&vertex](const DSVertex& other) {
-			return vertex.position == other.position;
-		});
-
-		if(found_index != i && found_index != -1)
-			indices[i] = found_index;
+		if (vertices[sorted[i]].position == vertices[sorted[i - 1]].position)
+			indices[sorted[i]] = indices[sorted[i - 1]];
 	}
 
 	Msg("Building neighbour triangle table... (%d indices)\n", indices.numElem());
@@ -575,7 +574,7 @@ void CEGFPhysicsGenerator::CreateCompoundObject(ArrayCRef<DSVertex> vertices, Ar
 			break;
 		}
 
-		object.shapeIndex[object.numShapes++] = AddShape(vertices, ArrayCRef(&tris[0].x, tris.numElem() * 3), m_physicsParams->margin, PHYSSHAPE_TYPE_CONVEX);
+		object.shapeIndex[object.numShapes++] = AddShape(vertices, ArrayCRef(&tris[0].x, tris.numElem() * 3), m_physicsParams->margin, PHYSSHAPE_TYPE_CONVEX, m_physicsParams->dontSimplify);
 	}
 }
 
@@ -728,26 +727,30 @@ bool CEGFPhysicsGenerator::GenerateGeometry(DSModel* srcModel, const PhysObjectD
 
 #define MAX_PHYSICSFILE_SIZE 16*1024*1024
 
-ubyte* pData = nullptr;
-ubyte* pStart = nullptr;
-
-void WriteLumpToStream(IFileStream* stream, int lump_type, ubyte* data, uint dataSize)
+static void physWriteLump(IFileStream* stream, int lumpType, const void* data, int dataSize)
 {
 	lumpfilelump_t lump;
-	lump.type = lump_type;
+	lump.type = lumpType;
 	lump.size = dataSize;
 
 	stream->Write(&lump, 1, sizeof(lump));
 	stream->Write(data, 1, dataSize);
 }
 
-void CEGFPhysicsGenerator::WriteToStream(IFileStream* stream)
+template<typename T>
+static void physWriteLump(IFileStream* stream, int lumpType, ArrayCRef<T> data)
+{
+	physWriteLump(stream, lumpType, data.ptr(), sizeof(T) * data.numElem());
+}
+
+void EGFWritePhysModel(IFileStream* stream, const physmodelprops_t& props, ArrayCRef<physgeominfo_t> shapes, ArrayCRef<PhyNamedObject> objects,
+	ArrayCRef<physjoint_t> joints, ArrayCRef<maVec3> vertices, ArrayCRef<int> indices)
 {
 	CMemoryStream lumpsStream(PP_SL);
 	lumpsStream.Open(FS_OPEN_WRITE, nullptr, MAX_PHYSICSFILE_SIZE);
 
-	WriteLumpToStream(&lumpsStream, PHYSFILE_PROPERTIES, (ubyte*)&m_props, sizeof(physmodelprops_t));
-	WriteLumpToStream(&lumpsStream, PHYSFILE_SHAPEINFO, (ubyte*)m_shapes.ptr(), sizeof(physgeominfo_t) * m_shapes.numElem());
+	physWriteLump(&lumpsStream, PHYSFILE_PROPERTIES, &props, sizeof(props));
+	physWriteLump(&lumpsStream, PHYSFILE_SHAPEINFO, shapes);
 
 	// write names lump before objects lump
 	// PHYSLUMP_OBJECTNAMES
@@ -755,40 +758,39 @@ void CEGFPhysicsGenerator::WriteToStream(IFileStream* stream)
 		CMemoryStream objNamesLump(PP_SL);
 		objNamesLump.Open(FS_OPEN_WRITE, nullptr, 2048);
 
-		for(int i = 0; i < m_objects.numElem(); i++)
-			objNamesLump.Write(m_objects[i].name, 1, strlen(m_objects[i].name)+1);
+		for (const PhyNamedObject& object : objects)
+			objNamesLump.Write(object.name, 1, strlen(object.name) + 1);
 
 		char nullChar = '\0';
 		objNamesLump.Write(&nullChar, 1, 1);
 
-		WriteLumpToStream(&lumpsStream, PHYSFILE_OBJECTNAMES,		(ubyte*)objNamesLump.GetBasePointer(), objNamesLump.Tell());
+		physWriteLump(&lumpsStream, PHYSFILE_OBJECTNAMES, objNamesLump.GetBasePointer(), objNamesLump.Tell());
 	}
-
 
 	// PHYSLUMP_OBJECTS
 	{
 		CMemoryStream objDataLump(PP_SL);
 		objDataLump.Open(FS_OPEN_WRITE, nullptr, 2048);
 
-		for(int i = 0; i < m_objects.numElem(); i++)
-			objDataLump.Write(&m_objects[i].object, 1, sizeof(m_objects[i].object));
+		for (const PhyNamedObject& object : objects)
+			objDataLump.Write(&object.object, 1, sizeof(object.object));
 
-		WriteLumpToStream(&lumpsStream, PHYSFILE_OBJECTS,		(ubyte*)objDataLump.GetBasePointer(), objDataLump.Tell());
+		physWriteLump(&lumpsStream, PHYSFILE_OBJECTS, objDataLump.GetBasePointer(), objDataLump.Tell());
 	}
 
-	WriteLumpToStream(&lumpsStream, PHYSFILE_INDEXDATA,	(ubyte*)m_indices.ptr(), sizeof(int) * m_indices.numElem());
-	WriteLumpToStream(&lumpsStream, PHYSFILE_VERTEXDATA, (ubyte*)m_vertices.ptr(), sizeof(maVec3) * m_vertices.numElem());
-	WriteLumpToStream(&lumpsStream, PHYSFILE_JOINTDATA,	(ubyte*)m_joints.ptr(), sizeof(physjoint_t) * m_joints.numElem());
+	physWriteLump(&lumpsStream, PHYSFILE_INDEXDATA, indices);
+	physWriteLump(&lumpsStream, PHYSFILE_VERTEXDATA, vertices);
+	physWriteLump(&lumpsStream, PHYSFILE_JOINTDATA, joints);
 
 	Msg("Total lumps size: %" PRId64 "\n", lumpsStream.GetSize());
 
 	Msg("Total:\n");
-	Msg("  Vertex count: %d\n", m_vertices.numElem());
-	Msg("  Index count: %d\n", m_indices.numElem());
-	Msg("  Shape count: %d\n", m_shapes.numElem());
-	Msg("  Object count: %d\n", m_objects.numElem());
-	Msg("  Joints count: %d\n", m_joints.numElem());
-	
+	Msg("  Vertex count: %d\n", vertices.numElem());
+	Msg("  Index count: %d\n", indices.numElem());
+	Msg("  Shape count: %d\n", shapes.numElem());
+	Msg("  Object count: %d\n", objects.numElem());
+	Msg("  Joints count: %d\n", joints.numElem());
+
 	lumpfilehdr_t header;
 	header.ident = PHYSFILE_ID;
 	header.version = PHYSFILE_VERSION;
@@ -796,4 +798,9 @@ void CEGFPhysicsGenerator::WriteToStream(IFileStream* stream)
 
 	stream->Write(&header, 1, sizeof(header));
 	lumpsStream.WriteToStream(stream);
+}
+
+void CEGFPhysicsGenerator::WriteToStream(IFileStream* stream)
+{
+	EGFWritePhysModel(stream, m_props, m_shapes, m_objects, m_joints, m_vertices, m_indices);
 }
