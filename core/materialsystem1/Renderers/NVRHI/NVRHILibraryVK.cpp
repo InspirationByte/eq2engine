@@ -35,8 +35,9 @@ DECLARE_CVAR_F(nvrhi_validation);
 DECLARE_CVAR_F(nvrhi_breakOnError);
 DECLARE_CVAR_F(nvrhi_profiling);
 
-// Triple buffering for NVRHI with command queue event query sync method
-static constexpr uint32 VULKAN_SWAP_CHAIN_BUFFERS = 3;
+// Compositors can hold two images. Unlike in DXGI the image is taken at the beginning of the frame, with 3 images
+// there is none left when the frame takes more than one refresh of the display: 48 FPS at 72 Hz.
+static constexpr uint32 VULKAN_SWAP_CHAIN_BUFFERS = 4;
 
 VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
 

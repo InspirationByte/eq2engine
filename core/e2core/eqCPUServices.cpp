@@ -166,6 +166,7 @@ void cpuidAsm(uint32 func, uint32 *a, uint32 *b, uint32 *c, uint32 *d)
 
 #else
 
+#include <sched.h>
 #include <unistd.h>
 #include <sys/time.h>
 
@@ -235,7 +236,13 @@ void CEqCPUCaps::Init()
 
 #elif defined(PLAT_LINUX) || defined(PLAT_ANDROID)
 
-	m_cpuCount = sysconf(_SC_NPROCESSORS_ONLN);
+	// only the cores that the process may use, Steam gives 5 of 8 to games on Steam Frame
+	cpu_set_t cpuSet;
+	CPU_ZERO(&cpuSet);
+	if (sched_getaffinity(0, sizeof(cpuSet), &cpuSet) == 0)
+		m_cpuCount = CPU_COUNT(&cpuSet);
+	else
+		m_cpuCount = sysconf(_SC_NPROCESSORS_ONLN);
 
 #elif defined(__APPLE__)
 
