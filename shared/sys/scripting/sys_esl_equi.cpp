@@ -357,6 +357,7 @@ EQSCRIPT_TYPE_BEGIN(equi::CUIManager)
 	EQSCRIPT_BIND_FUNC( CreateElement )
 
 	EQSCRIPT_BIND_FUNC( AddPanel )
+	EQSCRIPT_BIND_FUNC( AddOffscreenPanel )
 	EQSCRIPT_BIND_FUNC( DestroyPanel )
 	EQSCRIPT_BIND_FUNC( FindPanel )
 

@@ -31,6 +31,11 @@ every frame and passes mouse and keyboard events to it (see
 - **Panels:** `AddPanel(panel)` adds a top-level panel to the root. Panel names must be unique
   (`FindPanel(name)` is case-insensitive). `DestroyPanel(panel)` removes and deletes it.
   `BringToTop(panel)` / `GetTopPanel()` change and return the drawing order.
+- **Offscreen panels:** `AddOffscreenPanel(panel, textureName, textureSize)` draws the panel to an own render
+  target every frame instead of the screen, for screens in the world: a material with
+  `basetexture "<textureName>"` shows it. Call it before the material is loaded. The panel is resized to the
+  texture (parsed `size` is the layout size), has no input and is not found by `FindPanel`. The world
+  is drawn before EqUI, so it shows the texture of the previous frame. Remove it with `DestroyPanel`.
 - **View frame:** the host sets it to the window or the state viewport size each frame
   (`SetViewFrame`). `GetScreenSize()` returns its size.
 - **Focus:** `SetFocus(control)` / `GetFocus()` — the keyboard focus. Clicking a control focuses

@@ -8,11 +8,11 @@
 #pragma once
 #include "equi_defs.h"
 #include "IEqUI_Control.h"
+#include "materialsystem1/renderers/ITexture.h"
 
 class IEqFont;
 class IMaterial;
 class IGPURenderPassRecorder;
-class ITexture;
 
 namespace equi
 {
@@ -47,6 +47,13 @@ public:
 	void				GetControlClassNames(Array<EqStringRef>& outNames) const;
 
 	void				AddPanel( Panel* panel);
+
+	// The panel is drawn to a render target instead of the screen, materials use it as "BaseTexture <textureName>".
+	// The texture exists after this call, so load the materials later. Such panel has no input and is not
+	// found by FindPanel; it is resized to the texture, so its children are scaled as on the screen.
+	void				AddOffscreenPanel( Panel* panel, const char* textureName, const maIntVec2& textureSize );
+
+	// also for panels of AddOffscreenPanel
 	void				DestroyPanel( Panel* pPanel );
 	Panel*				FindPanel( const char* pszPanelName ) const;
 
@@ -87,6 +94,14 @@ private:
 		ControlFactoryFn	factory;
 	};
 
+	struct OffscreenPanel
+	{
+		Panel*				panel;
+		ITexturePtr			texture;
+	};
+
+	void				RenderOffscreenPanels();
+
 	Panel*				GetPanelByElement(IUIControl* control) const;
 	IUIControl*			CreateByClassname(const char* className) const;
 
@@ -95,6 +110,7 @@ private:
 
 	Panel*				m_rootPanel{ nullptr };
 	Array<Panel*>		m_panels{ PP_SL };
+	Array<OffscreenPanel> m_offscreenPanels{ PP_SL };
 
 	IUIControl*			m_keyboardFocus{ nullptr };
 	IUIControl*			m_mouseOver{ nullptr };
