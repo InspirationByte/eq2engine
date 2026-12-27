@@ -592,17 +592,20 @@ sub generateEnums {
   my $enumName = shift;
   my ($imguiCodeBlock) = @_;
 
-  my $lineCaptureRegex = qr"^ *(ImGui)([^, _]+)_([a-zA-Z0-9]+)\b";
+  # a line can have several values: "ImGuiKey_A, ImGuiKey_B,"
+  my $valueRegex = qr"(?:^|,) *(ImGui)([^, _]+)_([a-zA-Z0-9]+)\b";
 
   print "START_ENUM($enumName)\n";
   my $line;
   foreach $line (split /\n/, $imguiCodeBlock) {
-    if ($line =~ m/$lineCaptureRegex/) {
+    my $code = $line =~ s/\/\/.*//r;
+    my $linePrinted = 0;
+    while ($code =~ m/$valueRegex/g) {
       # ImGuiKey also has ImGuiMod_ values
       next if ($enumName eq "Key" and $2 eq "Mod");
       die "Malformed enum at $enumName" unless ($2 eq $enumName);
 
-      print "//" . $line . "\n";
+      print "//" . $line . "\n" unless ($linePrinted++);
       print "MAKE_ENUM($1$2_$3,$3)\n";
     }
   }
