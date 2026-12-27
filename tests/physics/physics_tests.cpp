@@ -1996,6 +1996,26 @@ TEST(PHYSICS_SOLVER, BakedMeshShape)
 	}
 }
 
+// An object that shares a mesh shape can leave the internal edge info of the source unused
+TEST(PHYSICS_SOLVER, SharedMeshShapeInternalEdges)
+{
+	const maVec3 verts[] = { maVec3(0, 0, 0), maVec3(0, 0, 1), maVec3(1, 0, 1), maVec3(1, 0, 0) };
+	const uint16 indices[] = { 0, 1, 2, 0, 2, 3 };
+
+	CPhysicsTestScene scene;
+	CEqCollisionObject* source = scene.AddStaticMesh(ArrayCRef<maVec3>(verts, elementsOf(verts)), ArrayCRef<uint16>(indices, elementsOf(indices)), true);
+	ASSERT_NE(source->GetTriangleEdges(0, 0), 0);
+
+	CEqCollisionObject withEdges;
+	ASSERT_TRUE(withEdges.Initialize(*source));
+	EXPECT_EQ(withEdges.GetTriangleEdges(0, 0), source->GetTriangleEdges(0, 0));
+
+	CEqCollisionObject withoutEdges;
+	ASSERT_TRUE(withoutEdges.Initialize(*source, false));
+	EXPECT_EQ(withoutEdges.GetTriangleEdges(0, 0), 0);
+	EXPECT_EQ(withoutEdges.GetCompoundBulletShape(), source->GetCompoundBulletShape());
+}
+
 // Height field tiles of different heights without walls: the upper tile is a single-sided face with an
 // open edge. A body driven into the edge from below is lifted onto the upper tile at every step height
 // it reaches, the edge does not stop it like a wall.

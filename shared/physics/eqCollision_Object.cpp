@@ -18,10 +18,7 @@ DECLARE_CVAR(ph_margin, "0.0001", nullptr, CV_CHEAT | CV_UNREGISTERED);
 
 static constexpr const float EQPHYSICS_AABB_EXPAND = 0.15f;
 
-// Baked triangle mesh shape: the header, btQuantizedBvhNode of the BVH, EPhysTriangleEdges of the triangles.
-// Change the version when the nodes, the edge flags or the way they are built change
-static constexpr const int BAKED_MESH_SHAPE_VERSION = 1;
-
+// header of the baked triangle mesh shape
 struct BakedMeshShapeHdr
 {
 	int		version{ BAKED_MESH_SHAPE_VERSION };
@@ -243,7 +240,7 @@ void CEqCollisionObject::GetBakedShape(Array<ubyte>& bakedShape) const
 		memcpy(dest + sizeof(hdr) + nodesSize, m_triangleEdges, hdr.numTriangleEdges);
 }
 
-bool CEqCollisionObject::Initialize(const CEqCollisionObject& shapeSource)
+bool CEqCollisionObject::Initialize(const CEqCollisionObject& shapeSource, bool internalEdges)
 {
 	ASSERT(!m_shape);
 	ASSERT_MSG(shapeSource.m_shape, "Shape source is not initialized");
@@ -255,7 +252,7 @@ bool CEqCollisionObject::Initialize(const CEqCollisionObject& shapeSource)
 	// they are only read during collision tests
 	m_mesh = shapeSource.m_mesh;
 	m_shape = shapeSource.m_shape;
-	m_triangleEdges = shapeSource.m_triangleEdges;
+	m_triangleEdges = internalEdges ? shapeSource.m_triangleEdges : nullptr;
 	m_surfParamId = shapeSource.m_surfParamId;
 	m_center = shapeSource.m_center;
 	m_shapeOwning = 0;

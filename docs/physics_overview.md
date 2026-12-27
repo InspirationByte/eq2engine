@@ -172,8 +172,8 @@ physics->AddStaticObject(obj);
   in the last step; a speculative point without one is up to the narrow-phase.
 - **Size of the mesh BVH:** `groupTriangles = true` puts up to 4 triangles of a subpart into one leaf
   of the BVH (`btQuantizedBvh::groupLeafNodes`), the tree is about 3 times smaller. This reorders the
-  triangles in the index buffer of the mesh, so it is for the first shape of the mesh only and for
-  buffers that are not saved. The queries give the same triangles in the same order. Code that reads
+  triangles in the index buffer of the mesh, so it is for the first shape of the mesh only. Save the index
+  buffer after it when the shape is baked. The queries give the same triangles in the same order. Code that reads
   the nodes itself handles `btQuantizedBvhNode::getNumTriangles()` triangles of a leaf.
 - **Baked mesh shapes:** `GetBakedShape` gives the BVH nodes, the internal edge info and the bounds of a
   triangle mesh shape as data to keep in a file, `Initialize(mesh, bakedShape)` copies them instead of
@@ -183,8 +183,9 @@ physics->AddStaticObject(obj);
   Change the version when the BVH nodes, `EPhysTriangleEdges` or the way they are built change.
 - **Shared shapes:** `Initialize(mesh, internalEdges)` builds the BVH of the mesh (and the internal
   edge info) for the object. For many objects with the same mesh, initialize one object as the
-  shape source and the others with `Initialize(shapeSource)`: they use its shapes, mesh, bounds and
-  surface param without copying or owning them, so the source must outlive them. The source does
+  shape source and the others with `Initialize(shapeSource, internalEdges)`: they use its shapes, mesh, bounds and
+  surface param without copying or owning them, so the source must outlive them. An object that does not need
+  the internal edge info of the source turns it off by `internalEdges = false`. The source does
   not have to be added to the world.
 - **Convex hulls** (`Initialize(points)` and EGF convex shapes) have Bullet polyhedral features,
   so the narrow-phase clips their faces and gives the whole contact manifold instead of one GJK

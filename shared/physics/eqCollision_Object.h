@@ -20,6 +20,10 @@ struct StudioPhyObjData;
 
 const int PHYSICS_COLLISION_LIST_MAX = 8;
 
+// Data of GetBakedShape: the header, btQuantizedBvhNode of the BVH, EPhysTriangleEdges of the triangles.
+// Change the version when the nodes, the edge flags or the way they are built change
+static constexpr const int BAKED_MESH_SHAPE_VERSION = 1;
+
 enum ECollisionObjectFlags
 {
 	// disables raycasting and convex sweep casting
@@ -70,7 +74,7 @@ public:
 	bool					Initialize(const StudioPhyObjData& physObject);						///< Studio physics object
 	bool					Initialize(CEqBulletIndexedMesh* mesh, bool internalEdges, bool groupTriangles = false);	///< Triangle mesh shape, see CEqBulletIndexedMesh::GroupTriangles TODO: different container
 	bool					Initialize(CEqBulletIndexedMesh* mesh, ArrayCRef<ubyte> bakedShape);				///< Triangle mesh shape from the data of GetBakedShape, false if they are of another version or mesh
-	bool					Initialize(const CEqCollisionObject& shapeSource);					///< Shares the shapes of an initialized object, which must outlive this one
+	bool					Initialize(const CEqCollisionObject& shapeSource, bool internalEdges = true);		///< Shares the shapes of an initialized object, which must outlive this one. The internal edge info of the source can be left unused
 	bool					Initialize(const maVec3& boxMins, const maVec3& boxMaxs);		///< bounding box
 	bool					Initialize(ArrayCRef<maVec3> points, float margin = 0.0f);				///< convex shape
 	bool					Initialize(float radius);											///< sphere
