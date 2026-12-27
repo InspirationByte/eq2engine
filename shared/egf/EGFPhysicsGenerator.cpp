@@ -57,7 +57,14 @@ static bool physParseBones(const KVSection& key, PhysBonesDesc& out)
 		bone.name = boneSec.GetName();
 		if (boneSec.Get("mass").GetValues(bone.mass.value) > 0)
 			bone.mass.set = true;
+		if (boneSec.Get("jointFriction").GetValues(bone.jointFriction.value) > 0)
+			bone.jointFriction.set = true;
 		boneSec.Get("bodyPart").GetValues(bone.bodyPart);
+		for (const KVSection& ignoreKey : boneSec.Keys("ignoreCollision"))
+		{
+			for (EqStringRef name : ignoreKey.Values<EqStringRef>())
+				bone.ignoreCollision.append(name);
+		}
 
 		for (int i = 0; i < elementsOf(s_physAxisKeys); ++i)
 		{
@@ -79,7 +86,15 @@ static bool physWriteBones(KVSection& key, const PhysBonesDesc& in)
 		KVSection& boneSec = key.CreateSection(bone.name);
 		if (bone.mass.set)
 			boneSec.SetKey("mass", bone.mass.value);
+		if (bone.jointFriction.set)
+			boneSec.SetKey("jointFriction", bone.jointFriction.value);
 		boneSec.SetKey("bodyPart", bone.bodyPart);
+		if (bone.ignoreCollision.numElem())
+		{
+			KVSection& ignoreKey = boneSec.CreateSection("ignoreCollision");
+			for (const EqString& name : bone.ignoreCollision)
+				ignoreKey.AddValue(name);
+		}
 
 		for (int i = 0; i < elementsOf(s_physAxisKeys); ++i)
 		{
@@ -106,6 +121,7 @@ BEGIN_KEYVALUES_DESC(PhysObjectDesc)
 	KV_DESC_OPTIONAL(compound)
 	KV_DESC_FIELD(mass)
 	KV_DESC_FIELD(margin)
+	KV_DESC_FIELD(jointFriction)
 	KV_DESC_FIELD(isDynamic)
 	KV_DESC_FIELD_NAMED(dontSimplify, "dont_simplify")
 	KV_DESC_FIELD_NAMED(isStatic, "static")
@@ -494,6 +510,7 @@ void CEGFPhysicsGenerator::CreateRagdollObjects(ArrayRef<DSVertex> vertices, Arr
 		// setup default limits
 		joint.minLimit = vec3_zero;
 		joint.maxLimit = vec3_zero;
+		joint.friction = m_physicsParams->jointFriction;
 
 		// set bone position
 		maVec3 bone_position = ragJoints[i].absTrans.rows[3].xyz();
@@ -516,6 +533,9 @@ void CEGFPhysicsGenerator::CreateRagdollObjects(ArrayRef<DSVertex> vertices, Arr
 
 		if(thisBoneDesc)
 		{
+			if (thisBoneDesc->jointFriction.set)
+				joint.friction = thisBoneDesc->jointFriction.value;
+
 			for (int axisIdx = 0; axisIdx < 3; ++axisIdx)
 			{
 				const PhysJointAxisDesc& axis = thisBoneDesc->axes[axisIdx];
@@ -526,6 +546,35 @@ void CEGFPhysicsGenerator::CreateRagdollObjects(ArrayRef<DSVertex> vertices, Arr
 
 		// add new joint
 		m_joints.append(joint);
+	}
+
+	SetupIgnoredCollisions();
+}
+
+// an object and a joint of the ragdoll have the same index
+void CEGFPhysicsGenerator::SetupIgnoredCollisions()
+{
+	for (const PhysBoneDesc& bone : m_physicsParams->bones.bones)
+	{
+		for (const EqString& ignoredName : bone.ignoreCollision)
+		{
+			const int objA = FindJointIdx(bone.name);
+			const int objB = FindJointIdx(ignoredName);
+			if (objA == -1 || objB == -1)
+			{
+				EGFScriptErrorMsg("physics", m_physicsParams->name, "ignoreCollision", "ignoreCollision of the bone '%s': no physics object of the bone '%s'",
+					bone.name.ToCString(), objA == -1 ? bone.name.ToCString() : ignoredName.ToCString());
+				continue;
+			}
+			if (maMax(objA, objB) >= MAX_PHYS_IGNORE_OBJECTS)
+			{
+				EGFScriptErrorMsg("physics", m_physicsParams->name, "ignoreCollision", "ignoreCollision of the bone '%s' works only for the first %d objects",
+					bone.name.ToCString(), MAX_PHYS_IGNORE_OBJECTS);
+				continue;
+			}
+			m_objects[objA].object.IgnoreObject(objB);
+			m_objects[objB].object.IgnoreObject(objA);
+		}
 	}
 }
 

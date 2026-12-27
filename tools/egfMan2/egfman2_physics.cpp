@@ -139,10 +139,23 @@ void PhysicsSceneShutdown()
 	CEqCollisionObject::GetSurfaceParamId = nullptr;
 }
 
+static float physAccumulateTime(float frameTime)
+{
+	return maMin(s_dtAccumulator + frameTime, PHYSICS_FRAME_INTERVAL * PHYSICS_MAX_STEPS_PER_FRAME);
+}
+
+float PhysicsGetSimulatedTime(float frameTime)
+{
+	float simulatedTime = 0.0f;
+	for (float time = physAccumulateTime(frameTime); time >= PHYSICS_FRAME_INTERVAL; time -= PHYSICS_FRAME_INTERVAL)
+		simulatedTime += PHYSICS_FRAME_INTERVAL;
+	return simulatedTime;
+}
+
 void PhysicsSimulate(float frameTime)
 {
 	const float iterTimeStep = PHYSICS_FRAME_INTERVAL / PHYSICS_ITERATIONS;
-	s_dtAccumulator = maMin(s_dtAccumulator + frameTime, PHYSICS_FRAME_INTERVAL * PHYSICS_MAX_STEPS_PER_FRAME);
+	s_dtAccumulator = physAccumulateTime(frameTime);
 
 	int iteration = 0;
 	while (s_dtAccumulator >= PHYSICS_FRAME_INTERVAL)

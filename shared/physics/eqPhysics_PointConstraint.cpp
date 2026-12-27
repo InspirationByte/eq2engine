@@ -44,6 +44,12 @@ void CEqPointConstraint::Init(CEqRigidBody* body0, const maFixVec3& body0Pos,
 		m_body1->AddConstraint(this);
 }
 
+void CEqPointConstraint::SetPoints(const maFixVec3& body0Pos, const maFixVec3& body1Pos)
+{
+	m_body0Pos = body0Pos;
+	m_body1Pos = body1Pos;
+}
+
 void CEqPointConstraint::GetBodies(CEqRigidBody*& bodyA, CEqRigidBody*& bodyB) const
 {
 	bodyA = m_body0;

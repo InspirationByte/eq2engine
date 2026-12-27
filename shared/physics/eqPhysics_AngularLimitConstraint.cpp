@@ -9,19 +9,7 @@
 #include "eqPhysics_AngularLimitConstraint.h"
 #include "eqPhysics_Body.h"
 
-// rotation vector uses the same convention as CEqRigidBody angular velocity
-static maVec3 physQuaternionToRotationVector(const maQuat& q)
-{
-	const maQuat shortest = (q.w < 0.0f) ? -q : q;
-	const maVec3 v = shortest.asVector4D().xyz();
-
-	const float sinHalfAngle = maLength(v);
-	if (sinHalfAngle < F_EPS)
-		return v * 2.0f;
-
-	const float angle = 2.0f * maAtan2(sinHalfAngle, shortest.w);
-	return v * (angle / sinHalfAngle);
-}
+static constexpr const float MOTOR_DAMPING_RATIO = 1.0f;
 
 CEqAngularLimitConstraint::~CEqAngularLimitConstraint()
 {
@@ -46,11 +34,7 @@ void CEqAngularLimitConstraint::Init(CEqRigidBody* body0, const maQuat& body0Fra
 	m_timescale = timescale;
 	m_flags = flags;
 
-	for (int i = 0; i < 3; ++i)
-	{
-		m_minLimit[i] = maMin(minLimit[i], maxLimit[i]);
-		m_maxLimit[i] = maMax(minLimit[i], maxLimit[i]);
-	}
+	SetLimits(minLimit, maxLimit);
 
 	if (m_body0)
 		m_body0->AddConstraint(this);
@@ -79,7 +63,41 @@ maVec3 CEqAngularLimitConstraint::GetJointAngles(const maQuat& orientation0, con
 	const maQuat frame1 = orientation1 * m_body1Frame;
 
 	// rotateVector() rotates by the conjugate, so angles around the axes have the opposite sign
-	return -physQuaternionToRotationVector(!frame1 * frame0);
+	return -QuaternionToRotationVector(!frame1 * frame0);
+}
+
+void CEqAngularLimitConstraint::SetLimits(const maVec3& minLimit, const maVec3& maxLimit)
+{
+	for (int i = 0; i < 3; ++i)
+	{
+		m_minLimit[i] = maMin(minLimit[i], maxLimit[i]);
+		m_maxLimit[i] = maMax(minLimit[i], maxLimit[i]);
+	}
+}
+
+void CEqAngularLimitConstraint::ExtendLimits(const maVec3& angles)
+{
+	for (int i = 0; i < 3; ++i)
+	{
+		m_minLimit[i] = maMin(m_minLimit[i], angles[i]);
+		m_maxLimit[i] = maMax(m_maxLimit[i], angles[i]);
+	}
+}
+
+void CEqAngularLimitConstraint::SetMotor(const maVec3& targetAngles, float hertz)
+{
+	m_motorAngles = targetAngles;
+	m_motorHertz = hertz;
+}
+
+void CEqAngularLimitConstraint::SetFriction(float torque)
+{
+	m_friction = torque;
+}
+
+maVec3 CEqAngularLimitConstraint::GetAngles() const
+{
+	return GetJointAngles(m_body0->GetOrientation(), m_body1->GetOrientation());
 }
 
 // rotates orientation the same way as CEqRigidBody::IntegratePosition does with angular velocity
@@ -98,6 +116,7 @@ void CEqAngularLimitConstraint::PrepareSolver(const eqPhysSolverContext& ctx)
 		return;
 
 	m_softness = GetJointSoftness(ctx, m_timescale);
+	m_motorSoftness = PhysMakeSoftness(maMin(m_motorHertz, 0.25f * ctx.inv_h), MOTOR_DAMPING_RATIO, ctx.h);
 
 	const maQuat orientation0 = m_body0->GetOrientation();
 	const maQuat orientation1 = m_body1->GetOrientation();
@@ -134,6 +153,7 @@ void CEqAngularLimitConstraint::PrepareSolver(const eqPhysSolverContext& ctx)
 
 		if (!ctx.enableWarmStarting)
 		{
+			m_motorImpulse[i] = 0.0f;
 			m_lowerImpulse[i] = 0.0f;
 			m_upperImpulse[i] = 0.0f;
 		}
@@ -144,7 +164,7 @@ void CEqAngularLimitConstraint::WarmStart(const eqPhysSolverContext& ctx)
 {
 	for (int i = 0; i < 3; ++i)
 	{
-		const float impulse = m_lowerImpulse[i] - m_upperImpulse[i];
+		const float impulse = m_motorImpulse[i] + m_lowerImpulse[i] - m_upperImpulse[i];
 		m_solverBodyA.ApplyAngularImpulse(m_jacobian0[i] * impulse);
 		m_solverBodyB.ApplyAngularImpulse(m_jacobian1[i] * impulse);
 	}
@@ -158,6 +178,26 @@ void CEqAngularLimitConstraint::Solve(const eqPhysSolverContext& ctx, bool useBi
 	{
 		if (m_axialMass[i] <= 0.0f)
 			continue;
+
+		// motor or friction, before the limits: they are stronger
+		{
+			const float cdot = maDot(m_jacobian0[i], m_solverBodyA.GetAngularVelocity()) + maDot(m_jacobian1[i], m_solverBodyB.GetAngularVelocity());
+
+			float newImpulse;
+			if (m_motorHertz > 0.0f)
+			{
+				const float bias = m_motorSoftness.biasRate * (angles[i] - m_motorAngles[i]);
+				newImpulse = m_motorImpulse[i] - m_axialMass[i] * m_motorSoftness.massScale * (cdot + bias) - m_motorSoftness.impulseScale * m_motorImpulse[i];
+			}
+			else
+				newImpulse = maClamp(m_motorImpulse[i] - m_axialMass[i] * cdot, -m_friction * ctx.h, m_friction * ctx.h);
+
+			const float impulse = newImpulse - m_motorImpulse[i];
+			m_motorImpulse[i] = newImpulse;
+
+			m_solverBodyA.ApplyAngularImpulse(m_jacobian0[i] * impulse);
+			m_solverBodyB.ApplyAngularImpulse(m_jacobian1[i] * impulse);
+		}
 
 		// lower limit
 		{

@@ -1256,10 +1256,11 @@ static void physGetContactResponse(const CEqCollisionObject* objA, const CEqColl
 		!(flagsA & COLLOBJ_DISABLE_RESPONSE);
 }
 
+// a kinematic body is woken only by its owner, nothing else can move it
 static bool physCanWakeBody(const CEqRigidBody* body)
 {
 	const int flags = body->GetFlags();
-	return (flags & BODY_FROZEN) && !(flags & BODY_FORCE_FREEZE) && (flags & BODY_MOVEABLE) && body->GetMass() > 0.0f;
+	return (flags & BODY_FROZEN) && !(flags & (BODY_FORCE_FREEZE | BODY_KINEMATIC)) && (flags & BODY_MOVEABLE) && body->GetMass() > 0.0f;
 }
 
 static constexpr const int PHYS_WOKEN_THIS_STEP = -2;		// m_islandIdx marker before islands are built
@@ -1334,7 +1335,7 @@ void CEqPhysicsWorld::DetectBodyCollisions(CEqRigidBody* bodyA, CEqRigidBody* bo
 	using namespace EqBulletUtils;
 
 	// apply filters; bodies of a joint with CONSTRAINT_FLAG_SKIP_INTERCOLLISION (ragdoll parts) don't collide
-	if(!collObjCheckCollisionMask(bodyA, bodyB) || bodyA->SkipsCollisionWith(bodyB))
+	if(!collObjCheckCollisionMask(bodyA, bodyB) || (bodyA->IsKinematic() && bodyB->IsKinematic()) || bodyA->SkipsCollisionWith(bodyB))
 		return;
 
 	// Each pair is processed once and only written to bodyA, which keeps jobs independent.
@@ -1455,6 +1456,9 @@ void CEqPhysicsWorld::DetectStaticVsBodyCollision(CEqCollisionObject* staticObj,
 		return;
 
 	if(!collObjCheckCollisionMask(staticObj, bodyB))
+		return;
+
+	if (bodyB->IsKinematic() && !(staticObj->m_flags & COLLOBJ_ISGHOST))
 		return;
 
 	if( !staticObj->GetWorldAABB().Intersects(bodyBox))
@@ -1755,8 +1759,8 @@ void CEqPhysicsWorld::WakeJointPartners()
 			if (!bodyA || !bodyB)
 				continue;
 
-			const bool awakeA = (bodyA->m_flags & BODY_MOVEABLE) && !bodyA->IsFrozen();
-			const bool awakeB = (bodyB->m_flags & BODY_MOVEABLE) && !bodyB->IsFrozen();
+			const bool awakeA = (bodyA->m_flags & BODY_MOVEABLE) && !bodyA->IsFrozen() && (!bodyA->IsKinematic() || bodyA->HasKinematicVelocity());
+			const bool awakeB = (bodyB->m_flags & BODY_MOVEABLE) && !bodyB->IsFrozen() && (!bodyB->IsKinematic() || bodyB->HasKinematicVelocity());
 
 			if (awakeA && physCanWakeBody(bodyB))
 			{
@@ -1778,7 +1782,7 @@ void CEqPhysicsWorld::GetStepEndVelocity(const CEqRigidBody* body, maVec3& linea
 	linearVelocity = body->m_linearVelocity;
 	angularVelocity = body->m_angularVelocity;
 
-	if (body->m_mass <= 0.0f)
+	if (body->m_mass <= 0.0f || body->IsKinematic())
 		return;
 
 	linearVelocity += (maVec3(0.0f, -body->m_gravity, 0.0f) + body->m_totalForce * body->m_invMass) * m_fDt;
@@ -2588,6 +2592,23 @@ void CEqPhysicsWorld::UpdateIslandsAndSleep()
 	for (int i = 0; i < numBodies; ++i)
 		m_islandAwake[i] = 0;
 
+	// bodies carried by a moving kinematic body don't sleep, the islands link only movable bodies
+	const auto keepAwake = [&](const eqPhysSolverBody& bodyA, const eqPhysSolverBody& bodyB) {
+		if (bodyA.IsMovable() && bodyB.body && bodyB.body->HasKinematicVelocity())
+			m_islandAwake[physFindIslandRoot(parents, bodyA.body->m_solverIdx)] = 1;
+		else if (bodyB.IsMovable() && bodyA.body && bodyA.body->HasKinematicVelocity())
+			m_islandAwake[physFindIslandRoot(parents, bodyB.body->m_solverIdx)] = 1;
+	};
+
+	for (const eqPhysContactConstraint& cc : m_contactConstraints)
+	{
+		if (cc.totalNormalImpulse > 0.0f)
+			keepAwake(cc.bodyA, cc.bodyB);
+	}
+
+	for (const IEqPhysicsConstraint* constr : m_activeConstraints)
+		keepAwake(constr->m_solverBodyA, constr->m_solverBodyB);
+
 	for (int i = 0; i < numBodies; ++i)
 	{
 		CEqRigidBody* body = m_solverBodies[i];
@@ -2636,7 +2657,7 @@ void CEqPhysicsWorld::SolveContinuous()
 
 	for (CEqRigidBody* body : m_solverBodies)
 	{
-		if (body->m_flags & (COLLOBJ_ISGHOST | COLLOBJ_DISABLE_RESPONSE))
+		if (body->m_flags & (COLLOBJ_ISGHOST | COLLOBJ_DISABLE_RESPONSE | BODY_KINEMATIC))
 			continue;
 
 		const maBox& localBox = body->GetLocalAABB();

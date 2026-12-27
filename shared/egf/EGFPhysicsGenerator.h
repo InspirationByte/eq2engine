@@ -18,13 +18,15 @@ struct PhysJointAxisDesc
 	float		limitOffset{ 0.0f };	// added to both limits
 };
 
-// bones { <bone name> { mass ...; bodyPart ...; x_axis limit -30 30; } }
+// bones { <bone name> { mass ...; jointFriction ...; bodyPart ...; ignoreCollision <bone name> [<bone name> ...]; x_axis limit -30 30; } }
 struct PhysBoneDesc
 {
 	EqString				name;
 	KVOptional<float>		mass;		// object mass by default
+	KVOptional<float>		jointFriction;	// of the object by default
 	int						bodyPart{ 0 };
 	PhysJointAxisDesc		axes[3];
+	Array<EqString>			ignoreCollision{ PP_SL };	// bones that don't collide with this one, one of the two is enough
 };
 
 struct PhysBonesDesc
@@ -47,6 +49,7 @@ struct PhysObjectDesc
 	KVOptional<bool>			compound;			// one object of the mesh islands, replaces groupDivision
 	float						mass{ PHYS_DEFAULT_MASS };
 	float						margin{ 0.0f };
+	float						jointFriction{ PHYS_DEFAULT_JOINT_FRICTION };	// of the ragdoll bones, see physjoint_t
 	bool						isDynamic{ false };	// ragdoll model is dynamic
 	bool						dontSimplify{ false };
 	bool						isStatic{ false };
@@ -102,6 +105,7 @@ protected:
 	void		SubdivideModelParts( Array<SharedModel::DSVertex>& vertices, Array<int>& indices, Array<IdxIsland>& indexGroups);
 
 	void		CreateRagdollObjects(ArrayRef<SharedModel::DSVertex> vertices, ArrayCRef<int> indices, ArrayCRef<IdxIsland> indexGroups );
+	void		SetupIgnoredCollisions();
 	void		CreateCompoundObject(ArrayCRef<SharedModel::DSVertex> vertices, ArrayCRef<int> indices, ArrayCRef<IdxIsland> indexGroups);
 	void		CreateMultipleObjects(ArrayCRef<SharedModel::DSVertex> vertices, ArrayCRef<int> indices, ArrayCRef<IdxIsland> indexGroups);
 	void		CreateSingleObject(ArrayCRef<SharedModel::DSVertex> vertices, ArrayCRef<int> indices );

@@ -35,6 +35,24 @@ public:
 	void			Solve(const eqPhysSolverContext& ctx, bool useBias) override;
 	void			Destroy() override;
 
+	void			SetLimits(const maVec3& minLimit, const maVec3& maxLimit);
+
+	// makes the limits hold the angles
+	void			ExtendLimits(const maVec3& angles);
+
+	// spring that turns the joint to the angles (muscles), @hertz is its stiffness: the frequency of the swing
+	// that the bodies would have on it. 0 turns it off.
+	void			SetMotor(const maVec3& targetAngles, float hertz);
+
+	// torque that resists the rotation of the joint while the motor is off
+	void			SetFriction(float torque);
+
+	// the angles that are limited, for the current orientations of the bodies
+	maVec3		GetAngles() const;
+
+	// the angles for the given body orientations
+	maVec3		GetJointAngles(const maQuat& orientation0, const maQuat& orientation1) const;
+
 	// returns rotation of body0 joint frame relative to body1 joint frame
 	maQuat		GetJointRotation() const;
 
@@ -47,10 +65,12 @@ protected:
 	maVec3		m_maxLimit{ vec3_zero };
 	float			m_timescale{ 1.0f };
 
-	// joint angles for the given body orientations
-	maVec3		GetJointAngles(const maQuat& orientation0, const maQuat& orientation1) const;
+	maVec3		m_motorAngles{ vec3_zero };
+	float			m_motorHertz{ 0.0f };
+	float			m_friction{ 0.0f };
 
 	eqPhysSoftness	m_softness;
+	eqPhysSoftness	m_motorSoftness;
 
 	// angle rates by angular velocities of the bodies, computed at the step start:
 	// d(angle[i]) / dt = dot(m_jacobian0[i], w0) + dot(m_jacobian1[i], w1)
@@ -58,7 +78,8 @@ protected:
 	maVec3		m_jacobian1[3];
 	float			m_axialMass[3]{ 0.0f, 0.0f, 0.0f };
 
-	// accumulated impulses of lower and upper limits
+	// accumulated impulses of motor (friction), lower and upper limits
+	float			m_motorImpulse[3]{ 0.0f, 0.0f, 0.0f };
 	float			m_lowerImpulse[3]{ 0.0f, 0.0f, 0.0f };
 	float			m_upperImpulse[3]{ 0.0f, 0.0f, 0.0f };
 };

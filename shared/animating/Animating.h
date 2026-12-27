@@ -40,6 +40,11 @@ public:
 	maMat4*			GetBoneMatrices() const;						// returns transformed bones
 	bool				RecalcBoneTransforms();
 
+	// Two poses of the current sequences @time seconds apart around their current time, for velocities of the bones
+	// (ragdoll). The sequences are taken as playing, also the stopped ones, and don't go through the loop point.
+	// The poses are without IK; a sequence without loop that is over doesn't move.
+	void				GetBoneMotion(maMat4* fromBones, maMat4* toBones, float time) const;
+
 	// advances frame (and computes interpolation between all blended animations)
 	void				AdvanceFrame(float fDt);
 	void				UpdateIK(float fDt, const maMat4& worldTransform);
@@ -117,7 +122,8 @@ protected:
 	using SlotTransitions = FixedArray<SlotTransition, MAX_SEQUENCE_TIMERS>;
 	using StudioTransforms = ArrayCRef<studioTransform_t>;
 
-	AnimFrame			CalculateSlotBoneFrame(int slot, int boneId) const;
+	AnimFrame			CalculateSlotBoneFrame(const AnimSequenceTimer& timer, int slot, int boneId) const;
+	void				CalculateBoneTransforms(const SequenceTimers& timers, maMat4* bones) const;
 
 	// sequence timers, the first is the main one
 	SequenceTimers				m_sequenceTimers;

@@ -25,6 +25,8 @@ public:
 							float timescale = 1.0f,
 							int flags = 0);
 
+	void			SetPoints(const maFixVec3& body0Pos, const maFixVec3& body1Pos);
+
 	void			GetBodies(CEqRigidBody*& bodyA, CEqRigidBody*& bodyB) const override;
 	void			PrepareSolver(const eqPhysSolverContext& ctx) override;
 	void			WarmStart(const eqPhysSolverContext& ctx) override;

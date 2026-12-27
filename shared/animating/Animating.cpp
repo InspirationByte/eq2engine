@@ -501,7 +501,7 @@ void CAnimatingEGF::SetSequence(int sequenceId, int slot)
 	{
 		transition.boneFrames.setNum(m_joints.numElem());
 		for (int boneId = 0; boneId < m_joints.numElem(); ++boneId)
-			transition.boneFrames[boneId] = CalculateSlotBoneFrame(slot, boneId);
+			transition.boneFrames[boneId] = CalculateSlotBoneFrame(m_sequenceTimers[slot], slot, boneId);
 
 		transition.time = transitionTime;
 		transition.remainingTime = transitionTime;
@@ -806,10 +806,10 @@ void CAnimatingEGF::GetPoseControllerRange(int nPoseCtrl, float& rMin, float& rM
 }
 
 // slot sequence frame with the stored pose of the transition mixed in
-AnimFrame CAnimatingEGF::CalculateSlotBoneFrame(int slot, int boneId) const
+AnimFrame CAnimatingEGF::CalculateSlotBoneFrame(const AnimSequenceTimer& timer, int slot, int boneId) const
 {
 	AnimFrame slotFrame;
-	CalculateSequenceBoneFrame(m_sequenceTimers[slot], boneId, slotFrame);
+	CalculateSequenceBoneFrame(timer, boneId, slotFrame);
 
 	const SlotTransition& transition = m_transitions[slot];
 	if (transition.remainingTime > 0.0f)
@@ -835,19 +835,25 @@ bool CAnimatingEGF::RecalcBoneTransforms()
 	// FIXME: do we really need this hack?
 	m_sequenceTimers[0].blendWeight = 1.0f;
 
+	CalculateBoneTransforms(m_sequenceTimers, m_boneTransforms);
+	return true;
+}
+
+void CAnimatingEGF::CalculateBoneTransforms(const SequenceTimers& timers, maMat4* bones) const
+{
 	// setup each bone's transformation
 	for (int boneId = 0; boneId < m_joints.numElem(); boneId++)
 	{
 		AnimFrame finalBoneFrame;
-		for (int i = 0; i < m_sequenceTimers.numElem(); ++i)
-			finalBoneFrame = AddFrameTransform(finalBoneFrame, CalculateSlotBoneFrame(i, boneId));
+		for (auto [slot, timer] : arrayEnumerate(timers))
+			finalBoneFrame = AddFrameTransform(finalBoneFrame, CalculateSlotBoneFrame(timer, slot, boneId));
 
 		ASSERT(maIsValid(finalBoneFrame.vecBonePosition));
 		ASSERT(finalBoneFrame.angBoneAngles.isValid());
 
 		// compute transformation
 		const maMat4 calculatedFrameMat = CalculateLocalBonematrix(finalBoneFrame);
-		m_boneTransforms[boneId] = (calculatedFrameMat * m_joints[boneId].localTrans);
+		bones[boneId] = (calculatedFrameMat * m_joints[boneId].localTrans);
 	}
 
 	// setup each bone's transformation
@@ -855,10 +861,43 @@ bool CAnimatingEGF::RecalcBoneTransforms()
 	{
 		const int parentIdx = m_joints[i].parent;
 		if (parentIdx != -1)
-			m_boneTransforms[i] = m_boneTransforms[i] * m_boneTransforms[parentIdx];
+			bones[i] = bones[i] * bones[parentIdx];
+	}
+}
+
+void CAnimatingEGF::GetBoneMotion(maMat4* fromBones, maMat4* toBones, float time) const
+{
+	SequenceTimers fromTimers = m_sequenceTimers;
+	fromTimers[0].blendWeight = 1.0f;	// like in RecalcBoneTransforms
+	SequenceTimers toTimers = fromTimers;
+
+	const auto setFrameTime = [](AnimSequenceTimer& timer, float frameTime, int lastFrame) {
+		timer.seqTime = frameTime;
+		timer.currFrame = maMin(static_cast<int>(frameTime), lastFrame);
+		timer.nextFrame = maMin(timer.currFrame + 1, lastFrame);
+	};
+
+	for (auto [i, timer] : arrayEnumerate(m_sequenceTimers))
+	{
+		if (!timer.seq)
+			continue;
+
+		const sequencedesc_t* seqDesc = timer.seq->desc;
+		const int lastFrame = timer.seq->animations[0]->numFrames - 1;
+		if (!(seqDesc->flags & SEQFLAG_LOOP) && timer.seqTime >= lastFrame)
+			continue;
+
+		// the playback scale may be negative
+		const float numFrames = time * timer.playbackSpeedScale * seqDesc->framerate;
+		const float halfFrames = maMin(maAbs(numFrames), static_cast<float>(lastFrame)) * 0.5f;
+		const float center = maClamp(timer.seqTime, halfFrames, lastFrame - halfFrames);
+
+		setFrameTime(numFrames < 0.0f ? toTimers[i] : fromTimers[i], center - halfFrames, lastFrame);
+		setFrameTime(numFrames < 0.0f ? fromTimers[i] : toTimers[i], center + halfFrames, lastFrame);
 	}
 
-	return true;
+	CalculateBoneTransforms(fromTimers, fromBones);
+	CalculateBoneTransforms(toTimers, toBones);
 }
 
 maMat4 CAnimatingEGF::GetLocalStudioTransformMatrix(int attachmentIdx) const

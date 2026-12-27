@@ -88,14 +88,14 @@ Lump-based file (`'EQMP'`, version 7):
 
 ## Physics model (POD — Physics Object Data) — `physmodel.h`
 
-Lump-based file (`'PODI'`, version 2):
+Lump-based file (`'PODI'`, version 3; version 2 has no joint friction and no ignored objects and is loaded with the defaults):
 
 - Usage (`EPhysModelUsage`): rigid / compound body, ragdoll, dynamic (jointed props).
 - Shapes (`physgeominfo_t`) — ranges in the shared vertex/index data; type concave, movable
   concave or convex.
 - Objects (`physobject_t`) — up to `MAX_PHYS_GEOM_PER_OBJECT` shapes, mass, mass center, surface
-  properties, body part.
-- Joints (`physjoint_t`) — connect two objects with angular limits.
+  properties, body part, mask of the objects it doesn't collide with (`ignoreObjects`).
+- Joints (`physjoint_t`) — connect two objects with angular limits and friction.
 
 ## Runtime structures — `model.h`
 

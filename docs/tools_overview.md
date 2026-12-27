@@ -42,6 +42,11 @@ egfca <script.esc | directory> [<...>] [-outputDir <dir>]
   `KeyValues::WriteDesc`. Each `physics` section is a `PhysObjectDesc`
   (`shared/egf/EGFPhysicsGenerator.h`); the keys the generator defaults from the model
   (`massCenter`, `groupdivision`, `compound`, the bone masses) are `KVOptional`.
+- The `bones` section of `physics` makes a ragdoll: a section per bone with `mass`, `bodyPart`, the limits
+  (`x_axis limit -30 30`, degrees) and `jointFriction`. The friction resists the rotation of the joint, it is the torque
+  by the weight of the bone (0 by default); `jointFriction` of the `physics` section is for
+  all of its bones. `ignoreCollision <bone> [<bone> ...]` lists the bones that don't collide with this one, it is enough
+  in one bone of a pair. The bones of a joint don't collide without it.
 - The written EGF has zeroed padding and unused fields, so the same script and sources give the
   same bytes.
 - Scripts can override a base script, see [Base scripts](#base-scripts-egfca-and-animca).
@@ -260,7 +265,7 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
     layers, the events: the ones the sequence time has passed are highlighted, clicking one goes
     to its frame) and the motion packages.
   - Physics: the usage, the objects (mass, surface, shapes; the selected one is drawn brighter than
-    the others), the joints with their limits in degrees, Run / Pause, Reset and the timescale.
+    the others), the joints with their limits in degrees and friction, Run / Pause, Reset and the timescale.
     Edit shape of the selected object and Make a shape (of a model without physics) open the
     [collision shape editor](#collision-shape-editor).
 - Bones are wire octahedra from the joint to each child (a bone without children continues its
@@ -315,8 +320,8 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   (named, `skin` / `materialGroup`), Material paths, Motion packages, IK chains, Attachments (a new
   one is in the model space, `none`), Physics (a node per physics object: the model, the surface
   props, the mass and the shape options, the `KVOptional` keys with a checkbox, unchecked is the
-  generator default; Ragdoll is the `bones` section, its bones with the mass, the body part and the
-  X / Y / Z joint limits and offsets; a new object is of the first model). `EGFManScript` keeps the description of the base scripts
+  generator default; Ragdoll is the `bones` section with the joint friction, its bones with the mass, the
+  joint friction, the body part, the X / Y / Z joint limits and offsets and the bones it doesn't collide with; a new object is of the first model). `EGFManScript` keeps the description of the base scripts
   (`baseModel`, `baseMotion`) and writes the difference from it. A derived script can't remove what
   a base script adds (see [keyvalues.md](keyvalues.md#overlay-and-difference-writing)), so the
   elements a base adds by id (FBX sources and their models, models, body groups, IK chains,
@@ -419,7 +424,15 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
 - Physics preview runs eqPhysics with a fixed 1/60 s step on a floor box at zero height. All
   surface params of the model fall back to one built-in `default` param. Ragdolls
   (`CEqRagdoll`, `shared/physics/eqPhysics_Ragdoll.*`) use point and angular limit constraints with the joint limits
-  from the `.pod`; ragdoll parts collide only with the floor.
+  from the `.pod`; ragdoll parts collide with the floor and with the parts they have no joint with. Run and Reset start it from the current
+  frame with the velocities the parts have in the animation at this frame, also when it is stopped, plus
+  Velocity of the Ragdoll section. Simulated selects the whole body or a bone (with the ones below it,
+  the others follow the animation), Weight is the weight of physics in the pose, 0 returns to the
+  animation; changes are faded during Fade time. Muscles is the strength with which the body repeats the
+  animation while it falls or is held by the mouse (it runs in the air when it is pulled up by the
+  head); with 0 and full weight the body is limp and the animation stands still under it. Extra
+  joint friction is added to the friction of the `.pod` joints, to choose the value for the script; it works without
+  muscles. The shapes follow the animation when physics doesn't run.
 - Tools → Impostor baker... (`egfman2_impostor.cpp`) bakes octahedral impostors
   ([rendering_egf_overview.md](rendering_egf_overview.md#impostor-lod)) of the models listed in
   `ImpostorPaths.cfg` or

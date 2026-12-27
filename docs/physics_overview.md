@@ -298,6 +298,7 @@ step.
 | `BODY_DISABLE_DAMPING` | No angular damping |
 | `BODY_INFINITEMASS` | The body receives no response from moveable bodies (trains); they get the full response, as from a static object |
 | `BODY_FREEZE_PRESERVE_FORCES` | Velocities are kept when the body freezes |
+| `BODY_KINEMATIC` | Set by `SetKinematic(true)`: the owner moves the body with `SetLinearVelocity` / `SetAngularVelocity`. It takes no impulses, forces, gravity and damping and doesn't collide with static objects and other kinematic bodies; it pushes the other bodies and carries the jointed ones. It sleeps only with zero velocities and is woken only by the owner; while it moves, the bodies it carries stay awake |
 | `BODY_ISCAR` | Car body: car vs car contacts are reported with `COLLPAIRFLAG_NO_SOUND` on the second car |
 
 ## Simulation step
@@ -445,7 +446,7 @@ start from the previous step. Constraints are created disabled.
 |---|---|
 | `CEqPointConstraint` | Keeps two body points together (3 rows). `allowedDistance` is a slop, `timescale` limits the stiffness to `1 / timescale` Hz (0 uses `ph_jointHertz`) |
 | `CEqMaxDistConstraint` | Keeps two body points within `maxDistance` (one row, pulls only) |
-| `CEqAngularLimitConstraint` | Keeps rotation of a joint frame of body 0 relative to a joint frame of body 1 within per-axis `minLimit` / `maxLimit` (radians, equal limits lock the axis). Rotation is measured as a rotation vector in body 1 frame axes; each axis has a lower and an upper limit row, angle rates are computed numerically at the step start |
+| `CEqAngularLimitConstraint` | Keeps rotation of a joint frame of body 0 relative to a joint frame of body 1 within per-axis `minLimit` / `maxLimit` (radians, equal limits lock the axis). Rotation is measured as a rotation vector in body 1 frame axes; each axis has a lower and an upper limit row, angle rates are computed numerically at the step start. `SetMotor` turns the joint to the angles with a spring, `SetFriction` is the torque that resists the rotation without the motor; ragdoll joints have it by the weight of the part |
 | `CEqHingeJoint` (controller) | Hinge from one point constraint, two side max distance constraints and a max distance angle limit (car doors, hoods, trailers). `Break()` / `Restore()` remove / restore the limit, `SetExtraTorque`. `Update` applies the hinge damping |
 
 ```cpp
@@ -463,15 +464,50 @@ the bind pose). Constraints are added with `AddConstraint` and enabled with `Set
 the joints of the model (`CEqStudioGeom::GetJoints`), used by egfMan2 and the game:
 
 - the bodies are created in the bind pose with contents `COLLISION_GROUP_DEBRIS` and mask
-  `COLLISION_GROUP_WORLD`; the owner changes them with `ForEachBodyPart` before `AddToWorld`. The
+  `COLLISION_GROUP_WORLD | COLLISION_GROUP_DEBRIS`; the owner changes them with `ForEachBodyPart` before `AddToWorld`. The
   joints have `CONSTRAINT_FLAG_SKIP_INTERCOLLISION`: the parts of a joint overlap at it and don't
-  collide, other parts of the ragdoll and other ragdolls collide by the masks;
+  collide, neither do the objects ignored in the model (`physobject_t::ignoreObjects`, `ignoreCollision` in the
+  script, `CEqRigidBody::AddIgnoredBody`); other parts of the ragdoll and other ragdolls collide by the masks;
 - `SetBoneTransform(bones, transform)` places the bodies by the bone matrices (translation in the
   last row, as the bone matrices keep it; `maTransform::toMatrix` keeps it in the last column, transpose it);
 - `GetVisualBonesTransforms(bones, interpRatio)` returns the bone matrices relative to `GetPosition()`,
   the center of the bodies, with identity rotation: the model is drawn at that position. `interpRatio`
   places the awake bodies between their previous (`GetPrevPosition`, `GetPrevOrientation`, the start of
   the last step) and current transforms; 1 by default.
+
+A ragdoll of an animated character works on top of the animation, whole or in part. By default all
+parts are simulated with the full weight; an owner that needs only the functions above doesn't call these:
+
+- `SetPose(bones, translation)` starts it from the current pose: places the bodies without velocities and
+  fits the joints to the pose. The angular limits are extended to hold the pose, so an animation that is out
+  of them doesn't snap;
+- `SetMotion(fromBones, toBones, time, translation, velocity)` after it gives each part the linear and angular
+  velocity of its motion between two poses of the animation, and the velocity of the character. The poses are
+  taken from the sequences by `CAnimatingEGF::GetBoneMotion`, nothing is stored every frame for it.
+  Impulses of a hit are applied to the part bodies (`GetPartBody`) after that;
+- `SetSimulationWeight(boneIdx, weight, fadeTime)` sets the weight of physics for the parts at the bone and
+  below it, -1 for all of them. Parts with zero weight are kinematic bodies that follow the animation,
+  unless they hang on a simulated part. A part that starts to be simulated keeps its velocities;
+- `UpdateAnimation(bones, translation, time)` is called before the simulation with the animation pose,
+  `time` is the time the simulation will make. It fades the weights, gives the kinematic parts the
+  velocities to reach the pose, and moves the joint points: a joint is at its bone in the animation pose, so
+  it follows the bones without a part (shoulder, ribs);
+- `SetMuscleStrength(strength)` turns the joints of the simulated parts to the animation pose with springs
+  (`CEqAngularLimitConstraint::SetMotor`), 0..1: the body falls or hangs, but runs in the air like its
+  animation does. The muscles act only between the parts and don't hold the body in the world. The joint limits are
+  extended to the angles of the animation, and its changing pose keeps the ragdoll awake;
+- `SetExtraJointFriction(friction)` adds to the friction of the joints, it works in the joints without muscles. The
+  friction is `physjoint_t::friction` of the `.pod` (`jointFriction` in the script): the torque by the weight of the
+  part, 0 by default;
+- `IsAnimationNeeded()` is false for a limp body (no muscles, full weight of all parts). The owner should stop the
+  animation then: it would move the joints and the bones without a part, and the lying body twitches;
+- `BlendBoneTransforms(bones, translation, interpRatio)` mixes the simulated parts into the animation pose
+  after the simulation. The rotations relative to the parent part are mixed and the bone positions
+  come from the hierarchy, so there are no gaps between the simulated and animated bones; only the root part
+  takes the position of its body. The bones without a part keep the animation (fingers).
+
+With zero weight of all parts the bodies are hit boxes that follow the animation: the user data of a body is
+the `bodyPartId` of its physics object.
 
 ```cpp
 pointConstraint->Init(childBody, bonePos - childOffset, parentBody, bonePos - parentOffset, 0.0025f, 1.0f / 20.0f);

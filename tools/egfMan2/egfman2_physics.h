@@ -20,4 +20,7 @@ void				PhysicsSceneShutdown();
 // runs fixed timestep simulation
 void				PhysicsSimulate(float frameTime);
 
+// time of the steps that PhysicsSimulate will make with this frame time
+float				PhysicsGetSimulatedTime(float frameTime);
+
 CEqPhysicsWorld&	PhysicsGetWorld();

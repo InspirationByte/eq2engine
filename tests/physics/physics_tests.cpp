@@ -19,6 +19,7 @@
 #include "physics/eqCollision_Object.h"
 #include "physics/eqPhysics_Body.h"
 #include "physics/eqPhysics_PointConstraint.h"
+#include "physics/eqPhysics_Ragdoll.h"
 #include "physics/eqPhysics_World.h"
 #include "utils/KeyValues.h"
 
@@ -2231,4 +2232,334 @@ TEST(PHYSICS_FRICTION, LockedRotationBodyStopsByFriction)
 
 	scene.GetWorld().RemoveBody(body);
 	delete body;
+}
+
+//-------------------------------------------------------------------------------------------------
+
+// A kinematic body goes by its velocity through the static floor, without gravity, and pushes a box
+TEST(PHYSICS_KINEMATIC, MovesByVelocityAndPushes)
+{
+	CPhysicsTestScene scene;
+	scene.AddFloorBox();
+
+	CEqRigidBody* pusher = scene.AddBox(maVec3(0.5f), maVec3(0.0f, 0.4f, 0.0f), 1.0f);
+	CEqRigidBody* box = scene.AddBox(maVec3(0.5f), maVec3(1.5f, 0.5f, 0.0f), 500.0f);
+	pusher->SetKinematic(true);
+	pusher->SetLinearVelocity(maVec3(1.0f, 0.0f, 0.0f));
+
+	scene.Run(2.0f);
+
+	const maVec3 pusherPos = pusher->GetPosition();
+	EXPECT_NEAR(pusherPos.x, 2.0f, 0.001f);
+	EXPECT_NEAR(pusherPos.y, 0.4f, 0.001f);
+	EXPECT_NEAR(maVec3(box->GetPosition()).x, 3.0f, 0.05f) << "the box was not pushed";
+}
+
+// The motion is slower than the sleep velocity of usual bodies: neither the kinematic body nor
+// the one that hangs on it may fall asleep, and both sleep after the stop
+TEST(PHYSICS_KINEMATIC, CarriesJointedBody)
+{
+	CPhysicsTestScene scene;
+
+	CEqRigidBody* hand = scene.AddBox(maVec3(0.1f), maVec3(0.0f, 5.0f, 0.0f), 1.0f);
+	CEqRigidBody* load = scene.AddBox(maVec3(0.1f), maVec3(0.0f, 4.5f, 0.0f), 50.0f);
+	hand->SetKinematic(true);
+	hand->SetLinearVelocity(maVec3(0.1f, 0.0f, 0.0f));
+
+	CEqPointConstraint joint;
+	joint.Init(hand, vec3_zero, load, maVec3(0.0f, 0.5f, 0.0f), 0.0f, 0.0f, CONSTRAINT_FLAG_SKIP_INTERCOLLISION);
+	joint.SetEnabled(true);
+	scene.GetWorld().AddConstraint(&joint);
+
+	scene.Run(5.0f);
+	EXPECT_NEAR(maVec3(hand->GetPosition()).x, 0.5f, 0.01f);	// fixed point positions round the short steps
+	EXPECT_NEAR(maVec3(load->GetPosition()).x, 0.5f, 0.05f);
+	EXPECT_NEAR(maVec3(load->GetPosition()).y, 4.5f, 0.02f);
+	EXPECT_FALSE(load->IsFrozen());
+
+	hand->SetLinearVelocity(vec3_zero);
+	scene.Run(5.0f);
+	EXPECT_TRUE(hand->IsFrozen());
+	EXPECT_TRUE(load->IsFrozen());
+
+	// the load is woken by the hand
+	hand->SetLinearVelocity(maVec3(0.0f, 0.1f, 0.0f));
+	hand->Wake();
+	scene.Run(1.0f);
+	EXPECT_NEAR(maVec3(load->GetPosition()).y, 4.6f, 0.02f);
+
+	scene.GetWorld().RemoveConstraint(&joint);
+}
+
+//-------------------------------------------------------------------------------------------------
+
+// Body, shoulder (without a part), arm and hand in a line along X, bones are turned in the bind pose
+class CRagdollTestModel
+{
+public:
+	enum Bones
+	{
+		BONE_BODY = 0,
+		BONE_SHOULDER,
+		BONE_ARM,
+		BONE_HAND,
+		BONE_COUNT
+	};
+	static constexpr const int NUM_PARTS = 3;
+
+	CRagdollTestModel()
+	{
+		if (!CEqCollisionObject::GetSurfaceParamId)
+			CEqCollisionObject::GetSurfaceParamId = [](const char*) { return -1; };
+
+		const char* boneNames[] = { "body", "shoulder", "arm", "hand" };
+		const float bonePosX[] = { 0.0f, 0.2f, 0.3f, 0.7f };
+		m_joints.setNum(BONE_COUNT);
+		for (int i = 0; i < BONE_COUNT; ++i)
+		{
+			strcpy(m_boneDescs[i].name, boneNames[i]);
+
+			StudioJoint& joint = m_joints[i];
+			joint.bone = &m_boneDescs[i];
+			joint.boneId = i;
+			joint.parent = i - 1;
+			joint.absTrans = maMat4(maQuat(maRotateXYZ3(0.3f * i, 0.5f, -0.2f * i)));
+			joint.absTrans.setTranslation(maVec3(bonePosX[i], 2.0f, 0.0f));
+			joint.invAbsTrans = !joint.absTrans;
+			joint.localTrans = i > 0 ? joint.absTrans * m_joints[i - 1].invAbsTrans : joint.absTrans;
+		}
+
+		const int partBones[NUM_PARTS] = { BONE_BODY, BONE_ARM, BONE_HAND };
+		m_objects.setNum(NUM_PARTS);
+		m_physJoints.setNum(NUM_PARTS);
+		for (int i = 0; i < NUM_PARTS; ++i)
+		{
+			StudioPhyObjData& object = m_objects[i];
+			object.desc.mass = 10.0f;
+			object.desc.numShapes = 1;
+			object.desc.offset = m_joints[partBones[i]].absTrans.rows[3].xyz() + maVec3(0.1f, 0.0f, 0.0f);
+			object.shapeCacheRefs[0] = new btBoxShape(btVector3(0.1f, 0.05f, 0.05f));
+
+			physjoint_t& joint = m_physJoints[i];
+			strcpy(joint.name, boneNames[partBones[i]]);
+			joint.objA = i;
+			joint.objB = maMax(i - 1, 0);
+			joint.minLimit = maVec3(-0.3f);
+			joint.maxLimit = maVec3(0.3f);
+		}
+
+		m_physData.objects = ArrayRef<StudioPhyObjData>(m_objects.ptr(), NUM_PARTS);
+		m_physData.joints = ArrayRef<physjoint_t>(m_physJoints.ptr(), NUM_PARTS);
+		m_physData.usageType = PHYSMODEL_USAGE_RAGDOLL;
+	}
+
+	~CRagdollTestModel()
+	{
+		for (StudioPhyObjData& object : m_objects)
+			delete reinterpret_cast<btCollisionShape*>(object.shapeCacheRefs[0]);
+	}
+
+	ArrayCRef<StudioJoint> GetJoints() const { return ArrayCRef<StudioJoint>(m_joints.ptr(), BONE_COUNT); }
+
+	// a swing by the angle: the arm goes out of its joint limits, the shoulder without a part is moved
+	void GetPose(float angle, maMat4* bones) const
+	{
+		for (int i = 0; i < BONE_COUNT; ++i)
+		{
+			maMat4 frame = identity4;
+			if (i == BONE_SHOULDER)
+				frame.setTranslation(maVec3(0.0f, angle * 0.1f, 0.0f));
+			else if (i == BONE_ARM)
+				frame = maMat4(maRotateXYZ3(0.0f, 0.0f, angle));
+			bones[i] = frame * m_joints[i].localTrans;
+			if (i > 0)
+				bones[i] = bones[i] * bones[i - 1];
+		}
+	}
+
+	Array<StudioJoint>			m_joints{ PP_SL };
+	Array<StudioPhyObjData>		m_objects{ PP_SL };
+	Array<physjoint_t>			m_physJoints{ PP_SL };
+	studioBoneDesc_t			m_boneDescs[BONE_COUNT]{};
+	StudioPhysData				m_physData;
+};
+
+static float physTestGetPoseError(const maMat4* bonesA, const maMat4* bonesB)
+{
+	float maxError = 0.0f;
+	for (int i = 0; i < CRagdollTestModel::BONE_COUNT; ++i)
+	{
+		for (int j = 0; j < 4; ++j)
+			maxError = maMax(maxError, maDistance(bonesA[i].rows[j].xyz(), bonesB[i].rows[j].xyz()));
+	}
+	return maxError;
+}
+
+// The objects ignored in the physics model don't collide, they have no joint
+TEST(PHYSICS_RAGDOLL, IgnoredObjectsDontCollide)
+{
+	CPhysicsTestScene scene;
+	CRagdollTestModel model;
+	model.m_physData.objects[0].desc.IgnoreObject(2);
+	model.m_physData.objects[2].desc.IgnoreObject(0);
+	CEqRagdoll ragdoll(scene.GetWorld(), model.m_physData, model.GetJoints());
+
+	EXPECT_TRUE(ragdoll.GetPartBody(0)->SkipsCollisionWith(ragdoll.GetPartBody(2)));
+	EXPECT_TRUE(ragdoll.GetPartBody(2)->SkipsCollisionWith(ragdoll.GetPartBody(0)));
+}
+
+// The ragdoll starts in the pose of the animation that is out of the joint limits, and goes on with its motion
+TEST(PHYSICS_RAGDOLL, StartsFromAnimationPose)
+{
+	CPhysicsTestScene scene;
+	CRagdollTestModel model;
+	CEqRagdoll ragdoll(scene.GetWorld(), model.m_physData, model.GetJoints());
+
+	const maVec3 characterVelocity(2.0f, 0.0f, 1.0f);
+	const float frameTime = 1.0f / 30.0f;
+	const float swingSpeed = -3.0f;		// back to the limits, they stop the motion that goes farther out
+
+	maMat4 translation = maMat4(maRotateXYZ3(0.0f, 1.0f, 0.0f));
+	translation.setTranslation(maVec3(3.0f, 0.0f, 0.0f));
+
+	maMat4 pose[CRagdollTestModel::BONE_COUNT];
+	maMat4 prevPose[CRagdollTestModel::BONE_COUNT];
+	maMat4 nextPose[CRagdollTestModel::BONE_COUNT];
+	model.GetPose(1.2f, pose);
+	model.GetPose(1.2f - swingSpeed * frameTime, prevPose);
+	model.GetPose(1.2f + swingSpeed * PHYS_TEST_TIMESTEP, nextPose);
+
+	ragdoll.AddToWorld();
+
+	// only the parts without a common joint collide
+	EXPECT_TRUE(ragdoll.GetPartBody(0)->SkipsCollisionWith(ragdoll.GetPartBody(1)));
+	EXPECT_FALSE(ragdoll.GetPartBody(0)->SkipsCollisionWith(ragdoll.GetPartBody(2)));
+	EXPECT_TRUE(ragdoll.GetPartBody(0)->GetCollideMask() & ragdoll.GetPartBody(2)->GetContents());
+
+	ragdoll.SetPose(pose, translation);
+	ragdoll.SetMotion(prevPose, pose, frameTime, translation, characterVelocity);
+
+	maMat4 blended[CRagdollTestModel::BONE_COUNT];
+	memcpy(blended, pose, sizeof(pose));
+	ragdoll.BlendBoneTransforms(blended, translation);
+	EXPECT_LT(physTestGetPoseError(blended, pose), 0.001f);
+
+	EXPECT_LT(maDistance(ragdoll.GetPartBody(0)->GetLinearVelocity(), characterVelocity), 0.01f);
+	for (int i = 1; i < CRagdollTestModel::NUM_PARTS; ++i)
+		EXPECT_NEAR(maLength(ragdoll.GetPartBody(i)->GetAngularVelocity()), maAbs(swingSpeed), 0.01f);
+
+	// one step continues the motion, the joint friction slows it a little
+	scene.Run(PHYS_TEST_TIMESTEP);
+	translation.setTranslation(maVec3(3.0f, 0.0f, 0.0f) + characterVelocity * PHYS_TEST_TIMESTEP);
+	memcpy(blended, nextPose, sizeof(nextPose));
+	ragdoll.BlendBoneTransforms(blended, translation);
+	EXPECT_LT(physTestGetPoseError(blended, nextPose), 0.02f);
+}
+
+// Only the hand is simulated: the others go exactly with the animation, the hand hangs on the arm.
+// With the zero weight the pose returns to the animation and nothing is simulated.
+TEST(PHYSICS_RAGDOLL, SimulatesPartOfBody)
+{
+	CPhysicsTestScene scene;
+	CRagdollTestModel model;
+	CEqRagdoll ragdoll(scene.GetWorld(), model.m_physData, model.GetJoints());
+
+	ragdoll.AddToWorld();
+	ragdoll.SetSimulationWeight(-1, 0.0f);
+	EXPECT_FALSE(ragdoll.IsSimulated());
+	ragdoll.SetSimulationWeight(CRagdollTestModel::BONE_HAND, 1.0f);
+	EXPECT_TRUE(ragdoll.IsSimulated());
+
+	maMat4 pose[CRagdollTestModel::BONE_COUNT];
+	model.GetPose(0.0f, pose);
+	ragdoll.SetPose(pose, identity4);
+
+	float time = 0.0f;
+	maMat4 blended[CRagdollTestModel::BONE_COUNT];
+	const auto runAnimation = [&](float seconds) {
+		const float frameTime = PHYS_TEST_TIMESTEP * 2.0f;
+		float maxHandGap = 0.0f;
+		for (float endTime = time + seconds; time < endTime;)
+		{
+			time += frameTime;
+			model.GetPose(maSin(time * 4.0f), pose);
+			ragdoll.UpdateAnimation(pose, identity4, frameTime);
+			scene.Run(frameTime);
+
+			memcpy(blended, pose, sizeof(pose));
+			ragdoll.BlendBoneTransforms(blended, identity4);
+
+			const maVec3 armPos = ragdoll.GetPartBody(1)->GetPosition();
+			const maVec3 armTarget = (!ragdoll.GetPartBoneFrame(1) * pose[CRagdollTestModel::BONE_ARM]).rows[3].xyz();
+			EXPECT_LT(maDistance(armPos, armTarget), 0.005f) << "time " << time;
+
+			// the simulated body stays at the joint
+			const CEqRigidBody* hand = ragdoll.GetPartBody(2);
+			const maVec3 handJoint = maVec3(hand->GetPosition()) + maRotateVector(maVec3(-0.1f, 0.0f, 0.0f), hand->GetOrientation());
+			maxHandGap = maMax(maxHandGap, maDistance(handJoint, pose[CRagdollTestModel::BONE_HAND].rows[3].xyz()));
+		}
+		EXPECT_LT(maxHandGap, 0.02f);
+	};
+
+	runAnimation(1.0f);
+	EXPECT_LT(maDistance(blended[CRagdollTestModel::BONE_ARM].rows[0], pose[CRagdollTestModel::BONE_ARM].rows[0]), 0.001f);
+	EXPECT_LT(maDistance(blended[CRagdollTestModel::BONE_HAND].rows[3], pose[CRagdollTestModel::BONE_HAND].rows[3]), 0.001f);
+	EXPECT_GT(physTestGetPoseError(blended, pose), 0.05f) << "the hand is not simulated";
+
+	ragdoll.SetSimulationWeight(CRagdollTestModel::BONE_HAND, 0.0f, 0.2f);
+	EXPECT_TRUE(ragdoll.IsSimulated());
+	runAnimation(0.3f);
+	EXPECT_FALSE(ragdoll.IsSimulated());
+	EXPECT_LT(physTestGetPoseError(blended, pose), 0.001f);
+}
+
+// The limp arm hangs and comes to rest without the animation, the muscles make it repeat the animation
+TEST(PHYSICS_RAGDOLL, MusclesFollowAnimation)
+{
+	CPhysicsTestScene scene;
+	CRagdollTestModel model;
+	CEqRagdoll ragdoll(scene.GetWorld(), model.m_physData, model.GetJoints());
+	EXPECT_FALSE(ragdoll.IsAnimationNeeded());
+
+	ragdoll.AddToWorld();
+	ragdoll.SetSimulationWeight(-1, 0.0f);
+	ragdoll.SetSimulationWeight(CRagdollTestModel::BONE_ARM, 1.0f);
+	EXPECT_TRUE(ragdoll.IsAnimationNeeded());
+
+	maMat4 pose[CRagdollTestModel::BONE_COUNT];
+	model.GetPose(0.0f, pose);
+	ragdoll.SetPose(pose, identity4);
+
+	// the biggest difference with the animation in the last second
+	const auto runAnimation = [&](float amplitude) {
+		const float frameTime = PHYS_TEST_TIMESTEP * 2.0f;
+		float maxError = 0.0f;
+		for (float time = 0.0f; time < 3.0f; time += frameTime)
+		{
+			model.GetPose(maSin(time * 4.0f) * amplitude, pose);
+			ragdoll.UpdateAnimation(pose, identity4, frameTime);
+			scene.Run(frameTime);
+
+			maMat4 blended[CRagdollTestModel::BONE_COUNT];
+			memcpy(blended, pose, sizeof(pose));
+			ragdoll.BlendBoneTransforms(blended, identity4);
+			if (time > 2.0f)
+				maxError = maMax(maxError, physTestGetPoseError(blended, pose));
+		}
+		return maxError;
+	};
+
+	const float limpError = runAnimation(0.0f);
+	EXPECT_TRUE(ragdoll.GetPartBody(1)->IsFrozen());
+	EXPECT_TRUE(ragdoll.GetPartBody(2)->IsFrozen());
+
+	const float limpSwingError = runAnimation(0.5f);
+	ragdoll.SetMuscleStrength(1.0f);
+	const float muscleSwingError = runAnimation(0.5f);
+	EXPECT_LT(muscleSwingError, limpSwingError * 0.7f);		// they sag under the heavy parts of the test model
+	EXPECT_LT(muscleSwingError, limpError);
+
+	ragdoll.SetMuscleStrength(0.0f);
+	EXPECT_NEAR(runAnimation(0.0f), limpError, 0.15f);		// the friction stops the parts not at the same angle
+	EXPECT_TRUE(ragdoll.GetPartBody(1)->IsFrozen());
 }

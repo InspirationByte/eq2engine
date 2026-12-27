@@ -1261,6 +1261,11 @@ static bool scriptUIPhysics(EGFManModelScript& script, const Array<EqString>& mo
 				fieldsChanged |= scriptUIField("Comments", physObject.comments);
 				fieldsChanged |= scriptUIField("Ragdoll###bones", physObject.bones.set);
 				ImGui::SetItemTooltip("The bones section: makes a ragdoll of a model with bones");
+				if (physObject.bones.set)
+				{
+					fieldsChanged |= scriptUIField("Joint friction###jointFriction", physObject.jointFriction);
+					ImGui::SetItemTooltip("Torque that resists the rotation of the ragdoll joints, by the weight of the bone (the arm of it, m)");
+				}
 				ImGui::EndTable();
 			}
 
@@ -1276,12 +1281,19 @@ static bool scriptUIPhysics(EGFManModelScript& script, const Array<EqString>& mo
 					{
 						boneChanged |= scriptUIRefField("Bone", bone.name, bones, unknownBone);
 						boneChanged |= scriptUIOptional("Mass", bone.mass, "the object mass");
+						boneChanged |= scriptUIOptional("Joint friction###jointFriction", bone.jointFriction, "the object joint friction");
 						boneChanged |= scriptUIField("Body part###bodyPart", bone.bodyPart);
 						boneChanged |= scriptUIJointAxis("X axis###x_axis", bone.axes[0]);
 						boneChanged |= scriptUIJointAxis("Y axis###y_axis", bone.axes[1]);
 						boneChanged |= scriptUIJointAxis("Z axis###z_axis", bone.axes[2]);
 						ImGui::EndTable();
 					}
+					static const char* const s_ignoreColumns[] = { "##bone" };
+					ImGui::TextUnformatted("Doesn't collide with");
+					ImGui::SetItemTooltip("ignoreCollision: the bones of a joint don't collide without it; one bone of a pair is enough");
+					boneChanged |= scriptUIRowList("##ignoreCollision", bone.ignoreCollision, s_ignoreColumns,
+						[&](EqString& name, int) { return scriptUIRefCell("##bone", name, bones, unknownBone); },
+						[](const EqString&) { return nullptr; });
 					return boneChanged;
 				},
 				[](const PhysBoneDesc&) { return nullptr; });

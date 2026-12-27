@@ -23,6 +23,12 @@
 #include "render/IDebugOverlay.h"
 #include "render/StudioRenderDefs.h"
 
+// a model with the origin above its feet is put on the floor, the solver pushes out of a lower penetration
+static constexpr const float RAGDOLL_FLOOR_PENETRATION = 0.1f;
+
+// time between the poses the velocities are taken from, a frame of a usual animation
+static constexpr const float RAGDOLL_MOTION_TIME = 1.0f / 30.0f;
+
 CAnimatedModel::CAnimatedModel()
 {
 	m_ragdoll = nullptr;
@@ -59,6 +65,9 @@ void CAnimatedModel::SetModel(CEqStudioGeom* pModel)
 		for (AnimSequence& animSeq : animData.sequences)
 			m_sequencesList.append(&animSeq);
 	}
+
+	m_animPose.clear();
+	m_ragdollBone = -1;
 
 	const StudioPhysData& physData = m_model->GetPhysData();
 	if(physData.usageType == PHYSMODEL_USAGE_RAGDOLL)
@@ -114,19 +123,55 @@ void CAnimatedModel::TogglePhysicsState()
 	ResetPhysics();
 }
 
+// by the vertices: the boxes of turned bodies are bigger than the bodies
+float CAnimatedModel::GetRagdollLowestPoint() const
+{
+	const StudioPhysData& physData = m_model->GetPhysData();
+
+	float lowestPoint = F_INFINITY;
+	for (auto [i, objData] : arrayEnumerate(physData.objects))
+	{
+		const CEqRigidBody* body = m_ragdoll->GetPartBody(i);
+		if (!body)
+			continue;
+
+		const maTransform transform = body->GetTransform();
+		const physobject_t& object = objData.desc;
+		for (int j = 0; j < object.numShapes; ++j)
+		{
+			const physgeominfo_t& shape = physData.shapes[object.shapeIndex[j]].desc;
+			for (int k = 0; k < shape.numIndices; ++k)
+			{
+				const maVec3& vertex = physData.vertices[physData.indices[shape.startIndices + k]];
+				lowestPoint = maMin(lowestPoint, transform.t.y + maRotateVector(vertex, transform.r).y);
+			}
+		}
+	}
+	return lowestPoint;
+}
+
 void CAnimatedModel::ResetPhysics()
 {
 	if(m_ragdoll)
 	{
-		RecalcBoneTransforms();
-		UpdateIK(0.0f, identity4);
+		UpdateAnimPose(0.0f);
 
-		m_ragdoll->ResetVelocities();
-		m_ragdoll->SetBoneTransform(m_boneTransforms, identity4);
+		m_ragdoll->SetSimulationWeight(-1, m_ragdollBone == -1 ? m_ragdollWeight : 0.0f);
+		if (m_ragdollBone != -1)
+			m_ragdoll->SetSimulationWeight(m_ragdollBone, m_ragdollWeight);
 
-		const maBox bbox = m_ragdoll->GetBoundingBox();
-		m_ragdoll->Translate(maVec3(0, -bbox.minPoint.y, 0));
-		m_ragdoll->Wake();
+		Array<maMat4> fromBones(PP_SL);
+		Array<maMat4> toBones(PP_SL);
+		fromBones.setNum(m_joints.numElem());
+		toBones.setNum(m_joints.numElem());
+		GetBoneMotion(fromBones.ptr(), toBones.ptr(), RAGDOLL_MOTION_TIME);
+
+		m_ragdoll->SetPose(m_animPose.ptr(), identity4);
+		m_ragdoll->SetMotion(fromBones.ptr(), toBones.ptr(), RAGDOLL_MOTION_TIME, identity4, m_ragdollVelocity);
+
+		const float floorPenetration = -GetRagdollLowestPoint();
+		if (m_ragdollBone == -1 && floorPenetration > RAGDOLL_FLOOR_PENETRATION)
+			m_ragdoll->Translate(maVec3(0, floorPenetration, 0));
 	}
 	else if(m_physObj)
 	{
@@ -140,16 +185,64 @@ void CAnimatedModel::ResetPhysics()
 	}
 }
 
-void CAnimatedModel::Update(float dt)
+void CAnimatedModel::SetRagdollSimulation(int boneIdx, float weight)
+{
+	const bool boneChanged = boneIdx != m_ragdollBone;
+	m_ragdollBone = boneIdx;
+	m_ragdollWeight = weight;
+
+	if (!m_ragdoll || !m_physicsEnable)
+		return;
+
+	if (boneChanged)
+		m_ragdoll->SetSimulationWeight(-1, 0.0f, m_ragdollFadeTime);
+	m_ragdoll->SetSimulationWeight(boneIdx, weight, m_ragdollFadeTime);
+}
+
+bool CAnimatedModel::IsAnimationUpdated() const
+{
+	return !m_ragdoll || !m_physicsEnable || m_ragdoll->IsAnimationNeeded();
+}
+
+void CAnimatedModel::Update(float dt, float physicsTime)
 {
 	if(!m_model)
 		return;
 
-	// advance frame of animations
-	AdvanceFrame(dt);
+	if (m_ragdoll)
+	{
+		m_ragdoll->SetMuscleStrength(m_ragdollMuscles);
+		m_ragdoll->SetExtraJointFriction(m_ragdollExtraFriction);
+	}
 
-	// update inverse kinematics
+	// a limp body keeps the pose it has fallen from, returned to the animation it goes on from there
+	const bool updateAnimation = IsAnimationUpdated();
+	if (updateAnimation)
+		AdvanceFrame(dt);
+
+	if (!m_ragdoll)
+	{
+		// update inverse kinematics
+		UpdateIK(dt, identity4);
+		return;
+	}
+
+	if (updateAnimation)
+		UpdateAnimPose(dt);
+
+	if (m_physicsEnable)
+		m_ragdoll->UpdateAnimation(m_animPose.ptr(), identity4, physicsTime);
+	else
+		m_ragdoll->SetBoneTransform(m_animPose.ptr(), identity4);	// drawn shapes follow the animation
+}
+
+void CAnimatedModel::UpdateAnimPose(float dt)
+{
+	RecalcBoneTransforms();
 	UpdateIK(dt, identity4);
+
+	m_animPose.clear(false);
+	m_animPose.append(m_boneTransforms, m_joints.numElem());
 }
 
 enum EIKAttachType
@@ -190,21 +283,6 @@ void CAnimatedModel::HandleAnimatingEvent(AnimationEvent nEvent, const char* opt
 		}
 		default:
 			MsgError("Unhandled animation event %s %s\n", GetEventName(nEvent), options);
-	}
-}
-
-void CAnimatedModel::UpdateRagdollBones()
-{
-	if(m_ragdoll)
-	{
-		if(!m_physicsEnable)
-		{
-			m_ragdoll->SetBoneTransform( m_boneTransforms, identity4 );
-		}
-		else
-		{
-			m_ragdoll->GetVisualBonesTransforms(m_boneTransforms);
-		}
 	}
 }
 
@@ -291,9 +369,11 @@ void CAnimatedModel::Render(int nViewRenderFlags, float fDist, int startLod, boo
 	if(!m_model)
 		return;
 
-	if (m_ragdoll && m_physicsEnable)
+	if (m_ragdoll && m_physicsEnable && m_animPose.numElem())
 	{
-		UpdateRagdollBones();
+		memcpy(m_boneTransforms, m_animPose.ptr(), m_animPose.numElem() * sizeof(maMat4));
+		m_ragdoll->BlendBoneTransforms(m_boneTransforms, identity4);
+		Atomic::Exchange(m_bonesNeedUpdate, TRUE);
 	}
 	else
 	{
@@ -373,13 +453,8 @@ void CAnimatedModel::ResetTransform(int transformIdx)
 maMat4 CAnimatedModel::GetWorldMatrix() const
 {
 	maMat4 posMatrix = identity4;
-	if (m_physicsEnable)
-	{
-		if (m_ragdoll)
-			posMatrix.translate(m_ragdoll->GetPosition());
-		else if (m_physObj)
-			posMatrix = m_physObj->GetTransform().toMatrix();
-	}
+	if (m_physicsEnable && m_physObj)
+		posMatrix = m_physObj->GetTransform().toMatrix();
 	return posMatrix;
 }
 

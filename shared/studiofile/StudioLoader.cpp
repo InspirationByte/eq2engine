@@ -221,7 +221,7 @@ bool Studio_LoadPhysModel(const char* pszPath, StudioPhysData& physData)
 		return false;
 	}
 
-	if(pHdr->version != PHYSFILE_VERSION)
+	if(pHdr->version != PHYSFILE_VERSION && pHdr->version != PHYSFILE_VERSION_2)
 	{
 		MsgError("POD-File '%s' has physics model version\n", pszPath);
 		return false;
@@ -273,15 +273,15 @@ bool Studio_LoadPhysModel(const char* pszPath, StudioPhysData& physData)
 			}
 			case PHYSFILE_OBJECTS:
 			{
-				const int numObjInfos = pLump->size / sizeof(physobject_t);
-				ArrayCRef<physobject_t> physObjsFile(reinterpret_cast<physobject_t*>(pData), numObjInfos);
+				const int objectSize = pHdr->version == PHYSFILE_VERSION_2 ? offsetof(physobject_t, ignoreObjects) : sizeof(physobject_t);
+				const int numObjInfos = pLump->size / objectSize;
 
 				physData.objects = PPNewArrayRef(StudioPhyObjData, numObjInfos);
-				for(int i = 0; i < physObjsFile.numElem(); i++)
+				for (auto [i, objData] : arrayEnumerate(physData.objects))
 				{
-					StudioPhyObjData& objData = physData.objects[i];
 					memset(objData.shapeCacheRefs, 0, sizeof(objData.shapeCacheRefs));
-					objData.desc = physObjsFile[i];
+					objData.desc = physobject_t();
+					memcpy(&objData.desc, pData + i * objectSize, objectSize);
 					
 					if(objectNames.numElem() > 0)
 						objData.name = objectNames[i];
@@ -290,11 +290,16 @@ bool Studio_LoadPhysModel(const char* pszPath, StudioPhysData& physData)
 			}
 			case PHYSFILE_JOINTDATA:
 			{
-				const int numJointInfos = pLump->size / sizeof(physjoint_t);
+				const int jointSize = pHdr->version == PHYSFILE_VERSION_2 ? offsetof(physjoint_t, friction) : sizeof(physjoint_t);
+				const int numJointInfos = pLump->size / jointSize;
 				if(numJointInfos)
 				{
 					physData.joints = PPNewArrayRef(physjoint_t, numJointInfos);
-					memcpy(physData.joints.ptr(), pData, pLump->size);
+					for (auto [i, joint] : arrayEnumerate(physData.joints))
+					{
+						joint = physjoint_t();
+						memcpy(&joint, pData + i * jointSize, jointSize);
+					}
 				}
 				break;
 			}

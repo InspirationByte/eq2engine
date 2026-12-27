@@ -930,6 +930,63 @@ void CState_EGFViewer::DrawSequenceInfo()
 //-------------------------------------------------------------------------------------------------
 // Physics tab
 
+void CState_EGFViewer::DrawRagdollSettings()
+{
+	const ArrayCRef<StudioJoint> joints = g_viewerModel.m_model->GetJoints();
+	int ragdollBone = g_viewerModel.GetRagdollBone();
+	float weight = g_viewerModel.GetRagdollWeight();
+	bool changed = false;
+
+	const char* boneName = ragdollBone != -1 ? joints[ragdollBone].bone->name : "whole body";
+	if (ImGui::BeginCombo("Simulated", boneName))
+	{
+		if (ImGui::Selectable("whole body", ragdollBone == -1))
+		{
+			ragdollBone = -1;
+			changed = true;
+		}
+
+		for (auto [i, joint] : arrayEnumerate(joints))
+		{
+			const char* jointBoneName = joint.bone->name;
+			const bool hasPart = arrayFindIndexF(g_viewerModel.m_model->GetPhysData().joints, [=](const physjoint_t& physJoint) {
+				return !CString::CompareCaseIns(physJoint.name, jointBoneName);
+			}) != -1;
+			if (!hasPart)
+				continue;
+
+			if (ImGui::Selectable(jointBoneName, ragdollBone == i))
+			{
+				ragdollBone = i;
+				changed = true;
+			}
+		}
+		ImGui::EndCombo();
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("The bone and the ones below it are simulated, the others follow the animation");
+
+	changed |= ImGui::SliderFloat("Weight", &weight, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("Weight of physics in the pose, 0 returns to the animation");
+
+	if (changed)
+		g_viewerModel.SetRagdollSimulation(ragdollBone, weight);
+
+	ImGui::SliderFloat("Muscles", &g_viewerModel.m_ragdollMuscles, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("Strength with which the falling or hanging body repeats the animation.\n0 is a limp body, the animation stands still under it");
+
+	ImGui::SliderFloat("Extra joint friction", &g_viewerModel.m_ragdollExtraFriction, 0.0f, 0.5f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("Added to the joint friction of the .pod, to try it: a loose body swings for longer, a stiff one falls like a doll.\nThe friction is set in the physics section of the script: jointFriction");
+
+	ImGui::DragFloat("Fade time", &g_viewerModel.m_ragdollFadeTime, 0.01f, 0.0f, 5.0f, "%.2f s", ImGuiSliderFlags_AlwaysClamp);
+	ImGui::DragFloat3("Velocity", &g_viewerModel.m_ragdollVelocity.x, 0.1f, -50.0f, 50.0f, "%.1f");
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("Velocity of the character added to the motion of the animation by Run and Reset, m/s");
+}
+
 void CState_EGFViewer::DrawPhysicsTab()
 {
 	const StudioPhysData& physData = g_viewerModel.m_model->GetPhysData();
@@ -961,6 +1018,9 @@ void CState_EGFViewer::DrawPhysicsTab()
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(-FLT_MIN);
 	ImGui::SliderFloat("##timescale", &m_simTimescale, 0.0f, 2.0f, "timescale %.2f");
+
+	if (g_viewerModel.IsRagdoll() && ImGui::CollapsingHeader("Ragdoll", ImGuiTreeNodeFlags_DefaultOpen))
+		DrawRagdollSettings();
 
 	if (ImGui::CollapsingHeader("Objects", ImGuiTreeNodeFlags_DefaultOpen) && ImGui::BeginTable("##physObjects", 4, s_inspectorTableFlags))
 	{
@@ -1002,6 +1062,14 @@ void CState_EGFViewer::DrawPhysicsTab()
 			inspectorRow("Offset", "%.3f %.3f %.3f", desc.offset.x, desc.offset.y, desc.offset.z);
 			inspectorRow("Mass center", "%.3f %.3f %.3f", desc.massCenter.x, desc.massCenter.y, desc.massCenter.z);
 			inspectorRow("Body part", "%d", desc.bodyPartId);
+
+			EqString ignored;
+			for (int i = 0; i < physData.objects.numElem(); ++i)
+			{
+				if (desc.IsObjectIgnored(i))
+					ignored.AppendFmt("%s%s", ignored.Length() ? ", " : "", inspectorPhysObjectName(physData, i));
+			}
+			inspectorRow("No collision", "%s", ignored.Length() ? ignored.ToCString() : "-");
 			ImGui::EndTable();
 			ImGui::TextDisabled("View > Show physics objects draws the others dimmed");
 
@@ -1018,12 +1086,13 @@ void CState_EGFViewer::DrawPhysicsTab()
 		}
 	}
 
-	if (physData.joints.numElem() && ImGui::CollapsingHeader("Joints", ImGuiTreeNodeFlags_DefaultOpen) && ImGui::BeginTable("##physJoints", 4, s_inspectorTableFlags))
+	if (physData.joints.numElem() && ImGui::CollapsingHeader("Joints", ImGuiTreeNodeFlags_DefaultOpen) && ImGui::BeginTable("##physJoints", 5, s_inspectorTableFlags))
 	{
 		ImGui::TableSetupColumn("Joint");
 		ImGui::TableSetupColumn("Objects");
 		ImGui::TableSetupColumn("Min");
 		ImGui::TableSetupColumn("Max");
+		ImGui::TableSetupColumn("Friction");
 		ImGui::TableHeadersRow();
 
 		for (const physjoint_t& joint : physData.joints)
@@ -1040,6 +1109,8 @@ void CState_EGFViewer::DrawPhysicsTab()
 			ImGui::Text("%.0f %.0f %.0f", minLimit.x, minLimit.y, minLimit.z);
 			ImGui::TableNextColumn();
 			ImGui::Text("%.0f %.0f %.0f", maxLimit.x, maxLimit.y, maxLimit.z);
+			ImGui::TableNextColumn();
+			ImGui::Text("%.2f", joint.friction);
 		}
 		ImGui::EndTable();
 	}

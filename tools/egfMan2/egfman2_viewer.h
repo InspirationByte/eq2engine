@@ -200,6 +200,7 @@ private:
 	void		DrawMotionTab();
 	void		DrawSequenceInfo();
 	void		DrawPhysicsTab();
+	void		DrawRagdollSettings();
 
 	// selection highlights and the vertex display, over the drawn model
 	void		RenderOverlays(IGPURenderPassRecorder* rendPassRecorder);

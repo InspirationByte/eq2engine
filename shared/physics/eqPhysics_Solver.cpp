@@ -138,7 +138,7 @@ float eqPhysSolverBody::GetInvEffectiveMass(const maVec3& r, const maVec3& n) co
 static maFixVec3 physGetCurrentAnchor(const eqPhysSolverBody& solverBody, const maVec3& localAnchor, const maFixVec3& stepAnchor)
 {
 	// anchors of bodies that don't move in this step stay at the step start position
-	if (!solverBody.IsMovable())
+	if (!solverBody.IsMovable() && !(solverBody.body && solverBody.body->IsKinematic()))
 		return stepAnchor;
 
 	return solverBody.GetPosition() + maRotateVector(localAnchor, solverBody.GetOrientation());

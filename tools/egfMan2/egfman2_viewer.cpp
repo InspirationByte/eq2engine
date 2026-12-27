@@ -1096,8 +1096,8 @@ bool CState_EGFViewer::Update(float fDt)
 			m_dragObj->ApplyWorldImpulse(worldDragPoint, velocityDelta * s_dragDamping / invDragMass);
 	}
 
+	g_viewerModel.Update(fDt, PhysicsGetSimulatedTime(fDt * m_simTimescale));
 	PhysicsSimulate(fDt * m_simTimescale);
-	g_viewerModel.Update(fDt);
 
 	for (int slot = 0; slot < MAX_SEQUENCE_TIMERS; ++slot)
 	{

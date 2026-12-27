@@ -35,6 +35,21 @@ const float BODY_MIN_VELOCITY_ANG	= 0.5f;
 const float BODY_MIN_VELOCITY_WAKE		= 0.02f;
 const float BODY_MIN_VELOCITY_WAKE_ANG	= 0.05f;
 
+const float BODY_MIN_VELOCITY_KINEMATIC	= 1e-6f;
+
+maVec3 QuaternionToRotationVector(const maQuat& q)
+{
+	const maQuat shortest = (q.w < 0.0f) ? -q : q;
+	const maVec3 v = shortest.asVector4D().xyz();
+
+	const float sinHalfAngle = maLength(v);
+	if (sinHalfAngle < F_EPS)
+		return v * 2.0f;
+
+	const float angle = 2.0f * maAtan2(sinHalfAngle, shortest.w);
+	return v * (angle / sinHalfAngle);
+}
+
 CEqRigidBody::CEqRigidBody() : CEqCollisionObject()
 {
 	m_freezeTime = BODY_FREEZE_TIME;
@@ -90,7 +105,12 @@ bool CEqRigidBody::SkipsCollisionWith(const CEqRigidBody* body) const
 		if (bodyA == body || bodyB == body)
 			return true;
 	}
-	return false;
+	return arrayFindIndex(m_ignoredBodies, body) != -1;
+}
+
+void CEqRigidBody::AddIgnoredBody(const CEqRigidBody* body)
+{
+	m_ignoredBodies.append(body);
 }
 
 void CEqRigidBody::ComputeInertia(float scale)
@@ -105,23 +125,44 @@ void CEqRigidBody::ComputeInertia(float scale)
 		m_shape->calculateLocalInertia(m_mass*scale, inertia);
 
 	ConvertBulletToDKVectors(m_inertia, inertia);
+	UpdateInvMass();
+}
 
-	m_invInertia = maVec3(m_inertia.x != 0.0f ? 1.0f / m_inertia.x: 0.0f,
-							m_inertia.y != 0.0f ? 1.0f / m_inertia.y: 0.0f,
-							m_inertia.z != 0.0f ? 1.0f / m_inertia.z: 0.0f);
+void CEqRigidBody::UpdateInvMass()
+{
+	if (IsKinematic())
+	{
+		m_invMass = 0.0f;
+		m_invInertia = vec3_zero;
+	}
+	else
+	{
+		m_invMass = m_mass > 0.0f ? 1.0f / m_mass : 0.0f;
+		m_invInertia = maVec3(m_inertia.x != 0.0f ? 1.0f / m_inertia.x : 0.0f,
+								m_inertia.y != 0.0f ? 1.0f / m_inertia.y : 0.0f,
+								m_inertia.z != 0.0f ? 1.0f / m_inertia.z : 0.0f);
+	}
 
 	UpdateInertiaTensor();
+}
+
+void CEqRigidBody::SetKinematic(bool enable)
+{
+	if (IsKinematic() == enable)
+		return;
+
+	if (enable)
+		m_flags |= BODY_KINEMATIC;
+	else
+		m_flags &= ~BODY_KINEMATIC;
+
+	ClearForces();
+	UpdateInvMass();
 }
 
 void CEqRigidBody::SetMass(float mass, float inertiaScale /*= 1.0f*/)
 {
 	m_mass = mass;
-
-	if(m_mass > 0)
-		m_invMass = 1.0f / m_mass;
-	else
-		m_invMass = 0.0f;
-
 	ComputeInertia(inertiaScale);
 }
 
@@ -129,11 +170,7 @@ void CEqRigidBody::SetInertia(const maVec3& inertia)
 {
 	ASSERT(maIsValid(inertia));
 	m_inertia = inertia;
-	m_invInertia = maVec3(inertia.x != 0.0f ? 1.0f / inertia.x : 0.0f,
-							inertia.y != 0.0f ? 1.0f / inertia.y : 0.0f,
-							inertia.z != 0.0f ? 1.0f / inertia.z : 0.0f);
-
-	UpdateInertiaTensor();
+	UpdateInvMass();
 }
 
 float CEqRigidBody::GetMass() const
@@ -167,6 +204,12 @@ bool CEqRigidBody::HasWakeVelocity() const
 {
 	return maLengthSqr(m_linearVelocity) >= BODY_MIN_VELOCITY_WAKE ||
 		maLengthSqr(m_angularVelocity) >= BODY_MIN_VELOCITY_WAKE_ANG;
+}
+
+bool CEqRigidBody::HasKinematicVelocity() const
+{
+	return IsKinematic() && !IsFrozen() &&
+		(maLengthSqr(m_linearVelocity) > BODY_MIN_VELOCITY_KINEMATIC || maLengthSqr(m_angularVelocity) > BODY_MIN_VELOCITY_KINEMATIC);
 }
 
 void CEqRigidBody::Wake()
@@ -328,8 +371,12 @@ void CEqRigidBody::AccumulateForces(float time)
 
 bool CEqRigidBody::UpdateSleepTime(float time)
 {
-	if (maLengthSqr(m_linearVelocity) < BODY_MIN_VELOCITY &&
-		maLengthSqr(m_angularVelocity) < BODY_MIN_VELOCITY_ANG)
+	// slow motion of a kinematic body is wanted by its owner
+	const float minVelocity = IsKinematic() ? BODY_MIN_VELOCITY_KINEMATIC : BODY_MIN_VELOCITY;
+	const float minAngularVelocity = IsKinematic() ? BODY_MIN_VELOCITY_KINEMATIC : BODY_MIN_VELOCITY_ANG;
+
+	if (maLengthSqr(m_linearVelocity) < minVelocity &&
+		maLengthSqr(m_angularVelocity) < minAngularVelocity)
 	{
 		m_freezeTime -= time;
 	}
@@ -343,6 +390,9 @@ bool CEqRigidBody::UpdateSleepTime(float time)
 
 void CEqRigidBody::IntegrateVelocity(float time)
 {
+	if (IsKinematic())
+		return;
+
 	maVec3 linearVelocity = m_linearVelocity;
 	maVec3 angularVelocity = m_angularVelocity;
 

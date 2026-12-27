@@ -38,6 +38,9 @@ enum EBodyFlags
 
 	// appears in moveable list
 	BODY_MOVEABLE				= (1 << 15),
+
+	// see CEqRigidBody::SetKinematic
+	BODY_KINEMATIC				= (1 << 16),
 };
 
 ///
@@ -48,6 +51,11 @@ inline maQuat AngularVelocityToSpin( const maQuat& orientation, const maVec3& an
 	maQuat vel( 0, angularVelocity.x*0.5f, angularVelocity.y*0.5f, angularVelocity.z*0.5f );
     return vel * orientation;
 }
+
+///
+/// Converts rotation to rotation vector, uses the same convention as angular velocity
+///
+maVec3 QuaternionToRotationVector(const maQuat& q);
 
 //-----------------------------------------------------------------------------------------------------------------------------
 
@@ -75,6 +83,9 @@ public:
 
 	const maVec3&		GetInertia() const { return m_inertia; }										///< local principal moments of inertia
 	void				SetInertia(const maVec3& inertia);										///< replaces the moments computed by SetMass from the shape
+
+	void				SetKinematic(bool enable);												///< the body moves by the velocities set by its owner: no impulses, forces, gravity and damping. It pushes other bodies, carries the ones jointed to it and doesn't collide with static objects
+	bool				IsKinematic() const { return m_flags & BODY_KINEMATIC; }
 
 	void				ApplyImpulse(const maFixVec3& rel_pos, const maVec3& impulse);			///< apply impulse at relative position
 	void				ApplyForce(const maFixVec3& rel_pos, const maVec3& force);				///< apply force at relative position
@@ -120,6 +131,7 @@ public:
 
 	bool				TryWake( bool velocityCheck = true );										///< tries to wake the body up
 	bool				HasWakeVelocity() const;													///< returns true if body moves fast enough to wake others
+	bool				HasKinematicVelocity() const;												///< returns true if it is a kinematic body in motion, it keeps the bodies it carries awake
 	void				Wake();																		///< unfreezes the body even if it was forced to freeze
 	void				Freeze( bool allowForcePreservation = false );										///< force freezes body and external powers will not wake it up
 	bool				IsFrozen() const;															///< indicates that body has been frozen (forced or timed out)
@@ -144,19 +156,22 @@ public:
 	void				RemoveAllConstraints();
 
 	void				SetConstraintsUnsatisfied();
-	bool				SkipsCollisionWith(const CEqRigidBody* body) const;						///< linked to the body by an enabled constraint with CONSTRAINT_FLAG_SKIP_INTERCOLLISION
+	bool				SkipsCollisionWith(const CEqRigidBody* body) const;						///< linked to the body by an enabled constraint with CONSTRAINT_FLAG_SKIP_INTERCOLLISION or ignores it
+	void				AddIgnoredBody(const CEqRigidBody* body);									///< makes the bodies not collide, call it for both; they must be deleted together
 
 	float				ComputeImpulseDenominator(const maFixVec3& pos, const maVec3& normal) const;
 
 protected:
 	void				ClearContacts() override;
 	void				ComputeInertia(float scale);
+	void				UpdateInvMass();			///< updates inverse mass and inertia, zero for kinematic body
 	void				UpdateInertiaTensor();		///< updates inertia tensor
 	void				AccumulateForces(float time);	///< accumulates forces
 	bool				UpdateSleepTime(float time);	///< returns true when body was slow enough for the freeze time
 
 	Array<eqContactPair>			m_contactPairs{ PP_SL }; // contact pair list in single frame
 	Array<IEqPhysicsConstraint*>	m_constraints{ PP_SL };
+	Array<const CEqRigidBody*>		m_ignoredBodies{ PP_SL };
 
 	maMat3			m_invInertiaTensor{ identity3 };
 

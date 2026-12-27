@@ -50,6 +50,11 @@ const int numBones = geom->ConvertBoneMatricesToQuaternions(ped->GetBoneMatrices
   Packages are identified by file name without path and extension.
 - `GetBoneMatrices()` — model-space bone matrices (`maMat4[numBones]`), valid after
   `RecalcBoneTransforms`.
+- `GetBoneMotion(fromBones, toBones, time)` — two poses of the current sequences `time` seconds apart
+  around their current time, for the velocities of the bones (start of a ragdoll, see
+  [physics_overview.md](physics_overview.md)). It uses the playback speed, pose controllers and slot weights, takes
+  a stopped sequence as playing and doesn't cross the loop point. IK is not included, and the stored
+  pose of a transition stands still, so the bones are slower while it is mixed in.
 - `FindBone(name)`, `GetLocalBoneOrigin(bone)`, `GetLocalBoneDirection(bone)`.
 - `GetLocalStudioTransformMatrix(idx)` — model-space matrix of an EGF transform (attachment),
   following its bone if it is attached to one.
