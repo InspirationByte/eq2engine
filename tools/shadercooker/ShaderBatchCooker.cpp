@@ -1365,7 +1365,8 @@ void CShaderCooker::AddOrReferenceCompilationResult(ShaderInfo& shaderInfo, Shad
 		uint32& crc = resultCRC[tgtData.type];
 		CRC32_InitChecksum(crc);
 		CRC32_UpdateChecksum(crc, &entryPoint.kind, sizeof(entryPoint.kind));
-		CRC32_UpdateChecksum(crc, vertexLayout.name.ToCString(), vertexLayout.name.Length());
+		if (entryPoint.kind == SHADERKIND_VERTEX)	// other stages are the same for all layouts
+			CRC32_UpdateChecksum(crc, vertexLayout.name.ToCString(), vertexLayout.name.Length());
 		CRC32_UpdateChecksum(crc, tgtData.resultData.GetBasePointer(), tgtData.resultData.GetSize());
 		CRC32_FinishChecksum(crc);
 	}

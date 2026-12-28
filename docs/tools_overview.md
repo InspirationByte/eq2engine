@@ -574,8 +574,8 @@ shadercooker [-maxMemory <megabytes>] [-set <PARAMETER> <VALUE>] [-filter <shade
   `IVertex` and `VertexLayout`) is not in the preprocessed source, so it must not depend on the defines.
 - The log has the number of permutations, compiled and stored results of every shader.
 - Equal permutations are stored once: a `ref` entry of `FileList` points to a `blob` entry of the same
-  kind and vertex layout, when the code is equal for all `blobs` targets. The order of the entries
-  depends on the compilation threads.
+  kind, when the code is equal for all `blobs` targets. The blob can have another vertex layout, except
+  for vertex shaders. The order of the entries depends on the compilation threads.
 
 ## TexCooker — batch texture converter and atlas builder (`tools/texcooker`)
 
