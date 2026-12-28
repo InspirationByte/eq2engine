@@ -146,7 +146,9 @@ bool CSoundEmitterSystem::IsValidSound(const char* pszName)
 
 static EqString GetSampleFileName(const char* name)
 {
-	return name[0] == '$' ? EqString(name + 1) : fnmPathCombine(SOUND_DEFAULT_PATH, name);
+	if (name[0] == '$')
+		return name + 1;
+	return fnmPathCombine(SOUND_DEFAULT_PATH, name);
 }
 
 bool CSoundEmitterSystem::PrecacheSound(const char* pszName)
