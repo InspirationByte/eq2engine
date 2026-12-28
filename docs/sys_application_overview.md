@@ -403,7 +403,14 @@ g_renderAPI->BeginRenderPass(
 - Executes console commands (see [framework_core.md](framework_core.md)) with autocompletion,
   variants, history and a log view. With the Lua state initialized, input that fails as a command
   is executed as Lua (`SetAlternateHandler`, see [scripting_esl_overview.md](scripting_esl_overview.md)).
-- ConVars: `con_size`, `con_suggest`, `con_minicon`, `con_minicon_time`.
+- With `con_forceLatinChars 1` (default) `KeyPress` types the characters of the US layout by the key
+  scancodes, whatever the system layout is, and the text event of that key is skipped. Keys without a
+  character (numpad) and screen keyboards still type by the text events. With `0` only the text events
+  are used, characters outside ASCII are skipped.
+- Suggestions, `Tab` and the highlight work with the statement after the last `;`. The box of a command
+  description wraps the text and takes the height of its lines.
+- The log is scrolled by the mouse wheel, `PageUp` / `PageDown`, `Home` and `End`.
+- ConVars: `con_size`, `con_suggest`, `con_minicon`, `con_minicon_time`, `con_forceLatinChars`.
 - ImGui is run by the host (`g_imGuiHost`, `shared/imgui_backend`), not the console: ImGui
   windows registered with `g_imGuiHost->AddDebugHandler` are always drawn, and the debug menu bar
   with `AddDebugMenu(path, handler)` entries is shown while the console is open.

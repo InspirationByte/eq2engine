@@ -407,6 +407,9 @@ void CEqImGuiHost::Init(EQWNDHANDLE window)
 	if (ImGui::GetCurrentContext()->SettingsWindows.empty())
 		ImGui::LoadIniSettingsFromDisk(commonIniFilename);
 
+	// the size is known only in EndFrame while nothing is shown, the first NewFrame asserts on the default -1
+	io.DisplaySize = ImVec2(0.0f, 0.0f);
+
 	// TODO: ImGui networked console port (for Android)
 	if(window)
 	{

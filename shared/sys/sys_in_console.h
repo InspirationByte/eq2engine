@@ -75,6 +75,8 @@ protected:
 
 	void			DelText(int start, int len);
 	void			InsText(const char* text,int pos);
+	bool			DelSelection();
+	void			TypeChar(char ch);
 	void			SetText(const char* text, bool quiet = false);
 
 	void			UpdateCommandAutocompletionList(const EqStringRef queryStr);
@@ -110,6 +112,7 @@ private:
 
 	bool							m_shiftModifier{ false };
 	bool							m_ctrlModifier{ false };
+	bool							m_keyTyped{ false };	// the last pressed key has typed its character
 
 	bool							m_showConsole{ true };
 	bool							m_enabled{ false };
