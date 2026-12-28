@@ -65,7 +65,7 @@ maMat4 maOrthoMatrixR(const float left, const float right, const float top, cons
 	mat.rows[2][2] = 1.0f / (zNear - zFar);
 
 	mat.rows[0][3] = (left + right) / (left - right);
-	mat.rows[1][3] = (top + bottom) * yy;
+	mat.rows[1][3] = -(top + bottom) * yy;
 	mat.rows[2][3] = zFar / (zFar - zNear);
 
 	return mat;
@@ -83,7 +83,7 @@ maMat4 maOrthoMatrix(const float left, const float right, const float top, const
 	mat.rows[2][2] = 2.0f * zz;
 
 	mat.rows[0][3] = (right + left) / (left - right);
-	mat.rows[1][3] = (top + bottom) * yy;
+	mat.rows[1][3] = -(top + bottom) * yy;
 	mat.rows[2][3] = (zNear + zFar) * zz;
 
 	return mat;

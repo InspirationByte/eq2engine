@@ -485,10 +485,12 @@ maMat4 maPerspectiveMatrixX(const float fov, const int width, const int height, 
 // generates perspective projection matrix with view width/height y aspect
 maMat4 maPerspectiveMatrixY(const float fov, const int width, const int height, const float zNear, const float zFar);
 
-// generates right-handed orthographic projection matrix correct for rendering
+// generates left-handed orthographic projection matrix correct for rendering: X left..right and Y top..bottom to -1..1,
+// Z zNear..zFar to 1..0 (reversed depth, as the perspective matrices)
 maMat4 maOrthoMatrixR(const float left, const float right, const float top, const float bottom, const float zNear, const float zFar);
 
-// generates right-handed orthographic projection matrix correct for computations
+// generates right-handed orthographic projection matrix correct for computations: X left..right and Y top..bottom to -1..1,
+// Z -zNear..-zFar to -1..1
 maMat4 maOrthoMatrix(const float left, const float right, const float top, const float bottom, const float zNear, const float zFar);
 
 // generates right-handed, screen-oriented 2D matrix

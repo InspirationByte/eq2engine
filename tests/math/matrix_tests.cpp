@@ -126,3 +126,76 @@ TEST(MATH_MATRIX_TESTS, Translation)
 	EXPECT_EQ(t * maVec4(1.0f, 1.0f, 1.0f, 0.0f), maVec4(1.0f, 1.0f, 1.0f, 0.0f));
 	EXPECT_EQ(t * maVec4(1.0f), maVec4(2.0f, 3.0f, 4.0f, 1.0f));
 }
+
+static void matrixTestProject(const maMat4& proj, const maVec3& point, const maVec3& expected)
+{
+	const maVec4 clip = proj * maVec4(point, 1.0f);
+	const maVec3 ndc = clip.xyz() / clip.w;
+	for (int i = 0; i < 3; ++i)
+		EXPECT_NEAR(ndc[i], expected[i], 1e-4f) << "axis " << i << " of the point " << point.x << " " << point.y << " " << point.z;
+}
+
+TEST(MATH_MATRIX_TESTS, PerspectiveDepth)
+{
+	const float zNear = 0.5f;
+	const float zFar = 100.0f;
+
+	// reversed depth, 45 degrees to the sides
+	const maMat4 projections[] = {
+		maPerspectiveMatrix(maDeg2Rad(90.0f), zNear, zFar),
+		maPerspectiveMatrixX(maDeg2Rad(90.0f), 100, 100, zNear, zFar),
+		maPerspectiveMatrixY(maDeg2Rad(90.0f), 100, 100, zNear, zFar)
+	};
+	for (const maMat4& proj : projections)
+	{
+		matrixTestProject(proj, maVec3(zNear, -zNear, zNear), maVec3(1.0f, -1.0f, 1.0f));
+		matrixTestProject(proj, maVec3(-zFar, zFar, zFar), maVec3(-1.0f, 1.0f, 0.0f));
+	}
+
+	// 200x100: X takes the double angle tangent of Y
+	matrixTestProject(maPerspectiveMatrixY(maDeg2Rad(90.0f), 200, 100, zNear, zFar), maVec3(2.0f, 1.0f, 1.0f) * zNear, maVec3(1.0f));
+	matrixTestProject(maPerspectiveMatrixX(maDeg2Rad(90.0f), 200, 100, zNear, zFar), maVec3(1.0f, 0.5f, 1.0f) * zNear, maVec3(1.0f));
+}
+
+struct MatrixTestOrthoBox
+{
+	float left, right, top, bottom, zNear, zFar;
+};
+
+// the ones around zero hide wrong signs of the translation
+static constexpr MatrixTestOrthoBox s_matrixTestOrthoBoxes[] = {
+	{ -4.0f, 4.0f, -2.0f, 2.0f, -8.0f, 8.0f },
+	{ -1.0f, 3.0f, -2.0f, 6.0f, 1.0f, 9.0f },
+	{ 5.0f, 7.0f, 10.0f, 30.0f, -3.0f, 1.0f },
+	{ 0.0f, 640.0f, 480.0f, 0.0f, 0.0f, 1.0f },		// Y down
+	{ -100.0f, 100.0f, -100.0f, 100.0f, 2500.0f, -700.0f },	// shadow map, Z grows to the sun
+};
+
+TEST(MATH_MATRIX_TESTS, OrthoRendering)
+{
+	for (const MatrixTestOrthoBox& b : s_matrixTestOrthoBoxes)
+	{
+		const maMat4 proj = maOrthoMatrixR(b.left, b.right, b.top, b.bottom, b.zNear, b.zFar);
+		matrixTestProject(proj, maVec3(b.left, b.top, b.zNear), maVec3(-1.0f, -1.0f, 1.0f));
+		matrixTestProject(proj, maVec3(b.right, b.bottom, b.zFar), maVec3(1.0f, 1.0f, 0.0f));
+		matrixTestProject(proj, maVec3(b.left + b.right, b.top + b.bottom, b.zNear + b.zFar) * 0.5f, maVec3(0.0f, 0.0f, 0.5f));
+	}
+}
+
+TEST(MATH_MATRIX_TESTS, OrthoComputations)
+{
+	for (const MatrixTestOrthoBox& b : s_matrixTestOrthoBoxes)
+	{
+		const maMat4 proj = maOrthoMatrix(b.left, b.right, b.top, b.bottom, b.zNear, b.zFar);
+		matrixTestProject(proj, maVec3(b.left, b.top, -b.zNear), maVec3(-1.0f, -1.0f, -1.0f));
+		matrixTestProject(proj, maVec3(b.right, b.bottom, -b.zFar), maVec3(1.0f, 1.0f, 1.0f));
+		matrixTestProject(proj, maVec3(b.left + b.right, b.top + b.bottom, -(b.zNear + b.zFar)) * 0.5f, maVec3(0.0f));
+	}
+}
+
+TEST(MATH_MATRIX_TESTS, Projection2DScreen)
+{
+	const maMat4 proj = maProjection2DScreen(640.0f, 480.0f);
+	matrixTestProject(proj, maVec3(0.0f, 0.0f, 0.5f), maVec3(-1.0f, 1.0f, 0.5f));
+	matrixTestProject(proj, maVec3(640.0f, 480.0f, 0.5f), maVec3(1.0f, -1.0f, 0.5f));
+}
