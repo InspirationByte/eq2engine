@@ -220,7 +220,9 @@ shader BaseUnlit
   `SMAA.def`, picked by `RenderPipelineDesc::ShaderVertexLayoutId`). Compute shaders never get
   these modules.
 - Every nested section with `define` adds a switchable define; ShaderCooker compiles all
-  combinations of defines for every vertex layout (`SkipCombo` excludes combinations). Section
+  combinations of defines for every vertex layout. `SkipCombo A B` excludes the combinations with all of the listed
+  defines, `!A` means that `A` is not set: `SkipCombo SHADOWMAP_HQ !SHADOWMAP` leaves the first one only with the second.
+  Exclude what the shader class never requests, every define doubles the number of the combinations. Section
   names (`Pass`, `MatVar`, `BlendMode`) only group and document the defines.
 - ShaderCooker defines for each permutation: `VERTEX` / `FRAGMENT` / `COMPUTE`,
   `CURRENT_VERTEX_ID`, `VID_<Layout>` for all layouts, `VERTEX_LAYOUT` (the layout type),

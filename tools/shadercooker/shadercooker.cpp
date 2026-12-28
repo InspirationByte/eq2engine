@@ -98,7 +98,7 @@ int main(int argc, char* argv[])
 		EqString shaderFilter;
 
 		const int threadCount = GetWorkerThreadCount();
-		CEqJobManager jobMng("shadersJobs", threadCount, 16384);
+		CEqJobManager jobMng("shadersJobs", threadCount, 65536);	// a job for every permutation of all shaders
 		for (auto [i, argStr] : arrayEnumerate(args))
 		{
 			if(argStr[0] == '+')

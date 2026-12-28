@@ -1714,29 +1714,27 @@ void CShaderCooker::ProcessShader(ShaderInfo& shaderInfo, SyncJob& syncJob)
 					}
 				}
 
-				auto foundDefineLen = [](const char* str)
+				auto isDefined = [&](const char* define)
 				{
-					const char* p = str;
-					while (!(*p == 0 || *p == '|'))
-						++p;
-					return p - str;
+					for (int switchDef = 0; switchDef < compileData->switchDefines.numElem(); ++switchDef)
+					{
+						if ((variantIdx & (1 << switchDef)) && compileData->switchDefines[switchDef] == define)
+							return true;
+					}
+					return false;
 				};
 
 				for (const ShaderInfo::SkipCombo& skip : shaderInfo.skipCombos)
 				{
-					if (skip.defines.isEmpty())
-						continue;
-
-					int foundCount = 0;
+					bool matches = !skip.defines.isEmpty();
 					for (const EqString& define : skip.defines)
 					{
-						const int foundIdx = queryStr.Find(define, true);
-						if (foundIdx != -1 && foundDefineLen(queryStr.ToCString() + foundIdx) == define.Length())
-						{
-							++foundCount;
-						}
+						// !DEFINE - it is not set
+						const bool isNegative = define[0] == '!';
+						if (isDefined(define.ToCString() + isNegative) == isNegative)
+							matches = false;
 					}
-					if (foundCount == skip.defines.numElem())
+					if (matches)
 						return;
 				}
 
