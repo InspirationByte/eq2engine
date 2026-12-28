@@ -106,6 +106,9 @@ static const EqWString& S_UIFormatString(const esl::ScriptState& state, int star
 				// make a span of the string and try formatting it
 				fmtSpan.Assign(start, end - start);
 
+				// strings are passed wide, but wide %s means a narrow string everywhere except Windows
+				fmtSpan.ReplaceSubstr(L"%s", L"%ls");
+
 				if (luaArgIdx <= n) // Ensure we don't exceed Lua arguments
 				{
 					const int type = lua_type(state, luaArgIdx);
