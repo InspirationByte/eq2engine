@@ -1411,14 +1411,16 @@ bool CMaterialSystem::BeginFrame(ISwapChain* swapChain)
 	m_renderLibrary->BeginFrame(swapChain, r_vSync.GetBool());
 	const bool deviceState = m_shaderAPI->IsDeviceActive();
 
-	// reset viewport and scissor
+	// r_renderScale resizes the targets without the device loss
+	bool targetsResized = false;
 	if (!swapChain)
 	{
-		maIntVec2 backbufferSize = GetScaledBackbufferSize();
-		m_shaderAPI->ResizeRenderTarget(m_defaultDepthTexture, { backbufferSize.x, backbufferSize.y, 1 });
+		const maIntVec2 targetSize = GetScaledBackbufferSize();
+		targetsResized = m_defaultDepthTexture->GetWidth() != targetSize.x || m_defaultDepthTexture->GetHeight() != targetSize.y;
+		m_shaderAPI->ResizeRenderTarget(m_defaultDepthTexture, { targetSize.x, targetSize.y, 1 });
 	}
 
-	if(!prevDeviceState && deviceState)
+	if(deviceState && (!prevDeviceState || targetsResized))
 	{
 		for(DEVICE_LOST_RESTORE_CB cb : m_restoreDeviceCb)
 		{

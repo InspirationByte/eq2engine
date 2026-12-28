@@ -167,6 +167,9 @@ them after freeing the shaders.
     process, so a group made for older render pass data never matches new data.
   - Call `IMaterialSystem::ReleaseSharedBindGroups` before freeing resources the groups reference
     (render targets, environment maps), e.g. on level unload.
+  - Declare and fill the same entries for all variants of the shader (blending, material values): the
+    first material drawn in the pass creates the group for all of them. Pipelines take only the entries
+    their shaders use.
 - `GetEmptyBindGroup` — for unused groups.
 
 `setupParams.uniformBuffers` holds buffers passed by the caller with a signature

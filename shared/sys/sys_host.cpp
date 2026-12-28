@@ -1074,6 +1074,11 @@ bool CGameHost::Frame()
 
 		ITexturePtr colorTarget = viewport ? viewColorTarget : g_matSystem->GetCurrentBackbuffer();
 		ITexturePtr depthTarget = viewport ? viewport->GetDepthTarget() : g_matSystem->GetDefaultDepthBuffer();
+
+		// the scene depth is scaled by r_renderScale, targets of a pass must have the same size
+		if (depthTarget->GetWidth() != colorTarget->GetWidth() || depthTarget->GetHeight() != colorTarget->GetHeight())
+			depthTarget = nullptr;
+
 		debugoverlay->Draw(viewportSize.x, viewportSize.y, timescale * sys_timescale.GetFloat(), colorTarget, depthTarget);
 	}
 #endif // ENABLE_DEBUG_DRAWING_PROFILE

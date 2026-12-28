@@ -1488,8 +1488,9 @@ void CDebugOverlay::Draw(int winWide, int winTall, float timescale, ITexture* co
 
 	DbgDrawPass pass{ rendPassRecorder.Ptr(), m_debugMaterial.Ptr(), m_frustum, m_frameTime, false };
 
-	// the visible parts, then the occluded parts of the primitives that have them
-	for (int i = 0; i < 2; ++i)
+	// the visible parts, then the occluded parts of the primitives that have them (without the depth all are visible)
+	const int numPasses = depthTarget ? 2 : 1;
+	for (int i = 0; i < numPasses; ++i)
 	{
 		Threading::CScopedMutex m(s_debugOverlayMutex);
 		DrawBoxArray(m_BoxList, pass);

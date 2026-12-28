@@ -103,7 +103,9 @@ Main responsibilities:
   `PooledBufferView`, a slice of one of the shared 64 KB uniform buffers; new ones are added when the
   others are full. The slice is freed with the last copy of the view. Use it for small constants of
   materials: a separate buffer takes at least 64 KB of video memory.
-- **Device loss:** `AddDestroyLostCallbacks` / `RemoveLostRestoreCallbacks`.
+- **Device loss:** `AddDestroyLostCallbacks` / `RemoveLostRestoreCallbacks`. `BeginFrame` also calls the
+  restore callbacks when the size of the default depth buffer changes: it is the window size scaled by
+  `r_renderScale`, the application resizes its scene targets there.
 
 ## Materials — `IMaterial.h`, `IMaterialVar.h`
 
