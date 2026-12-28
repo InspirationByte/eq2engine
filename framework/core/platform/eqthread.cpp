@@ -837,7 +837,13 @@ void CEqThread::StopThread( bool wait )
 		m_bIsTerminating = true;
 
 	if ( wait )
-		WaitForThread();
+	{
+		// The thread itself and not m_SignalWorkerDone: at the process exit the system terminates threads
+		// before the static objects are destroyed, and nobody raises the signal
+		ThreadDestroy( m_nThreadHandle );
+		m_nThreadHandle = 0;
+		m_bIsRunning = false;
+	}
 }
 
 bool CEqThread::WaitForThread(int timeout)
