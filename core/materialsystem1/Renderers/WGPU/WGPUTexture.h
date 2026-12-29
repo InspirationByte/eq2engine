@@ -27,12 +27,14 @@ public:
 
 	WGPUTexture		GetWGPUTexture() const { return m_rhiTexture; }
 	WGPUTextureView	GetWGPUTextureView(int viewIdx = 0) const { return m_rhiViews[viewIdx]; }
+	WGPUTextureView	GetWGPUTextureViewOfDimension(ETextureDimension dimension) const;
 	int				GetWGPUTextureViewCount() const { return m_rhiViews.numElem(); }
 
 protected:
 
 	WGPUTexture				m_rhiTexture{ nullptr };
 	Array<WGPUTextureView>	m_rhiViews{ PP_SL };
+	WGPUTextureView			m_rhiAltView{ nullptr };	// image textures: 2DArray view of a 2D texture, 2D view of a 2D array
 	EImageType				m_imgType{ IMAGE_TYPE_INVALID };
 	int						m_texSize{ 0 };
 };

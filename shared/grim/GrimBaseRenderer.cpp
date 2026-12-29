@@ -1115,7 +1115,7 @@ void GRIMBaseRenderer::FilterInstances_Compute(IntermediateState& intermediate)
 	intermediate.cmdRecorder->WriteBuffer(rendState.filterParamsBuffer, &params, sizeof(params), 0);
 
 	if (!rendState.filteredInstancesCountBuffer)
-		rendState.filteredInstancesCountBuffer = g_renderAPI->CreateBuffer(BufferInfo(1, countBufferSize), BUFFERUSAGE_STORAGE | BUFFERUSAGE_COPY_DST, "InstanceInfosFilteredCount");
+		rendState.filteredInstancesCountBuffer = g_renderAPI->CreateBuffer(BufferInfo(1, countBufferSize), BUFFERUSAGE_UNIFORM | BUFFERUSAGE_STORAGE | BUFFERUSAGE_COPY_DST, "InstanceInfosFilteredCount");
 	intermediate.cmdRecorder->ClearBuffer(rendState.filteredInstancesCountBuffer, 0, countBufferSize);
 
 	// not cleared: the passes after the filter read the instances below the count only

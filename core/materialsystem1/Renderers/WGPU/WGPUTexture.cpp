@@ -35,9 +35,21 @@ void CWGPUTexture::Release()
 		wgpuTextureViewRelease(view);
 	m_rhiViews.clear();
 
+	if (m_rhiAltView)
+		wgpuTextureViewRelease(m_rhiAltView);
+	m_rhiAltView = nullptr;
+
 	if (m_rhiTexture)
 		wgpuTextureRelease(m_rhiTexture);
 	m_rhiTexture = nullptr;
+}
+
+WGPUTextureView CWGPUTexture::GetWGPUTextureViewOfDimension(ETextureDimension dimension) const
+{
+	// the view must have the dimension of the shader variable, materials use textures and texture arrays in the same slots
+	const bool isArray = m_arraySize > 1;
+	const bool isOther = dimension == (isArray ? TEXDIMENSION_2D : TEXDIMENSION_2DARRAY);
+	return isOther && m_rhiAltView ? m_rhiAltView : m_rhiViews[0];
 }
 
 bool CWGPUTexture::Init(const CRefPtr<CImage> image, const SamplerStateParams& sampler, int flags)
@@ -165,6 +177,13 @@ bool CWGPUTexture::Init(const CRefPtr<CImage> image, const SamplerStateParams& s
 
 	WGPUTextureView rhiView = wgpuTextureCreateView(rhiTexture, &rhiTexViewDesc);
 	m_rhiViews.append(rhiView);
+
+	if (imgType == IMAGE_TYPE_2D)
+	{
+		rhiTexViewDesc.arrayLayerCount = 1;
+		rhiTexViewDesc.dimension = (arraySize > 1) ? WGPUTextureViewDimension_2D : WGPUTextureViewDimension_2DArray;
+		m_rhiAltView = wgpuTextureCreateView(rhiTexture, &rhiTexViewDesc);
+	}
 
 	// TODO: create individual array views
 

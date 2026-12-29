@@ -12,7 +12,12 @@ public:
 
 	~CWGPUBindingLayout();
 
-	using BindGroupLayoutMap = Map<int, int>;
+	struct LayoutEntry
+	{
+		int					binding{ 0 };
+		ETextureDimension	texDimension{ TEXDIMENSION_2D };	// sampled textures only
+	};
+	using BindGroupLayoutMap = Map<int, LayoutEntry>;
 	FixedArray<BindGroupLayoutMap, MAX_BINDGROUPS>	m_layoutMap;
 	FixedArray<WGPUBindGroupLayout, MAX_BINDGROUPS>	m_rhiBindGroupLayout;
 	int						m_maxBindingIndex[MAX_BINDGROUPS]{ 0 };
@@ -30,6 +35,7 @@ public:
 	// TODO: name
 	WGPURenderPipeline		m_rhiRenderPipeline{ nullptr };
 	const ShaderInfo*		m_shaderInfo{ nullptr };
+	CRefPtr<CWGPUBindingLayout>	m_bindingLayout;	// null when the layout is made from the shader
 	int						m_vertexShaderModuleIdx{ -1 };
 	int						m_fragmentShaderModuleIdx{ -1 };
 	uint					m_pipelineId{ COM_UINT_MAX };
@@ -75,4 +81,4 @@ void FillWGPUBlendComponent(const BlendStateParams& blendParams, WGPUBlendCompon
 void FillWGPURenderPassDescriptor(const RenderPassDesc& renderPassDesc, WGPURenderPassDescriptor& rhiRenderPassDesc, FixedArray<WGPURenderPassColorAttachment, MAX_RENDERTARGETS>& rhiColorAttachmentList, WGPURenderPassDepthStencilAttachment& rhiDepthStencilAttachment);
 
 void FillWGPUBindGroupEntriesByLayoutMap(const BindGroupDesc& bindGroupDesc, const CWGPUBindingLayout::BindGroupLayoutMap& groupLayoutMap, int maxBindingIndex, Array<WGPUBindGroupEntry>& rhiBindGroupEntryList);
-void FillWGPUBindGroupEntries(const BindGroupDesc& bindGroupDesc, const ShaderInfo& shaderInfo, ArrayCRef<int> shaderModuleIdxs, Array<WGPUBindGroupEntry>& rhiBindGroupEntryList);
+void FillWGPUBindGroupEntries(const BindGroupDesc& bindGroupDesc, const ShaderInfo& shaderInfo, const CWGPUBindingLayout* bindingLayout, ArrayCRef<int> shaderModuleIdxs, Array<WGPUBindGroupEntry>& rhiBindGroupEntryList);

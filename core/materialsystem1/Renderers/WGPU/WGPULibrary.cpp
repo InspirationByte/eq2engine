@@ -28,7 +28,7 @@ DECLARE_CVAR(wgpu_breakOnError, "0", nullptr, 0);
 DECLARE_CVAR(wgpu_backend, "", "Specifies which WebGPU backend is going to be used", CV_ARCHIVE);
 
 static const char* s_wgpuErrorTypesStr[] = {
-	"(null)"
+	"(null)",
 	"NoError",
 	"Validation",
 	"OutOfMemory",
@@ -316,6 +316,14 @@ bool CWGPURenderLib::InitAPI(const ShaderAPIParams& params)
 
 		if (wgpuAdapterHasFeature(m_rhiAdapter, WGPUFeatureName_IndirectFirstInstance))
 			requiredFeatures.append(WGPUFeatureName_IndirectFirstInstance);
+
+		// the device is used from many threads (render jobs, material loader, render worker), Dawn locks it only with this feature
+		if (wgpuAdapterHasFeature(m_rhiAdapter, WGPUFeatureName_ImplicitDeviceSynchronization))
+			requiredFeatures.append(WGPUFeatureName_ImplicitDeviceSynchronization);
+
+		// R32F textures with filtering samplers
+		if (wgpuAdapterHasFeature(m_rhiAdapter, WGPUFeatureName_Float32Filterable))
+			requiredFeatures.append(WGPUFeatureName_Float32Filterable);
 
 		//requiredFeatures.append(WGPUFeatureName_BGRA8UnormStorage);
 		//requiredFeatures.append(WGPUFeatureName_SurfaceCapabilities);

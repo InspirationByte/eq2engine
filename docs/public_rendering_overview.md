@@ -25,6 +25,19 @@ binding sets that have the same sampler descriptors (`DeviceResources::acquireSa
 usage depends on the number of distinct sampler combinations, not on the number of materials and
 pipeline permutations.
 
+`eqWGPURHI` (`-renderer eqWGPURHI`) runs on Dawn. `-rhivalidation` turns the validation on, every error is
+logged and asserts; without it the errors are not reported at all. WebGPU is stricter than NVRHI, a binding
+layout made in code must match the shader:
+
+- no more than 10 storage buffers per shader stage, read-only ones count too;
+- a binding is visible in every stage that uses it;
+- the texture dimension (`TEXDIMENSION_2D` / `TEXDIMENSION_2DARRAY`) is the one of the shader variable. The
+  texture itself can be of the other kind, the renderer takes the view by the layout.
+
+The device is used from many threads, so it is created with the `ImplicitDeviceSynchronization` feature (a lock
+inside Dawn). Callbacks that use the device must have the `AllowProcessEvents` mode: Dawn runs
+`AllowSpontaneous` ones with this lock taken.
+
 Public headers:
 
 | Header | Contents |

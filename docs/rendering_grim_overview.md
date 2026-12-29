@@ -189,7 +189,8 @@ copied to the head of the draw invocations readback for the debug UI.
 
 The filter result count is a buffer of its own (`filteredInstancesCountBuffer`), next to the instance
 infos of `filteredInstancesBuffer`: the filter writes both, and D3D11 (WebGPU) can not bind one buffer
-to two UAV slots of a pass. The cull pass reads the count from it directly. The instance infos are not
+to two UAV slots of a pass. The cull pass reads the count from it directly, as a uniform buffer: Dawn
+allows 10 storage buffers per shader stage and the cull pass uses all of them. The instance infos are not
 cleared, every pass after the filter reads only the instances below the count.
 
 The bind groups of the per view buffers are kept between frames in `GRIMRenderState::bindGroups`

@@ -454,7 +454,7 @@ IGPUBindingLayoutPtr CWGPURenderAPI::CreateBindingLayout(const BindingLayoutDesc
 		CWGPUBindingLayout::BindGroupLayoutMap& bindGroupNameMap = pipelineLayout->m_layoutMap.append();
 		for (const BindGroupLayoutDesc::Entry& entry : bindGroupDesc.entries)
 		{
-			bindGroupNameMap.insert(entry.nameId, entry.binding);
+			bindGroupNameMap.insert(entry.nameId, CWGPUBindingLayout::LayoutEntry{ entry.binding, entry.type == BINDENTRY_TEXTURE ? entry.texture.dimension : TEXDIMENSION_2D });
 			pipelineLayout->m_maxBindingIndex[bindGroupIdx] = maMax(pipelineLayout->m_maxBindingIndex[bindGroupIdx], entry.binding);
 		}
 		++bindGroupIdx;
@@ -539,7 +539,7 @@ IGPUBindGroupPtr CWGPURenderAPI::CreateBindGroup(const IGPURenderPipeline* rende
 		pipelineImpl->m_vertexShaderModuleIdx,
 		pipelineImpl->m_fragmentShaderModuleIdx
 	};
-	FillWGPUBindGroupEntries(bindGroupDesc, *pipelineImpl->m_shaderInfo, moduleIds, rhiBindGroupEntryList);
+	FillWGPUBindGroupEntries(bindGroupDesc, *pipelineImpl->m_shaderInfo, pipelineImpl->m_bindingLayout, moduleIds, rhiBindGroupEntryList);
 
 	rhiBindGroupDesc.label = _WSTR(bindGroupDesc.name.Length() ? bindGroupDesc.name.ToCString() : nullptr);
 	rhiBindGroupDesc.layout = wgpuRenderPipelineGetBindGroupLayout(pipelineImpl->m_rhiRenderPipeline, bindGroupDesc.groupIdx);
@@ -581,7 +581,7 @@ IGPUBindGroupPtr CWGPURenderAPI::CreateBindGroup(const IGPUComputePipeline* comp
 	};
 
 	const CWGPUComputePipeline* pipelineImpl = static_cast<const CWGPUComputePipeline*>(computePipeline);
-	FillWGPUBindGroupEntries(bindGroupDesc, *pipelineImpl->m_shaderInfo, ArrayCRef(&pipelineImpl->m_computeShaderModuleIdx, 1), rhiBindGroupEntryList);
+	FillWGPUBindGroupEntries(bindGroupDesc, *pipelineImpl->m_shaderInfo, nullptr, ArrayCRef(&pipelineImpl->m_computeShaderModuleIdx, 1), rhiBindGroupEntryList);
 
 	rhiBindGroupDesc.label = _WSTR(bindGroupDesc.name.Length() ? bindGroupDesc.name.ToCString() : nullptr);
 	rhiBindGroupDesc.layout = wgpuComputePipelineGetBindGroupLayout(pipelineImpl->m_rhiComputePipeline, bindGroupDesc.groupIdx);
@@ -635,9 +635,13 @@ WGPUShaderModule CWGPURenderAPI::CreateShaderWGSL(const char* szText, const char
 
 	WGPUDeviceErrorContext crashCtxDumper;
 
+	// texture sampling in non-uniform control flow is allowed, the same as in CreateShaderSPIRV
+	EqString shaderText("diagnostic(off, derivative_uniformity);\n");
+	shaderText.Append(szText);
+
 	WGPUShaderSourceWGSL rhiWgslDesc = {};
 	rhiWgslDesc.chain.sType = WGPUSType_ShaderSourceWGSL;
-	rhiWgslDesc.code = _WSTR(szText);
+	rhiWgslDesc.code = _WSTR(shaderText);
 
 	WGPUShaderModuleDescriptor rhiShaderModuleDesc = {};
 	rhiShaderModuleDesc.nextInChain = &rhiWgslDesc.chain;
@@ -1107,6 +1111,7 @@ IGPURenderPipelinePtr CWGPURenderAPI::CreateRenderPipeline(const RenderPipelineD
 		CRefPtr<CWGPURenderPipeline> renderPipeline = CWGPURenderPipeline::Create();
 		renderPipeline->m_rhiRenderPipeline = rhiRenderPipeline;
 		renderPipeline->m_shaderInfo = &shaderInfo;
+		renderPipeline->m_bindingLayout.Assign(const_cast<CWGPUBindingLayout*>(static_cast<const CWGPUBindingLayout*>(pipelineLayout)));
 		renderPipeline->m_vertexShaderModuleIdx = vertexShaderModuleIdx;
 		renderPipeline->m_fragmentShaderModuleIdx = fragmentShaderModuleIdx;
 		renderPipeline->m_pipelineId = m_pipelineIdCounter++;
@@ -1381,7 +1386,8 @@ Future<bool> CWGPURenderAPI::SubmitCommandBuffersAwaitable(ArrayCRef<IGPUCommand
 		};
 
 		rhiCbInfo.userdata1 = promiseData;
-		rhiCbInfo.mode = WGPUCallbackMode_AllowSpontaneous;
+		// not AllowSpontaneous: Dawn runs such callbacks with the device lock taken, the callback uses the device
+		rhiCbInfo.mode = WGPUCallbackMode_AllowProcessEvents;
 		wgpuQueueOnSubmittedWorkDone(m_rhiQueue, rhiCbInfo);
 
 		for (WGPUCommandBuffer rhiCmdBuffer : submitBuffers)
@@ -1403,6 +1409,7 @@ void CWGPURenderAPI::WaitForDeviceIdle()
 	g_renderWorker.WaitForExecute(__func__, [this]() {
 		// wait for all submitted work on the queue
 		WGPUQueueWorkDoneCallbackInfo rhiCbInfo{};
+		rhiCbInfo.callback = [](WGPUQueueWorkDoneStatus status, void* userdata1, void* userdata2) {};	// required, Dawn calls it without a check
 		rhiCbInfo.mode = WGPUCallbackMode_WaitAnyOnly;
 		WGPUFuture rhiWorkDoneFuture = wgpuQueueOnSubmittedWorkDone(m_rhiQueue, rhiCbInfo);
 
