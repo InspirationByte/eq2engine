@@ -340,8 +340,22 @@ void CWGPUTexture::Unlock(IGPUCommandRecorder* writeCmdRecorder)
 		{
 			CWGPUCommandRecorder* recorder = static_cast<CWGPUCommandRecorder*>(writeCmdRecorder);
 
-			CWGPUBuffer tmpBuffer(BufferInfo(1, data.lockByteCount), BUFFERUSAGE_COPY_SRC | BUFFERUSAGE_COPY_DST, "TexLockWriteBuffer");
-			writeCmdRecorder->WriteBuffer(&tmpBuffer, data.lockData, data.lockByteCount, 0);
+			// unlike the queue, buffer copies need aligned rows
+			constexpr int ROW_ALIGNMENT = 256;
+			const int numRows = data.lockSize.height * data.lockSize.arraySize;
+			const int rowPitch = ALIGN(data.lockPitch, ROW_ALIGNMENT);
+
+			Array<ubyte> alignedRows(PP_SL);
+			if (rowPitch != data.lockPitch)
+			{
+				alignedRows.setNum(rowPitch * numRows);
+				for (int i = 0; i < numRows; ++i)
+					memcpy(&alignedRows[i * rowPitch], static_cast<const ubyte*>(data.lockData) + i * data.lockPitch, data.lockPitch);
+			}
+			rhiTexLayout.bytesPerRow = rowPitch;
+
+			CWGPUBuffer tmpBuffer(BufferInfo(1, rowPitch * numRows), BUFFERUSAGE_COPY_SRC | BUFFERUSAGE_COPY_DST, "TexLockWriteBuffer");
+			writeCmdRecorder->WriteBuffer(&tmpBuffer, alignedRows.isEmpty() ? data.lockData : alignedRows.ptr(), rowPitch * numRows, 0);
 
 			WGPUTexelCopyBufferInfo rhiTexBuffer{};
 			rhiTexBuffer.layout = rhiTexLayout;
