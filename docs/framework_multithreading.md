@@ -19,6 +19,9 @@ Everything is in `namespace Threading`.
 | `CEqReadWriteLock` | Shared/exclusive lock: `LockRead`/`UnlockRead`, `LockWrite(blocking)`/`UnlockWrite` |
 | `CScopedReadLocker`, `CScopedWriteLocker` | RAII read / write lock |
 
+`CEqReadWriteLock` is not recursive, for reading too: new readers wait for a waiting writer (SRW lock on
+Windows, writer preference on Linux with glibc), so a nested `LockRead` of the same thread can deadlock.
+
 ```cpp
 Threading::CEqMutex m_mutex;
 

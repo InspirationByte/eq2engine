@@ -78,6 +78,7 @@ static constexpr int GRIM_DEFAULT_INST_POOL_SIZE_EXTEND = 1024;
 class GRIMBaseInstanceAllocator
 {
 	friend class GRIMInstanceDebug;
+	friend class GRIMBaseRenderer;
 public:
 	GRIMBaseInstanceAllocator();
 	virtual ~GRIMBaseInstanceAllocator() = default;
@@ -104,6 +105,11 @@ public:
 	int				GetInstanceGroupMask(int instanceIdx) const;
 	bool			GetInstanceIsSync(int instanceIdx) const;
 	int				GetInstanceComponentIdx(int instanceIdx, int componentId) const;
+
+	// calls func(first, end) for the portions of [0, count) under the read lock. For the threads that read the instances,
+	// components and LOD lists while others add them: a writer waits for one portion, not for the whole loop
+	template<typename FUNC>
+	void			ReadInPortions(int count, FUNC&& func) const;
 
 	// syncs instance buffers with GPU and updates roots buffer
 	void			SyncInstances(IGPUCommandRecorder* cmdRecorder);
@@ -160,6 +166,7 @@ protected:
 	};
 
 	mutable Threading::CEqReadWriteLock		m_rwLock;
+	MT_ACCESS_DETECTOR(m_instAccess);		// m_instances, m_syncInstances, storage of the component pools and GRIMBaseRenderer::m_drawLodsList, guarded by m_rwLock
 	IGPUBufferPtr			m_rootBuffer;
 	IGPUBufferPtr			m_archetypesBuffer;
 	IGPUBufferPtr			m_groupMaskBuffer;
@@ -195,6 +202,18 @@ protected:
 	GRIMSpatialGrid			m_grid;
 };
 
+template<typename FUNC>
+inline void GRIMBaseInstanceAllocator::ReadInPortions(int count, FUNC&& func) const
+{
+	constexpr int PORTION_SIZE = 64;
+	for (int first = 0; first < count; first += PORTION_SIZE)
+	{
+		Threading::CScopedReadLocker m(m_rwLock);
+		MT_READ(m_instAccess);
+		func(first, maMin(first + PORTION_SIZE, count));
+	}
+}
+
 //-----------------------------------------------------
 // Below is a template part of Instance manager. Use it
 
@@ -210,6 +229,7 @@ public:
 	int 			AddInstance(int archetype)
 	{
 		Threading::CScopedWriteLocker m(m_rwLock);
+		MT_WRITE(m_instAccess);
 		const int instanceId = AllocInstance(archetype);
 		if(instanceId >= 0)
 			AllocInstanceComponents<TComps...>(instanceId);
@@ -221,6 +241,7 @@ public:
 	int 			AddTempInstance(int archetype)
 	{
 		Threading::CScopedWriteLocker m(m_rwLock);
+		MT_WRITE(m_instAccess);
 		const int instanceId = AllocTempInstance(archetype);
 		if(instanceId >= 0)
 			AllocInstanceComponents<TComps...>(instanceId);
@@ -352,6 +373,7 @@ void GRIMInstanceAllocator<Ts...>::Add(int instanceId)
 	Pool& compPool = GetComponentPool<TComp>();
 	{
 		Threading::CScopedWriteLocker m(m_rwLock);
+		MT_WRITE(m_instAccess);
 		Instance& inst = m_instances[instanceId];
 		inst.root.components[TComp::COMPONENT_ID] = compPool.Add(TComp{});
 
@@ -382,6 +404,7 @@ void GRIMInstanceAllocator<Ts...>::Remove(int instanceId)
 	Pool& compPool = GetComponentPool<TComp>();
 	{
 		Threading::CScopedWriteLocker m(m_rwLock);
+		MT_WRITE(m_instAccess);
 		Instance& inst = m_instances[instanceId];
 		compPool.Remove(inst.root.components[TComp::COMPONENT_ID]);
 		inst.root.components[TComp::COMPONENT_ID] = 0; // change to default

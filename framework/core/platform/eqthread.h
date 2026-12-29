@@ -119,6 +119,7 @@ private:
 // Read/Write locker is an object that can be locked both in shared and exclusive ways.
 // It's used to prevent two threads from writing the same piece of data simultaneously,
 // but allows read-only access for all threads when Write lock is not engaged.
+// New readers wait for a waiting writer: taking the Read lock again in the same thread can deadlock.
 //----------------------------------------------------------------------------------------
 class CEqReadWriteLock
 {

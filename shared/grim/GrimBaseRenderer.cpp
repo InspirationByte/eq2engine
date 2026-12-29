@@ -162,6 +162,14 @@ void GRIMBaseRenderer::Shutdown()
 	m_updateBindGroup0 = nullptr;
 }
 
+GRIMArchetype GRIMBaseRenderer::AllocArchetypeSlot()
+{
+	// the software cull of other threads reads the list
+	CScopedWriteLocker m(m_instAllocator.m_rwLock);
+	MT_WRITE(m_instAllocator.m_instAccess);
+	return m_drawLodsList.Add(GPULodList{});
+}
+
 GRIMArchetype GRIMBaseRenderer::CreateStudioDrawArchetype(const CEqStudioGeom* geom, IVertexFormat* vertFormat, uint bodyGroupFlags, int skinIdx, ArrayCRef<GPUBufferView> extraVertexBuffers, uint extraLayoutBits)
 {
 	ASSERT(bodyGroupFlags != 0);
@@ -177,13 +185,7 @@ GRIMArchetype GRIMBaseRenderer::CreateStudioDrawArchetype(const CEqStudioGeom* g
 	pending.extraVertexBuffers.append(extraVertexBuffers.ptr(), extraVertexBuffers.numElem());
 	pending.extraLayoutBits = extraLayoutBits;	
 	pending.type = PendingDesc::TYPE_STUDIO;
-	pending.slot = m_drawLodsList.Add(GPULodList{});
-
-#ifdef GRIM_INSTANCES_DEBUG_ENABLED
-	if(m_drawLodsList.NumSlots() + 1 > m_dbgHiddenArchetypes.numBits())
-		m_dbgHiddenArchetypes.resize(m_drawLodsList.NumSlots() + 1);
-	m_dbgHiddenArchetypes.setFalse(pending.slot);
-#endif
+	pending.slot = AllocArchetypeSlot();
 
 	return pending.slot;
 }
@@ -204,13 +206,7 @@ GRIMArchetype GRIMBaseRenderer::CreateDrawArchetype(const GRIMArchetypeDesc& des
 	PendingDesc& pending = m_pendingArchetypes.append();
 	pending.desc = desc;
 	pending.type = PendingDesc::TYPE_GRIM;
-	pending.slot = m_drawLodsList.Add(GPULodList{});
-
-#ifdef GRIM_INSTANCES_DEBUG_ENABLED
-	if(m_drawLodsList.NumSlots() + 1 > m_dbgHiddenArchetypes.numBits())
-		m_dbgHiddenArchetypes.resize(m_drawLodsList.NumSlots() + 1);
-	m_dbgHiddenArchetypes.setFalse(pending.slot);
-#endif
+	pending.slot = AllocArchetypeSlot();
 
 	return pending.slot;
 }
@@ -233,12 +229,6 @@ void GRIMBaseRenderer::UpdateDrawArchetype(GRIMArchetype id, const GRIMArchetype
 	pending.type = PendingDesc::TYPE_GRIM;
 	pending.slot = id;
 	pending.isUpdate = true;
-
-#ifdef GRIM_INSTANCES_DEBUG_ENABLED
-	if (m_drawLodsList.NumSlots() + 1 > m_dbgHiddenArchetypes.numBits())
-		m_dbgHiddenArchetypes.resize(m_drawLodsList.NumSlots() + 1);
-	m_dbgHiddenArchetypes.setFalse(pending.slot);
-#endif
 }
 
 void GRIMBaseRenderer::InitDrawArchetype(GRIMArchetype slot, const CEqStudioGeom* geom, IVertexFormat* vertFormat, uint bodyGroupFlags, int skinIdx, ArrayCRef<GPUBufferView> extraVertexBuffers, uint extraLayoutBits)
@@ -829,6 +819,14 @@ void GRIMBaseRenderer::SyncArchetypes(IGPUCommandRecorder* cmdRecorder)
 		CScopedMutex m(s_grimRendererMutex);
 		m_pendingArchetypes.swap(pending);
 		m_pendingDeletion.swap(pendingDeletion);
+
+#ifdef GRIM_INSTANCES_DEBUG_ENABLED
+		// not when the archetype is created, Draw of other threads reads it
+		if (m_drawLodsList.NumSlots() + 1 > m_dbgHiddenArchetypes.numBits())
+			m_dbgHiddenArchetypes.resize(m_drawLodsList.NumSlots() + 1);
+		for (const PendingDesc& desc : pending)
+			m_dbgHiddenArchetypes.setFalse(desc.slot);
+#endif
 	}
 
 	// before we send anything to GPU, we need to commit new archetypes
@@ -1245,14 +1243,18 @@ void GRIMBaseRenderer::FilterInstances_Software(IntermediateState& intermediate)
 		const GRIMSpatialGrid::InstanceBlockPool& gridBlocks = m_instAllocator.GetGrid().GetInstanceBlocks();
 		for (const maIntVec2& block : intermediate.visibleGridBlocks)
 		{
-			for (int i = 0; i < block.y; ++i)
-				filterInstance(gridBlocks[block.x].instanceIds[i]);
+			m_instAllocator.ReadInPortions(block.y, [&](int first, int end) {
+				for (int i = first; i < end; ++i)
+					filterInstance(gridBlocks[block.x].instanceIds[i]);
+			});
 		}
 		return;
 	}
 
-	for (int i = 0; i < m_instAllocator.GetSyncedInstanceSlotsCount(); ++i)
-		filterInstance(i);
+	m_instAllocator.ReadInPortions(m_instAllocator.GetSyncedInstanceSlotsCount(), [&](int first, int end) {
+		for (int i = first; i < end; ++i)
+			filterInstance(i);
+	});
 }
 
 void GRIMBaseRenderer::UpdateInstanceBounds_Compute(IntermediateState& intermediate)
@@ -1430,14 +1432,13 @@ void GRIMBaseRenderer::UpdateIndirectInstances_Software(IntermediateState& inter
 
 	FixedArray<int, GRIM_MAX_INSTANCE_LODS> lodInfos;
 
-	for (int archetypeIdx = 0; archetypeIdx < m_drawLodsList.NumSlots(); ++archetypeIdx)
-	{
+	auto addDrawCommands = [&](int archetypeIdx) {
 		if (!m_drawLodsList(archetypeIdx))
-			continue;
+			return;
 
 		const GPULodList& lodList = m_drawLodsList[archetypeIdx];
 		if (lodList.firstLodInfo == -1)
-			continue;
+			return;
 
 		// fill lod list
 		lodInfos.clear();
@@ -1472,7 +1473,13 @@ void GRIMBaseRenderer::UpdateIndirectInstances_Software(IntermediateState& inter
 				activeDrawInvocations.setTrue(drawBatch.cmdIdx);
 			}
 		}
-	}
+	};
+
+	// archetypes added after the bounds were allocated have no LODs yet
+	m_instAllocator.ReadInPortions(drawInstanceBounds.numElem() / GRIM_MAX_INSTANCE_LODS, [&](int first, int end) {
+		for (int i = first; i < end; ++i)
+			addDrawCommands(i);
+	});
 
 	// one upload, a write per command is slow on both CPU and GPU
 	intermediate.cmdRecorder->WriteBuffer(intermediate.renderState.drawInvocationsBuffer, drawCommands.ptr(), drawCommands.numElem() * sizeof(drawCommands[0]), 0);
@@ -1661,6 +1668,8 @@ void GRIMBaseRenderer::DbgValidate() const
 #ifdef GRIM_INSTANCES_DEBUG_ENABLED
 	if(!grim_dbgValidate.GetBool())
 		return;
+
+	CScopedMutex m(s_grimRendererMutex);
 
 	// Check archetypes
 	// this ensures that archetypes are correctly set up
@@ -2099,7 +2108,8 @@ void GRIMInstanceDebug::DrawUI(GRIMBaseRenderer& renderer)
 	archetypeNames.setNum(renderer.m_drawLodsList.NumSlots());
 	for(int i = 0; i < renderer.m_drawLodsList.NumSlots(); ++i)
 	{
-		if(renderer.m_drawLodsList(i))
+		// new archetypes are shown after the next SyncArchetypes
+		if(renderer.m_drawLodsList(i) && i < hiddenArchetypes.numBits())
 			sortedArchetypes.append(i);
 		archetypeNames[i] = renderer.DbgGetArchetypeName(i);
 	}

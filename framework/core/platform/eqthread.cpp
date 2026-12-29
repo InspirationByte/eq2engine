@@ -722,7 +722,15 @@ void MutexUnlock( MutexHandle_t& handle )
 
 void ReadWriteLockCreate(ReadWriteLockHandle_t& handle)
 {
-	pthread_rwlock_init(&handle, nullptr);
+	pthread_rwlockattr_t attr;
+	pthread_rwlockattr_init(&attr);
+#ifdef __GLIBC__
+	// readers come first by default, threads that read in turns can hold a writer back for long.
+	// PTHREAD_RWLOCK_PREFER_WRITER_NP does nothing in glibc
+	pthread_rwlockattr_setkind_np(&attr, PTHREAD_RWLOCK_PREFER_WRITER_NONRECURSIVE_NP);
+#endif
+	pthread_rwlock_init(&handle, &attr);
+	pthread_rwlockattr_destroy(&attr);
 }
 
 void ReadWriteLockDestroy(ReadWriteLockHandle_t& handle)

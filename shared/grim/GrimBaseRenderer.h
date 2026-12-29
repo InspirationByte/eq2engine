@@ -206,6 +206,7 @@ protected:
 
 	void			InitDrawArchetype(GRIMArchetype slot, const CEqStudioGeom* geom, IVertexFormat* vertFormat, uint bodyGroupFlags, int skinIdx, ArrayCRef<GPUBufferView> extraVertexBuffers, uint extraLayoutBits);
 	void			InitDrawArchetype(GRIMArchetype slot, const GRIMArchetypeDesc& desc);
+	GRIMArchetype	AllocArchetypeSlot();
 	void			DestroyArchetypeData(GRIMArchetype slot);
 
 	bool			IsValidDrawInfo(int cmdIdx) const;

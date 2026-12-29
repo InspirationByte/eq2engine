@@ -261,7 +261,12 @@ public:
   `BINDGROUP_INSTANCES` to bind the instance roots and component buffers in vertex shaders.
 - `VisibilityCullInstances_Compute` dispatches the application's cull shader over the filtered
   instances. It writes the visible instances with their selected LOD and counts instances per
-  `(archetype, LOD)` bound. `VisibilityCullInstances_Software` does the same on the CPU.
+  `(archetype, LOD)` bound. `VisibilityCullInstances_Software` does the same on the CPU. Other
+  threads add instances and archetypes meanwhile and can reallocate `m_instances`, the component pools
+  and `m_drawLodsList`: read them inside `GRIMBaseInstanceAllocator::ReadInPortions`, it takes the read
+  lock for 64 items at a time, so that a writer does not wait for the whole cull. Do not keep
+  references to this data between the portions, and skip the instances freed after the filter (their
+  archetype is `GRIM_INVALID_ARCHETYPE`, they have no components).
 - Extend `GRIMRenderState` with view data (frustum, camera position, parameter buffers) and cast
   it in the cull functions. Bind groups of buffers that are dispatched every frame go through a
   `GRIMCachedBindGroup` of the state instead of `CreateBindGroup`.

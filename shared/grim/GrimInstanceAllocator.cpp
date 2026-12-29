@@ -255,6 +255,7 @@ void GRIMBaseInstanceAllocator::SetArchetype(GRIMInstanceRef instanceRef, GRIMAr
 
 	{
 		CScopedWriteLocker m(m_rwLock);
+		MT_WRITE(m_instAccess);
 
 		Instance& inst = m_instances[instanceRef];
 		const GRIMArchetype oldArchetype = inst.archetype;
@@ -276,6 +277,7 @@ void GRIMBaseInstanceAllocator::SetGroupMask(GRIMInstanceRef instanceRef, int gr
 
 	{
 		CScopedWriteLocker m(m_rwLock);
+		MT_WRITE(m_instAccess);
 
 		Instance& inst = m_instances[instanceRef];
 		if(inst.groupMask != groupMask)
@@ -301,6 +303,7 @@ void GRIMBaseInstanceAllocator::FreeInstance(GRIMInstanceRef instanceRef)
 void GRIMBaseInstanceAllocator::FreeInstances(ArrayCRef<GRIMInstanceRef> instanceRefs)
 {
 	CScopedWriteLocker m(m_rwLock);
+	MT_WRITE(m_instAccess);
 
 	for (int i = 0; i < GRIM_INSTANCE_MAX_COMPONENTS; ++i)
 	{
@@ -341,6 +344,7 @@ void GRIMBaseInstanceAllocator::SyncInstances(IGPUCommandRecorder* cmdRecorder)
 	bool buffersUpdatedThisFrame = false;
 	{
 		CScopedWriteLocker m(m_rwLock);
+		MT_WRITE(m_instAccess);
 		ASSERT_MSG(m_syncInstances.numBits() > 0, "Corrupt syncInstances");
 		const int oldBufferElems = m_rootBuffer ? m_rootBuffer->GetSize() / sizeof(InstRoot) : 0;
 
@@ -508,6 +512,7 @@ void GRIMBaseInstanceAllocator::SyncGrid(IGPUCommandRecorder* cmdRecorder, const
 
 	// instances are not allocated or freed while the grid reads them
 	CScopedReadLocker m(m_rwLock);
+	MT_READ(m_instAccess);
 	m_grid.Sync(cmdRecorder, m_instances.numElem(), [&](int instanceIdx, maBox& outBounds) {
 		// instance 0 is the default one and is never drawn, FreeInstance invalidates all components
 		if (instanceIdx == 0 || m_instances[instanceIdx].root.components[0] == COM_UINT_MAX)
