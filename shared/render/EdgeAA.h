@@ -37,9 +37,14 @@ public:
 	void			SetMode(EEdgeAAMode mode);
 	bool			IsEnabled() const;
 
-	// source is the back buffer by default, other textures need TEXFLAG_STORAGE. It can be the target of Render
+	// source is the back buffer by default. It can be the target of Render
 	void			PreRender(IGPUCommandRecorder* cmdRecorder, ITexture* source = nullptr);
 	void			Render(IGPURenderPassRecorder* rendPassRecorder);
+
+	// PreRender and Render of the scene before it is stretched to the back buffer.
+	// The host skips its own pass in this frame
+	void			RenderScene(IGPUCommandRecorder* cmdRecorder, ITexture* scene);
+	bool			TakeSceneRendered();
 
 protected:
 	EEdgeAAMode		GetMode() const;
@@ -56,6 +61,7 @@ protected:
 	const char*				m_nameSuffix;
 	EEdgeAAMode				m_mode{ EDGEAA_NONE };
 	bool					m_initialized{ false };
+	bool					m_sceneRendered{ false };
 
 	IMaterialPtr			m_edgeAAMat;
 	MatVec4Proxy			m_edgeAASettings;
@@ -73,3 +79,6 @@ protected:
 	IGPURenderPipelinePtr	m_smaaBlendPipeline;
 	ETextureFormat			m_smaaBlendTargetFormat{ FORMAT_NONE };
 };
+
+// the one of the host, its mode is r_aa
+extern CStaticAutoPtr<CRenderFullScreenEdgeAA> g_fullScreenEdgeAA;

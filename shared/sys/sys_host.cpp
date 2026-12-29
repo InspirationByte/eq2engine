@@ -1026,9 +1026,9 @@ bool CGameHost::Frame()
 	equi::Manager->SetViewFrame(maIntRect(0, 0, viewportSize.x, viewportSize.y));
 	equi::Manager->Render(viewColorTarget);
 
-	// DO AA after we done scene and UI
-	// TODO: viewport target is not a storage texture for the luma pass
-	if(g_fullScreenEdgeAA->IsEnabled() && !viewport)
+	// DO AA after we done scene and UI, if the application did not do it for the scene only
+	const bool sceneAntiAliased = g_fullScreenEdgeAA->TakeSceneRendered();
+	if(g_fullScreenEdgeAA->IsEnabled() && !viewport && !sceneAntiAliased)
 	{
 		g_matSystem->Setup2D(m_winSize.x, m_winSize.y);
 

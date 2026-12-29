@@ -220,8 +220,8 @@ frame. A screenshot request draws the next frame inline.
 ### Full-screen anti-aliasing — `shared/render/EdgeAA.cpp`
 
 `CRenderFullScreenEdgeAA` (`g_fullScreenEdgeAA`) anti-aliases the back buffer after the scene and
-EqUI, before the debug overlay, console and ImGui. It is skipped while a state viewport is visible
-(the viewport target is not a storage texture). `r_aa` selects the mode:
+EqUI, before the debug overlay, console and ImGui. It is skipped while a state viewport is visible and
+in the frames where the application called `RenderScene`. `r_aa` selects the mode:
 
 | `r_aa` | Mode | Passes |
 |---|---|---|
@@ -235,8 +235,10 @@ EqUI, before the debug overlay, console and ImGui. It is skipped while a state v
   SMAA ones for 2).
 - `PreRender(cmdRecorder)` records the copy and, for SMAA, the edge and weight passes;
   `Render(rendPassRecorder)` draws the final pass inside the host's back buffer render pass.
-- `PreRender(cmdRecorder, source)` takes another texture instead of the back buffer (it needs `TEXFLAG_STORAGE`),
-  for example an offscreen image. Such an instance is created with its own name suffix. SMAA keeps the alpha of
+- `RenderScene(cmdRecorder, scene)` anti-aliases the scene texture in place, for an application that
+  stretches a smaller scene to the back buffer (`r_renderScale`). The host then skips its pass in this
+  frame, so the UI is not anti-aliased.
+- `PreRender(cmdRecorder, source)` takes another texture instead of the back buffer, for example an offscreen image. Such an instance is created with its own name suffix. SMAA keeps the alpha of
   the target.
 - SMAA tuning: `r_smaaThreshold` (0.1), `r_smaaMaxSearchSteps` (16), `r_smaaMaxSearchStepsDiag` (8),
   `r_smaaCornerRounding` (25) — the defaults are the SMAA `HIGH` preset, `0.05` / `32` / `16` / `25`

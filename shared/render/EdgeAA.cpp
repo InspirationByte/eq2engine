@@ -262,7 +262,7 @@ maIntVec2 CRenderFullScreenEdgeAA::CopySource(IGPUCommandRecorder* cmdRecorder, 
 	computePassRecorder->SetPipeline(m_edgeAALumaPipeline);
 	computePassRecorder->SetBindGroup(0, g_renderAPI->CreateBindGroup(m_edgeAALumaPipeline,
 		Builder<BindGroupDesc>().GroupIndex(0)
-		.StorageTexture(StringIdConst24("FBSrcTexture"), source)
+		.Texture(StringIdConst24("FBSrcTexture"), source)
 		.StorageTexture(StringIdConst24("FBDstTexture"), m_lumaFramebuffer)
 		.End())
 	);
@@ -357,6 +357,32 @@ void CRenderFullScreenEdgeAA::Render(IGPURenderPassRecorder* rendPassRecorder)
 		default:
 			break;
 	}
+}
+
+void CRenderFullScreenEdgeAA::RenderScene(IGPUCommandRecorder* cmdRecorder, ITexture* scene)
+{
+	if (!IsEnabled())
+		return;
+
+	PreRender(cmdRecorder, scene);
+
+	IGPURenderPassRecorderPtr rendPassRecorder = cmdRecorder->BeginRenderPass(
+		Builder<RenderPassDesc>()
+		.Name("SceneEdgeAA")
+		.ColorTarget(scene)
+		.End()
+	);
+	Render(rendPassRecorder);
+	rendPassRecorder->Complete();
+
+	m_sceneRendered = true;
+}
+
+bool CRenderFullScreenEdgeAA::TakeSceneRendered()
+{
+	const bool sceneRendered = m_sceneRendered;
+	m_sceneRendered = false;
+	return sceneRendered;
 }
 
 void CRenderFullScreenEdgeAA::RenderFXAA(IGPURenderPassRecorder* rendPassRecorder)
