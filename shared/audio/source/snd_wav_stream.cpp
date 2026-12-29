@@ -53,7 +53,7 @@ int CSoundSource_WaveStream::GetSamples(void* out, int samplesToRead, int startO
 	int minSample = 0;
 	int maxSample = m_numSamples;
 
-	const int loopRegionId = GetLoopRegion(startOffset);
+	const int loopRegionId = loop ? GetLoopRegion(startOffset) : -1;
 	if (loopRegionId != -1)
 	{
 		minSample = m_loopRegions[loopRegionId].start;

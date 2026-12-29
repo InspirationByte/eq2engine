@@ -73,7 +73,7 @@ int CSoundSource_WaveCache::GetSamples(void* out, int samplesToRead, int startOf
 	int minSample = 0;
 	int maxSample = m_numSamples;
 
-	const int loopRegionId = GetLoopRegion(startOffset);
+	const int loopRegionId = loop ? GetLoopRegion(startOffset) : -1;
 	if (loopRegionId != -1)
 	{
 		minSample = m_loopRegions[loopRegionId].start;

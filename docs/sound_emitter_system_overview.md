@@ -104,8 +104,8 @@ music.menu
 | `channel CHAN_NAME` | Channel type (default: channel `0`) |
 | `maxDistance` | Beyond this distance from the listener the sound is virtual (no voice); default from `Init` |
 | `is2d` | Listener-relative (no 3D positioning) |
-| `loop` | Looping; samples with WAV loop regions (cue / sampler chunks) loop as well |
-| `startLoopTime`, `stopLoopTime` | Default fade times for `StartLoop` / `StopLoop` |
+| `loop` | Looping; samples with a loop region in the WAV (sampler chunk) loop as well, see [Loop regions](#loop-regions) |
+| `startLoopTime`, `stopLoopTime` | Default fade times for `StartLoop` / `StopLoop`. Without `stopLoopTime` the tail after the loop region plays instead of the fade |
 | `volume`, `pitch` | Output parameters (default 1) |
 | `distance` | Reference distance (OpenAL), multiplied by `EmitParams::radiusMultiplier` |
 | `rollOff` (default 2), `airAbsorption` (0) | Distance attenuation parameters |
@@ -117,6 +117,26 @@ WAV and OGG files are supported (PCM, 8/16 bit, mono or stereo). WAV files large
 files larger than 1 MB are streamed (see [Streamed samples](#streamed-samples)), smaller ones are
 cached in memory. Samples are loaded by `PrecacheSound`; a sound that
 was not precached does not play (`EMITSOUND_FLAG_FORCE_CACHED` loads it on emit, debug only).
+
+### Loop regions
+
+One WAV file can have the start, the loop and the end of a sound: a horn or a siren. Mark the loop region in an
+audio editor (it is the `smpl` chunk of the file, only the first region is used):
+
+```
+|  start  |  loop region  |  tail  |
+          ^---- loops ----^
+```
+
+- The start plays once, then the region loops. Set `loop 1` for sounds that use `StartLoop`.
+- `StopLoop` with no fade time (no `stopLoopTime` in the script) turns the loop off: the current pass of the
+  region ends and the tail plays, then the sound stops. `loopRemainTimeFactor` does not change.
+  With a fade time the loop is faded out and the tail is not played.
+- `StartLoop` before the tail continues the loop. During the tail it starts the sound from the beginning, and
+  the tail plays to its end under it.
+- A sound stops at once when none of its samples has a tail of at least 10 ms. OGG has no regions.
+- Streamed WAV files play the tail too, but `StartLoop` during it jumps back into the loop.
+- A sound that goes out of range during its tail stops.
 
 ### Banks from memory
 

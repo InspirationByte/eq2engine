@@ -497,6 +497,10 @@ bool CSoundEmitterSystem::SwitchSourceState(SoundEmitterData* emit, bool isVirtu
 		// stop and drop the sound
 		if (isVirtual || soundSource->GetState() == IEqAudioSource::STOPPED)
 		{
+			// new voice would start the loop again
+			if ((emit->loopCommand & 31) == LOOPCMD_TAIL)
+				emit->virtualParams.set_state(IEqAudioSource::STOPPED);
+
 			g_audioSystem->DestroySource(soundSource);
 			emit->soundSource = nullptr;
 		}
@@ -539,7 +543,7 @@ int CSoundEmitterSystem::EmitterUpdateCallback(IEqAudioSource* soundSource, IEqA
 	const bool loopCommandChanged = (emitter->loopCommand & LOOPCMD_FLAG_CHANGED);
 	const ELoopCommand loopCommand = (ELoopCommand)(emitter->loopCommand & 31);
 
-	if (loopCommand != LOOPCMD_NONE)
+	if (loopCommand == LOOPCMD_FADE_IN || loopCommand == LOOPCMD_FADE_OUT)
 	{
 		float loopRemainTimeFactor = emitter->loopCommandTimeFactor;
 		const float remainTimeFactorTarget = (loopCommand == LOOPCMD_FADE_IN) ? 1.0f : 0.0f;

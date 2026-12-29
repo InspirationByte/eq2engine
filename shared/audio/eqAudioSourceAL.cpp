@@ -50,6 +50,15 @@ int WrapAroundSampleOffset(int sampleOffset, const ISoundSource* sample, bool lo
 	return sampleOffset;
 }
 
+// the loop was turned off and the rest of the sample after it is playing
+static bool IsInLoopTail(int sampleOffset, const ISoundSource* sample)
+{
+	int loopPoints[SOUND_SOURCE_MAX_LOOP_REGIONS * 2];
+	const int numLoopRegions = sample->GetLoopRegions(loopPoints);
+
+	const int loopRegionIdx = GetLoopRegionIdx(sampleOffset, loopPoints, numLoopRegions);
+	return loopRegionIdx != -1 && sampleOffset > loopPoints[loopRegionIdx * 2 + 1];
+}
 
 //----------------------------------------------------------------------------------------------
 // Sound source
@@ -534,6 +543,13 @@ ALsizei CEqAudioSourceAL::GetSampleBuffer(void* data, ALsizei size)
 		const float sampleVolume = maMin(stream.volume, 1.0f);
 		const float samplePitch = maMin(stream.pitch, 8.0f);
 
+		// the loop is turned on again in the tail, it starts from the beginning and the tail plays to its end
+		if (looping && !stream.ring && IsInLoopTail(stream.curPos, sample))
+		{
+			stream.tailPos = stream.curPos;
+			stream.curPos = 0;
+		}
+
 		const int numSamplesToRead = maMax(MIN_SAMPLES, requestedSamples * samplePitch + (samplePitch < 1.0f ? EXTRA_SAMPLES_CORRECTION : 0));
 
 		if (sampleVolume <= 0.0f || !stream.mixFunc)
@@ -542,11 +558,23 @@ ALsizei CEqAudioSourceAL::GetSampleBuffer(void* data, ALsizei size)
 			bool starved;
 			const int samplesSkipped = stream.ring ? m_owner->ReadStreamRing(stream.ring, nullptr, numSamplesToRead, starved) : numSamplesToRead;
 			stream.curPos = WrapAroundSampleOffset(stream.curPos + samplesSkipped, sample, looping);
-			totalMixed = maMax(totalMixed, requestedSamples);
+			stream.tailPos = -1;
+
+			// silent sample must not hold the source when it has ended
+			if (looping || stream.curPos < sample->GetSampleCount())
+				totalMixed = requestedSamples;
 			continue;
 		}
 
 		void* streamSamples = stackalloc(numSamplesToRead * sample->GetFormat().GetStride());
+
+		if (stream.tailPos != -1)
+		{
+			const int tailSamples = sample->GetSamples(streamSamples, numSamplesToRead, stream.tailPos, false);
+			stream.mixFunc(streamSamples, tailSamples, data, requestedSamples, sampleVolume, samplePitch);
+			stream.tailPos = (tailSamples == numSamplesToRead) ? stream.tailPos + tailSamples : -1;
+		}
+
 		bool starved = false;
 		const int samplesRead = stream.ring
 			? m_owner->ReadStreamRing(stream.ring, streamSamples, numSamplesToRead, starved)

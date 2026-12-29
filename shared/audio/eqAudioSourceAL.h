@@ -51,6 +51,7 @@ protected:
 		AudioStreamRing* ring{ nullptr };		// only when sample is streamed
 		SoundMixFunc	mixFunc{ nullptr };
 		int				curPos{ 0 };
+		int				tailPos{ -1 };				// rest of the sample after its loop, plays under the new beginning
 		float			volume{ 1.0f };
 		float			pitch{ 1.0f };
 	};

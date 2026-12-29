@@ -558,15 +558,44 @@ void CSoundingObject::StartLoop(SoundEmitterData* emitter, float fadeInTime)
 	}
 }
 
+// a sample of the script has something to play after its loop region
+static bool HasLoopTail(const SoundScriptDesc& script)
+{
+	for (const ISoundSource* sample : script.samples)
+	{
+		int loopPoints[SOUND_SOURCE_MAX_LOOP_REGIONS * 2];
+		if (!sample->GetLoopRegions(loopPoints))
+			continue;
+
+		// many samples are marked as one whole loop, not always up to the last sample
+		const int minTailSamples = sample->GetFormat().frequency / 100;
+		if (sample->GetSampleCount() - loopPoints[1] > minTailSamples)
+			return true;
+	}
+	return false;
+}
+
 void CSoundingObject::StopLoop(SoundEmitterData* emitter, float fadeOutTime)
 {
 	if (!emitter)
 		return;
 
-	if((emitter->loopCommand & 31) != LOOPCMD_FADE_OUT)
+	const int loopCommand = emitter->loopCommand & 31;
+	if(loopCommand != LOOPCMD_FADE_OUT && loopCommand != LOOPCMD_TAIL)
 	{
 		if (fadeOutTime < F_EPS)
 			fadeOutTime = emitter->script->stopLoopTime;
+
+		// without the fade the sample plays to the end after its loop region
+		if (fadeOutTime <= 0.0f && emitter->soundSource && HasLoopTail(*emitter->script))
+		{
+			emitter->loopCommand = LOOPCMD_TAIL;
+
+			IEqAudioSource::Params param;
+			param.set_looping(false);
+			emitter->soundSource->UpdateParams(param);
+			return;
+		}
 
 		emitter->loopCommandRatePerSecond = 1.0f / fadeOutTime;
 		emitter->loopCommand = LOOPCMD_FADE_OUT | LOOPCMD_FLAG_CHANGED;
