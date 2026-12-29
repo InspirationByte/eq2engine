@@ -174,13 +174,14 @@ engine.idle
   The range is used by the editor.
 - `mixer NAME FUNC args...` declares a computed value. Functions: `copy`, `add`, `sub`, `mul`,
   `div`, `min`, `max` (2 args), `abs`, `average` (N args), `spline value x0 y0 x1 y1 ...`,
-  `fade N value x0 y0 ...` (N outputs, `name[i]`).
+  `fade N value x0 y0 ...` (N outputs, up to 8, `name[i]`). `div` by 0 gives 0.
 - Arguments are numbers (also negative) or names of inputs / mixers; outputs (`volume`, `pitch`, `svolume`, ...)
   take a quoted name instead of a number.
 - `loopRemainTimeFactor` is a built-in input (1 → 0 while a loop fades out with `StopLoop`, 0 → 1
   on `StartLoop`); use it in mixers to shape fades.
-- Up to 32 nodes per script (`SoundNodeDesc::MAX_SOUND_NODES`), 8 array elements per node, 10
-  spline points.
+- Up to 32 nodes per script (`SoundNodeDesc::MAX_SOUND_NODES`): 9 of them are the output parameters, so
+  23 are left for inputs and mixers, the ones over the limit are skipped with an error. 8 array elements
+  per node, 10 spline points.
 
 The parameter graph has a visual editor in the Sound Script Editor (`audio/SoundScriptEditorUI.h`,
 ImGui). Add it to the ImGui debug menu in the application:

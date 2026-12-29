@@ -93,7 +93,8 @@ float SoundEmitterData::GetInputValue(uint8 inputId)
 
 struct EvalStack
 {
-	static constexpr int STACK_SIZE = 128;
+	// the results of all nodes stay on the stack
+	static constexpr int STACK_SIZE = SoundNodeDesc::MAX_SOUND_NODES * SoundNodeDesc::MAX_ARRAY_IDX;
 
 	int	values[STACK_SIZE];
 	int	sp{ 0 };
@@ -169,7 +170,9 @@ static void evalDiv(EvalStack& stack, int argc, int nret)
 	ASSERT(nret == 1);
 	const float operandB = stack.Pop<float>();
 	const float operandA = stack.Pop<float>();
-	stack.Push(operandA / operandB);
+
+	// the divisor can be an input that is not set yet
+	stack.Push(operandB != 0.0f ? operandA / operandB : 0.0f);
 }
 
 static void evalMin(EvalStack& stack, int argc, int nret)
@@ -315,7 +318,7 @@ void SoundEmitterData::UpdateNodes()
 					uint inNodeId, inArrayIdx;
 					SoundNodeDesc::UnpackInputIdArrIdx(inputId, inNodeId, inArrayIdx);
 
-					ASSERT(inNodeId <= SoundNodeDesc::MAX_SOUND_NODES);
+					ASSERT_MSG(inNodeId < (uint)nodeId, "Node %s uses a node declared after it", nodeDesc.name);
 
 					// retrieve operands of previous nodes and put them to back of stack
 					const float operand = stack.Get<float>(nodeValueSp[inNodeId] + inArrayIdx);

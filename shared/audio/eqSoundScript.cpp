@@ -304,6 +304,9 @@ void SoundScriptDesc::ParseDesc(SoundScriptDesc& scriptDesc, const KVSection& sc
 		}
 	};
 
+	// every parameter has an output node
+	int freeNodes = SoundNodeDesc::MAX_SOUND_NODES - SOUND_PARAM_COUNT;
+
 	// parse inputs, mixers, outputs
 	for (const KVSection& valKey : scriptSection.Keys())
 	{
@@ -321,7 +324,11 @@ void SoundScriptDesc::ParseDesc(SoundScriptDesc& scriptDesc, const KVSection& sc
 
 			ASSERT_MSG(scriptDesc.FindVariableIndex(nodeName) == 0xff, "Node %s was already declared", nodeName);
 
-			ASSERT_MSG(nodeDescs.numElem()+1 < SoundNodeDesc::MAX_SOUND_NODES, "Too many nodes in %s", scriptDesc.name.ToCString());
+			if (freeNodes-- <= 0)
+			{
+				MsgError("sound script '%s' input %s: too many nodes\n", scriptDesc.name.ToCString(), nodeName);
+				continue;
+			}
 
 			SoundNodeDesc& inputDesc = nodeDescs.append();
 			strncpy(inputDesc.name, nodeName, sizeof(inputDesc.name));
@@ -351,6 +358,12 @@ void SoundScriptDesc::ParseDesc(SoundScriptDesc& scriptDesc, const KVSection& sc
 			if (funcType == -1)
 			{
 				MsgError("sound script '%s' mixer: %s unknown func type %s\n", scriptDesc.name.ToCString(), valKey.GetName(), funcTypeName);
+				continue;
+			}
+
+			if (freeNodes-- <= 0)
+			{
+				MsgError("sound script '%s' mixer %s: too many nodes\n", scriptDesc.name.ToCString(), nodeName);
 				continue;
 			}
 
@@ -456,7 +469,7 @@ void SoundScriptDesc::ParseDesc(SoundScriptDesc& scriptDesc, const KVSection& sc
 				case SOUND_FUNC_FADE:
 				{
 					// outputCount input x0 y0 x1 y1 ... xN yN
-					const int numOutputs = KV_GetValueInt(&valKey, 2, 0);
+					const int numOutputs = maMin(KV_GetValueInt(&valKey, 2, 0), static_cast<int>(SoundNodeDesc::MAX_ARRAY_IDX));
 					if (numOutputs <= 0)
 					{
 						MsgError("sound script '%s' mixer %s: no outputs for fade\n", scriptDesc.name.ToCString(), funcDesc.name);
