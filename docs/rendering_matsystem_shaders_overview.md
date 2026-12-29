@@ -118,7 +118,8 @@ void BuildPipelineShaderQuery(Array<EqString>& shaderQuery) const override
 
 `SetupRenderPass` computes a pipeline id from the shader query, the vertex format and its used
 streams, the material flags (cull, depth test / write, decal, Z-only, blend mode), the topology,
-the presence of an instance provider, the render target formats and MSAA. The pipeline is looked up
+the instance provider, the render target formats and MSAA. The provider is a part of the id because the
+pipeline info keeps its bind group: one material can be drawn by several providers. The pipeline is looked up
 in the shader object, then in the material-system-wide cache for this shader name
 (`AcquireRenderPipelineCache`), and created otherwise. Each shader object holds one user of the
 cache from the first lookup until `Unload` (`ReleaseRenderPipelineCache`);

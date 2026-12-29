@@ -183,7 +183,6 @@ uint CBaseShader::GetRenderPipelineId(const PipelineInputParams& inputParams) co
 	const bool depthTestEnable = (flags & MATERIAL_FLAG_NO_Z_TEST) == 0;
 	const bool depthWriteEnable = translucentZWrite && (flags & MATERIAL_FLAG_NO_Z_WRITE) == 0;
 	const bool polyOffsetEnable = (flags & MATERIAL_FLAG_DECAL);
-	const bool withMeshInstProvider = inputParams.meshInstProvider ? true : false;
 	const bool wireframe = (flags & MATERIAL_FLAG_WIREFRAME) || g_matSystem->GetConfiguration().wireframeMode;
 
 	const uint pipelineFlags =
@@ -192,7 +191,6 @@ uint CBaseShader::GetRenderPipelineId(const PipelineInputParams& inputParams) co
 		| (static_cast<uint>(depthWriteEnable) << 3)
 		| (static_cast<uint>(polyOffsetEnable) << 4)
 		| (static_cast<uint>(onlyZ) << 5)
-		| (static_cast<uint>(withMeshInstProvider) << 6)
 		| (static_cast<uint>(inputParams.primitiveTopology) << 7)
 		| (m_blendMode << 10)
 		| (static_cast<uint>(wireframe) << 12);
@@ -202,6 +200,9 @@ uint CBaseShader::GetRenderPipelineId(const PipelineInputParams& inputParams) co
 	hash += inputParams.meshInstFormat.formatId | (inputParams.meshInstFormat.usedLayoutBits << 24);
 	hash *= 31;
 	hash += pipelineFlags;
+	hash *= 31;
+	// the binding layout and the kept bind group belong to the instance provider
+	hash += static_cast<uint>(reinterpret_cast<uintptr_t>(inputParams.meshInstProvider) >> 4);
 	hash *= 31;
 	hash += (inputParams.multiSampleCount & 15) | (static_cast<uint>(inputParams.multiSampleAlphaToCoverage) << 5) | (inputParams.multiSampleMask << 16);
 	for (int i = 0; i < inputParams.colorTargetFormat.numElem(); ++i)
