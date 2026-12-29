@@ -66,6 +66,7 @@ static VertexLayoutDesc& GetDynamicMeshLayout()
 }
 
 DECLARE_CVAR(r_vSync, "1", "Vertical syncronization", CV_ARCHIVE);
+DECLARE_CVAR_CLAMP(r_vSyncInterval, "0", 0, 4, "Screen refreshes per frame, replaces sys_maxfps with the refresh rate divided by it. 0 - sys_maxfps is used", CV_ARCHIVE);
 DECLARE_CVAR(r_pipelineCacheDisable, "0", "Disable pipeline cache and reusing compatible pipelines", CV_CHEAT);
 DECLARE_CVAR(r_showPipelineCacheMisses, "0", "Show warning messages about shader pipeline cache misses", CV_ARCHIVE);
 DECLARE_CVAR(mat_debugDedupTransient, "1", nullptr, CV_CHEAT);
@@ -1408,7 +1409,7 @@ bool CMaterialSystem::BeginFrame(ISwapChain* swapChain)
 		}
 	}
 
-	m_renderLibrary->BeginFrame(swapChain, r_vSync.GetBool());
+	m_renderLibrary->BeginFrame(swapChain, r_vSync.GetBool() ? maMax(r_vSyncInterval.GetInt(), 1) : 0);
 	const bool deviceState = m_shaderAPI->IsDeviceActive();
 
 	// r_renderScale resizes the targets without the device loss

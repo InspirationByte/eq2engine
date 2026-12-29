@@ -47,6 +47,7 @@ struct ShaderAPICapabilities
 	bool	multiDrawIndirectSupport{ false };			// MultiDrawIndirect without draw count buffer
 	bool	multiDrawIndexedIndirectSupport{ false };	// MultiDrawIndexedIndirect without draw count buffer
 	bool	multiDrawIndirectCountSupport{ false };		// Multi draws with draw count buffer
+	bool	presentIntervalSupport{ false };			// frame is shown once per several screen refreshes, can change at run time
 	
 	int		minUniformBufferOffsetAlignment{ 1 };
 	int		minStorageBufferOffsetAlignment{ 1 };

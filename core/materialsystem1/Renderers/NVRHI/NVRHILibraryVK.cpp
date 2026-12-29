@@ -761,6 +761,9 @@ bool CNVRHIRenderLibVK::CreateDevice()
 		if(arrayFindIndex(m_optionalExtensions.device, name) == -1 )
 			m_optionalExtensions.device.insert( name );
 
+		if (name == VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME)
+			m_enabledExtensions.device.append(name);
+
 #ifdef NVRHI_TRACY_PROFILER
 		// the GPU profiler GPU context requires host-side query reset and timestamp calibration
 		if ((name == VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME || name == VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME) &&
@@ -1038,18 +1041,21 @@ void CNVRHIRenderLibVK::ExitAPI()
 	g_consoleCommands->UnregisterCommand(&vulkan_fastSync);
 }
 
-void CNVRHIRenderLibVK::BeginFrame(ISwapChain* swapChain, bool enableVSync)
+void CNVRHIRenderLibVK::BeginFrame(ISwapChain* swapChain, int vSyncInterval)
 {
 	CNVRHIRenderAPI::Instance.m_deviceLost = false;
 	m_currentSwapChain.Assign(swapChain ? static_cast<CNVRHISwapChainVK*>(swapChain) : m_defaultSwapChain);
-	m_currentSwapChain->SetVSync(enableVSync);
 
 	// must obtain valid texture view upon Present
-	g_renderWorker.WaitForExecute(__func__, [this]() {
+	g_renderWorker.WaitForExecute(__func__, [this, vSyncInterval]() {
+		m_currentSwapChain->SetVSync(vSyncInterval);
 		m_currentSwapChain->UpdateResize();
 		m_currentSwapChain->UpdateBackbufferView();
+		CNVRHIRenderAPI::Instance.m_caps.presentIntervalSupport = m_currentSwapChain->m_lastShownTime != 0;
 		return 0;
 	});
+
+	m_currentSwapChain->WaitForFrameStart();
 
 	g_renderWorker.Execute(__func__, [this]() {
 		m_nvrhiDevice->runGarbageCollection();

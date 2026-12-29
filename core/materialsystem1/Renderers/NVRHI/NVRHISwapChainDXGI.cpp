@@ -16,6 +16,9 @@
 // Triple buffering for NVRHI with command queue event query sync method
 static constexpr int DXGI_SWAP_CHAIN_BUFFERS = 3;
 
+// limit of IDXGISwapChain::Present
+static constexpr int DXGI_MAX_SYNC_INTERVAL = 4;
+
 //DECLARE_CVAR_E(dxgi_maxFrameLatency);
 
 CNVRHISwapChainDXGI::CNVRHISwapChainDXGI(const RenderWindowInfo& windowInfo, ITexturePtr swapChainTexture)
@@ -79,10 +82,9 @@ void CNVRHISwapChainDXGI::GetBackbufferSize(int& wide, int& tall) const
 	tall = m_dxgiSwapChainDesc.Height;
 }
 
-void CNVRHISwapChainDXGI::SetVSync(bool enable)
+void CNVRHISwapChainDXGI::SetVSync(int interval)
 {
-	if((m_vSync > 0) != enable)
-		m_vSync = (int)enable;
+	m_vSync = maMin(interval, DXGI_MAX_SYNC_INTERVAL);
 }
 
 bool CNVRHISwapChainDXGI::UpdateResize()

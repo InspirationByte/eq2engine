@@ -406,13 +406,13 @@ void CWGPURenderLib::ExitAPI()
 	m_deviceQueue = nullptr;
 }
 
-void CWGPURenderLib::BeginFrame(ISwapChain* swapChain, bool enableVSync)
+void CWGPURenderLib::BeginFrame(ISwapChain* swapChain, int vSyncInterval)
 {
 	m_endFrameWait.Wait();
 
 	CWGPURenderAPI::Instance.m_deviceLost = false;
 	m_currentSwapChain.Assign(swapChain ? static_cast<CWGPUSwapChain*>(swapChain) : m_defaultSwapChain);
-	m_currentSwapChain->SetVSync(enableVSync);
+	m_currentSwapChain->SetVSync(vSyncInterval);
 
 	// must obtain valid texture view upon Present
 	g_renderWorker.WaitForExecute(__func__, [this]() {

@@ -846,8 +846,20 @@ void CGameHost::ShutdownSystems()
 	SDL_DestroyWindow(m_window);
 }
 
+int CGameHost::GetRefreshRate() const
+{
+	SDL_DisplayMode dispMode;
+	if (SDL_GetCurrentDisplayMode(SDL_GetWindowDisplayIndex(m_window), &dispMode) != 0)
+		return 0;
+
+	return dispMode.refresh_rate;
+}
+
 bool CGameHost::FilterTime( double dTime )
 {
+	HOOK_TO_CVAR(r_vSync);
+	HOOK_TO_CVAR(r_vSyncInterval);
+
 	constexpr double MIN_FPS = 0.01;
 	constexpr double MAX_FPS = 10000.0;
 
@@ -861,7 +873,31 @@ bool CGameHost::FilterTime( double dTime )
 	frameTime = maMin(frameTime, MAX_FRAMETIME);
 	m_accumTime = maMax(frameTime, MIN_FRAMETIME);
 
-	const double fps = sys_maxfps.GetFloat();
+	double fps = sys_maxfps.GetFloat();
+
+	const int vSyncInterval = r_vSyncInterval->GetInt();
+	const int refreshRate = vSyncInterval > 0 ? GetRefreshRate() : 0;
+	if (refreshRate > 0)
+	{
+		fps = (double)refreshRate / vSyncInterval;
+
+		if (r_vSync->GetBool() && (vSyncInterval == 1 || g_renderAPI->GetCaps().presentIntervalSupport))
+		{
+			// the presentation holds the frame. Frames are shown at even intervals while the time between
+			// their starts is not even, so a frame which is on time gets the time it is shown for
+			constexpr double MAX_ERROR = 0.25;
+			constexpr double ERROR_DECAY = 0.9;		// refresh rate is rounded
+
+			const double shownTime = 1.0 / fps;
+			const double error = m_accumTime + m_frameTimeError - shownTime;
+			const bool onTime = fabs(error) < shownTime * MAX_ERROR;
+
+			m_accumTime = onTime ? shownTime : maMax(m_accumTime + m_frameTimeError, MIN_FRAMETIME);
+			m_frameTimeError = onTime ? error * ERROR_DECAY : 0.0;
+			return true;
+		}
+	}
+
 	if ( fps != 0 )
 	{
 		// Limit fps to withing tolerable range

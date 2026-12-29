@@ -38,7 +38,7 @@ public:
 	virtual bool			InitAPI(const ShaderAPIParams &params ) = 0;
 	virtual void			ExitAPI() = 0;
 
-	virtual void			BeginFrame(ISwapChain* swapChain, bool enableVSync) = 0;
+	virtual void			BeginFrame(ISwapChain* swapChain, int vSyncInterval) = 0;
 	virtual void			EndFrame() = 0;
 	
 	// returns backbuffer texture associated with swap chain used in BeginFrame

@@ -143,7 +143,8 @@ frame the loop sleeps `sys_sleep` ms (default 0, no sleep).
 `CGameHost::Frame()`:
 
 1. Measures time. With `sys_maxfps` set, the frame is skipped until enough time passed; the frame
-   time is clamped to 0.001–0.1 s.
+   time is clamped to 0.001–0.1 s. With `r_vSyncInterval` set, see
+   [Frame rate by the screen](#frame-rate-by-the-screen).
 2. `g_onBeginFrame`, controller button repeats, cursor state.
 3. `BeginScene`: decides whether the frame uses the render thread, otherwise `BeginRender`; console
    frame start, ImGui frame start (`g_imGuiHost->BeginFrame`, debug menus while the console is
@@ -162,6 +163,30 @@ frame the loop sleeps `sys_sleep` ms (default 0, no sleep).
    and the screenshot is taken after it (see [Host viewport](#host-viewport--chostviewport)).
 7. `EndScene`: `g_matSystem->EndFrame()`, or hands the frame to the render thread.
 8. Pending fullscreen toggle, `g_onEndFrame`.
+
+### Frame rate by the screen
+
+`r_vSyncInterval N` (0–4, default 0 = off) shows a frame once per N screen refreshes and replaces
+`sys_maxfps` with `refresh rate / N`: on a 72 Hz screen 2 is 36 FPS. The refresh rate is of the
+display with the window (`CGameHost::GetRefreshRate`, `host.GetRefreshRate` in Lua), `sys_maxfps` stays
+in use when it is unknown.
+
+| Case | What limits the frame rate |
+|---|---|
+| `r_vSync 1`, N = 1 | The presentation itself |
+| `r_vSync 1`, N > 1, `ShaderAPICapabilities::presentIntervalSupport` | The presentation: D3D uses the sync interval of `Present`; Vulkan gives every frame the time to be shown at (`VK_GOOGLE_display_timing`, present in gamescope), counted from the time an earlier frame was really shown |
+| `r_vSync 0` or no support | `FilterTime` as with `sys_maxfps`: the average rate is right, but the frames are not aligned to refreshes |
+
+The Vulkan support turns on after the first reported presentation, until then `FilterTime` limits
+the rate. `BeginFrame` of the Vulkan library also waits until the frame before the last presented one is
+shown, otherwise frames gather in the swap chain queue and the input latency grows.
+
+When the presentation limits the rate, a frame that is on time (within 1/4 of its interval) gets
+exactly `N / refresh rate` as its frame time, the difference goes to the next frames. A late frame gets
+the real time.
+
+The frame limit of gamescope (Steam performance menu) multiplies the refresh interval, do not use it
+together with N > 1.
 
 ### Render thread
 
@@ -430,7 +455,7 @@ g_renderAPI->BeginRenderPass(
 
 - `screenshot [name]` — saves the next frame as JPEG (`screenshots/screenshot_NNNN.jpg` or
   `<name>.jpg`, quality `screenshot_JpegQuality`).
-- `sys_timescale` (cheat), `sys_maxfps`, `sys_sleep`.
+- `sys_timescale` (cheat), `sys_maxfps`, `r_vSyncInterval`, `sys_sleep`.
 - `m_sensitivity`, `m_invert`, `m_clicks_to_touch` — mouse settings.
 - `__cheats` (protected, invisible) — enables `CV_CHEAT` variables; on by default in non-retail
   builds.

@@ -25,7 +25,7 @@ public:
 	CNVRHISwapChainVK(const RenderWindowInfo& windowInfo, ITexturePtr swapChainTexture);
 	~CNVRHISwapChainVK();
 
-	void			SetVSync(bool enable);
+	void			SetVSync(int interval);
 
 	void*			GetWindow() const;
 	ITexturePtr		GetBackbuffer() const;
@@ -40,6 +40,12 @@ public:
 protected:
 
 	void			UpdateBackbufferView();
+
+	// returns the time to show the next presented frame at, 0 when it is not known
+	uint64			SchedulePresent();
+
+	// waits until the frame before the last presented one is shown, otherwise the frames wait in the queue
+	void			WaitForFrameStart() const;
 
 	vk::SurfaceKHR				m_vkWindowSurface;
 	vk::SwapchainKHR			m_vkSwapChain;
@@ -61,4 +67,11 @@ protected:
 	RenderWindowInfo			m_winInfo;
 	maIntVec2					m_swapChainDimensions{ 0 };
 	int							m_vSync{ 0 };
+
+	// VK_GOOGLE_display_timing, used when a frame is shown once per several refreshes. Times are in nanoseconds
+	int							m_presentInterval{ 0 };
+	uint						m_presentId{ 0 };
+	uint						m_lastShownId{ 0 };
+	uint64						m_lastShownTime{ 0 };
+	uint64						m_frameStartTime{ 0 };
 };

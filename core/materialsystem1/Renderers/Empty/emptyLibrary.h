@@ -21,7 +21,7 @@ public:
 	bool			InitAPI(const ShaderAPIParams &params);
 	void			ExitAPI();
 
-	void			BeginFrame(ISwapChain* swapChain, bool enableVSync);
+	void			BeginFrame(ISwapChain* swapChain, int vSyncInterval);
 	void			EndFrame() {}
 	ITexturePtr		GetCurrentBackbuffer() const;
 

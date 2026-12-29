@@ -422,6 +422,11 @@ static esl::LuaTable S_Host_GetVideoModes(const esl::ScriptState& state)
 	return luaVideoModeTable;
 }
 
+static int S_Host_GetRefreshRate()
+{
+	return g_pHost->GetRefreshRate();
+}
+
 static bool S_Host_IsCursorVisible()
 {
 	return g_pHost->IsCursorVisible();
@@ -827,6 +832,7 @@ bool eslSysHostInit(const esl::ScriptState& state)
 	hostTable.Set("ReleaseTextInput", EQSCRIPT_CFUNC(S_Host_ReleaseTextInput));
 	hostTable.Set("IsTextInputShown", EQSCRIPT_CFUNC(S_Host_IsTextInputShown));
 	hostTable.Set("GetVideoModes", EQSCRIPT_CFUNC(S_Host_GetVideoModes));
+	hostTable.Set("GetRefreshRate", EQSCRIPT_CFUNC(S_Host_GetRefreshRate));
 	hostTable.Set("GetWindowSize", EQSCRIPT_CFUNC(S_Host_GetWindowSize));
 	hostTable.Set("IsCursorVisible", EQSCRIPT_CFUNC(S_Host_IsCursorVisible));
 	hostTable.Set("ApplyVideoMode", EQSCRIPT_CFUNC(S_Host_ApplyVideoMode));

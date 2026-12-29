@@ -22,7 +22,7 @@ public:
 	~CWGPUSwapChain();
 	CWGPUSwapChain(CWGPURenderLib* host, const RenderWindowInfo& windowInfo, ITexturePtr swapChainTexture);
 
-	void			SetVSync(bool enable);
+	void			SetVSync(int interval);
 
 	void*			GetWindow() const;
 	ITexturePtr		GetBackbuffer() const;

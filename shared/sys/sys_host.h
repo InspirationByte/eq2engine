@@ -58,6 +58,7 @@ public:
 	void				ToggleFullscreen();
 
 	void				GetVideoModes(Array<SysVideoMode>& displayModes) const;
+	int					GetRefreshRate() const;		// of the display with the window, 0 when unknown
 
 	//---------------------------------
 	// INPUT
@@ -136,6 +137,7 @@ protected:
 
 	CEqTimer			m_timer;
 	double				m_accumTime{ 0.0 };
+	double				m_frameTimeError{ 0.0 };	// real time minus the frame time made even
 	uint32				m_frameNmb{ 0 };
 
 	int					m_quitState{ QUIT_NOTQUITTING };
