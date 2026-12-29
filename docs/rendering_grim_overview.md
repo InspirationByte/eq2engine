@@ -304,7 +304,8 @@ debug UI.
   the rest by material, vertex format and topology, sets up each material pipeline once and draws
   the batches of the group (see [Multi-draw](#multi-draw)). The groups are drawn in the order of their
   pipeline (`IMaterial::GetPipelineKey` and the vertex format), a pipeline change costs more than several draws.
-  Alpha tested groups are drawn after all others, so opaque geometry hides their pixels first.
+  Alpha tested groups are drawn after the opaque ones, so opaque geometry hides their pixels first. Transparent
+  groups are the last, a pass may draw decals together with the opaque geometry.
   `RenderPassContext::beforeMaterialSetup` may replace or drop
   materials (e.g. for a depth pass); `GRIMRenderState::drawCallMaterialGroupByFlags` selects whether
   grouping uses the original or the replaced material.

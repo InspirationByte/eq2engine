@@ -95,7 +95,13 @@ void CBaseShader::Init(IShaderAPI* renderAPI)
 		blendMode = SHADER_BLEND_MODULATE;
 
 	if (blendMode != SHADER_BLEND_NONE)
+	{
 		materialFlags |= MATERIAL_FLAG_TRANSPARENT;
+
+		// the surface under the decal is already in the depth
+		if (materialFlags & MATERIAL_FLAG_DECAL)
+			materialFlags |= MATERIAL_FLAG_NO_Z_WRITE;
+	}
 
 	m_flags = materialFlags;
 	m_blendMode = blendMode;

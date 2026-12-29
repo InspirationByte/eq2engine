@@ -63,6 +63,9 @@ public:
 	int					AllocateGeom( int nVertices, int nIndices, PFXVertex** verts, uint16** indices, bool preSetIndices = false );
 	void				AddParticleStrip(PFXVertex* verts, int nVertices);
 
+	// CParticleRenderer does not draw the batch, its owner calls UpdateVBO and Render
+	void				SetManualDraw(bool enable) { m_manualDraw = enable; }
+
 	const IMaterialPtr&	GetMaterial() const	{ return m_material; }
 
 	const AtlasEntry&	GetEntry(int idx) const;
@@ -79,6 +82,7 @@ protected:
 	IMaterialPtr		m_material;
 	IGPUBufferPtr		m_vertexBuffer;
 	IGPUBufferPtr		m_indexBuffer;
+	bool				m_manualDraw{ false };
 };
 
 //------------------------------------------------------------------------------------

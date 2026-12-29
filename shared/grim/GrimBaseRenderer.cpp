@@ -1910,8 +1910,11 @@ void GRIMBaseRenderer::Draw(GRIMRenderState& renderState, const RenderPassContex
 
 		// alpha tested groups are drawn last: discard delays their depth write,
 		// so the opaque geometry should hide their pixels first (matters the most on tiled GPUs)
-		pipelineKey &= 0x7fff;
+		// Transparent groups are blended with all of them
+		pipelineKey &= 0x3fff;
 		if (originalMaterial->GetFlags() & MATERIAL_FLAG_ALPHATESTED)
+			pipelineKey |= 0x4000;
+		if (originalMaterial->GetFlags() & MATERIAL_FLAG_TRANSPARENT)
 			pipelineKey |= 0x8000;
 
 		uint64 materialId = 0;

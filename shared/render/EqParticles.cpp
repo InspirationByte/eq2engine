@@ -362,14 +362,20 @@ void CParticleRenderer::PreloadMaterials()
 void CParticleRenderer::UpdateBuffers(IGPUCommandRecorder* bufferUpdateCmds)
 {
 	for (CParticleBatch* batch : m_batchs)
-		batch->UpdateVBO(bufferUpdateCmds);
+	{
+		if (!batch->m_manualDraw)
+			batch->UpdateVBO(bufferUpdateCmds);
+	}
 }
 
 // prepares render buffers and sends renderables to ViewRenderer
 void CParticleRenderer::Render(const RenderPassContext& passContext, IGPUCommandRecorder* bufferUpdateCmds)
 {
 	for(CParticleBatch* batch : m_batchs)
-		batch->Render(passContext, bufferUpdateCmds);
+	{
+		if (!batch->m_manualDraw)
+			batch->Render(passContext, bufferUpdateCmds);
+	}
 }
 
 void CParticleRenderer::ClearBuffers()

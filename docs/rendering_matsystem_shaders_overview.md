@@ -32,7 +32,7 @@ pipelines and binds the bind groups for each draw. Each material shader has a ma
 | `BaseTextureTransform`, `BaseTextureScale`, `BaseTextureFrame` | Texture transform proxies (`GetTextureTransform`) |
 | `Address` (`wrap`, `mirror`, `clamp`), `Filtering` (`nearest`, `linear`, `bilinear`, `trilinear`, `aniso`) | Sampler state |
 | `NoDraw`, `Wireframe`, `Decal`, `NoCull`, `ReverseCull`, `AlphaTest`, `ZOnly`, `ZTest`, `ZWrite`, `CastShadows`, `ReceiveShadows` | `MATERIAL_FLAG_*` (`GetFlags()`) |
-| `Translucent`, `Additive`, `Modulate` | Blend mode (+ `MATERIAL_FLAG_TRANSPARENT`) |
+| `Translucent`, `Additive`, `Modulate` | Blend mode (+ `MATERIAL_FLAG_TRANSPARENT`). With `Decal` the depth is not written (`MATERIAL_FLAG_NO_Z_WRITE`) |
 
 Material variables are looked up with `editor.` prefix first in editor mode, and a value starting
 with `$` refers to a global material variable.
