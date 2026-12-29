@@ -53,6 +53,7 @@ struct GRIMRenderState
 {
 	BitArray				visibleArchetypes{ PP_SL, 128 };		/// archetypes which are visible in this state.
 	BitArray				activeDrawInvocations{ PP_SL, 128 };	/// draw invocations that are active
+	Array<GPUDrawIndexedIndirectCmd> drawCommands{ PP_SL };			/// contents of drawInvocationsBuffer, software mode only
 	IGPUBufferPtr			drawInvocationsBuffer;					/// indirect draw invocations buffer which is pointing to instanceIdsBuffer
 	IGPUBufferPtr			instanceIdsBuffer;						/// visible instance Ids
 

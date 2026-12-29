@@ -349,6 +349,10 @@ instances. There is no readback, so `Draw` does not wait for the GPU. It suits G
 the wait leaves the GPU idle (Steam Frame), the CPU cost grows with the number of instances. It is also
 useful to debug the compute path.
 
+Software mode is always on when `ShaderAPICapabilities::indirectFirstInstanceSupport` is not set (WebGPU on
+D3D11): an indirect command can not tell where its instance ids start, so `Draw` records `DrawIndexed` with the
+commands kept in `GRIMRenderState::drawCommands`.
+
 ## Shaders
 
 The shader sources live in the game data, not in this repository. They are compiled by

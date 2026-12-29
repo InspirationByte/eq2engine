@@ -43,6 +43,7 @@ struct ShaderAPICapabilities
 	bool	textureFormatsSupported[FORMAT_COUNT]{ false };
 	bool	renderTargetFormatsSupported[FORMAT_COUNT]{ false };
 
+	bool	indirectFirstInstanceSupport{ true };		// firstInstance of the indirect commands can be other than 0
 	bool	multiDrawIndirectSupport{ false };			// MultiDrawIndirect without draw count buffer
 	bool	multiDrawIndexedIndirectSupport{ false };	// MultiDrawIndexedIndirect without draw count buffer
 	bool	multiDrawIndirectCountSupport{ false };		// Multi draws with draw count buffer

@@ -1415,7 +1415,7 @@ void GRIMBaseRenderer::UpdateIndirectInstances_Software(IntermediateState& inter
 	if (!numDrawCommands)
 		return;
 
-	static thread_local Array<GPUDrawIndexedIndirectCmd> drawCommands(PP_SL);
+	Array<GPUDrawIndexedIndirectCmd>& drawCommands = intermediate.renderState.drawCommands;
 	drawCommands.setNum(numDrawCommands, false);
 	memset(drawCommands.ptr(), 0, drawCommands.numElem() * sizeof(drawCommands[0]));
 
@@ -1592,7 +1592,8 @@ void GRIMBaseRenderer::PrepareDraw(IGPUCommandRecorder* cmdRecorder, GRIMRenderS
 
 bool GRIMBaseRenderer::IsSoftwareMode() const
 {
-	return m_drawSettings.forceSoftware || grim_softwareMode.GetBool();
+	// without firstInstance in the indirect commands Draw needs them on the CPU
+	return m_drawSettings.forceSoftware || grim_softwareMode.GetBool() || !g_renderAPI->GetCaps().indirectFirstInstanceSupport;
 }
 
 void GRIMBaseRenderer::PostPrepareDraw(GRIMRenderState& renderState)
@@ -1804,11 +1805,12 @@ void GRIMBaseRenderer::Draw(GRIMRenderState& renderState, const RenderPassContex
 	WaitDrawInvocationsReadback(renderState);
 
 	const ShaderAPICapabilities& caps = g_renderAPI->GetCaps();
+	const bool useIndirectDraw = caps.indirectFirstInstanceSupport;
 	const bool useMultiDraw = caps.multiDrawIndexedIndirectSupport && !grim_dbgMultiDrawOff.GetBool();
 
 	// draw infos added after PrepareDraw have no commands in the indirect buffer
 	const int numDrawCmds = maMin(maMin(m_drawInfos.numElem(), renderState.activeDrawInvocations.numBits()),
-		static_cast<int>(renderState.drawInvocationsBuffer->GetSize() / sizeof(GPUDrawIndexedIndirectCmd)));
+		useIndirectDraw ? static_cast<int>(renderState.drawInvocationsBuffer->GetSize() / sizeof(GPUDrawIndexedIndirectCmd)) : renderState.drawCommands.numElem());
 
 	renderState.drawInfoLinkList.clear();
 	renderState.drawInfoLinkList.reserve(numDrawCmds + 1);
@@ -2010,7 +2012,12 @@ void GRIMBaseRenderer::Draw(GRIMRenderState& renderState, const RenderPassContex
 				renderPassCtx.recorder->DbgAddMarker(EqString::Format("draw arch %d (mtl %s) (lod %d) (cmds %d) (cnt %d)", drawInfo.ownerArchetype, drawInfo.material->GetName(), drawInfo.lodNumber, numCmds, m_instAllocator.GetInstanceCount(drawInfo.ownerArchetype)));
 #endif
 
-			if (numCmds > 1)
+			if (!useIndirectDraw)
+			{
+				const GPUDrawIndexedIndirectCmd& drawCmd = renderState.drawCommands[firstCmdIdx];
+				renderPassCtx.recorder->DrawIndexed(drawCmd.indexCount, drawCmd.firstIndex, drawCmd.instanceCount, drawCmd.baseVertex, drawCmd.firstInstance);
+			}
+			else if (numCmds > 1)
 				renderPassCtx.recorder->MultiDrawIndexedIndirect(renderState.drawInvocationsBuffer, cmdOffset, numCmds, nullptr, 0);
 			else
 				renderPassCtx.recorder->DrawIndexedIndirect(renderState.drawInvocationsBuffer, cmdOffset);

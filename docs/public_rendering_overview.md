@@ -33,6 +33,12 @@ layout made in code must match the shader:
 - a binding is visible in every stage that uses it;
 - the texture dimension (`TEXDIMENSION_2D` / `TEXDIMENSION_2DARRAY`) is the one of the shader variable. The
   texture itself can be of the other kind, the renderer takes the view by the layout.
+- offsets of buffer bindings are multiples of `minUniformBufferOffsetAlignment` or
+  `minStorageBufferOffsetAlignment`, they are different and depend on the Dawn backend.
+
+`wgpu_backend` selects the Dawn backend (D3D12 by default on Windows). D3D11 has two limits of its own: FXC does
+not compile `groupshared` atomics, and there is no `IndirectFirstInstance` feature
+(`ShaderAPICapabilities::indirectFirstInstanceSupport`), so GRIM works in software mode there and draws directly.
 
 The device is used from many threads, so it is created with the `ImplicitDeviceSynchronization` feature (a lock
 inside Dawn). Callbacks that use the device must have the `AllowProcessEvents` mode: Dawn runs

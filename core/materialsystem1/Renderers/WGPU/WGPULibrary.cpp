@@ -357,8 +357,8 @@ bool CWGPURenderLib::InitAPI(const ShaderAPIParams& params)
 		m_deviceQueue = wgpuDeviceGetQueue(m_rhiDevice);
 
 		// multi-draw is only reported when indirect commands may also use firstInstance
-		caps.multiDrawIndirectSupport = wgpuDeviceHasFeature(m_rhiDevice, WGPUFeatureName_MultiDrawIndirect)
-									&& wgpuDeviceHasFeature(m_rhiDevice, WGPUFeatureName_IndirectFirstInstance);
+		caps.indirectFirstInstanceSupport = wgpuDeviceHasFeature(m_rhiDevice, WGPUFeatureName_IndirectFirstInstance);	// not on D3D11
+		caps.multiDrawIndirectSupport = caps.indirectFirstInstanceSupport && wgpuDeviceHasFeature(m_rhiDevice, WGPUFeatureName_MultiDrawIndirect);
 		caps.multiDrawIndexedIndirectSupport = caps.multiDrawIndirectSupport;
 		caps.multiDrawIndirectCountSupport = caps.multiDrawIndirectSupport;
 	}
