@@ -253,7 +253,7 @@ State setup:
 | `sys_esl_math.cpp` | `Vector2D/3D/4D`, `IVector2D`, `MColor`, `Quaternion`, `Matrix3x3/4x4`, `Transform3D`, `Plane`, `BoundingBox`, `Rectangle`, `IRectangle`, random generators; `f_*` scalar helpers, `q*` quaternion functions, `AngleVectors`, `VectorAngles` |
 | `sys_esl_math_utils.cpp` | `Spline3D`, 2D intersection tests, `AngleDiff`, `AnglesDiff` |
 | `sys_esl_engine.cpp` | `debugoverlay` and `Dbg*` debug shapes, `eqImGui` (ImGui handlers and debug menus), `input`, `sounds` (`CSoundEmitterSystem`, `EmitParams`), `EqStateMgr`, `host` (frame time, video modes, text input), `buildInfo` |
-| `sys_esl_matsystem.cpp` | `matSystem`, `IMaterial` |
+| `sys_esl_matsystem.cpp` | `matSystem`, `IMaterial` (`GetVector4D`, `SetVector4D` read and change a variable of the material, for example `color`; the change is seen by everything that uses the material) |
 | `sys_esl_equi.cpp` | `equi` (UI manager), `equi::*` controls, `equi_cast`, `fonts`, `wstring` |
 | `sys_esl_movie.cpp` | `CMoviePlayer`, `CLuaMoviePlayer` |
 | `sys_esl_animating.cpp` | `AnimatingEGF` |
