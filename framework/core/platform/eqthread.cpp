@@ -575,6 +575,8 @@ void SignalCreate( SignalHandle_t& handle, bool bManualReset )
 	// the inital state is always "not signaled"
 	handle.signaled = false;
 	handle.waiting = 0;
+	handle.numRaises = 0;
+	handle.numReleases = 0;
 
 	pthread_mutex_init( &handle.mutex, nullptr);
 
@@ -597,15 +599,17 @@ void SignalRaise( SignalHandle_t& handle )
 	{
 		// signaled until reset
 		handle.signaled = true;
+		++handle.numRaises;
 		// wake *all* threads waiting on this cond
 		pthread_cond_broadcast( &handle.cond );
 	}
 	else
 	{
 		// automode: signaled until first thread is released
-		if( handle.waiting > 0 )
+		if( handle.waiting > handle.numReleases )
 		{
 			// there are waiting threads => release one
+			++handle.numReleases;
 			pthread_cond_signal( &handle.cond );
 		}
 		else
@@ -636,27 +640,19 @@ void SignalClear( SignalHandle_t& handle )
 
 bool SignalWait( SignalHandle_t& handle, int nTimeout )
 {
-	int status;
+	int status = 0;
 	pthread_mutex_lock( &handle.mutex );
 
 	if( handle.signaled ) // there is a signal that hasn't been used yet
 	{
 		if( ! handle.manualReset ) // for auto-mode only one thread may be released - this one.
 			handle.signaled = false;
-
-		status = 0; // success!
 	}
 	else // we'll have to wait for a signal
 	{
-		++handle.waiting;
-		if( nTimeout == WAIT_INFINITE )
+		timespec ts;
+		if( nTimeout != WAIT_INFINITE )
 		{
-			status = pthread_cond_wait( &handle.cond, &handle.mutex );
-		}
-		else
-		{
-			timespec ts;
-
 			clock_gettime( CLOCK_REALTIME, &ts );
 
 			ts.tv_nsec += ( nTimeout % 1000 ) * 1000000; // millisec to nanosec
@@ -666,10 +662,30 @@ bool SignalWait( SignalHandle_t& handle, int nTimeout )
 				ts.tv_nsec -= 1000000000; // remove one second in nanoseconds
 				ts.tv_sec += 1; // add one second to seconds
 			}
+		}
 
-			status = pthread_cond_timedwait( &handle.cond, &handle.mutex, &ts );
+		// pthread_cond_wait may return without a signal, so the state is checked after it.
+		// The signal can be already cleared when the thread wakes up, it is released anyway
+		const uint startRaises = handle.numRaises;
+		auto isReleased = [&]() {
+			return handle.manualReset ? handle.numRaises != startRaises : handle.numReleases > 0;
+		};
+
+		++handle.waiting;
+		while( !isReleased() && status == 0 )
+		{
+			status = nTimeout == WAIT_INFINITE
+				? pthread_cond_wait( &handle.cond, &handle.mutex )
+				: pthread_cond_timedwait( &handle.cond, &handle.mutex, &ts );
 		}
 		--handle.waiting;
+
+		if( isReleased() )
+		{
+			status = 0;
+			if( ! handle.manualReset )
+				--handle.numReleases;
+		}
 	}
 
 	pthread_mutex_unlock( &handle.mutex );

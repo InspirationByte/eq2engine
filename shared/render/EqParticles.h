@@ -120,6 +120,7 @@ protected:
 	Array<CParticleBatch*>	m_batchs{ PP_SL };
 	IVertexFormatPtr	m_vertexFormat{ nullptr };
 	bool				m_initialized{ false };
+	bool				m_drawing{ false };		// from UpdateBuffers to ClearBuffers, nothing can be added to the batches
 };
 
 //------------------------------------------------------------------------------------

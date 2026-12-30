@@ -47,6 +47,8 @@ struct SignalHandle_t
 	pthread_cond_t 	cond;
 	pthread_mutex_t mutex;
 	volatile int 	waiting; 	// number of threads waiting for a signal
+	uint			numRaises;	// manual reset: the threads that wait since an earlier raise are released
+	int				numReleases;	// auto reset: waiting threads that are released but not awake yet
 	volatile bool 	manualReset;
 	volatile bool 	signaled; 	// is it signaled right now?
 };

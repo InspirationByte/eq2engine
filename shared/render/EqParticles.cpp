@@ -89,6 +89,8 @@ int CParticleBatch::AllocateGeom( int nVertices, int nIndices, PFXVertex** verts
 	if(!g_pfxRender->IsInitialized())
 		return -1;
 
+	ASSERT_MSG(!g_pfxRender->m_drawing, "Particles are added to %s while it is drawn", m_material->GetName());
+
 	Threading::CScopedMutex m(s_particleRenderMutex);
 	return _AllocateGeom(nVertices, nIndices, verts, indices, preSetIndices);;
 }
@@ -97,6 +99,8 @@ void CParticleBatch::AddParticleStrip(PFXVertex* verts, int nVertices)
 {
 	if(!g_pfxRender->IsInitialized())
 		return;
+
+	ASSERT_MSG(!g_pfxRender->m_drawing, "Particles are added to %s while it is drawn", m_material->GetName());
 
 	Threading::CScopedMutex m(s_particleRenderMutex);
 
@@ -361,6 +365,7 @@ void CParticleRenderer::PreloadMaterials()
 
 void CParticleRenderer::UpdateBuffers(IGPUCommandRecorder* bufferUpdateCmds)
 {
+	m_drawing = true;
 	for (CParticleBatch* batch : m_batchs)
 	{
 		if (!batch->m_manualDraw)
@@ -382,6 +387,7 @@ void CParticleRenderer::ClearBuffers()
 {
 	for(CParticleBatch* batch : m_batchs)
 		batch->ClearBuffers();
+	m_drawing = false;
 }
 
 //----------------------------------------------------------------------------------------------------
