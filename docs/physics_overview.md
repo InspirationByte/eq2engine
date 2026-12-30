@@ -151,7 +151,11 @@ physics->AddStaticObject(obj);
   with the internal edge info that lies back to back with a face of another such mesh is inside the
   level: its face and edge contacts are dropped (the triangles of dropped contacts are kept in the
   set for this). Level brushes are separate closed meshes, the side faces where two brushes meet
-  stopped cars that drove over the seam. Narrow-phase points
+  stopped cars that drove over the seam. When the body sticks through a thin or a small object with
+  the internal edge info (a guard rail, its post), several faces of it push the body to different
+  sides. `IsPushedThrough` keeps the face with the shortest way out: of two faces with opposite normals
+  the deeper one is dropped (not of the walls of a passage, they look at each other), of two faces of a
+  convex corner only the one with a much longer way out. Narrow-phase points
   closer than 5 cm are grouped only when their normals are close (cosine 0.85), the grouped
   normal is unit length.
 - **Pair order of contacts:** Bullet algorithms order the manifold their own way: a convex is the
@@ -336,7 +340,11 @@ the primary state; contacts and constraints are solved together inside the step:
    velocities can still change in the step (a body thrown by another one hits the point).
    Unreported points against static objects are kept. Points are matched to the contact
    cache of the previous step for warm starting; cached points of the pair that still hold
-   (within 2 cm) are added, like Bullet persistent manifolds do.
+   (within 2 cm) are added, like Bullet persistent manifolds do. Overlaps with static objects deeper
+   than 1 cm are not taken from the cache: the narrow-phase finds all of them, the missing ones were
+   dropped by `PhysMeshContacts`. The friction of the contacts that squeeze a body between static
+   objects (normals farther apart than 120 degrees, a car nose wedged under a ramp) is multiplied by
+   `ph_squeezeFriction` before `OnPreCollide`.
 8. Solver: integrate velocities once for the step (gravity, forces, damping), then for each of
    `ph_subSteps` substeps — warm start, solve constraints and contacts with soft position
    correction, integrate positions, relax without correction. Substeps move a body from its step
@@ -344,7 +352,9 @@ the primary state; contacts and constraints are solved together inside the step:
    (`IntegrateStepPosition`): a body the constraints did not change ends at the pose of one
    integration over the step, so car handling and replays do not depend on the substep count. The points of one pair are solved together: the normals forward and
    backward, then the friction (`SolveContacts`), so a body that lands on several points doesn't
-   get a sideways impulse from the friction of a partial solution. Then restitution (4 passes)
+   get a sideways impulse from the friction of a partial solution. The friction of a contact with a
+   static object fades out between 1 and 3 cm of overlap: the impulse that pushes a body out is not a
+   load, with its friction the contacts of a stuck body held each other. Then restitution (4 passes)
    for contacts that approached faster than `ph_restitutionThreshold`, and the contact cache is
    stored.
 9. Continuous collision: a body that moved more than half of its smallest size sweeps a sphere
@@ -540,6 +550,7 @@ enabled.
 | `ph_jointHertz`, `ph_jointDampingRatio` | Constraint stiffness (60 Hz) and damping ratio (2) |
 | `ph_restitutionThreshold` | Restitution is applied to contacts approaching faster than this (1) |
 | `ph_warmStarting` | Reuse contact and constraint impulses of the previous step (1) |
+| `ph_squeezeFriction` | Friction scale of the contacts that squeeze a body between static objects (0.1). 1: full friction can hold a wedged car forever, 0: it slides out |
 | `ph_continuous` | Continuous collision of fast bodies against static objects (1) |
 | `ph_stats` | Show step statistics |
 | `ph_studioShapeMargin` | Collision margin of shapes created from EGF models (0.05) |

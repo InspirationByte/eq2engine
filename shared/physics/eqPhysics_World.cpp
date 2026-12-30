@@ -59,6 +59,7 @@ DECLARE_CVAR(ph_jointHertz, "60", "Joint stiffness", CV_CHEAT);
 DECLARE_CVAR(ph_jointDampingRatio, "2", "Joint damping ratio", CV_CHEAT);
 DECLARE_CVAR(ph_restitutionThreshold, "1", "Restitution is applied to contacts approaching faster than this", CV_CHEAT);
 DECLARE_CVAR(ph_warmStarting, "1", "Reuse contact and joint impulses of the previous step", CV_CHEAT);
+DECLARE_CVAR(ph_squeezeFriction, "0.1", "Friction scale of the contacts that squeeze a body between static objects, 1 - full friction can hold it there, 0 - it slides out", CV_CHEAT);
 DECLARE_CVAR(ph_continuous, "1", "Prevent fast bodies tunnelling through static objects", CV_CHEAT);
 
 CEqCollisionObject* eqContactPair::GetOppositeTo(CEqCollisionObject* obj) const
@@ -315,6 +316,9 @@ static constexpr const float CONTACT_NEIGHBOR_NORMAL_TOLERANCE	= 0.98f;	// cosin
 static constexpr const float CONTACT_NEIGHBOR_PLANE_TOLERANCE	= 0.02f;	// distance between the edge face plane and the neighbor face plane
 static constexpr const float CONTACT_NEIGHBOR_EDGE_TOLERANCE	= 0.001f;	// distance outside the neighbor face edges
 static constexpr const float CONTACT_SLIGHT_BEND_COS			= 0.9394f;	// cosine of CONTACT_CONVEX_EDGE_ANGLE
+static constexpr const float CONTACT_CORNER_NORMAL_COS		= 0.5f;		// cosine, faces of a corner have normals farther apart
+static constexpr const float CONTACT_CORNER_EXIT_DEPTH		= 0.1f;		// how much longer the way out through the other face of a corner is
+static constexpr const float CONTACT_OPPOSITE_NORMAL_COS		= -0.5f;	// cosine, contacts with normals farther apart push the body against each other
 
 const float CONTACT_GROUPING_POSITION_TOLERANCE		= 0.05f;		// distance
 const float CONTACT_GROUPING_NORMAL_TOLERANCE		= 0.85f;		// cosine
@@ -328,7 +332,10 @@ const float CONTACT_GROUPING_NORMAL_TOLERANCE		= 0.85f;		// cosine
 //   CONTACT_CONVEX_EDGE_ANGLE: the surface goes on into the next mesh, like slightly bent edges of one mesh;
 // - a face or edge contact of a face that lies back to back with a face of another closed mesh (both with
 //   internal edge info): level brushes are separate closed meshes, the side face of a brush under the top
-//   of the next one stopped the bodies that slide over the seam like a wall.
+//   of the next one stopped the bodies that slide over the seam like a wall;
+// - a contact of a thin or a small object the convex sticks through (a guard rail, its post), when another
+//   face of it has a shorter way out (IsPushedThrough): the sides pushed the body against each other with a
+//   huge impulse, it was held there and damaged in every step.
 // The static objects of a body share one set. Triangles of the dropped contacts are kept for the faces
 // back to back, the convex is behind them.
 struct PhysMeshContacts
@@ -342,6 +349,7 @@ struct PhysMeshContacts
 		int							index;
 		bool						singleSided;	// the mesh has internal edge info
 		bool						touched;		// a contact of the triangle is kept
+		float						exitDepth;		// how far the convex goes below the plane of the single-sided face
 	};
 
 	struct PendingContact
@@ -356,14 +364,26 @@ struct PhysMeshContacts
 		bool		swapped;
 	};
 
-	int AddTriangle(const btCollisionObjectWrapper* triWrap, int partId, int index, const btVector3& faceNormal, const btVector3& center)
+	int AddTriangle(const btCollisionObjectWrapper* convexWrap, const btCollisionObjectWrapper* triWrap, int partId, int index, const btVector3& faceNormal, const btVector3& center)
 	{
 		const btCollisionObject* object = triWrap->getCollisionObject();
+
+		// the depth of the contact is the depth of its point or of another separation axis
+		const btConvexShape* convex = static_cast<const btConvexShape*>(convexWrap->getCollisionShape());
+		const btTransform& convexTrans = convexWrap->getWorldTransform();
+		const btVector3 deepestPoint = convexTrans * convex->localGetSupportingVertex((-faceNormal) * convexTrans.getBasis());
+		const btVector3 facePoint = triWrap->getWorldTransform() * static_cast<const btTriangleShape*>(triWrap->getCollisionShape())->m_vertices1[0];
+		const float exitDepth = (facePoint - deepestPoint).dot(faceNormal);
+
 		for (int i = 0; i < triangles.numElem(); ++i)
 		{
-			const ContactTriangle& tri = triangles[i];
+			ContactTriangle& tri = triangles[i];
 			if (tri.object == object && tri.partId == partId && tri.index == index)
+			{
+				// another shape of the body
+				tri.exitDepth = maMax(tri.exitDepth, exitDepth);
 				return i;
+			}
 		}
 
 		if (triangles.isFull())
@@ -381,7 +401,54 @@ struct PhysMeshContacts
 		tri.index = index;
 		tri.singleSided = (physGetTriangleEdges(triWrap, partId, index) != 0);
 		tri.touched = false;
+		tri.exitDepth = exitDepth;
 		return triangles.numElem() - 1;
+	}
+
+	btVector3 PointOnFace(const PendingContact& contact) const
+	{
+		const ContactTriangle& tri = triangles[contact.triangleIdx];
+		return contact.pointOnConvex - tri.normal * (contact.pointOnConvex - tri.vertices[0]).dot(tri.normal);
+	}
+
+	// Another face of the same solid part has a shorter way out for the convex:
+	// - the faces of the opposite sides of a thin part push it against each other, only one of them can be right;
+	// - the convex touches a post by its side and the top face of the post is deep inside it. The top lifts it
+	//   and presses it to the post, so this face is dropped when its way out is much longer.
+	bool IsPushedThrough(const PendingContact& contact) const
+	{
+		const ContactTriangle& contactTriangle = triangles[contact.triangleIdx];
+		if (contact.distance >= 0.0f || !contactTriangle.singleSided)
+			return false;
+
+		const btVector3 point = PointOnFace(contact);
+		for (const PendingContact& other : pending)
+		{
+			const ContactTriangle& tri = triangles[other.triangleIdx];
+			const btScalar normalDot = tri.normal.dot(contactTriangle.normal);
+			if (other.distance >= 0.0f || !tri.singleSided || normalDot > CONTACT_CORNER_NORMAL_COS)
+				continue;
+
+			const btVector3 toOther = PointOnFace(other) - point;
+			const bool otherInFront = toOther.dot(contactTriangle.normal) > CONTACT_NEIGHBOR_EDGE_TOLERANCE;
+			const bool inFrontOfOther = toOther.dot(tri.normal) < -CONTACT_NEIGHBOR_EDGE_TOLERANCE;
+
+			if (normalDot > CONTACT_OPPOSITE_NORMAL_COS)
+			{
+				// a convex corner only, a floor and a wall are in front of each other
+				if (!otherInFront && !inFrontOfOther && contactTriangle.exitDepth > tri.exitDepth * 2.0f + CONTACT_CORNER_EXIT_DEPTH)
+					return true;
+				continue;
+			}
+
+			// the walls of a passage look at each other
+			if (otherInFront && inFrontOfOther)
+				continue;
+
+			if (tri.exitDepth < contactTriangle.exitDepth || (tri.exitDepth == contactTriangle.exitDepth && other.triangleIdx < contact.triangleIdx))
+				return true;
+		}
+		return false;
 	}
 
 	bool IsContactHidden(const PendingContact& contact) const
@@ -514,7 +581,7 @@ void PhysMeshContacts::Finish(const btCollisionObject* object, FixedArray<eqColl
 			if (object && triangles[contact.triangleIdx].object != object)
 				continue;
 
-			if (IsContactHidden(contact))
+			if (IsContactHidden(contact) || IsPushedThrough(contact))
 				continue;
 
 			maVec3 position;
@@ -624,7 +691,7 @@ struct CEqManifoldResult : public btManifoldResult
 		const btVector3 center(m_center.x, m_center.y, m_center.z);
 		int triangleIdx = -1;
 		if (triangleContact && colObj0Wrap->getCollisionShape()->isConvex() && !faceNormal.fuzzyZero())
-			triangleIdx = m_meshContacts->AddTriangle(colObj1Wrap, cp.m_partId1, cp.m_index1, faceNormal, center);
+			triangleIdx = m_meshContacts->AddTriangle(colObj0Wrap, colObj1Wrap, cp.m_partId1, cp.m_index1, faceNormal, center);
 
 		// the neighbor face has this contact, or the face does not stop the body
 		if (triContact == PHYS_TRI_CONTACT_DROP)
@@ -1922,6 +1989,37 @@ void CEqPhysicsWorld::RunCollisionDetection()
 	m_stepStats.detectBodies = m_simDetectBodies.numElem();
 }
 
+// Static objects on opposite sides of a body (a car nose wedged under a ramp) hold it by friction with any
+// force that pressed it in, it can't leave by its own force. ph_squeezeFriction lowers this friction
+static void physScaleSqueezeFriction(Array<eqContactPair>& pairs, float frictionScale)
+{
+	auto isTouchingStatic = [](const eqContactPair& pair) {
+		return (pair.flags & COLLPAIRFLAG_OBJECTA_STATIC) && !((pair.bodyA->GetFlags() | pair.bodyB->GetFlags()) & COLLOBJ_ISGHOST) && pair.depth >= -PHYS_LINEAR_SLOP;
+	};
+
+	uint64 squeezed = 0;
+	const int numPairs = maMin(pairs.numElem(), 64);
+	for (int i = 0; i < numPairs; ++i)
+	{
+		if (!isTouchingStatic(pairs[i]))
+			continue;
+
+		for (int j = i + 1; j < numPairs; ++j)
+		{
+			if (maDot(pairs[i].normal, pairs[j].normal) < CONTACT_OPPOSITE_NORMAL_COS && isTouchingStatic(pairs[j]))
+				squeezed |= (1ull << i) | (1ull << j);
+		}
+	}
+
+	for (int i = 0; i < numPairs; ++i)
+	{
+		if (!(squeezed & (1ull << i)))
+			continue;
+		pairs[i].frictionA *= frictionScale;
+		pairs[i].frictionB *= frictionScale;
+	}
+}
+
 void CEqPhysicsWorld::BuildContactRecords()
 {
 	PROF_EVENT("Build Contact Records");
@@ -1952,8 +2050,12 @@ void CEqPhysicsWorld::BuildContactRecords()
 		endVelocity = linearVelocity + maCross(angularVelocity, r);
 	};
 
+	const float squeezeFriction = ph_squeezeFriction.GetFloat();
 	for (CEqRigidBody* body : m_simDetectBodies)
 	{
+		if (squeezeFriction != 1.0f)
+			physScaleSqueezeFriction(body->m_contactPairs, squeezeFriction);
+
 		const Array<eqContactPair>& pairs = body->m_contactPairs;
 		const int numPairs = pairs.numElem();
 
@@ -2112,6 +2214,10 @@ void CEqPhysicsWorld::AddPersistentContacts(int groupStart, const eqPhysContactC
 			continue;
 
 		if (maLengthSqr(delta - cached.normal * separation) > maSqr(PHYS_CONTACT_BREAKING_DISTANCE))
+			continue;
+
+		// the narrow-phase finds every overlap, a deep point it does not give was dropped (see PhysMeshContacts)
+		if (separation < -2.0f * PHYS_LINEAR_SLOP && (!rigidA || !rigidB))
 			continue;
 
 		// skip if the narrow-phase found the same point

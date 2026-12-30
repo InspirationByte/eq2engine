@@ -12,6 +12,9 @@
 #include "eqPhysics_Body.h"
 #include "eqPhysics_Contstraint.h"
 
+static constexpr const float PHYS_FRICTION_FADE_DEPTH_START = 2.0f * PHYS_LINEAR_SLOP;	// overlap with a static object, full friction
+static constexpr const float PHYS_FRICTION_FADE_DEPTH_END = 6.0f * PHYS_LINEAR_SLOP;	// no friction
+
 eqPhysSoftness PhysMakeSoftness(float hertz, float dampingRatio, float h)
 {
 	if (hertz <= 0.0f)
@@ -177,6 +180,10 @@ void PhysPrepareContact(eqPhysContactConstraint& cc, const eqPhysSolverContext& 
 	cc.maxNormalImpulse = 0.0f;
 	cc.totalNormalImpulse = 0.0f;
 
+	// The impulse that pushes a body out of a static object is not a load. With its friction the contacts of
+	// a body stuck on a corner held each other: the more they pushed, the stronger was the friction
+	cc.frictionScale = cc.staticPair ? maRemapValClamp(-cc.baseSeparation, PHYS_FRICTION_FADE_DEPTH_START, PHYS_FRICTION_FADE_DEPTH_END, 1.0f, 0.0f) : 1.0f;
+
 	if (ctx.enableWarmStarting)
 	{
 		// friction impulse of the previous step projected to the new tangents
@@ -260,7 +267,7 @@ void PhysSolveContactFriction(eqPhysContactConstraint& cc)
 		float newImpulse2 = cc.tangentImpulse2 - cc.tangentMass2 * vt2;
 
 		// friction cone
-		const float maxFriction = cc.friction * cc.normalImpulse;
+		const float maxFriction = cc.friction * cc.frictionScale * cc.normalImpulse;
 		const float impulseLenSqr = newImpulse1 * newImpulse1 + newImpulse2 * newImpulse2;
 		if (impulseLenSqr > maxFriction * maxFriction)
 		{

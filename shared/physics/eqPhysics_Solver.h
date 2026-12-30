@@ -139,6 +139,7 @@ struct eqPhysContactConstraint
 	float				tangentImpulse1{ 0.0f };
 	float				tangentImpulse2{ 0.0f };
 	float				totalNormalImpulse{ 0.0f };
+	float				frictionScale{ 1.0f };		// of a contact with a static object, see PhysPrepareContact
 	float				maxNormalImpulse{ 0.0f };
 	float				relativeVelocity{ 0.0f };
 	float				friction{ 0.0f };

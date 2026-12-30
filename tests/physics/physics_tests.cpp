@@ -2153,6 +2153,87 @@ TEST(PHYSICS_FRICTION, LongBodyOnBrushSeam)
 	}
 }
 
+// A thin closed mesh (a guard rail) inside a body: the faces of its two sides pushed the body against each
+// other with a huge impulse in every step. The body leaves to the side where the way out is shorter
+TEST(PHYSICS_RESPONSE, BodyLeavesThinMesh)
+{
+	static constexpr const float MASS = 2000.0f;
+	static constexpr const float THICKNESS = 0.05f;
+	static constexpr const float MAX_PUSH_SPEED = 3.0f;	// ph_contactPushVelocity
+
+	const maVec3 halfSize(0.8f, 0.5f, 2.3f);
+	for (const float depth : { 0.2f, 0.6f, 1.2f, 1.9f, 3.0f })
+	{
+		for (const float yaw : { 0.0f, 20.0f })
+		{
+			CPhysicsTestScene scene;
+			CEqCollisionObject* rail = scene.AddStaticBoxMesh(maVec3(-10.0f, -0.2f, -THICKNESS), maVec3(10.0f, 0.2f, 0.0f));
+			rail->SetFriction(0.5f);
+			rail->SetRestitution(0.0f);
+
+			// the front of the body (+Z) is depth behind the rail face at z = -THICKNESS
+			CEqRigidBody* body = scene.AddHull(halfSize, vec3_zero, MASS);
+			body->SetTransform(maTransform(maVec3(0.0f, 0.0f, depth - THICKNESS - halfSize.z), maRotateXYZ(0.0f, maDeg2Rad(yaw), 0.0f)));
+			body->SetGravity(0.0f);
+			body->AddFlags(BODY_NO_AUTO_FREEZE);
+			CStaticImpulseCallback callback(body);
+
+			float maxStepImpulse = 0.0f;
+			for (int step = 0; step < 240; ++step)
+			{
+				callback.m_staticImpulse = 0.0f;
+				scene.Run(PHYS_TEST_TIMESTEP);
+				maxStepImpulse = maMax(maxStepImpulse, callback.m_staticImpulse);
+			}
+
+			callback.m_staticImpulse = 0.0f;
+			scene.Run(0.25f);
+
+			EXPECT_LT(maxStepImpulse, MASS * MAX_PUSH_SPEED * 2.0f) << "depth " << depth << " yaw " << yaw;
+			EXPECT_LT(callback.m_staticImpulse, MASS * 0.05f) << "depth " << depth << " yaw " << yaw;
+		}
+	}
+}
+
+// A body pressed under a slope is held by friction, ph_squeezeFriction lets it out
+TEST(PHYSICS_FRICTION, SqueezeFrictionReleasesBody)
+{
+	static constexpr const float MASS = 2000.0f;
+	static constexpr const float SLOPE_ANGLE = 18.0f;
+	static constexpr const float PRESS_FORCE = 60000.0f;
+	static constexpr const float PULL_FORCE = 14000.0f;	// above the friction of the weight on the floor
+
+	float moved[2];
+	for (int i = 0; i < 2; ++i)
+	{
+		CPhysicsTestScene scene;
+		physTestSetPhysicsCvar("ph_squeezeFriction", i == 0 ? "1" : "0.1");
+
+		// the gap between the floor and the slope gets narrower to +Z
+		scene.AddStaticBox(maVec3(-10.0f, -1.0f, -20.0f), maVec3(10.0f, 0.0f, 20.0f))->SetFriction(0.5f);
+		const maQuat slope = maRotateXYZ(maDeg2Rad(SLOPE_ANGLE), 0.0f, 0.0f);
+		const maVec3 slopeDown = maRotateVector(maVec3(0.0f, -1.0f, 0.0f), slope);
+		const float sign = slopeDown.z < 0.0f ? 1.0f : -1.0f;
+		scene.AddStaticBox(maVec3(10.0f, 0.5f, 10.0f), maVec3(0.0f, 1.0f, 0.0f) - slopeDown * 0.5f, slope)->SetFriction(0.5f);
+
+		CEqRigidBody* body = scene.AddHull(maVec3(0.8f, 0.4f, 1.0f), maVec3(0.0f, 0.41f, -2.5f * sign), MASS);
+		body->AddFlags(BODY_NO_AUTO_FREEZE);
+		CVehicleTestCallback callback(body);
+
+		callback.m_force = maVec3(0.0f, 0.0f, PRESS_FORCE * sign);
+		scene.Run(1.5f);
+
+		const float pressedZ = static_cast<float>(body->GetPosition().z);
+		callback.m_force = maVec3(0.0f, 0.0f, -PULL_FORCE * sign);
+		scene.Run(1.5f);
+		moved[i] = (pressedZ - static_cast<float>(body->GetPosition().z)) * sign;
+	}
+	physTestSetPhysicsCvar("ph_squeezeFriction", "0.1");
+
+	EXPECT_LT(moved[0], 0.05f);
+	EXPECT_GT(moved[1], 0.5f);
+}
+
 // Gravity, forces and torque change the velocities once per step and the substeps move the body from the
 // step start pose: a body without contacts moves the same with any substep count, the game tuned the
 // car handling and recorded the replays with one integration per step
