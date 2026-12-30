@@ -74,6 +74,10 @@ property "e2_ws_configurations"
 		buildoptions { "/GL", "/Ot" }
 		linkoptions { "/LTCG:incremental" }
 
+	-- the symbols are split from the binaries when they are packed
+	filter { "configurations:Retail", "system:Linux" }
+		symbols "On"
+
 	filter "system:Linux"
 		defines {
 			"__LINUX__"
