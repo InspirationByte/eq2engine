@@ -785,8 +785,11 @@ void CMotionPackageGenerator::LoadSequence(const MotionSequenceDesc& seqDesc)
 		strcpy(seqEvent.command, eventDesc.command);
 		strcpy(seqEvent.parameter, eventDesc.options);
 
-		// add event to list.
-		desc.events[desc.numEvents++] = m_events.append(seqEvent);
+		// add event to list, they are raised in the frame order
+		int eventPos = desc.numEvents++;
+		for (; eventPos > 0 && m_events[desc.events[eventPos - 1]].frame > seqEvent.frame; --eventPos)
+			desc.events[eventPos] = desc.events[eventPos - 1];
+		desc.events[eventPos] = m_events.append(seqEvent);
 	}
 
 	desc.posecontroller = -1;

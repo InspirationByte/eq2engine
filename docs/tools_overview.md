@@ -86,7 +86,7 @@ animca <script.asc | directory> [<...>] [-outputDir <dir>]
   weights are spread evenly over the pose parameter range in their order.
 - `events { <frame> { command <name or number>; options <text>; } }` of a sequence are raised when
   the sequence time passes the frame (`anim_events.h`); options can be omitted, an event without a
-  command is skipped.
+  command is skipped. The events may be written in any order, the package has them sorted by frame.
 - Scripts can override a base script, see [Base scripts](#base-scripts-egfca-and-animca).
 
 ## Source formats ESM, ESX, ESA (`shared/egf/dsm_esm_loader.h`)
