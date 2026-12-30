@@ -346,6 +346,12 @@ void CMaterial::WaitForLoading() const
 	} while(m_state == MATERIAL_LOAD_INQUEUE);
 }
 
+void CMaterial::WaitForInit() const
+{
+	while (!Atomic::Load(m_isInitialized))
+		Threading::YieldCurrentThread();
+}
+
 MatVarProxyUnk CMaterial::GetMaterialVar(const char* pszVarName, const char* defaultValue)
 {
 	const int nameHash = StringId24(pszVarName, true);

@@ -53,6 +53,9 @@ public:
 	bool					LoadShaderAndTextures();
 	void					WaitForLoading() const;
 
+	// waits until Init is done by the thread that requested the material first, there are no vars, flags and shader before that
+	void					WaitForInit() const;
+
 // material var operations
 	MatVarProxyUnk			FindMaterialVar(const char* pszVarName) const;
 	MatVarProxyUnk			GetMaterialVar(const char* pszVarName, const char* defaultValue);
@@ -91,6 +94,7 @@ protected:
 	CTextureAtlas*			m_atlas{ nullptr };
 
 	volatile int			m_state{ MATERIAL_LOAD_ERROR };	// FIXME: may be interlocked?
+	volatile int			m_isInitialized{ 0 };
 	uint					m_frameBound{ 0 };
 	int						m_instanceFormatId{ 0 };
 	int						m_nameHash{ 0 };

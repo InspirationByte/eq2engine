@@ -159,6 +159,8 @@ DrvSynWater
   `GetBaseTexture`.
 - Materials load asynchronously when the threaded loader is enabled; call `WaitForLoading()` or
   `LoadShaderAndTextures()` when the result is needed immediately.
+- `GetMaterial` can be called from several threads. It waits while another thread reads the same
+  material file, so the variables of the returned material are always there.
 - Variables: `GetMaterialVar(name, default)` creates or returns a variable, `FindMaterialVar(name)`
   only finds existing ones. Both return an untyped `MatVarProxyUnk`; convert it to a typed proxy:
 

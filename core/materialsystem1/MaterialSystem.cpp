@@ -676,6 +676,8 @@ void CMaterialSystem::CreateMaterialInternal(CRefPtr<CMaterial> material, const 
 		pMaterial->Init(m_shaderAPI, params);
 	else
 		pMaterial->Init(m_shaderAPI);
+
+	Atomic::Exchange(pMaterial->m_isInitialized, 1);
 }
 
 IMaterialPtr CMaterialSystem::CreateMaterial(const char* szMaterialName, const KVSection* params, int instanceFormatId)
@@ -710,6 +712,7 @@ IMaterialPtr CMaterialSystem::GetMaterial(const char* szMaterialName, int instan
 
 	const int nameHash = StringId24(materialName, true);
 
+	CRefPtr<CMaterial> existingMaterial;
 	CRefPtr<CMaterial> newMaterial;
 
 	// find the material with existing name
@@ -719,11 +722,22 @@ IMaterialPtr CMaterialSystem::GetMaterial(const char* szMaterialName, int instan
 
 		auto it = m_loadedMaterials.find(nameHash);
 		if (!it.atEnd())
-			return IMaterialPtr(*it);
+		{
+			existingMaterial = CRefPtr<CMaterial>(static_cast<CMaterial*>(*it));
+		}
+		else
+		{
+			// by default try to load material file from disk
+			newMaterial = CRefPtr_new(CMaterial, materialName, instanceFormatId, true);
+			m_loadedMaterials.insert(nameHash, newMaterial);
+		}
+	}
 
-		// by default try to load material file from disk
-		newMaterial = CRefPtr_new(CMaterial, materialName, instanceFormatId, true);
-		m_loadedMaterials.insert(nameHash, newMaterial);
+	if (existingMaterial)
+	{
+		// another thread may be still reading it
+		existingMaterial->WaitForInit();
+		return IMaterialPtr(existingMaterial);
 	}
 
 	CreateMaterialInternal(newMaterial, nullptr);
