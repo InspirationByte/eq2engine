@@ -541,6 +541,10 @@ fcompress [-set <PARAMETER> <VALUE>] -target <target name>
   - `compression` — compression level (`0` — none);
   - `encryption` — encryption key (optional);
   - `add "<file or wildcard>" ["<target path>"]` — files or directories to include.
+  - `exclude "<wildcard>"` — files to leave out of every `add` of the target. The whole path from the
+    root is compared, the case is ignored. `*` is any name inside of one folder, `**` also goes
+    through subfolders: `Addons/A/*.txt` is only the root of the addon, `Addons/A/**.txt` is any folder.
+    A `fcompress` without `exclude` support ignores these lines and packs everything.
 - `-set <PARAMETER> <VALUE>` defines a `%PARAMETER%` variable substituted in the config strings.
 - KeyValues text files (`.res`, `.def`, ...) are converted to binary KeyValues inside the package.
 
