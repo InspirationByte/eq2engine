@@ -109,7 +109,7 @@ combine the EGF layouts they need with their own streams (for example an instanc
 - Materials are found by name in the material search paths stored in the EGF (first match wins).
   They are requested with the instance format set by `CEqStudioGeom::SetInstanceFormatId` (`0` by
   default, see [rendering_matsystem_shaders_overview.md](rendering_matsystem_shaders_overview.md)).
-  A material whose shader does not set `MATERIAL_FLAG_SKINNED` produces a warning.
+  A shader that does not support this format is reported when the material loads.
 - Skins are material sets numbered after the base skin, from the `.skin` file
   ([public_egf_overview.md](public_egf_overview.md#file-types)).
   `GetSkinCount()`, `GetSkinIdx(name)` and `GetSkinName(skinIdx)` (only skins from the `.skin`

@@ -670,11 +670,7 @@ void CEqStudioGeom::LoadMaterials(ArrayCRef<EqStringRef> materialNames, ArrayCRe
 				if (!g_matSystem->IsMaterialExist(extendPath))
 					continue;
 
-				IMaterialPtr material = g_matSystem->GetMaterial(extendPath, s_studioInstanceFormatId);
-				if (!material->IsError() && !(material->GetFlags() & MATERIAL_FLAG_SKINNED))
-					MsgWarning("Warning! Material '%s' shader '%s' for model '%s' is invalid\n", material->GetName(), material->GetShaderName(), m_name.ToCString());
-
-				m_materials[startMaterials + idx] = material;
+				m_materials[startMaterials + idx] = g_matSystem->GetMaterial(extendPath, s_studioInstanceFormatId);
 			}
 			++idx;
 		}
