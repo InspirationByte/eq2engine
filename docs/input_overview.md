@@ -41,7 +41,7 @@ command with arguments. Bindings are created from config files and the console:
 bind W +forward
 bind MOUSE1 +attack
 bind CTRL+S "save" quick
-bind GRAVE +con_toggle
+bind GRAVE toggleconsole
 unbind W
 unbindall
 ```
@@ -129,16 +129,16 @@ A finger pressed inside a zone activates its command; lifting that finger deacti
 
 The host feeds the binder (`CGameHost` in `shared/sys/sys_host.cpp`):
 
-| Event | Binder call | Notes |
-|---|---|---|
-| Keyboard keys, mouse buttons | — | Passed to the current app state's `HandleKeyPress` / `HandleMouseClick`; **the state forwards them** with `g_inputCommandBinder->OnPressEvent(key, down)` |
-| Controller buttons | `OnPressEvent(JOYSTICK_START_KEYS + button, down)` | Also passed to `HandleKeyPress`. Held buttons repeat after `in_joy_repeatDelayInit`, then every `in_joy_repeatDelay` |
-| Controller axes | `OnVectorEvent(JOYSTICK_START_AXES + axis, value)` | Only the controller selected by `in_joy_id` |
-| Mouse movement, wheel | `OnVectorEvent(MOU_MOVE, delta)` | |
-| Touch | `OnTouchEvent(finger, pos, down)` | |
+| Event | Binder call |
+|---|---|
+| Keyboard keys, mouse buttons | None: **the app state forwards them** from `HandleKeyPress` / `HandleMouseClick` with `g_inputCommandBinder->OnPressEvent(key, down)` |
+| Controller buttons | `OnPressEvent(JOYSTICK_START_KEYS + button, down)`. Held buttons repeat after `in_joy_repeatDelayInit`, then every `in_joy_repeatDelay` |
+| Controller axes | `OnVectorEvent(JOYSTICK_START_AXES + axis, value)`, only of the controller selected by `in_joy_id` |
+| Mouse movement, wheel | `OnVectorEvent(MOU_MOVE, delta)` |
+| Touch | `OnTouchEvent(finger, pos, down)` |
 
-The console, ImGui and EqUI receive keyboard and mouse events first and consume them while they
-are active. A typical state forwards input like this:
+What gets an event before the binder and the state (ImGui, the console, EqUI) is in
+[sys_application_overview.md](sys_application_overview.md#input-routing). A typical state forwards input like this:
 
 ```cpp
 void CMyState::HandleKeyPress(int key, bool down)

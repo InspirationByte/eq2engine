@@ -13,7 +13,7 @@ commands and ConVars can be passed with `+name value` on the command line.
 |---|---|---|---|
 | `egfca` | console | `.esc` model compile scripts + source models | `.egf` models, `.pod` physics object data, `.skin` skins |
 | `animca` | console | `.asc` animation compile scripts + source animations | `.mop` motion packages |
-| `egfMan2` | GUI (sysLib + ImGui, Windows) | `.egf`, `.mop`, `.pod` | — (viewer) |
+| `egfMan2` | GUI (sysLib + ImGui) | `.egf`, `.mop`, `.pod`, the scripts of `egfca` and `animca`, sources sent from Blender | The scripts and sources it edits, the files of both compilers |
 | `fcompress` | console | `PackageCooker.CONFIG` | `.epk` packages |
 | `shadercooker` | console | `ShaderCooker.CONFIG` + Slang shader sources | Shader packages for RHI backends (`.shd`, DPK format) |
 | `texcooker` | console | `TextureCooker.CONFIG` + materials + source images + `.atl` atlas descriptions + `.font` font descriptions | Batch-converted textures (`.dds`) via external converters, texture atlases (`.atlas` + material), `eqfont2` fonts |
@@ -96,7 +96,7 @@ are read into `SharedModel::DSModel`, `DSShapeData` and `DSAnimData`, the struct
 OBJ loaders fill too.
 
 - Two formats per file, told by the first bytes: the old text format (`ESM1` / text, read with
-  `Tokenizer`; read only, nothing writes it) and the binary `ESM2` / `ESX2` / `ESA2`.
+  `Tokenizer`; read only, written by the old Blender add-on) and the binary `ESM2` / `ESX2` / `ESA2`.
   `LoadSharedModel` (`.esm`), `LoadESXShapes` and `LoadESA` read both.
 - A shape key vertex holds the differences of the position and normal from the mesh vertex (the FBX
   loader and the binary ESX give them so; the generator adds them to the vertex and scales them by
@@ -153,8 +153,8 @@ FBXSource "corvette.fbx" { body1 "car_model_clean_hi" shapeby "damage"; headligh
   `addMotionPackage`) replace the base list when the script has any of them.
 - Skins: `skin <name> <material1> ... <materialN>;` or `materialGroup <material1> ... <materialN>;`
   (named `skin<index>`, the skin index of the model) in the file order (`EGFSkinDesc`); a skin named
-  by its index is written back as `materialGroup`. The compiler writes them into the `.skin` file of
-  the model, the `.egf` has the default skin only.
+  by its index is written back as `materialGroup`. They go into the `.skin` file of the model
+  ([public_egf_overview.md](public_egf_overview.md#file-types)).
 - Attachments: `attachment <name> <bone or none> <rotation x y z> <position x y z>;`
   (`EGFAttachmentDesc`, rotation in degrees as `maMat4::setRotation` takes it). With `none` the
   transform is in the model space (scaled by `global_scale`, moved by `global_offset`); on a bone
@@ -544,7 +544,6 @@ fcompress [-set <PARAMETER> <VALUE>] -target <target name>
   - `exclude "<wildcard>"` — files to leave out of every `add` of the target. The whole path from the
     root is compared, the case is ignored. `*` is any name inside of one folder, `**` also goes
     through subfolders: `Addons/A/*.txt` is only the root of the addon, `Addons/A/**.txt` is any folder.
-    A `fcompress` without `exclude` support ignores these lines and packs everything.
 - `-set <PARAMETER> <VALUE>` defines a `%PARAMETER%` variable substituted in the config strings.
 - KeyValues text files (`.res`, `.def`, ...) are converted to binary KeyValues inside the package.
 

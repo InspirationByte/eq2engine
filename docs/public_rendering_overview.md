@@ -1,7 +1,8 @@
 # Rendering overview — `public/materialsystem1`
 
-Short overview of the material system interfaces. Rendering itself (RHI, command recording,
-render passes, pipelines) will be described in separate documents.
+Short overview of the material system interfaces. Material shaders, pipelines and bind groups:
+[rendering_matsystem_shaders_overview.md](rendering_matsystem_shaders_overview.md), instances:
+[rendering_grim_overview.md](rendering_grim_overview.md).
 
 ## Modules
 
@@ -55,7 +56,7 @@ Public headers:
 | `IMatSysShader.h`, `BaseShader.h` | Material shader interface and base class |
 | `IDynamicMesh.h`, `MeshBuilder.h` | Per-frame dynamic geometry and its builder |
 | `RenderDefs.h`, `SceneDefs.h` | Draw command, render pass, camera and fog definitions |
-| `renderers/*` | RHI interfaces (`IShaderAPI`, `ITexture`, `IGPUBuffer`, `IGPUCommandRecorder`, `ISwapChain`, ...) — rendering docs |
+| `renderers/*` | RHI interfaces (`IShaderAPI`, `ITexture`, `IGPUBuffer`, `IGPUCommandRecorder`, `ISwapChain`, ...) |
 | `public/render/IDebugOverlay.h` | Debug drawing (`debugoverlay`), implemented in `renderUtilLib` (`shared/render/DebugOverlay.cpp`) |
 | `public/font/IFont.h`, `IFontCache.h` | Fonts and text rendering (`g_fontCache`), implemented in `fontLib` (`shared/font`) |
 
@@ -201,11 +202,8 @@ for textures not tied to a material.
 
 ## Material shaders — `IMatSysShader.h`, `BaseShader.h`
 
-A material's root section selects a shader registered with the material system. Shaders implement
-`IMatSystemShader`; in practice they derive from `CBaseShader` using the `BEGIN_SHADER_CLASS`,
-`SHADER_INIT_PARAMS`, `SHADER_PARAM_TEXTURE`, ... macros, and are registered through
-`DECLARE_INTERNAL_SHADERS` / `REGISTER_INTERNAL_SHADERS` in a shader library such as
-`eqBaseShaders`. Shader authoring: [rendering_matsystem_shaders_overview.md](rendering_matsystem_shaders_overview.md).
+A material's root section selects a shader registered with the material system. Writing and registering one:
+[rendering_matsystem_shaders_overview.md](rendering_matsystem_shaders_overview.md).
 
 ## Dynamic geometry — `IDynamicMesh.h`, `MeshBuilder.h`
 

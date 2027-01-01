@@ -8,12 +8,6 @@ the connection; the application adds its own protocols on top. The users are the
 of the game (`docs/blender_link_design.md` of the game repository) and egfMan2
 ([below](#egfman2-source-files-from-blender)).
 
-Status: implemented. The Python side is checked by its tests and in background Blender against a
-Python stand-in of the server; the C++ server is built into the level editor, not run against
-Blender since it moved here from the editor. The egf protocol of egfMan2 was checked against an
-eqrpc client, the egf mode of the level editor addon in background Blender against a Python
-stand-in of egfMan2.
-
 | File | Contents |
 |---|---|
 | `shared/blink/BlinkServer.*` | `CBlinkServer`: the RPC server on `127.0.0.1:<port>`, one client, `blink.Hello`, the application protocols |
@@ -222,22 +216,17 @@ data = esm.write_esm(model)
   like the loader resamples an FBX take (`max(round(duration), 2)` samples spread over the range)
   or `num_frames` of them; the action and the scene frame are restored.
 
-Checked in background Blender against the FBX loader on a synthetic scene and a pedestrian model:
-the bones, positions, normals, colors, weights and shape key normals match (1e-6); the frames at the
-range ends match, between them the FBX ones differ up to 0.01 rad, the linear interpolation of the
-simplified FBX curves. The triangles of an n-gon may differ (Blender loop triangles, the FBX
-loader fans).
+The model matches the one of the FBX loader, except the triangles of an n-gon (Blender loop triangles, the FBX loader fans)
+and the frames between the range ends (up to 0.01 rad, the linear interpolation of the simplified FBX curves).
 
 ## egfMan2: source files from Blender
 
 egfMan2 (`tools/egfMan2/egfman2_blink.*`, `CEGFManBlink`) is a BLINK server with the `egf`
 protocol: Blender sends the EGF sources of the script open in egfMan2 as if it exported them, in
 the binary formats of [EGF sources from Blender](#egf-sources-from-blender). egfMan2 keeps them in
-memory, previews the script with them and writes them with the script on Save
-([tools_overview.md](tools_overview.md#egfman2--model-viewer-toolsegfman2)). The server starts with
-the viewer when `egfman_blink` is on (default) on `127.0.0.1:<egfman_blinkPort>` (27100, the level
-editor default: one Blender connection goes to the one that listens, the other shows the port
-busy); the BLINK menu and the status bar item show its state and set both.
+memory, previews the script with them and writes them on Save; its user interface is in
+[tools_overview.md](tools_overview.md#egfman2--model-viewer-toolsegfman2). Its port is the one of the level editor by default:
+one Blender connection goes to the one that listens, the other shows the port busy.
 
 | Method | Direction | Contents |
 |---|---|---|
@@ -281,14 +270,9 @@ addon of the game does it in its `build_addon.py`.
 
 ## Tests
 
-```
-cd tools/python
-python -m unittest discover -s blink/tests -t .
-```
-
-The client tests run a Python server with `blink.Hello` on 127.0.0.1: the handshake, waiting for
+The command is in [building.md](building.md#running-the-tests). The client tests run a Python server with `blink.Hello` on 127.0.0.1: the handshake, waiting for
 a server that is not running yet, the reconnect after the server restarts. The mesh tests
 (coordinates, `write_mesh` / `read_mesh`, `merge_meshes`) and the ESM tests (`blink.esm` round trips,
 the weights layout, a skipped unknown lump) need numpy and are skipped without it.
-CI runs them after the eqrpc tests. `BlinkMesh::Write` / `Read`, the rejected meshes and `BlinkMakeStudioMesh` (a strip and a triangle list built in memory) are checked by
+`BlinkMesh::Write` / `Read`, the rejected meshes and `BlinkMakeStudioMesh` (a strip and a triangle list built in memory) are checked by
 `BLINK_MESH_TESTS` of `network_tests` (it links `blinkLib`).

@@ -393,8 +393,7 @@ and negative for speculative points. Points reused from the contact cache are no
 `EQ2`:
 
 - `btGjkEpaSolver2::Distance` / `Penetration` return the normal in world space, like the witness
-  points (it was in the space of the first shape, so a rotated body got its local axis as the
-  contact normal).
+  points (the original gives it in the space of the first shape).
 - `btGjkPairDetector` keeps the GJK normal when it separates the shapes better than the EPA normal
   (EPA on touching shapes may return a tilted or flipped axis).
 - `btConvexConvexAlgorithm`: hulls with polyhedral features are clipped against hulls and
@@ -408,8 +407,7 @@ and negative for speculative points. Points reused from the contact cache are no
   hull vertices are projected only on the face normals that can be better than the best axis. Both
   tests are conservative: the contacts are the same as without them.
 - `btBoxBoxDetector` gives the points separated by up to `m_maxDistance` (the contact threshold of the
-  result, at most 2 cm): it returned only penetrating points, and a box that slides or rests on a box
-  lost the points lifted by rounding for a step. Boxes farther than that have no speculative contacts
+  result, at most 2 cm), the original only the penetrating ones. Boxes farther than that have no speculative contacts
   with boxes, a fast box first penetrates the other one.
 
 ## Line and convex sweep tests
@@ -561,3 +559,11 @@ enabled.
 `DebugDrawBodies(mode)` draws body bounds through the debug overlay, frozen bodies in green.
 Modes 1–3 draw oriented boxes (mode 3 also draws static objects), modes 0 and 4 draw world-space
 AABBs of bodies.
+
+What is not done is in `TODO.md`.
+
+## References
+
+- Erin Catto, "Solver2D" and "Simulation Islands" posts on box2d.org: comparison of solvers and the soft step design used
+  here.
+- Box2D v3 source (`src/solver.c`, `contact_solver.c`, `joint.c`, `island.c`), MIT.

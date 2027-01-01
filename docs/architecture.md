@@ -28,7 +28,6 @@ Related documents:
 | [sys_application_overview.md](sys_application_overview.md) | Application framework (`shared/sys`): start-up, game loop, app states, console, configs |
 | [input_overview.md](input_overview.md) | Input: key codes, command bindings, vector actions, touch zones, controllers |
 | [physics_overview.md](physics_overview.md) | Physics (`shared/physics`, eqPhysics): world, collision objects, rigid bodies, soft step solver, islands, ray tests, constraints |
-| [physics_solver_rework.md](physics_solver_rework.md) | eqPhysics solver rework: root causes, phases, implementation status and remaining work |
 | [sound_emitter_system_overview.md](sound_emitter_system_overview.md) | Sound emitter system: script banks, sounding objects, parameter graphs, audio system |
 | [scripting_esl_overview.md](scripting_esl_overview.md) | ESL (Eq Script Library): Lua bindings, engine Lua state |
 | [network_transport_overview.md](network_transport_overview.md) | Message transport (`INetTransport`): connections, lanes, the TCP and loopback backends; GameNetworkingSockets backend planned |
@@ -97,7 +96,7 @@ Public interfaces are declared in `public/` and implemented in `core/` or `share
 | `shared/movie/` | WebM movie player: AV1 video (dav1d), Vorbis audio, YUV to RGBA conversion on GPU (`MovieYUV` shader) |
 | `shared/network/` | message transports, RPC, socket definitions, network property variables (`NetObject.h`) |
 | `shared/blink/` | BLINK server and mesh of the link with Blender — see [blink_overview.md](blink_overview.md) |
-| `shared/input/` | Input command binder; the move / rotate gizmo of the editors and tools (`EditGizmo.h`: `CEditGizmo`, `HandleMouse` takes the cursor ray and runs the drag with the handlers of `SetDragHandlers`; the lower level `TestRay` / `BeginDrag*` / `ProcessDrag`; drawing without depth test) |
+| `shared/input/` | Input command binder; the move / rotate gizmo of the editors and tools (`EditGizmo.h`) |
 | `shared/sys/` | Application host: main loop, window, states, console, joystick, config loader; `sys/scripting/` exposes engine subsystems to ESL |
 | `shared/components/`, `shared/entity/` | Component system and data tables (no engine project; compiled by consumers) |
 | `tools/` | Content tools (see below); `localization_tool/` is a separate C# project, `imp-exp blender/` is a Blender add-on, `python/eqrpc/` the Python side of the RPC ([network_rpc_overview.md](network_rpc_overview.md)), `python/blink/` the Blender side of BLINK ([blink_overview.md](blink_overview.md)) |
@@ -176,26 +175,26 @@ project "fontLib"
 
 ## Build projects
 
-Premake groups and projects. "Uses" lists engine projects; third-party usages are in parentheses.
+Premake groups and projects. What a project uses is in the `uses` of its `premake5.lua`.
 
 ### Framework (`framework/premake5.lua`)
 
-| Project | Kind | Sources | Uses |
-|---|---|---|---|
-| `coreLib` | static | `framework/core/**` | public |
-| `frameworkLib` | static | `framework/{ds,utils,math,imaging}/**` | public (stb) |
+| Project | Kind | Sources |
+|---|---|---|
+| `coreLib` | static | `framework/core/**` |
+| `frameworkLib` | static | `framework/{ds,utils,math,imaging}/**` |
 
 ### Core (`core/premake5.lua`)
 
-| Project | Kind | Sources | Uses |
-|---|---|---|---|
-| `e2Core` | shared | `core/e2core/**`, `public/core/**` | coreLib, frameworkLib, dpkLib |
-| `BaseShader` | static | `public/materialsystem1/BaseShader*` | public |
-| `eqMatSystem` | shared | `core/materialsystem1/*` | coreLib, frameworkLib, e2Core, BaseShader |
-| `eqBaseShaders` | shared | `core/materialsystem1/Shaders/*`, `Shaders/Base/**` | coreLib, frameworkLib, e2Core, BaseShader |
-| `eqNullRHI` | shared | `Renderers/Empty/**` | e2Core, eqRHIBaseLib |
-| `eqNVRHI` | shared | `Renderers/NVRHI/**` (D3D12 on Windows, Vulkan) | e2Core, eqRHIBaseLib (nvrhi) |
-| `eqWGPURHI` | shared | `Renderers/WGPU/**` | e2Core, eqRHIBaseLib (wgpu-dawn) |
+| Project | Kind | Sources |
+|---|---|---|
+| `e2Core` | shared | `core/e2core/**`, `public/core/**` |
+| `BaseShader` | static | `public/materialsystem1/BaseShader*` |
+| `eqMatSystem` | shared | `core/materialsystem1/*` |
+| `eqBaseShaders` | shared | `core/materialsystem1/Shaders/*`, `Shaders/Base/**` |
+| `eqNullRHI` | shared | `Renderers/Empty/**` |
+| `eqNVRHI` | shared | `Renderers/NVRHI/**` (D3D12 on Windows, Vulkan) |
+| `eqWGPURHI` | shared | `Renderers/WGPU/**` (Dawn) |
 
 `eqRHIBaseLib` is a usage (not a project) that adds `Renderers/Shared/**` to every RHI backend.
 The material system group is built only when `ENABLE_MATSYSTEM` is on.
@@ -204,25 +203,25 @@ The material system group is built only when `ENABLE_MATSYSTEM` is on.
 
 All are static libraries using `public` and `shared` include paths.
 
-| Project | Sources | Uses |
-|---|---|---|
-| `dpkLib` | `dpk/**` | (lz4, zlib) |
-| `fontLib` | `font/**` | — |
-| `renderUtilLib` | `render/**` | (smaa) |
-| `grimLib` | `grim/**` | renderUtilLib (imgui) |
-| `studioFileLib` | `studiofile/**` | (bullet2, zlib) |
-| `studioLib` | `studio/**` | studioFileLib |
-| `animatingLib` | `animating/**` | studioLib |
-| `equiLib` | `equi/**` | fontLib (imgui) |
-| `imguiBackendLib` | `imgui_backend/**` | (SDL2, imgui) |
-| `networkLib` | `network/**` | (zlib) |
-| `blinkLib` | `blink/**` | networkLib |
-| `soundSystemLib` | `audio/**` | (minivorbis, openal-soft, imgui) |
-| `physicsLib` | `physics/**` | (bullet2) |
-| `movieLib` | `movie/**` | (dav1d, nestegg, minivorbis; disabled on Android) |
-| `scriptLib` | `scripting/**` | (lua) |
-| `sysLib` | `sys/**`, `input/**` | scriptLib, renderUtilLib, equiLib, movieLib, imguiBackendLib (SDL2, imgui_lua, tracy) |
-| `egfLib` | `egf/**` | studioFileLib (bullet2, zlib, openfbx, meshoptimizer) — `ENABLE_TOOLS` only |
+| Project | Sources |
+|---|---|
+| `dpkLib` | `dpk/**` |
+| `fontLib` | `font/**` |
+| `renderUtilLib` | `render/**` |
+| `grimLib` | `grim/**` |
+| `studioFileLib` | `studiofile/**` |
+| `studioLib` | `studio/**` |
+| `animatingLib` | `animating/**` |
+| `equiLib` | `equi/**` |
+| `imguiBackendLib` | `imgui_backend/**` |
+| `networkLib` | `network/**` |
+| `blinkLib` | `blink/**` |
+| `soundSystemLib` | `audio/**` |
+| `physicsLib` | `physics/**` |
+| `movieLib` | `movie/**` (the codecs are disabled on Android) |
+| `scriptLib` | `scripting/**` |
+| `sysLib` | `sys/**`, `input/**` |
+| `egfLib` | `egf/**` (`ENABLE_TOOLS` only) |
 
 ### Tools (`tools/premake5.lua`, `ENABLE_TOOLS`)
 
@@ -235,10 +234,7 @@ Tools are not built in `Profile` and `Retail` configurations.
 ### Tests (`premake5-tests.lua`, `tests/premake5.lua`)
 
 Workspace `auto_tests` (tools and material system off, single-file build), generated into
-`build/auto_tests/`. Projects: `testsCommonLib`, `ds_tests` (`tests/ds/`), `ppmem_tests`
-(`tests/ppmem/`), `scripting_tests` (`tests/scripting/`), `network_tests` (`tests/network/`), `physics_tests`
-(`tests/physics/`, eqPhysics solver scenes), all on GoogleTest; `math_tests` (`tests/math/`) tests `framework/math` (see [framework_math.md](framework_math.md#exact-results-and-simd)); the Python packages have unittest tests in `tools/python/eqrpc/tests/` and `tools/python/blink/tests/`. PPMem is enabled only in
-`Debug`; other configurations define `PPMEM_DISABLED` and `ppmem_tests` skips there.
+`build/auto_tests/`: GoogleTest applications on `testsCommonLib`, listed in [building.md](building.md#running-the-tests).
 
 ### Samples
 
@@ -250,7 +246,7 @@ engine and one application project (`WindowedApp`, or `SharedLib` on Android) bu
 Options a workspace can set before including the engine (defaults in `premake5.lua`):
 `WORKSPACE_NAME`, `ENGINE_DIR`, `WINSDK_VER`, `BUILD_SINGLE_FILE` (disables unity build),
 `ENABLE_TOOLS`, `ENABLE_GUI_TOOLS`, `ENABLE_MATSYSTEM`, `ENABLE_TESTS`, `ENABLE_LIVEPP`.
-Dependency paths for SDL2 and OpenAL can be overridden with `SDL2_DIR` / `OPENAL_DIR`.
+Dependency paths are environment variables, see [building.md](building.md#overriding-dependency-paths).
 
 `BUILD_DIR` (default `<main script dir>/build`) holds everything a workspace generates: project files
 (including its own copies of the engine projects), intermediates, libraries and binaries. Each

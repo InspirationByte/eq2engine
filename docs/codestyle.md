@@ -1,6 +1,6 @@
 # EQ2 Engine code style
 
-Reference file: `core/e2core/Localize.cpp` / `Localize.h` (with `public/core/ILocalize.h`).
+Reference file: `shared/egf/ScriptBatch.cpp` / `ScriptBatch.h`.
 The reference shows the general layout; where it disagrees with this document, this document wins.
 
 ## Scope
@@ -73,7 +73,7 @@ The reference shows the general layout; where it disagrees with this document, t
 | Interface | `I` + PascalCase | `ILocalize`, `ILocToken` |
 | Implementation class | `C` + PascalCase | `CLocalize`, `CLocToken` |
 | Engine container/value type | PascalCase, no prefix | `Array`, `Map`, `EqString` |
-| Methods, free functions | PascalCase | `AddTokensFile`, `ReplaceStrFmt` |
+| Methods, free functions | PascalCase | `AddTokensFile`, `EGFCollectScriptBatch` |
 | Math free functions (`framework/math`, `maMin`/`maMax`) | `ma` + PascalCase | `maSqrt`, `maDot`, `maTransformPoint`, `maMin` |
 | Math types (`framework/math`) | `ma` + short PascalCase | `maVec3`, `maIntVec2`, `maMat4`, `maQuat`, `maBox` |
 | File-local (`static`) functions | lower case area prefix + PascalCase | `replayIsFrameInterpolationNeeded`, `aiInitChaseSpawnAI` |

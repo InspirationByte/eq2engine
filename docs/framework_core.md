@@ -190,7 +190,7 @@ Names are `EqStringRef`; pass string literals or strings that outlive the zone. 
 `PROF_EVENT` per scope is allowed (the macro declares a fixed variable name); open a nested `{ }`
 block for further zones.
 
-The implementation (`core/e2core/profiler_core.cpp`) forwards markers to Tracy and can record a
+The implementation (`core/e2core/profiler_core.cpp`) forwards markers to Tracy and, on Windows, Concurrency Visualizer, and can record a
 JSON trace with the console commands `ptrace_start` / `ptrace_stop` (file name in the
 `ptrace_file` ConVar).
 

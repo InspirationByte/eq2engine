@@ -137,7 +137,7 @@ Lua scripts control states through `EqStateMgr` (`ChangeStateType`, `SetCurrentS
 
 `sysHostGameLoop` polls SDL events and calls `g_pHost->Frame()` until quit (`exit` / `quit`
 commands, window close, `HostQuitToDesktop()`). While the window is out of focus and
-`IsPauseAllowed()` returns `true`, frames are skipped and `SignalPause()` is called. After every
+`IsPauseAllowed()` returns `true` and `sys_pauseOnFocusLoss` is 1 (default), frames are skipped and `SignalPause()` is called. After every
 frame the loop sleeps `sys_sleep` ms (default 0, no sleep).
 
 `CGameHost::Frame()`:
@@ -322,7 +322,7 @@ at the start of each draw list and on `ImDrawCallback_ResetRenderState`.
 
 ## Window and video modes
 
-- ConVars: `vid_mode` (`"1280x720"`), `vid_fullscreen`, `vid_screen`, `vid_maximized`, `vid_bpp`,
+- ConVars: `vid_mode` (`"1024x768"`), `vid_fullscreen`, `vid_screen`, `vid_maximized`, `vid_bpp`,
   `r_antialiasing`.
 - `vid_maximized` creates the window maximized; `SetWindowedMode()` keeps the size of a maximized
   window instead of applying `vid_mode`.

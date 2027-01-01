@@ -34,9 +34,7 @@ templates keep theirs (`TVec3D`, `TMat4`, `TAABBox3D`). The Lua bindings keep th
   `maFloor`, `maCeil`, `maRound`, `maAbs`, `maMod` (`fmod`), `maPow`, `maExp`, `maLog`. The `float`
   overload calls the `f` suffixed function (`sinf`), the `double` one the plain function (`sin`),
   so the results keep their bits; `maAbs` also takes `int`. Code uses them instead of the C
-  functions. A C call on a `float` resolved to the `double` function where `<cmath>` was not
-  included (`cos(x)` then is `cos(double(x))`); such calls became `maCos(static_cast<double>(x))`
-  and keep the old results.
+  functions. A double precision result of a `float` needs `maCos(static_cast<double>(x))`.
 - `maRemapVal` / `maRemapValClamp` — map a value from range [A,B] to [C,D].
 - Powers of two: `maIsPowerOf2`, `maNextPowerOf2`, `maUpperPowerOfTwo`, `maLowerPowerOfTwo`,
   `maClosestPowerOfTwo`.

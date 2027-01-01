@@ -36,11 +36,10 @@ ped->AdvanceFrame(dt);				// timers, pose controllers, events
 ped->RecalcBoneTransforms();		// recomputes bones if anything changed
 ped->UpdateIK(dt, worldMatrix);		// optional
 
-// drawing
-RenderBoneTransform bones[128];
-const int numBones = geom->ConvertBoneMatricesToQuaternions(ped->GetBoneMatrices(), bones);
-...
+// drawing with ped->GetBoneMatrices()
 ```
+
+Drawing with the bones: [rendering_egf_overview.md](rendering_egf_overview.md#drawing).
 
 - `InitAnimating(geom)` — binds the model: copies the bind pose to the bone matrices, creates IK
   chains and adds all motion packages referenced by the model. The model must be in

@@ -100,6 +100,15 @@ workspace, `build/auto_tests/` for tests, `samples/<name>/build/` for samples). 
 names are the lowercase configuration and platform: `debug_x64`, `release_x64`,
 `releaseasan_x64`, `profile_x64`, `retail_x64`.
 
+### VS Code
+
+Additionally run the `vscode` action for the same script
+(`./utils/premake5 --file=samples/GPUDriven/premake5.lua vscode`), open the folder and press F5.
+The generated `.vscode/tasks.json` contains a `Build All (<configuration>|<platform>)` task per
+configuration (the first one is the default build task) and a `Build <app> & deps` task per
+runnable application. An application task builds its dependencies: make target dependencies on
+Linux, MSBuild project references on Windows.
+
 ### ARM64
 
 The ARM64 (aarch64) build is a cross build with clang and lld on an x86_64 machine. It needs the root
@@ -130,14 +139,6 @@ make -C build config=release_arm64 AR=llvm-ar -j$(nproc)
 - With `qemu-user-static` installed the binaries run in the same image:
   `podman run --rm --arch arm64 -v <folder>:/game $IMAGE <command>`.
 
-For VS Code, additionally run the `vscode` action for the same script
-(`./utils/premake5 --file=samples/GPUDriven/premake5.lua vscode`), open the folder and press F5.
-The generated `.vscode/tasks.json` contains a `Build All (<configuration>|<platform>)` task per
-configuration (the first one is the default build task) and a `Build <app> & deps` task per
-runnable application. An application task builds its dependencies: make target dependencies on
-Linux, MSBuild project references on Windows.
-`egfMan2` is built on Linux as well and uses the D-Bus xdg-desktop-portal backend for native file dialogs.
-
 ## Output layout
 
 Everything a workspace generates goes into its `BUILD_DIR` (see [architecture.md](architecture.md)):
@@ -150,17 +151,25 @@ Everything a workspace generates goes into its `BUILD_DIR` (see [architecture.md
 | `<BUILD_DIR>/thirdpartylib/<platform>/<configuration>/` | Third-party static libraries |
 | `<BUILD_DIR>/bin/<platform>/<configuration>/` | Executables and shared libraries |
 
-Test executables (`ds_tests`, `math_tests`, `ppmem_tests`, `scripting_tests`, `network_tests`,
-`physics_tests`) are placed in
-`build/auto_tests/bin/x64/<configuration>/`.
+## Running the tests
 
-The Python RPC package has its own tests, run from `tools/python` after `network_tests` is built
-(see [network_rpc_overview.md](network_rpc_overview.md#tests)):
+The workspace `auto_tests` builds them into `build/auto_tests/bin/x64/<configuration>/`; each is run from that folder:
+
+| Executable | Sources | Checks |
+|---|---|---|
+| `ds_tests` | `tests/ds/` | Containers, strings, KeyValues |
+| `math_tests` | `tests/math/` | `framework/math`, see [framework_math.md](framework_math.md#exact-results-and-simd) |
+| `ppmem_tests` | `tests/ppmem/` | PPMem, only in `Debug` (other configurations define `PPMEM_DISABLED`, the tests skip) |
+| `scripting_tests` | `tests/scripting/` | ESL |
+| `network_tests` | `tests/network/` | Transport, RPC, `BlinkMesh` |
+| `physics_tests` | `tests/physics/` | eqPhysics solver scenes |
+
+The Python packages have their own tests, run from `tools/python`. The ones of `eqrpc` against the engine endpoint need the
+path of `network_tests` and are skipped without it:
 
 ```
-# EQRPC_NETWORK_TESTS: the path of network_tests (network_tests.exe on Windows);
-# without it the interop tests with the engine endpoint are skipped
 EQRPC_NETWORK_TESTS=<bin dir>/network_tests python -m unittest discover -s eqrpc/tests -t .
+python -m unittest discover -s blink/tests -t .
 ```
 
 ## Overriding dependency paths
@@ -182,6 +191,6 @@ shared library and the build does not set an rpath.
 - `.github/workflows/msbuild.yml` — Windows, `vs2022`, `build/auto_tests/auto_tests.sln`.
 - `.github/workflows/linux_build.yml` — Ubuntu, `gmake2`, `build/auto_tests/Makefile`.
 
-`Debug` is built because PPMem is enabled only there (`ppmem_tests` skips in other configurations).
+`Debug` is built for `ppmem_tests`.
 
 When adding a test project to `tests/premake5.lua`, add its name to `TESTS` in both workflows.

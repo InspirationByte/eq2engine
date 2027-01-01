@@ -5,8 +5,7 @@ backends: TCP (local tool links such as the level editor ↔ Blender link) and G
 (multiplayer, later). The RPC layer ([network_rpc_overview.md](network_rpc_overview.md)) and the
 multiplayer data channels are separate users of it.
 
-Status: the interface, the TCP and the loopback backends are implemented and tested; the
-GameNetworkingSockets backend is designed, not implemented yet.
+The GameNetworkingSockets backend is designed, not implemented yet.
 
 | File | Contents |
 |---|---|
@@ -16,8 +15,7 @@ GameNetworkingSockets backend is designed, not implemented yet.
 | `shared/network/transport/NetTransportGNS.*` | planned: GameNetworkingSockets backend |
 | `tests/network/transport_tests.cpp` | loopback and TCP tests |
 
-The files are part of `networkLib`. The legacy UDP networking (`CEqRDPSocket`, `CNetworkThread`,
-`INetworkInterface`) is removed; `network/net_defs.h` keeps the socket definitions and
+The files are part of `networkLib`. `network/net_defs.h` has the socket definitions and
 `Networking::InitNetworking` (winsock startup) used by the TCP backend. On Windows the executables
 using the TCP backend link `wsock32`.
 
@@ -208,13 +206,6 @@ The multiplayer protocols (object states, events, voice) are not RPC. They are c
 the game connection, with their own message formats, reliable or unreliable by their data. They are
 designed with the GNS backend; the transport interface gives them what they need: unreliable
 messages, lane priorities and the RPC lanes of the same connection beside them.
-
-## Tests
-
-`network_tests` (`tests/network/transport_tests.cpp`): loopback messages, lanes, close events,
-a refused connect and a destroyed peer; TCP messages queued before the connection, the lane
-priority order, a 700 KB message, an empty message, the queued bytes, a close after the reply, a
-refused connect and a frame over the receiver limit.
 
 ## Open questions
 

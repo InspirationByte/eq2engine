@@ -51,9 +51,8 @@ fully covers the feature:
   every changed `.cpp` alone before the review: the unity build hides missing includes. Do not do it
   while the work goes on. `docs/building.md` ("Compiling a single file") tells how to detect the unity
   build and gives the command.
-- The tests are in a separate workspace (`premake5-tests.lua`, `build/auto_tests/`): `ds_tests`,
-  `math_tests`, `ppmem_tests`, `scripting_tests`, `network_tests`, `physics_tests`. Run once the ones
-  that cover the change.
+- The tests are in a separate workspace (`premake5-tests.lua`, `build/auto_tests/`), listed in `docs/building.md`
+  ("Running the tests"). Run once the ones that cover the change.
 - Do not benchmark, compare the old and new versions or repeat passed checks unless the user asks.
 - Check as much as needed when the bug is hard to reproduce or the change is risky: threading and
   data races, physics behavior, file formats.

@@ -259,43 +259,15 @@ egfMan2 baker.
 ## Example — `BaseUnlit` and GRIM (`samples/GPUDriven`)
 
 `samples/GPUDriven/shader_baseunlit.cpp` defines `BaseUnlitGame`, a copy of the engine `BaseUnlit`
-(`core/materialsystem1/Shaders/Base/BaseUnlit.cpp`) for instanced rendering with GRIM (see
-[rendering_grim_overview.md](rendering_grim_overview.md)).
+(`core/materialsystem1/Shaders/Base/BaseUnlit.cpp`) for instanced rendering. It sets `MATERIAL_FLAG_SKINNED`, takes
+`EGFVertexSkinned` and gets bind group 3 from `setupParams.meshInstProvider->GetInstancesBindGroup(...)`; the other groups
+are as in `BaseUnlit`. Its shader files, vertex format and overrides are described in
+[rendering_grim_overview.md](rendering_grim_overview.md#example--samplesgpudriven). How a draw comes together:
 
-C++ side:
-
-| Part | `BaseUnlitGame` |
-|---|---|
-| Vertex formats | `EGFVertexSkinned` (+ `0`) |
-| `SHADER_INIT_PARAMS` | Sets `MATERIAL_FLAG_SKINNED`; reads `color` |
-| `SHADER_INIT_RESOURCES` | `paramBuffer` uniform (color, texture transform); `BaseTexture` |
-| Query | `DOFOG` unless `NoFog`, `VERTEXCOLOR`, `ALPHATEST` |
-| `UpdateProxy` | Rewrites color and texture transform into the parameter buffer |
-| Group 0 (constant) | `materialParams` (b0), `BaseTextureSampler` (b1), `BaseTexture` (b2) — persistent |
-| Group 1 (render pass) | `camera` (b0) — passed buffer `'CMRA'` or the current camera |
-| Group 2 (transient) | Empty |
-| Group 3 (instances) | `setupParams.meshInstProvider->GetInstancesBindGroup(...)`, i.e. GRIM's instance roots and component buffers |
-
-GPU side (`build/GpuDriven/shadersSRC`):
-
-- `BaseShadersExt.def`: `shaderExt BaseUnlit.def BaseUnlit BaseUnlitGame { VertexLayouts {
-  DynMeshVertex; EGFVertexGameObj; } }` — the same `source_BaseUnlit.fx` compiled as
-  `BaseUnlitGame` for the instanced layout.
-- `VertexLayouts/EGFVertexGameObj.h` — EGF streams plus the `Instance` stream (`instanceId`).
-- `source_BaseUnlit.fx` enables instancing for `EGFVertexGameObj` (`INST`): it includes
-  `game/instances.h` (instance buffers in `BINDGROUP_INSTANCES`) and transforms the vertex with
-  `InstTransformVertex(instRoots[_in_instance.instanceId], pos)` before `camera.viewProj`.
-
-How a draw comes together:
-
-1. The sample creates the vertex format `EGFVertexGameObj` (EGF position/UV stream + GRIM instance
-   id stream) and EGF archetypes with it.
-2. `states.cpp` registers overrides: materials of `Skinned` and `DrvSynVehicle` always use
-   `BaseUnlitGame`; `BaseUnlit` materials use it when requested for `EGFVertexGameObj`.
-3. `GRIMBaseRenderer::Draw` calls `g_matSystem->SetupMaterialPipeline(material, nullptr, topology,
+1. `GRIMBaseRenderer::Draw` calls `g_matSystem->SetupMaterialPipeline(material, nullptr, topology,
    archetypeFormat, renderPassCtx, this)` with itself as the mesh instance provider.
-4. `CBaseShader::SetupRenderPass` builds a pipeline for `EGFVertexGameObj` with group 3 from
+2. `CBaseShader::SetupRenderPass` builds a pipeline for `EGFVertexGameObj` with group 3 from
    `DemoGRIMRenderer::FillBindGroupLayoutDesc`, then binds groups 0–3; group 3 comes from
    `DemoGRIMRenderer::GetInstancesBindGroup`, re-created when the instance buffers change.
-5. GRIM binds the vertex buffers (the instance stream = visible instance ids) and issues
+3. GRIM binds the vertex buffers (the instance stream = visible instance ids) and issues
    `DrawIndexedIndirect`.

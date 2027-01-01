@@ -110,9 +110,8 @@ combine the EGF layouts they need with their own streams (for example an instanc
   They are requested with the instance format set by `CEqStudioGeom::SetInstanceFormatId` (`0` by
   default, see [rendering_matsystem_shaders_overview.md](rendering_matsystem_shaders_overview.md)).
   A material whose shader does not set `MATERIAL_FLAG_SKINNED` produces a warning.
-- Skins are material sets numbered after the base skin: the named skins of the `<model>.skin`
-  file the compiler writes (see [public_egf_overview.md](public_egf_overview.md)), after the skins
-  that models compiled before it keep inside the EGF.
+- Skins are material sets numbered after the base skin, from the `.skin` file
+  ([public_egf_overview.md](public_egf_overview.md#file-types)).
   `GetSkinCount()`, `GetSkinIdx(name)` and `GetSkinName(skinIdx)` (only skins from the `.skin`
   file have names),
   `GetMaterial(materialIdx, skinIdx)`, `GetMaterials(skinIdx)`.
@@ -192,13 +191,3 @@ through `g_matSystem->SetupDrawCommand`:
   `setupBodyGroup(drawCmd, material, bodyGroup, meshIndex)` before each mesh.
 
 For many instances of the same models use GRIM instead of per-object `Draw`.
-
-## Users
-
-| Code | Use |
-|---|---|
-| `shared/animating` | Skeleton and animation on `CEqStudioGeom` ([animating_egf_overview.md](animating_egf_overview.md)) |
-| `shared/grim` | `CreateStudioDrawArchetype` — EGF models as GPU-driven archetypes |
-| `shared/physics` | Physics shapes from the model's POD data |
-| `tools/egfMan2` (`CAnimatedModel`) | Model viewer: animation, LODs, body groups, skins, bones |
-| `samples/GPUDriven` | Loads all models in `models/` and draws them with GRIM |
