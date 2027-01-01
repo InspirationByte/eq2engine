@@ -63,6 +63,7 @@ struct GRIMRenderState
 	int						groupMaskInclude{ (int)COM_UINT_MAX };
 	int						groupMaskExclude{ 0 };
 	int						drawCallMaterialGroupByFlags{ 0 };
+	bool					forceSoftware{ false };					/// culls this view on the CPU: no readback to wait for, suits views with few instances
 	uint					drawFrame{ COM_UINT_MAX };
 	const char*				dbgName{ nullptr };						/// view name in the GRIM debug UI
 	Array<IMaterialPtr>*	notLoadedMaterials{ nullptr };			/// optional, Draw adds materials of the commands it skipped because they are still loading
@@ -145,6 +146,7 @@ public:
 	void					SetDrawSettings(const GRIMDrawSettings& settings) { m_drawSettings = settings; }
 
 	bool					IsSoftwareMode() const;
+	bool					IsSoftwareMode(const GRIMRenderState& renderState) const { return renderState.forceSoftware || IsSoftwareMode(); }
 
 	void					PrepareDraw(IGPUCommandRecorder* cmdRecorder, GRIMRenderState& renderState, int maxNumberOfObjects = -1);
 	void					PostPrepareDraw(GRIMRenderState& renderState);

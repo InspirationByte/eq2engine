@@ -1516,7 +1516,7 @@ void GRIMBaseRenderer::PrepareDraw(IGPUCommandRecorder* cmdRecorder, GRIMRenderS
 #ifdef GRIM_INSTANCES_DEBUG_ENABLED
 	renderState.dbgStats = GRIMRenderState::DbgStats{};
 	renderState.dbgStats.instances = maxNumberOfObjects;
-	renderState.dbgStats.software = IsSoftwareMode();
+	renderState.dbgStats.software = IsSoftwareMode(renderState);
 #endif
 
 	if (maxNumberOfObjects == 0)
@@ -1556,7 +1556,7 @@ void GRIMBaseRenderer::PrepareDraw(IGPUCommandRecorder* cmdRecorder, GRIMRenderS
 	renderState.dbgStats.filterBound = m_instAllocator.GetSyncedInstanceSlotsCount();
 #endif
 
-	if (IsSoftwareMode())
+	if (IsSoftwareMode(renderState))
 	{
 		CollectGridBlocks(intermediate);
 
@@ -1607,7 +1607,7 @@ void GRIMBaseRenderer::PostPrepareDraw(GRIMRenderState& renderState)
 {
 	IGPUBufferPtr& drawInvocationsReadbackBuffer = renderState.drawInvocationsReadbackBuffer;
 	const int drawInvocationsSize = maMin(m_drawInfos.numElem() * static_cast<int>(sizeof(GPUDrawIndexedIndirectCmd)), drawInvocationsReadbackBuffer ? static_cast<int>(drawInvocationsReadbackBuffer->GetSize()) - GRIM_GRID_BLOCKS_COUNT_SIZE : 0);
-	if (IsSoftwareMode() || renderState.drawFrame != m_drawFrame || drawInvocationsSize <= 0)
+	if (IsSoftwareMode(renderState) || renderState.drawFrame != m_drawFrame || drawInvocationsSize <= 0)
 	{
 		renderState.drawInvocationsReadbackFuture = nullptr;
 		return;

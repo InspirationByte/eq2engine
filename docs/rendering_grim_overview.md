@@ -353,7 +353,8 @@ Software mode (`forceSoftware` or `grim_softwareMode 1`, archived) runs filterin
 indirect command generation on the CPU, uploads the results and marks the draw invocations that have
 instances. There is no readback, so `Draw` does not wait for the GPU. It suits GPU limited devices where
 the wait leaves the GPU idle (Steam Frame), the CPU cost grows with the number of instances. It is also
-useful to debug the compute path.
+useful to debug the compute path. `GRIMRenderState::forceSoftware` turns it on for one view: it suits a small view with few
+instances near it, as the shadow of a lamp, while the other views stay on the GPU.
 
 Software mode is always on when `ShaderAPICapabilities::indirectFirstInstanceSupport` is not set (WebGPU on
 D3D11): an indirect command can not tell where its instance ids start, so `Draw` records `DrawIndexed` with the

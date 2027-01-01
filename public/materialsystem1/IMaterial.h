@@ -107,8 +107,9 @@ enum EMaterialLoadingState : int
 	MATERIAL_LOAD_INQUEUE,			// is loading now
 };
 
+// taken by render passes that draw the material in parallel
 struct MatStorage
-	: public RefCountedObject<MatStorage, RefCountDefaultPolicy, RefCountedUnsafe>
+	: public RefCountedObject<MatStorage>
 {
 };
 
