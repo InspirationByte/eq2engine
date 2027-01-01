@@ -49,4 +49,4 @@ The prerequisites, the preparation scripts and the commands for the engine, the 
 [docs/building.md](docs/building.md), the source layout in [docs/architecture.md](docs/architecture.md).
 
 #### Android
-- not supported currently
+- Supported partially. The `androidndk` premake action makes the project files, `android-project/` is the Gradle project

@@ -34,7 +34,7 @@ The reference shows the general layout; where it disagrees with this document, t
   3. engine headers by path from the source roots (`core/...`, `utils/...`, `ds/...`);
   4. the file's own header last.
 - Public interfaces live under `public/` (`I`-prefixed abstract classes); implementations live next
-  to their module (`C`-prefixed classes).
+  to their module.
 - In `.cpp` files, console variable and command declarations (`DECLARE_CVAR*`, `DECLARE_CMD*`,
   see `framework_core.md`) go at the top, after the includes and before function code: file-local
   helpers and other functions are placed below them.
@@ -71,7 +71,7 @@ The reference shows the general layout; where it disagrees with this document, t
 | Kind | Convention | Example |
 |---|---|---|
 | Interface | `I` + PascalCase | `ILocalize`, `ILocToken` |
-| Implementation class | `C` + PascalCase | `CLocalize`, `CLocToken` |
+| Class | PascalCase, the `C` prefix is optional | `CLocalize`, `RPCEndpoint` |
 | Engine container/value type | PascalCase, no prefix | `Array`, `Map`, `EqString` |
 | Methods, free functions | PascalCase | `AddTokensFile`, `EGFCollectScriptBatch` |
 | Math free functions (`framework/math`, `maMin`/`maMax`) | `ma` + PascalCase | `maSqrt`, `maDot`, `maTransformPoint`, `maMin` |
