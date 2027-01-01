@@ -462,6 +462,32 @@ void CNVRHIRenderAPI::ReleaseCommandList(int cmdListIdx)
 }
 
 
+// D3D12 textures share memory heaps, a new render target has undefined contents (also the compression data of the GPU)
+// until it is cleared. Targets that are written only by compute shaders are never cleared by a render pass
+static void nvrhiClearNewRenderTarget(nvrhi::ITexture* rhiTexture, ETextureFormat format, int mipmapCount)
+{
+	nvrhi::IDevice* rhiDevice = CNVRHIRenderAPI::Instance.GetNVRHIDevice();
+
+	int cmdListIdx = -1;
+	nvrhi::CommandListHandle clearCmd = CNVRHIRenderAPI::Instance.AcquireRHICommandList(cmdListIdx);
+	clearCmd->open();
+	for (int mipLevel = 0; mipLevel < mipmapCount; ++mipLevel)
+	{
+		const nvrhi::TextureSubresourceSet rhiSubResource(mipLevel, 1, 0, nvrhi::TextureSubresourceSet::AllArraySlices);
+		if (IsDepthFormat(format))
+			clearCmd->clearDepthStencilTexture(rhiTexture, rhiSubResource, true, 0.0f, IsStencilFormat(format), 0);
+		else
+			clearCmd->clearTextureFloat(rhiTexture, rhiSubResource, nvrhi::Color(0.0f));
+	}
+	clearCmd->close();
+
+	g_renderWorker.Execute("ClearNewRenderTarget", [rhiDevice, clearCmd, cmdListIdx]() {
+		rhiDevice->executeCommandList(clearCmd);
+		CNVRHIRenderAPI::Instance.ReleaseCommandList(cmdListIdx);
+		return 0;
+	});
+}
+
 void CNVRHIRenderAPI::ResizeRenderTarget(ITexture* renderTarget, const TextureExtent& newSize, int mipmapCount, int sampleCount)
 {
 	CNVRHITexture* texture = static_cast<CNVRHITexture*>(renderTarget);
@@ -553,6 +579,11 @@ void CNVRHIRenderAPI::ResizeRenderTarget(ITexture* renderTarget, const TextureEx
 		const int heapIdx = AcquireRHITransientTextureHeap();
 		texture->m_transientHeapIdx = heapIdx;
 		m_rhiDevice->bindTextureMemory(rhiTexture, m_rhiTransientTextureHeaps[heapIdx], 0);
+	}
+	else
+	{
+		// commands of the previous texture in a transient heap can be not submitted yet, so those are not cleared here
+		nvrhiClearNewRenderTarget(rhiTexture, texture->GetFormat(), mipmapCount);
 	}
 
 	// add default view
