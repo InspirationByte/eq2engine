@@ -71,6 +71,7 @@ struct AnimSequence
 	const sequencedesc_t*	desc{ nullptr };
 	const StudioMotionData*	motionData{ nullptr };
 	AnimPoseController*		posecontroller{ nullptr };
+	AnimPoseController*		timecontroller{ nullptr };	// sets the frame instead of the playback
 	Activity				activity{ ACT_INVALID };
 	const AnimSequence*		blends[MAX_SEQUENCE_BLENDS]{ nullptr };
 	const AnimFrameData*	animations[MAX_BLEND_WIDTH]{ nullptr };

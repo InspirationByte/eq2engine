@@ -1102,10 +1102,13 @@ bool CState_EGFViewer::Update(float fDt)
 	for (int slot = 0; slot < MAX_SEQUENCE_TIMERS; ++slot)
 	{
 		MotionTimer& motionTimer = m_motionTimers[slot];
-		if (motionTimer.selection == -1 || !g_viewerModel.IsSequencePlaying(slot))
+		if (motionTimer.selection == -1)
 			continue;
 
 		const AnimSequence* seq = g_viewerModel.m_sequencesList[motionTimer.selection];
+		if (!seq->timecontroller && !g_viewerModel.IsSequencePlaying(slot))
+			continue;
+
 		const float setFrameRate = atoi(motionTimer.framerate);
 		if (setFrameRate > 0)
 			g_viewerModel.SetPlaybackSpeedScale(setFrameRate / seq->desc->framerate, slot);

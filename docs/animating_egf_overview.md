@@ -53,9 +53,9 @@ const int numBones = geom->ConvertBoneMatricesToQuaternions(ped->GetBoneMatrices
 - `GetBoneMotion(fromBones, toBones, time)` — two poses of the current sequences `time` seconds apart
   around their current time, for the velocities of the bones (start of a ragdoll, see
   [physics_overview.md](physics_overview.md)). It uses the playback speed, pose controllers and slot weights, takes
-  a stopped sequence as playing and doesn't cross the loop point. IK is not included, and the stored
-  pose of a transition stands still, so the bones are slower while it is mixed in (not after
-  `SetSequenceSynced`).
+  a stopped sequence as playing (the one with a time controller stands still) and doesn't cross the loop
+  point. IK is not included, and the stored pose of a transition stands still, so the bones are slower while
+  it is mixed in (not after `SetSequenceSynced`).
 - `FindBone(name)`, `GetLocalBoneOrigin(bone)`, `GetLocalBoneDirection(bone)`.
 - `GetLocalStudioTransformMatrix(idx)` — model-space matrix of an EGF transform (attachment),
   following its bone if it is attached to one.
@@ -129,6 +129,10 @@ SetPoseControllerValue(steerCtrl, steerAngle);
   follows the set value smoothly in `AdvanceFrame`), `GetPoseControllerRange`.
 - Controllers are shared by name between all motion packages of the object; their initial value is
   the middle of the range.
+- A sequence with a time controller (`timeParameter` of the script) is not played by time: its frame is
+  the interpolated value of the controller mapped over the whole animation, e.g. the driver turns the wheel
+  with `steering`. Playback speed, `PlaySequence`, `StopSequence` and `SetSequenceTime` don't affect it. Events are
+  raised every time the frame passes them forward.
 
 ## Animation events
 

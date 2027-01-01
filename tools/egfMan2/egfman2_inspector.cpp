@@ -767,7 +767,8 @@ void CState_EGFViewer::DrawMotionTab()
 	// the frame and the playback rate of the selected timer
 	const int slot = m_motionSlot;
 	MotionTimer& motionTimer = m_motionTimers[slot];
-	ImGui::BeginDisabled(motionTimer.selection == -1);
+	const AnimPoseController* timeController = motionTimer.selection != -1 ? g_viewerModel.m_sequencesList[motionTimer.selection]->timecontroller : nullptr;
+	ImGui::BeginDisabled(motionTimer.selection == -1 || timeController);
 	if (ImGui::BeginTable("##playback", 2, ImGuiTableFlags_SizingStretchProp))
 	{
 		ImGui::TableSetupColumn("##label", ImGuiTableColumnFlags_WidthFixed);
@@ -781,6 +782,8 @@ void CState_EGFViewer::DrawMotionTab()
 		ImGui::SetNextItemWidth(-FLT_MIN);
 		if (ImGui::SliderInt("##timeline", &motionTimer.frame, 0, maMax(motionTimer.frameMax, 0)))
 			g_viewerModel.SetSequenceTime(motionTimer.frame, slot);
+		if (timeController && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+			ImGui::SetTooltip("The frame is set by the pose controller '%s'", timeController->desc->name);
 
 		ImGui::TableNextRow();
 		ImGui::TableNextColumn();
@@ -861,7 +864,7 @@ void CState_EGFViewer::DrawSequenceInfo()
 		inspectorRow("Flags", "%s", flags.Length() ? flags.ToCString() : "-");
 		inspectorRow("Frame rate", "%g", desc->framerate);
 		inspectorRow("Transition", "%g s", desc->transitiontime);
-		inspectorRow("Time controller", "%s", poseControllers.inRange(desc->timecontroller) ? poseControllers[desc->timecontroller].desc->name : "-");
+		inspectorRow("Time controller", "%s", seq->timecontroller ? seq->timecontroller->desc->name : "-");
 		inspectorRow("Pose controller", "%s", poseControllers.inRange(desc->posecontroller) ? poseControllers[desc->posecontroller].desc->name : "-");
 		ImGui::EndTable();
 	}

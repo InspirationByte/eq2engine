@@ -37,6 +37,17 @@ void AnimSequenceTimer::AdvanceFrame(float fDt)
 	if(!seq)
 		return;
 
+	if (seq->timecontroller)
+	{
+		const AnimPoseController& ctrl = *seq->timecontroller;
+		SetTime(maRemapValClamp(ctrl.interpolatedValue, ctrl.desc->blendRange[0], ctrl.desc->blendRange[1], 0.0f, seq->animations[0]->numFrames - 1));
+
+		// events are raised every time the frame passes them forward
+		while (eventCounter > 0 && seq->events[eventCounter - 1]->frame > seqTime)
+			--eventCounter;
+		return;
+	}
+
 	if (!active)
 	{
 		SetTime(seqTime);

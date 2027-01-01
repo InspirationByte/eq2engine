@@ -259,9 +259,9 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   - Motion: the sequence timers (`MAX_SEQUENCE_TIMERS`) play their sequences at once, a row per
     timer with its sequence (None stops the timer) and blend weight (`SetSequenceBlending`; slot 0
     always plays with the weight 1, the other slots are blended over it; `>` marks a playing one).
-    A row selects the timer of the frame, the playback rate and Play / Stop below it. All pose
-    controllers are listed with a value slider each. The sequence of the selected timer
-    (activity and slot, flags, frame rate, transition, time and pose controllers, the animations, the
+    A row selects the timer of the frame, the playback rate and Play / Stop below it, disabled when the
+    sequence has a time controller. All pose controllers are listed with a value slider each. The
+    sequence of the selected timer (activity and slot, flags, frame rate, transition, time and pose controllers, the animations, the
     layers, the events: the ones the sequence time has passed are highlighted, clicking one goes
     to its frame) and the motion packages.
   - Physics: the usage, the objects (mass, surface, shapes; the selected one is drawn brighter than

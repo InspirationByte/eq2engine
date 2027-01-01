@@ -399,16 +399,17 @@ bool CAnimatingEGF::AddMotionData(const StudioMotionData* motionData)
 			animData.activitySlotSequenceIds.insert(seqData.activity | (static_cast<int>(seqDesc.activityslot) << ANIM_ACTIVITY_ID_BITS), sequenceIdx);
 		}
 
-		// assign pose controller
-		if (seqDesc.posecontroller >= 0)
-		{
-			const posecontroller_t& mopPoseCtrl = motionData->poseControllers[seqDesc.posecontroller];
-			const int poseCtrlIdx = arrayFindIndexF(m_poseControllers, [&](const AnimPoseController& ctrl) {
-				return CString::CompareCaseIns(ctrl.desc->name, mopPoseCtrl.name) == 0;
-			});
+		// assign pose controllers
+		auto getPoseController = [&](int mopPoseCtrlIdx) -> AnimPoseController* {
+			if (mopPoseCtrlIdx < 0)
+				return nullptr;
+
+			const int poseCtrlIdx = FindPoseController(motionData->poseControllers[mopPoseCtrlIdx].name);
 			ASSERT(poseCtrlIdx != -1);
-			seqData.posecontroller = &m_poseControllers[poseCtrlIdx];
-		}
+			return &m_poseControllers[poseCtrlIdx];
+		};
+		seqData.posecontroller = getPoseController(seqDesc.posecontroller);
+		seqData.timecontroller = getPoseController(seqDesc.timecontroller);
 
 		for (int i = 0; i < seqDesc.numAnimations; i++)
 			seqData.animations[i] = &animData.animations[seqDesc.animations[i]];
@@ -930,7 +931,8 @@ void CAnimatingEGF::GetBoneMotion(maMat4* fromBones, maMat4* toBones, float time
 
 	for (auto [i, timer] : arrayEnumerate(m_sequenceTimers))
 	{
-		if (!timer.seq)
+		// the frame of a time controller moves only with its value
+		if (!timer.seq || timer.seq->timecontroller)
 			continue;
 
 		const sequencedesc_t* seqDesc = timer.seq->desc;
