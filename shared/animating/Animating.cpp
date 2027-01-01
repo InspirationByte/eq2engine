@@ -132,7 +132,8 @@ static AnimFrame GetSequenceLayerBoneFrame(const AnimSequence* seq, int boneIdx)
 	return GetInterpolatedBoneFrameBetweenTwoAnimations(*anim1, *anim2, boneIdx, 0, 0, 0, blendWeight);
 }
 
-static void CalculateSequenceBoneFrame(const AnimSequenceTimer& timer, int boneId, AnimFrame& inOutBoneFrame)
+// the difference from the bind pose scaled by the weight of the timer, not changed if nothing plays
+static void CalculateSequenceBoneFrame(const AnimSequenceTimer& timer, int boneId, AnimFrame& outBoneFrame)
 {
 	// if no animation plays on this timer, continue
 	if (!timer.seq)
@@ -193,19 +194,19 @@ static void CalculateSequenceBoneFrame(const AnimSequenceTimer& timer, int boneI
 		seqBlendsFrame = AddFrameTransform(seqBlendsFrame, seqFrame);
 	}
 
-	AnimFrame animFrameBlend = AddFrameTransform(animationFrame, seqBlendsFrame);
+	const AnimFrame animFrameBlend = AddFrameTransform(animationFrame, seqBlendsFrame);
+	outBoneFrame = InterpolateFrameTransform(AnimFrame(), animFrameBlend, timer.blendWeight);
+}
 
-	// interpolate or add the slots, this is useful for body part splitting
-	if (seqDesc->flags & SEQFLAG_SLOTBLEND)
-	{
-		// TODO: check if that incorrect since we've switched to quaternions
-		animFrameBlend.angBoneAngles *= timer.blendWeight;
-		animFrameBlend.vecBonePosition *= timer.blendWeight;
+static float GetSequenceCycleLength(const AnimSequence& seq)
+{
+	return maMax(seq.animations[0]->numFrames - 1, 1);
+}
 
-		inOutBoneFrame = AddFrameTransform(inOutBoneFrame, animFrameBlend);
-	}
-	else
-		inOutBoneFrame = InterpolateFrameTransform(inOutBoneFrame, animFrameBlend, timer.blendWeight);
+// time of the looped sequence at the same place of the cycle
+static float GetSyncedSequenceTime(const AnimSequence& fromSeq, float fromTime, const AnimSequence& toSeq)
+{
+	return fromTime * GetSequenceCycleLength(toSeq) / GetSequenceCycleLength(fromSeq);
 }
 
 //-----------------------------------------------------------
@@ -509,6 +510,8 @@ void CAnimatingEGF::SetSequence(int sequenceId, int slot)
 	else
 		transition.remainingTime = 0.0f;
 
+	transition.syncedSeq = nullptr;
+
 	timer.seq = newSeq;
 	timer.seqId = sequenceId;
 	timer.playbackSpeedScale = 1.0f;
@@ -550,6 +553,41 @@ void CAnimatingEGF::SetSequenceByName(const char* name, int slot)
 	SetSequence(sequenceId, slot);
 
 	ResetSequenceTime(slot);
+	PlaySequence(slot);
+}
+
+void CAnimatingEGF::SetSequenceSynced(int sequenceId, int slot)
+{
+	if(!m_geomReference)
+		return;
+
+	AnimSequenceTimer& timer = m_sequenceTimers[slot];
+
+	const AnimSequence* oldSeq = timer.seq;
+	const bool transitionCompleted = IsTransitionCompleted(slot);
+
+	SetSequence(sequenceId, slot);
+
+	const AnimSequence* newSeq = timer.seq;
+	if (oldSeq && newSeq && oldSeq != newSeq && (oldSeq->desc->flags & newSeq->desc->flags & SEQFLAG_LOOP))
+	{
+		timer.SetTime(GetSyncedSequenceTime(*oldSeq, timer.seqTime, *newSeq));
+
+		// with the same number of events (steps) the raised ones stay raised, their places in the cycles may differ slightly
+		if (oldSeq->desc->numEvents != newSeq->desc->numEvents)
+		{
+			timer.eventCounter = 0;
+			while (timer.eventCounter < newSeq->desc->numEvents && newSeq->events[timer.eventCounter]->frame <= timer.seqTime)
+				++timer.eventCounter;
+		}
+
+		// a switch during another transition fades out the stored pose, it has more than one sequence
+		if (transitionCompleted)
+			m_transitions[slot].syncedSeq = oldSeq;
+	}
+	else
+		ResetSequenceTime(slot);
+
 	PlaySequence(slot);
 }
 
@@ -816,8 +854,21 @@ AnimFrame CAnimatingEGF::CalculateSlotBoneFrame(const AnimSequenceTimer& timer, 
 	{
 		// eased, the bones don't change speed abruptly when the transition starts and ends
 		const float remaining = transition.remainingTime / transition.time;
-		const float storedWeight = remaining * remaining * (3.0f - 2.0f * remaining);
-		slotFrame = InterpolateFrameTransform(slotFrame, transition.boneFrames[boneId], storedWeight);
+		const float previousWeight = remaining * remaining * (3.0f - 2.0f * remaining);
+
+		AnimFrame previousFrame;
+		if (transition.syncedSeq)
+		{
+			AnimSequenceTimer syncedTimer;
+			syncedTimer.seq = transition.syncedSeq;
+			syncedTimer.blendWeight = timer.blendWeight;
+			syncedTimer.SetTime(GetSyncedSequenceTime(*timer.seq, timer.seqTime, *transition.syncedSeq));
+			CalculateSequenceBoneFrame(syncedTimer, boneId, previousFrame);
+		}
+		else
+			previousFrame = transition.boneFrames[boneId];
+
+		slotFrame = InterpolateFrameTransform(slotFrame, previousFrame, previousWeight);
 	}
 
 	return slotFrame;

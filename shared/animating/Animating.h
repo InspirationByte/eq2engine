@@ -62,6 +62,7 @@ public:
 	int					FindSequenceByActivity(Activity act, int slot = 0) const;
 	void				SetSequence(int sequenceId, int slot = 0);		// sets new sequence
 	void				SetSequenceByName(const char* name, int slot = 0);	// sets new sequence by it's name
+	void				SetSequenceSynced(int sequenceId, int slot = 0);	// sets new sequence at the same place of the cycle, both must be looped
 
 	const AnimSequence* GetSequenceById(int sequenceId) const;
 	const AnimSequenceTimer&	GetSequenceTimer(int slot = 0) const { return m_sequenceTimers[slot]; }
@@ -110,10 +111,11 @@ protected:
 	virtual Activity	TranslateActivity(Activity act, int slotindex = 0) const;			// translates activity
 	virtual void		HandleAnimatingEvent(AnimationEvent nEvent, const char* options);
 
-	// the slot pose stored when the slot switched sequence, faded out over the transition time
+	// what the slot showed when it switched sequence, faded out over the transition time
 	struct SlotTransition
 	{
-		Array<AnimFrame>	boneFrames{ PP_SL };
+		Array<AnimFrame>	boneFrames{ PP_SL };		// stored pose
+		const AnimSequence*	syncedSeq{ nullptr };		// goes on in sync with the current sequence, used instead of the stored pose
 		float				time{ 0.0f };
 		float				remainingTime{ 0.0f };
 	};

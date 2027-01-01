@@ -54,7 +54,8 @@ const int numBones = geom->ConvertBoneMatricesToQuaternions(ped->GetBoneMatrices
   around their current time, for the velocities of the bones (start of a ragdoll, see
   [physics_overview.md](physics_overview.md)). It uses the playback speed, pose controllers and slot weights, takes
   a stopped sequence as playing and doesn't cross the loop point. IK is not included, and the stored
-  pose of a transition stands still, so the bones are slower while it is mixed in.
+  pose of a transition stands still, so the bones are slower while it is mixed in (not after
+  `SetSequenceSynced`).
 - `FindBone(name)`, `GetLocalBoneOrigin(bone)`, `GetLocalBoneDirection(bone)`.
 - `GetLocalStudioTransformMatrix(idx)` — model-space matrix of an EGF transform (attachment),
   following its bone if it is attached to one.
@@ -82,6 +83,10 @@ PlaySequence(1);
   and plays it.
 - `SetSequenceByName(name, slot)` / `FindSequence(name)` take `"<package>.<sequence>"`.
 - `SetSequence(seqId, slot)` only assigns the sequence (no reset, no play).
+- `SetSequenceSynced(seqId, slot)` continues at the same place of the cycle instead of the start, e.g.
+  between walk and run: `SetSequenceSynced(FindSequenceByActivity(ACT_RUN))`. The game decides when it
+  is needed. Both sequences must be looped (otherwise it starts from the beginning) and their cycles must
+  begin with the same step. The events that are already raised are not raised again.
 - Playback: `PlaySequence`, `StopSequence` (pause), `IsSequencePlaying`, `ResetSequenceTime`,
   `SetSequenceTime(frame)`, `SetPlaybackSpeedScale`.
 - Queries: `GetCurrentActivity`, `GetSequenceById`, `GetSequenceTimer`,
@@ -96,14 +101,17 @@ PlaySequence(1);
 
 There are `MAX_SEQUENCE_TIMERS` (5) slots; each plays its own sequence:
 
-- Slot 0 is the base pose (weight always 1). Other slots are mixed in with
-  `SetSequenceBlending(weight, slot)`: sequences with `SEQFLAG_SLOTBLEND` are added on top
-  (scaled by the weight; e.g. upper-body gestures), others are interpolated towards by the weight.
+- Slot 0 is the base pose (weight always 1). Other slots are added on top of it, scaled by
+  `SetSequenceBlending(weight, slot)`: the animations are differences from the bind pose, so a slot
+  suits the bones that the slots below don't move or animations made with `subtract` (e.g.
+  upper-body gestures). `SEQFLAG_SLOTBLEND` doesn't change it.
 - When a slot switches to another sequence, `SetSequence` stores the slot's current pose per bone
   (with an unfinished transition mixed in, so switching again during a transition continues from
   the shown pose) and fades it out over the new sequence's `transitiontime` (default
   `SEQ_DEFAULT_TRANSITION_TIME` = 0.15 s) with a smoothstep curve. The stored pose is frozen;
   the pose buffer of a slot is allocated on its first transition. `IsTransitionCompleted(slot)`.
+- After `SetSequenceSynced` the previous sequence is not frozen: it goes on at the same place of the cycle
+  as the new one while it fades out. If the switch interrupts another transition, the stored pose is used.
 - `SwapSequenceTimers(a, b)` swaps two slots.
 
 ### Pose controllers
