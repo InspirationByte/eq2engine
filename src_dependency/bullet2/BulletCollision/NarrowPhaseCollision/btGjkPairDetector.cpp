@@ -1163,7 +1163,9 @@ void btGjkPairDetector::getClosestPointsNonVirtual(const ClosestPointInput &inpu
 
 			if (orgNormalInB.length2())
 			{
-				if (d2 > d0 && d2 > d1 && d2 > distance)
+				// EQ2 fix: the axis with the largest separation is the contact normal. EPA on touching shapes
+				// (distance below gGjkEpaPenetrationTolerance) may return a tilted axis, the GJK axis is kept then
+				if (d2 > d0 && d2 > d1)
 				{
 					normalInB = orgNormalInB;
 					distance = d2;

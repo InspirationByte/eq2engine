@@ -7,7 +7,8 @@
 
 #pragma once
 
-#define PHYSFILE_VERSION	2
+#define PHYSFILE_VERSION	3
+#define PHYSFILE_VERSION_2	2		// joints without friction, objects without ignoreObjects, still loaded
 #define PHYSFILE_ID			MAKECHAR4('P','O','D','I')
 
 static constexpr const int MAX_PHYS_NAME_LENGTH			= 64;
@@ -15,7 +16,9 @@ static constexpr const int MAX_PHYS_SURF_NAME_LENGTH	= 64;
 static constexpr const int MAX_PHYS_COMMENT_STRING		= 256;
 
 static constexpr const int MAX_PHYS_GEOM_PER_OBJECT		= 32;			// maximum shapes allowed to be in one physics object
+static constexpr const int MAX_PHYS_IGNORE_OBJECTS		= 64;			// objects of the model that can be in physobject_t::ignoreObjects
 static constexpr const float PHYS_DEFAULT_MASS			= (5.0f);
+static constexpr const float PHYS_DEFAULT_JOINT_FRICTION	= 0.0f;
 
 enum EPhysLump : int
 {
@@ -54,10 +57,13 @@ struct physjoint_s
 	int			objA{ -1 };							// physobject_t indices
 	int			objB{ -1 };
 
-	Vector3D	position{ 0 };
+	maVec3	position{ 0 };
 
-	Vector3D	minLimit{ 0 };
-	Vector3D	maxLimit{ 0 };
+	maVec3	minLimit{ 0 };
+	maVec3	maxLimit{ 0 };
+
+	// torque that resists the rotation of the joint, by the weight of object A (the arm of it, m)
+	float		friction{ PHYS_DEFAULT_JOINT_FRICTION };
 };
 ALIGNED_TYPE(physjoint_s, 4) physjoint_t;
 
@@ -85,8 +91,12 @@ struct physobject_s
 	int			numShapes{ 0 };							// shape count
 	int			shapeIndex[MAX_PHYS_GEOM_PER_OBJECT];	// indexes of geomdata
 
-	Vector3D	offset{ vec3_zero };					// object initial offset
-	Vector3D	massCenter{ vec3_zero };				// mass center of object
+	maVec3	offset{ vec3_zero };					// object initial offset
+	maVec3	massCenter{ vec3_zero };				// mass center of object
 	int			bodyPartId{ 0 };						// body part index set in script
+	uint		ignoreObjects[MAX_PHYS_IGNORE_OBJECTS / 32]{ 0 };	// bits of the objects this one doesn't collide with, set in both objects
+
+	bool		IsObjectIgnored(int idx) const	{ return idx < MAX_PHYS_IGNORE_OBJECTS && (ignoreObjects[idx / 32] & (1u << (idx % 32))); }
+	void		IgnoreObject(int idx)			{ ignoreObjects[idx / 32] |= 1u << (idx % 32); }
 };
 ALIGNED_TYPE(physobject_s, 4) physobject_t;

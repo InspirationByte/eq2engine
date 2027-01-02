@@ -259,7 +259,7 @@ def fill_material(mat, texture_path="", color=(0.8, 0.8, 0.8, 1.0)):
 
 
 def show_object_colors():
-	"""The Solid shading of the 3D views shows the object colors (obj.color)."""
+	"""The Solid shading of the 3D views shows the object colors (obj.color), the wires too (curves)."""
 	for window in bpy.context.window_manager.windows:
 		for area in window.screen.areas:
 			if area.type != "VIEW_3D":
@@ -267,3 +267,4 @@ def show_object_colors():
 			for space in area.spaces:
 				if space.type == "VIEW_3D":
 					space.shading.color_type = "OBJECT"
+					space.shading.wireframe_color_type = "OBJECT"

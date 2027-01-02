@@ -29,7 +29,7 @@ public:
 	virtual bool	InitAPI(const ShaderAPIParams& params);
 	virtual void	ExitAPI();
 
-	virtual void	BeginFrame(ISwapChain* swapChain, bool enableVSync);
+	virtual void	BeginFrame(ISwapChain* swapChain, int vSyncInterval);
 	virtual void	EndFrame();
 
 	IShaderAPI*		GetRenderer() const;

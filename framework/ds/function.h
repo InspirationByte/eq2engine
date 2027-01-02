@@ -232,3 +232,32 @@ private:
     };
 };
 
+// Base of a callable structure that calls a const method of the derived structure. The state of the
+// call is in the derived structure on the stack, the called function takes the base by reference.
+// Unlike EqFunction it never allocates memory, but it does not own anything: do not store it.
+//
+// struct FindQuery : public EqFunctionObject<void(CItem* item)>
+// {
+//		FindQuery(int id) : EqFunctionObject(&FindQuery::Process), id(id) {}
+//		void Process(CItem* item) const;
+//		int id;
+// };
+template <typename>
+struct EqFunctionObject;
+
+template <typename R, typename ...Args>
+struct EqFunctionObject<R(Args...)>
+{
+	template <typename T>
+	EqFunctionObject(R(T::*method)(Args...) const)
+		: method(static_cast<Method>(method))
+	{
+	}
+
+	R operator()(Args... args) const { return (this->*method)(std::forward<Args>(args)...); }
+
+private:
+	using Method = R(EqFunctionObject::*)(Args...) const;
+
+	Method	method;
+};

@@ -49,7 +49,7 @@ public:
 	bool					HasVideo() const { return m_videoTrack >= 0; }
 	bool					HasAudio() const { return m_audioTrack >= 0; }
 
-	const IVector2D&		GetVideoSize() const { return m_videoSize; }
+	const maIntVec2&		GetVideoSize() const { return m_videoSize; }
 
 	// stream duration in nanoseconds, 0 if unknown
 	int64					GetDurationNs() const { return m_durationNs; }
@@ -69,7 +69,7 @@ private:
 	int						m_packetFrameIdx{ 0 };
 	int						m_packetFrameCount{ 0 };
 
-	IVector2D				m_videoSize{ 0 };
+	maIntVec2				m_videoSize{ 0 };
 	int64					m_durationNs{ 0 };
 	int						m_videoTrack{ -1 };
 	int						m_audioTrack{ -1 };

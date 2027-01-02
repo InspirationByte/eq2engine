@@ -38,6 +38,7 @@ sub does_line_match_end_block {
   $match |= $line =~ m/^\s*};\s*$/;     # Semicolon,    no comment
   $match |= $line =~ m/^\s*}\s*\/\//;   # No semicolon, comment
   $match |= $line =~ m/^\s*}\s*$/;      # No semicolon, no comment
+  $match |= $line =~ m/^\s*};?\s*\*\//; # End of a commented out block
   return $match;
 }
 
@@ -55,6 +56,9 @@ sub parse_blocks {
   my $lastline;
   my $curBlock;
   while (my $line = <STDIN>) {
+	# imgui.h may have CRLF line endings, the block names are compared with the line end
+	$line =~ s/\r$//;
+
 	if (does_line_match_begin_block($line)) {
 		push @blocknames, $lastline;
 		$curBlock = "";

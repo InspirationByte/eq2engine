@@ -35,9 +35,21 @@ void CWGPUTexture::Release()
 		wgpuTextureViewRelease(view);
 	m_rhiViews.clear();
 
+	if (m_rhiAltView)
+		wgpuTextureViewRelease(m_rhiAltView);
+	m_rhiAltView = nullptr;
+
 	if (m_rhiTexture)
 		wgpuTextureRelease(m_rhiTexture);
 	m_rhiTexture = nullptr;
+}
+
+WGPUTextureView CWGPUTexture::GetWGPUTextureViewOfDimension(ETextureDimension dimension) const
+{
+	// the view must have the dimension of the shader variable, materials use textures and texture arrays in the same slots
+	const bool isArray = m_arraySize > 1;
+	const bool isOther = dimension == (isArray ? TEXDIMENSION_2D : TEXDIMENSION_2DARRAY);
+	return isOther && m_rhiAltView ? m_rhiAltView : m_rhiViews[0];
 }
 
 bool CWGPUTexture::Init(const CRefPtr<CImage> image, const SamplerStateParams& sampler, int flags)
@@ -54,8 +66,8 @@ bool CWGPUTexture::Init(const CRefPtr<CImage> image, const SamplerStateParams& s
 	const ETextureFormat imgFmt = image->GetFormat();
 	const int imgMipCount = image->GetMipMapCount();
 	const bool imgHasMipMaps = (imgMipCount > 1);
-	const int mipStart = imgHasMipMaps ? min(quality, imgMipCount - 1) : 0;
-	const int mipCount = max(imgMipCount - quality, 1);
+	const int mipStart = imgHasMipMaps ? maMin(quality, imgMipCount - 1) : 0;
+	const int mipCount = maMax(imgMipCount - quality, 1);
 	const int texWidth = image->GetWidth(mipStart);
 	const int texHeight = image->GetHeight(mipStart);
 
@@ -80,7 +92,7 @@ bool CWGPUTexture::Init(const CRefPtr<CImage> image, const SamplerStateParams& s
 
 	// since texture is initialized from image buffer, it neeeds copy destination flag
 	m_samplerState = sampler;
-	m_samplerState.maxAnisotropy = max(CWGPURenderAPI::Instance.GetCaps().maxTextureAnisotropicLevel, sampler.maxAnisotropy);
+	m_samplerState.maxAnisotropy = maMax(CWGPURenderAPI::Instance.GetCaps().maxTextureAnisotropicLevel, sampler.maxAnisotropy);
 	
 	WGPUTextureUsage rhiUsageFlags = WGPUTextureUsage_TextureBinding;
 	if (flags & TEXFLAG_STORAGE) rhiUsageFlags |= WGPUTextureUsage_StorageBinding;
@@ -166,6 +178,13 @@ bool CWGPUTexture::Init(const CRefPtr<CImage> image, const SamplerStateParams& s
 	WGPUTextureView rhiView = wgpuTextureCreateView(rhiTexture, &rhiTexViewDesc);
 	m_rhiViews.append(rhiView);
 
+	if (imgType == IMAGE_TYPE_2D)
+	{
+		rhiTexViewDesc.arrayLayerCount = 1;
+		rhiTexViewDesc.dimension = (arraySize > 1) ? WGPUTextureViewDimension_2D : WGPUTextureViewDimension_2DArray;
+		m_rhiAltView = wgpuTextureCreateView(rhiTexture, &rhiTexViewDesc);
+	}
+
 	// TODO: create individual array views
 
 	for (int arrIdx = 0; arrIdx < arraySize; ++arrIdx)
@@ -182,8 +201,8 @@ bool CWGPUTexture::Init(const CRefPtr<CImage> image, const SamplerStateParams& s
 
 				if (IsCompressedFormat(imgFmt))
 				{
-					mipWidth = max(4, mipWidth & ~3);
-					mipHeight = max(4, mipHeight & ~3);
+					mipWidth = (mipWidth + 3) & ~3;
+					mipHeight = (mipHeight + 3) & ~3;
 				}
 
 				const WGPUExtent3D rhiTexSize{ (uint)mipWidth, (uint)mipHeight, (uint)mipDepth };
@@ -321,8 +340,22 @@ void CWGPUTexture::Unlock(IGPUCommandRecorder* writeCmdRecorder)
 		{
 			CWGPUCommandRecorder* recorder = static_cast<CWGPUCommandRecorder*>(writeCmdRecorder);
 
-			CWGPUBuffer tmpBuffer(BufferInfo(1, data.lockByteCount), BUFFERUSAGE_COPY_SRC | BUFFERUSAGE_COPY_DST, "TexLockWriteBuffer");
-			writeCmdRecorder->WriteBuffer(&tmpBuffer, data.lockData, data.lockByteCount, 0);
+			// unlike the queue, buffer copies need aligned rows
+			constexpr int ROW_ALIGNMENT = 256;
+			const int numRows = data.lockSize.height * data.lockSize.arraySize;
+			const int rowPitch = ALIGN(data.lockPitch, ROW_ALIGNMENT);
+
+			Array<ubyte> alignedRows(PP_SL);
+			if (rowPitch != data.lockPitch)
+			{
+				alignedRows.setNum(rowPitch * numRows);
+				for (int i = 0; i < numRows; ++i)
+					memcpy(&alignedRows[i * rowPitch], static_cast<const ubyte*>(data.lockData) + i * data.lockPitch, data.lockPitch);
+			}
+			rhiTexLayout.bytesPerRow = rowPitch;
+
+			CWGPUBuffer tmpBuffer(BufferInfo(1, rowPitch * numRows), BUFFERUSAGE_COPY_SRC | BUFFERUSAGE_COPY_DST, "TexLockWriteBuffer");
+			writeCmdRecorder->WriteBuffer(&tmpBuffer, alignedRows.isEmpty() ? data.lockData : alignedRows.ptr(), rowPitch * numRows, 0);
 
 			WGPUTexelCopyBufferInfo rhiTexBuffer{};
 			rhiTexBuffer.layout = rhiTexLayout;

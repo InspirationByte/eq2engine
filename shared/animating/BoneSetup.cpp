@@ -10,7 +10,7 @@
 
 AnimFrame::AnimFrame(const animframe_t& frame)
 {
-	angBoneAngles = rotateXYZ(frame.angBoneAngles.x, frame.angBoneAngles.y, frame.angBoneAngles.z);
+	angBoneAngles = maRotateXYZ(frame.angBoneAngles.x, frame.angBoneAngles.y, frame.angBoneAngles.z);
 	vecBonePosition = frame.vecBonePosition;
 	pad = 0.0f;
 }
@@ -36,6 +36,17 @@ void AnimSequenceTimer::AdvanceFrame(float fDt)
 {
 	if(!seq)
 		return;
+
+	if (seq->timecontroller)
+	{
+		const AnimPoseController& ctrl = *seq->timecontroller;
+		SetTime(maRemapValClamp(ctrl.interpolatedValue, ctrl.desc->blendRange[0], ctrl.desc->blendRange[1], 0.0f, seq->animations[0]->numFrames - 1));
+
+		// events are raised every time the frame passes them forward
+		while (eventCounter > 0 && seq->events[eventCounter - 1]->frame > seqTime)
+			--eventCounter;
+		return;
+	}
 
 	if (!active)
 	{
@@ -65,7 +76,7 @@ void AnimSequenceTimer::SetTime(float time)
 			eventCounter = 0;
 		}
 
-		currFrame = int(floor(time)) % numAnimationFrames;
+		currFrame = int(maFloor(static_cast<double>(time))) % numAnimationFrames;
 		nextFrame = (currFrame + 1) % numAnimationFrames;
 	}
 	else
@@ -81,8 +92,8 @@ void AnimSequenceTimer::SetTime(float time)
 			time = 0.0f;
 		}
 
-		currFrame = min(int(floor(time)), numAnimationFrames - 1);
-		nextFrame = min(currFrame + 1, numAnimationFrames - 1);
+		currFrame = maMin(int(maFloor(static_cast<double>(time))), numAnimationFrames - 1);
+		nextFrame = maMin(currFrame + 1, numAnimationFrames - 1);
 	}
 
 	seqTime = time;
@@ -97,14 +108,12 @@ void AnimSequenceTimer::Reset()
 	blendWeight = 0.0f;
 
 	playbackSpeedScale = 1.0f;
-	transitionRemainingTime = 0.0f;
 
 	ResetPlayback();
 }
 
 void AnimSequenceTimer::ResetPlayback()
 {
-	transitionRemainingTime = 0.0f;
 	seqTime = 0.0f;
 	nextFrame = 0;
 	currFrame = 0;

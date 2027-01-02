@@ -22,6 +22,6 @@ public:
 protected:
 	virtual void	ParseData(OggVorbis_File* file);
 
-	ubyte*			m_dataCache;   // data chunk
-	int				m_cacheSize;    // in bytes
+	ubyte*			m_dataCache{ nullptr };	// data chunk
+	int				m_cacheSize{ 0 };		// in bytes
 };

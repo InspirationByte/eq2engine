@@ -8,6 +8,10 @@
 #include "core/core_common.h"
 #include "core/ConVar.h"
 
+#ifndef _WIN32
+#include <time.h>
+#endif // _WIN32
+
 #include "NVRHIBackend.h"
 #include "NVRHISwapChainVK.h"
 #include "NVRHILibraryVK.h"
@@ -126,10 +130,87 @@ void CNVRHISwapChainVK::GetBackbufferSize(int& wide, int& tall) const
 	tall = m_swapChainDimensions.y;
 }
 
-void CNVRHISwapChainVK::SetVSync(bool enable)
+void CNVRHISwapChainVK::SetVSync(int interval)
 {
+	const bool enable = interval > 0;
 	if ((m_vSync > 0) != enable)
 		m_vSync = TOGGLE_BIT | (int)enable;
+
+	m_presentInterval = interval;
+}
+
+// clock of VK_GOOGLE_display_timing
+static uint64 GetPresentClock()
+{
+#ifdef _WIN32
+	return 0;	// drivers do not have the extension
+#else
+	timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return ts.tv_sec * 1000000000ull + ts.tv_nsec;
+#endif // _WIN32
+}
+
+uint64 CNVRHISwapChainVK::SchedulePresent()
+{
+	vk::Device vkDevice = CNVRHIRenderLibVK::Instance->m_vkDevice;
+
+	++m_presentId;
+
+	// ask only for the timings that exist: the layer of gamescope 3.16 removes as many as asked, breaks its list
+	// and then returns garbage
+	uint32_t timingCount = 0;
+	vk::Result res = vkDevice.getPastPresentationTimingGOOGLE(m_vkSwapChain, &timingCount, nullptr);
+	if (res == vk::Result::eSuccess && timingCount > 0)
+	{
+		vk::PastPresentationTimingGOOGLE timings[16];
+		timingCount = maMin(timingCount, (uint32_t)elementsOf(timings));
+		res = vkDevice.getPastPresentationTimingGOOGLE(m_vkSwapChain, &timingCount, timings);
+		if ((res == vk::Result::eSuccess || res == vk::Result::eIncomplete) && timingCount > 0)
+		{
+			m_lastShownId = timings[timingCount - 1].presentID;
+			m_lastShownTime = timings[timingCount - 1].actualPresentTime;
+		}
+	}
+
+	vk::RefreshCycleDurationGOOGLE refreshCycle;
+	if (vkDevice.getRefreshCycleDurationGOOGLE(m_vkSwapChain, &refreshCycle) != vk::Result::eSuccess)
+		m_lastShownTime = 0;
+
+	m_frameStartTime = 0;
+	if (!m_lastShownTime)
+		return 0;
+
+	// frames in the queue are shown one by one after the last known one
+	const uint64 frameTime = refreshCycle.refreshDuration * m_presentInterval;
+	const uint64 previousTime = m_lastShownTime + (m_presentId - 1 - m_lastShownId) * frameTime;
+
+	// a frame that waits longer than the whole queue would stop the presentation, start again without the time
+	if (previousTime > GetPresentClock() + frameTime * m_vkSwapChainBuffers.numElem())
+	{
+		m_lastShownTime = 0;
+		return 0;
+	}
+
+	m_frameStartTime = previousTime;
+
+	// the frame is not shown before this time, so it must be a bit earlier than the refresh
+	return previousTime + frameTime - refreshCycle.refreshDuration / 4;
+}
+
+void CNVRHISwapChainVK::WaitForFrameStart() const
+{
+#ifndef _WIN32
+	const uint64 currentTime = GetPresentClock();
+	if (m_frameStartTime <= currentTime)
+		return;
+
+	PROF_EVENT("Wait For Frame Start");
+	timespec ts;
+	ts.tv_sec = 0;
+	ts.tv_nsec = m_frameStartTime - currentTime;
+	nanosleep(&ts, nullptr);
+#endif // _WIN32
 }
 
 bool CNVRHISwapChainVK::UpdateResize()
@@ -163,8 +244,8 @@ bool CNVRHISwapChainVK::UpdateResize()
 
 	// Clamp swap chain extent within the range supported by the device / window surface
 	auto surfaceCaps = vkPhysicalDevice.getSurfaceCapabilitiesKHR(m_vkWindowSurface);
-	const int backBufferWidth = clamp(m_swapChainDimensions.x, surfaceCaps.minImageExtent.width, surfaceCaps.maxImageExtent.width);
-	const int backBufferHeight = clamp(m_swapChainDimensions.y, surfaceCaps.minImageExtent.height, surfaceCaps.maxImageExtent.height);
+	const int backBufferWidth = maClamp(m_swapChainDimensions.x, surfaceCaps.minImageExtent.width, surfaceCaps.maxImageExtent.width);
+	const int backBufferHeight = maClamp(m_swapChainDimensions.y, surfaceCaps.minImageExtent.height, surfaceCaps.maxImageExtent.height);
 
 	// set up Vulkan present mode based on vsync setting and available surface features
 	vk::PresentModeKHR presentMode;
@@ -220,6 +301,8 @@ bool CNVRHISwapChainVK::UpdateResize()
 	m_vkCurrentPresentSemaphore = vk::Semaphore{};
 	m_vkAcquireSemaphoreIndex = 0;
 	m_swapChainBufferIndex = 0;
+	m_lastShownTime = 0;
+	m_frameStartTime = 0;
 
 	const vk::Result res = vkDevice.createSwapchainKHR(&desc, nullptr, &m_vkSwapChain);
 	if (res != vk::Result::eSuccess)
@@ -284,6 +367,20 @@ bool CNVRHISwapChainVK::SwapBuffers()
 		.setSwapchainCount(1)
 		.setPSwapchains(&m_vkSwapChain)
 		.setPImageIndices(&m_swapChainBufferIndex);
+
+	vk::PresentTimeGOOGLE presentTime;
+	const vk::PresentTimesInfoGOOGLE presentTimesInfo(1, &presentTime);
+	if (renderLib->m_displayTimingEnabled && m_presentInterval > 1)
+	{
+		presentTime.desiredPresentTime = SchedulePresent();
+		presentTime.presentID = m_presentId;
+		info.setPNext(&presentTimesInfo);
+	}
+	else
+	{
+		m_lastShownTime = 0;
+		m_frameStartTime = 0;
+	}
 
 	const vk::Result res = renderLib->m_vkPresentQueue.presentKHR(&info);
 	ASSERT_MSG(res == vk::Result::eSuccess || res == vk::Result::eErrorOutOfDateKHR || res == vk::Result::eSuboptimalKHR, "Present failure");

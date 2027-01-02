@@ -86,6 +86,10 @@ void CUIManager::Shutdown()
 	// all childs will be cleaned up
 	SAFE_DELETE(m_rootPanel);
 	m_panels.clear(true);
+
+	for (OffscreenPanel& offscreenPanel : m_offscreenPanels)
+		delete offscreenPanel.panel;
+	m_offscreenPanels.clear(true);
 }
 
 bool CUIManager::LoadLayoutFile(const char* fileName, KVSection& outSec) const
@@ -108,7 +112,7 @@ Panel* CUIManager::GetRootPanel() const
 }
 
 // the element loader
-void CUIManager::RegisterFactory(const char* name, ControlFactoryFn factory)
+void CUIManager::RegisterFactory(const char* name, const char* className, ControlFactoryFn factory)
 {
 	for(int i = 0; i < m_controlFactory.numElem(); i++)
 	{
@@ -121,7 +125,19 @@ void CUIManager::RegisterFactory(const char* name, ControlFactoryFn factory)
 
 	Factory& fac = m_controlFactory.append();
 	fac.factory = factory;
-	fac.name = name;	
+	fac.name = name;
+	fac.className = className;
+}
+
+IUIControl* CUIManager::CreateByClassname(const char* className) const
+{
+	for (const Factory& fac : m_controlFactory)
+	{
+		if (!CString::Compare(fac.className, className))
+			return (*fac.factory)();
+	}
+
+	return nullptr;
 }
 
 // the element loader
@@ -164,10 +180,52 @@ void CUIManager::AddPanel(Panel* panel)
 	m_rootPanel->AddChild(panel);
 }
 
+void CUIManager::AddOffscreenPanel(Panel* panel, const char* textureName, const maIntVec2& textureSize)
+{
+	ASSERT_MSG(arrayFindIndex(m_panels, panel) == -1, "Panel %s was already added to root of UI manager", panel->GetName());
+
+	// materials may keep the texture of the destroyed panel
+	ITexturePtr texture = g_renderAPI->FindTexture(textureName);
+	if (texture)
+	{
+		if (!(texture->GetFlags() & TEXFLAG_RENDERTARGET))
+		{
+			ASSERT_FAIL("Texture %s of panel %s is not a render target", textureName, panel->GetName());
+			return;
+		}
+		g_renderAPI->ResizeRenderTarget(texture, { textureSize.x, textureSize.y, 1 });
+	}
+	else
+	{
+		texture = g_renderAPI->CreateRenderTarget(
+			Builder<TextureDesc>()
+			.Name(textureName)
+			.Size(textureSize.x, textureSize.y)
+			.Format(FORMAT_RGBA8)
+			.Sampler(SamplerStateParams(TEXFILTER_LINEAR, TEXADDRESS_CLAMP))
+			.End()
+		);
+	}
+
+	panel->SetPosition(0);
+	panel->SetSize(textureSize);
+	m_offscreenPanels.append({ panel, texture });
+}
+
 void CUIManager::DestroyPanel( Panel* panel )
 {
 	if(!panel)
 		return;
+
+	const int offscreenPanelIdx = arrayFindIndexF(m_offscreenPanels, [panel](const OffscreenPanel& offscreenPanel) {
+		return offscreenPanel.panel == panel;
+	});
+	if (offscreenPanelIdx != -1)
+	{
+		m_offscreenPanels.removeIndex(offscreenPanelIdx);
+		delete panel;
+		return;
+	}
 
 	if(m_rootPanel)
 		m_rootPanel->RemoveChild(panel, false);
@@ -214,17 +272,17 @@ void CUIManager::DumpPanelsToConsole() const
 	}
 }
 
-void CUIManager::SetViewFrame(const IAARectangle& rect)
+void CUIManager::SetViewFrame(const maIntRect& rect)
 {
 	m_viewFrameRect = rect;
 }
 
-const IAARectangle& CUIManager::GetViewFrame() const
+const maIntRect& CUIManager::GetViewFrame() const
 {
 	return m_viewFrameRect;
 }
 
-IVector2D CUIManager::GetScreenSize() const
+maIntVec2 CUIManager::GetScreenSize() const
 {
 	return m_viewFrameRect.GetSize();
 }
@@ -255,8 +313,46 @@ bool CUIManager::IsWindowsVisible() const
 	return false;
 }
 
+void CUIManager::RenderOffscreenPanels()
+{
+	if (!m_offscreenPanels.numElem())
+		return;
+
+	PROF_EVENT("EqUI render offscreen panels");
+
+	maMat4 prevProj, prevView, prevWorld, prevWorld2;
+	g_matSystem->GetMatrix(MATRIXMODE_PROJECTION, prevProj);
+	g_matSystem->GetMatrix(MATRIXMODE_VIEW, prevView);
+	g_matSystem->GetMatrix(MATRIXMODE_WORLD, prevWorld);
+	g_matSystem->GetMatrix(MATRIXMODE_WORLD2, prevWorld2);
+
+	for (const OffscreenPanel& offscreenPanel : m_offscreenPanels)
+	{
+		if (!offscreenPanel.texture || !offscreenPanel.panel->IsVisible())
+			continue;
+
+		g_matSystem->Setup2D(offscreenPanel.texture->GetWidth(), offscreenPanel.texture->GetHeight());
+
+		IGPURenderPassRecorderPtr rendPassRecorder = g_renderAPI->BeginRenderPass(
+			Builder<RenderPassDesc>()
+			.ColorTarget(offscreenPanel.texture, true)
+			.End()
+		);
+		ControlRenderContext ctrlRenderContext{ rendPassRecorder };
+		offscreenPanel.panel->Render(1, ctrlRenderContext);
+		g_matSystem->QueueCommandBuffer(rendPassRecorder->End());
+	}
+
+	g_matSystem->SetMatrix(MATRIXMODE_PROJECTION, prevProj);
+	g_matSystem->SetMatrix(MATRIXMODE_VIEW, prevView);
+	g_matSystem->SetMatrix(MATRIXMODE_WORLD, prevWorld);
+	g_matSystem->SetMatrix(MATRIXMODE_WORLD2, prevWorld2);
+}
+
 void CUIManager::Render(ITexture* colorTarget)
 {
+	RenderOffscreenPanels();
+
 	if (!m_rootPanel || !colorTarget)
 		return;
 
@@ -304,7 +400,7 @@ bool CUIManager::ProcessMouseEvents(float x, float y, int nMouseButtons, int fla
 	if(!IsWindowsVisible())
 		return false;
 
-	const IVector2D mousePos(x,y);
+	const maIntVec2 mousePos(x,y);
 
 	IUIControl* oldMouseOver = m_mouseOver;
 	m_mouseOver = m_rootPanel->HitTest(mousePos);

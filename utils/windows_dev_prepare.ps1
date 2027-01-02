@@ -2,7 +2,7 @@
 $openal_ver = '1.23.1'
 $sdl2_ver = '2.30.2'
 
-$slang_ver = '2025.19.1'
+$slang_ver = '2026.24.2'
 
 $windows_openal_url = 'https://github.com/kcat/openal-soft/releases/download/' + $openal_ver + '/openal-soft-' + $openal_ver + '-bin.zip'
 $windows_sdl2_url = 'https://github.com/libsdl-org/SDL/releases/download/release-' + $sdl2_ver + '/SDL2-devel-' + $sdl2_ver + '-VC.zip'

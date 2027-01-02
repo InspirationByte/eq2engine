@@ -140,14 +140,14 @@ void CNVRHIRenderLibDXGIBase::WaitForGpuIdle()
 	m_nvrhiDevice->waitForIdle();
 }
 
-void CNVRHIRenderLibDXGIBase::BeginFrame(ISwapChain* swapChain, bool enableVSync)
+void CNVRHIRenderLibDXGIBase::BeginFrame(ISwapChain* swapChain, int vSyncInterval)
 {
 	CNVRHIRenderAPI::Instance.m_deviceLost = false;
 	m_currentSwapChain.Assign(swapChain ? static_cast<CNVRHISwapChainDXGI*>(swapChain) : m_defaultSwapChain);
-	m_currentSwapChain->SetVSync(enableVSync);
 
 	// must obtain valid texture view upon Present
-	g_renderWorker.WaitForExecute(__func__, [this]() {
+	g_renderWorker.WaitForExecute(__func__, [this, vSyncInterval]() {
+		m_currentSwapChain->SetVSync(vSyncInterval);
 		m_currentSwapChain->UpdateResize();
 		m_currentSwapChain->UpdateBackbufferView();
 		return 0;

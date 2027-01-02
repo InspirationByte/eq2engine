@@ -82,23 +82,23 @@ void CWGPURenderPassRecorder::SetIndexBuffer(IGPUBuffer* indexBuf, EIndexFormat 
 	}
 }
 
-void CWGPURenderPassRecorder::SetViewport(const AARectangle& rectangle, float minDepth, float maxDepth)
+void CWGPURenderPassRecorder::SetViewport(const maRect& rectangle, float minDepth, float maxDepth)
 {
-	const Vector2D rectPos = rectangle.GetLeftTop();
-	const Vector2D rectSize = rectangle.GetSize();
+	const maVec2 rectPos = rectangle.GetLeftTop();
+	const maVec2 rectSize = rectangle.GetSize();
 	wgpuRenderPassEncoderSetViewport(m_rhiRenderPassEncoder, rectPos.x, rectPos.y, rectSize.x, rectSize.y, minDepth, maxDepth);
 }
 
-void CWGPURenderPassRecorder::SetScissorRectangle(const IAARectangle& rectangle)
+void CWGPURenderPassRecorder::SetScissorRectangle(const maIntRect& rectangle)
 {
 	// clamp scissor to screen size
-	const IAARectangle screenRect(IVector2D(0, 0), GetRenderTargetDimensions());
-	IAARectangle rect;
-	rect.leftTop = clamp(rectangle.leftTop, screenRect.leftTop, screenRect.rightBottom);
-	rect.rightBottom = clamp(rectangle.rightBottom, screenRect.leftTop, screenRect.rightBottom);
+	const maIntRect screenRect(maIntVec2(0, 0), GetRenderTargetDimensions());
+	maIntRect rect;
+	rect.leftTop = maClamp(rectangle.leftTop, screenRect.leftTop, screenRect.rightBottom);
+	rect.rightBottom = maClamp(rectangle.rightBottom, screenRect.leftTop, screenRect.rightBottom);
 
-	const IVector2D rectPos = rect.GetLeftTop();
-	const IVector2D rectSize = rect.GetSize();
+	const maIntVec2 rectPos = rect.GetLeftTop();
+	const maIntVec2 rectSize = rect.GetSize();
 	wgpuRenderPassEncoderSetScissorRect(m_rhiRenderPassEncoder, rectPos.x, rectPos.y, rectSize.x, rectSize.y);
 }
 

@@ -3,6 +3,7 @@
 
 #include "core/core_common.h"
 #include "utils/CRC32.h"
+#include "ds/MemoryStream.h"
 
 
 constexpr EqStringRef s_StringTestStr1 = "Testing String";
@@ -684,7 +685,7 @@ TEST(EQSTRING_TESTS, FormatLong)
 	EXPECT_EQ(EqString(formatted), "[" + longPart + "]");
 }
 
-static EqStringRef FormatVTest(const char* format, ...)
+static EqStringRef strTestFormatV(const char* format, ...)
 {
 	va_list argptr;
 	va_start(argptr, format);
@@ -693,7 +694,7 @@ static EqStringRef FormatVTest(const char* format, ...)
 	return result;
 }
 
-static EqWStringRef FormatVTestW(const wchar_t* format, ...)
+static EqWStringRef strTestFormatVW(const wchar_t* format, ...)
 {
 	va_list argptr;
 	va_start(argptr, format);
@@ -702,7 +703,7 @@ static EqWStringRef FormatVTestW(const wchar_t* format, ...)
 	return result;
 }
 
-static EqString MakeTestString(int length)
+static EqString strTestMakeString(int length)
 {
 	EqString str;
 	for (int i = 0; i < length; ++i)
@@ -710,7 +711,7 @@ static EqString MakeTestString(int length)
 	return str;
 }
 
-static EqWString MakeTestWString(int length)
+static EqWString strTestMakeWString(int length)
 {
 	EqWString str;
 	for (int i = 0; i < length; ++i)
@@ -720,20 +721,20 @@ static EqWString MakeTestWString(int length)
 
 TEST(EQSTRING_TESTS, FormatV)
 {
-	EXPECT_EQ(FormatVTest("%d-%s", 42, "abc"), "42-abc");
-	EXPECT_EQ(FormatVTest("100%%"), "100%");
-	EXPECT_EQ(FormatVTest("[%s]", ""), "[]");
-	EXPECT_EQ(FormatVTest("").Length(), 0);
-	ASSERT_TRUE(FormatVTest("abc").IsValid());
+	EXPECT_EQ(strTestFormatV("%d-%s", 42, "abc"), "42-abc");
+	EXPECT_EQ(strTestFormatV("100%%"), "100%");
+	EXPECT_EQ(strTestFormatV("[%s]", ""), "[]");
+	EXPECT_EQ(strTestFormatV("").Length(), 0);
+	ASSERT_TRUE(strTestFormatV("abc").IsValid());
 }
 
 TEST(EQSTRING_TESTS, FormatVLongMultipleArgs)
 {
 	// result does not fit initial buffer, so arguments are formatted twice
-	const EqString partA = MakeTestString(300);
-	const EqString partB = MakeTestString(200);
+	const EqString partA = strTestMakeString(300);
+	const EqString partB = strTestMakeString(200);
 
-	const EqStringRef result = FormatVTest("%s|%d|%s|%c", partA.ToCString(), 12345, partB.ToCString(), 'Z');
+	const EqStringRef result = strTestFormatV("%s|%d|%s|%c", partA.ToCString(), 12345, partB.ToCString(), 'Z');
 	EXPECT_EQ(result.Length(), 300 + 1 + 5 + 1 + 200 + 2);
 	EXPECT_EQ(EqString(result), partA + "|12345|" + partB + "|Z");
 }
@@ -743,8 +744,8 @@ TEST(EQSTRING_TESTS, FormatVLengthBoundaries)
 	// cover lengths around initial buffer size and its growth steps
 	for (int length = 0; length < 400; ++length)
 	{
-		const EqString part = MakeTestString(length);
-		const EqStringRef result = FormatVTest("%s", part.ToCString());
+		const EqString part = strTestMakeString(length);
+		const EqStringRef result = strTestFormatV("%s", part.ToCString());
 
 		ASSERT_EQ(result.Length(), length) << "length " << length;
 		ASSERT_EQ(result, part.Ref()) << "length " << length;
@@ -757,7 +758,7 @@ TEST(EQSTRING_TESTS, FormatNested)
 	const EqStringRef result = EqString::Format("%s/%s", EqString::Format("a%d", 1), EqString::Format("b%d", 2));
 	EXPECT_EQ(result, "a1/b2");
 
-	const EqString longPart = MakeTestString(300);
+	const EqString longPart = strTestMakeString(300);
 	const EqStringRef longResult = EqString::Format("<%s>", EqString::Format("%s", longPart));
 	EXPECT_EQ(EqString(longResult), "<" + longPart + ">");
 }
@@ -784,8 +785,8 @@ TEST(EQSTRING_TESTS, AppendFmtAfterFormat)
 
 TEST(EQSTRING_TESTS, AppendFmtAfterFormatLong)
 {
-	const EqString partA = MakeTestString(150);
-	const EqString partB = MakeTestString(250);
+	const EqString partA = strTestMakeString(150);
+	const EqString partB = strTestMakeString(250);
 
 	EqString testString = EqString::Format("%s", partA);
 	testString.AppendFmt("|%s|", partB);
@@ -801,7 +802,7 @@ TEST(EQSTRING_TESTS, AppendFmtFormatArgument)
 	testString.AppendFmt(" %s", EqString::Format("x%d", 5));
 	EXPECT_EQ(testString, "value: x5");
 
-	const EqString longPart = MakeTestString(300);
+	const EqString longPart = strTestMakeString(300);
 	testString.AppendFmt(" %s", EqString::Format("<%s>", longPart));
 	EXPECT_EQ(testString, "value: x5 <" + longPart + ">");
 	ASSERT_TRUE(testString.IsValid());
@@ -812,10 +813,10 @@ TEST(EQSTRING_TESTS, AppendFmtLengthBoundaries)
 	// existing contents of various lengths with appended parts crossing buffer growth steps
 	for (int prefixLength = 0; prefixLength < 100; prefixLength += 7)
 	{
-		const EqString prefix = MakeTestString(prefixLength);
+		const EqString prefix = strTestMakeString(prefixLength);
 		for (int length = 0; length < 300; ++length)
 		{
-			const EqString part = MakeTestString(length);
+			const EqString part = strTestMakeString(length);
 
 			EqString testString = EqString::Format("%s", prefix);
 			testString.AppendFmt("%s", part);
@@ -830,7 +831,7 @@ TEST(EQSTRING_TESTS, AppendFmtLengthBoundaries)
 TEST(EQSTRING_TESTS, AppendFmtSelfArgument)
 {
 	// argument points into the string being extended
-	EqString testString = MakeTestString(100);
+	EqString testString = strTestMakeString(100);
 	const EqString original = testString;
 
 	testString.AppendFmt("|%s", testString);
@@ -851,16 +852,16 @@ TEST(EQWSTRING_TESTS, AppendFmtAfterFormat)
 
 TEST(EQWSTRING_TESTS, FormatV)
 {
-	EXPECT_EQ(FormatVTestW(L"%d-%ls", 42, L"abc").Compare(L"42-abc"), 0);
-	EXPECT_EQ(FormatVTestW(L"").Length(), 0);
-	ASSERT_TRUE(FormatVTestW(L"abc").IsValid());
+	EXPECT_EQ(strTestFormatVW(L"%d-%ls", 42, L"abc").Compare(L"42-abc"), 0);
+	EXPECT_EQ(strTestFormatVW(L"").Length(), 0);
+	ASSERT_TRUE(strTestFormatVW(L"abc").IsValid());
 }
 
 TEST(EQWSTRING_TESTS, FormatVLong)
 {
-	const EqWString longPart = MakeTestWString(500);
+	const EqWString longPart = strTestMakeWString(500);
 
-	const EqWStringRef result = FormatVTestW(L"%ls", longPart.ToCString());
+	const EqWStringRef result = strTestFormatVW(L"%ls", longPart.ToCString());
 	EXPECT_EQ(result.Length(), 500);
 	EXPECT_EQ(result.Compare(longPart), 0);
 }
@@ -869,8 +870,8 @@ TEST(EQWSTRING_TESTS, FormatVLengthBoundaries)
 {
 	for (int length = 0; length < 400; ++length)
 	{
-		const EqWString part = MakeTestWString(length);
-		const EqWStringRef result = FormatVTestW(L"%ls", part.ToCString());
+		const EqWString part = strTestMakeWString(length);
+		const EqWStringRef result = strTestFormatVW(L"%ls", part.ToCString());
 
 		ASSERT_EQ(result.Length(), length) << "length " << length;
 		ASSERT_EQ(result.Compare(part), 0) << "length " << length;
@@ -879,9 +880,9 @@ TEST(EQWSTRING_TESTS, FormatVLengthBoundaries)
 
 TEST(EQWSTRING_TESTS, AppendFmtLong)
 {
-	const EqWString longPart = MakeTestWString(300);
+	const EqWString longPart = strTestMakeWString(300);
 
-	EqWString testString = MakeTestWString(100);
+	EqWString testString = strTestMakeWString(100);
 	const EqWString prefix = testString;
 
 	testString.AppendFmt(L"%ls", longPart.ToCString());
@@ -1412,5 +1413,61 @@ TEST(STRING_UTILS, FilenameUtils)
 	EXPECT_TRUE(fnmPathStripPath(testPathStringExt) == "filename.test");
 
 	EXPECT_TRUE(fnmPathCombine("test", "newpath") == ("test" _CORRECT_PATH_SEPARATOR_STR "newpath"));
+
+	// the dots in the directories are not an extension
+	const char* testPathDotDirs = "../dir.v2\\filename";
+	EXPECT_FALSE(fnmPathHasExt(testPathDotDirs));
+	EXPECT_TRUE(fnmPathApplyExt(testPathDotDirs, "ext") == "../dir.v2\\filename.ext");
+	EXPECT_TRUE(fnmPathStripExt(testPathDotDirs) == testPathDotDirs);
+	EXPECT_TRUE(fnmPathExtractExt(testPathDotDirs).Length() == 0);
+	EXPECT_TRUE(fnmPathExtractExt("../dir.v2/filename.TeSt", true) == "test");
 }
 
+// lengths do not fit 16 bits
+static EqString MakeLongTestString()
+{
+	EqString testString;
+	for (int i = 0; i < 20000; ++i)
+		testString.AppendFmt("%d\n", i);
+	return testString;
+}
+
+TEST(EQSTRING_TESTS, LengthOver64K)
+{
+	const EqString testString = MakeLongTestString();
+	ASSERT_TRUE(testString.IsValid());
+	ASSERT_GT(testString.Length(), 65536);
+	EXPECT_GT(testString.GetSize(), testString.Length());
+	EXPECT_EQ(testString.Length(), static_cast<int>(strlen(testString.ToCString())));
+	EXPECT_EQ(testString.Ref().Length(), testString.Length());
+
+	EqString copy("> ");
+	copy.Append(testString);
+	EXPECT_EQ(copy.Length(), testString.Length() + 2);
+	EXPECT_EQ(copy.Find("19999", true), testString.Length() + 2 - 6);
+}
+
+TEST(EQSTRING_TESTS, StreamReadWrite)
+{
+	const EqString testStrings[] = { EqString(), EqString(s_StringTestStr1), MakeLongTestString(), EqString(s_StringTestStr2) };
+
+	CMemoryStream stream(PP_SL);
+	stream.Open(FS_OPEN_WRITE | FS_OPEN_READ);
+
+	VSSize expectedSize = 0;
+	for (const EqString& testString : testStrings)
+	{
+		stream.WriteObj(testString);
+		expectedSize += sizeof(int) + testString.Length();
+	}
+	EXPECT_EQ(stream.Tell(), expectedSize);
+
+	stream.Seek(0, FS_SEEK_SET);
+	for (const EqString& testString : testStrings)
+	{
+		EqString readString("previous contents");
+		stream.ReadObj(readString);
+		EXPECT_EQ(readString.Length(), testString.Length());
+		EXPECT_TRUE(readString == testString);
+	}
+}

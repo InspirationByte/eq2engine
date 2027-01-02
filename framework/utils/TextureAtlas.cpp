@@ -65,7 +65,7 @@ void CTextureAtlas::InitAtlas( const KVSection* kvs )
 		float x1, y1, x2, y2;
 		entrySec.GetValues(x1, y1, x2, y2);
 
-		m_entries.append({ AARectangle(x1,y1,x2,y2), namesPtr});
+		m_entries.append({ maRect(x1,y1,x2,y2), namesPtr});
 
 		// copy the name
 		strcpy(namesPtr, entrySec.GetName());

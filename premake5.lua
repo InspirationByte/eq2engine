@@ -6,6 +6,7 @@ require ".premake_modules/properties"
 require ".premake_modules/androidndk"
 require ".premake_modules/unitybuild"
 require ".premake_modules/vscode"
+require ".premake_modules/gmake_none"
 
 IS_ANDROID = (_ACTION == "androidndk")
 
@@ -17,6 +18,9 @@ ENGINE_DIR = ENGINE_DIR or _WORKING_DIR
 
 -- project can define own Windows SDK version
 WINSDK_VER = WINSDK_VER or os.getenv("WINSDK_VER") or "latest"
+
+-- root folder of an ARM64 Linux system, adds the arm64 platform to the Linux workspace
+ARM64_SYSROOT = ARM64_SYSROOT or os.getenv("ARM64_SYSROOT")
 
 BUILD_SINGLE_FILE = iif(BUILD_SINGLE_FILE == nil, false, BUILD_SINGLE_FILE)
 
@@ -39,6 +43,7 @@ print("ENABLE_TOOLS =", ENABLE_TOOLS)
 print("ENABLE_MATSYSTEM =", ENABLE_MATSYSTEM)
 print("ENABLE_TESTS =", ENABLE_TESTS)
 print("ENABLE_LIVEPP =", ENABLE_LIVEPP)
+print("ARM64_SYSROOT =", ARM64_SYSROOT)
 print("\n")
 
 -- you can redefine dependencies

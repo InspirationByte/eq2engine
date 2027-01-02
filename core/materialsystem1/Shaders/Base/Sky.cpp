@@ -58,12 +58,12 @@ BEGIN_SHADER_CLASS(Skybox)
 		//g_matSystem->SetBlendingStates(BLENDFACTOR_ONE, BLENDFACTOR_ZERO);
 		//g_matSystem->SetRasterizerStates(CULL_FRONT, FILL_SOLID);
 	
-		Matrix4x4 wvp;
+		maMat4 wvp;
 		g_matSystem->GetWorldViewProjection(wvp);
 
 		wvp = !wvp;
 
-		Vector3D camPos(wvp.rows[0].w, wvp.rows[1].w, wvp.rows[2].w);
+		maVec3 camPos(wvp.rows[0].w, wvp.rows[1].w, wvp.rows[2].w);
 
 		// camera direction
 		//renderAPI->SetShaderConstant(StringIdConst24("camPos"), camPos * 2.0f);

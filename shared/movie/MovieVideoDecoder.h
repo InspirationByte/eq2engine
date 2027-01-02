@@ -43,7 +43,7 @@ class IMovieVideoDecoder
 public:
 	virtual ~IMovieVideoDecoder() = default;
 
-	virtual bool				Init(const IVector2D& videoSize) = 0;
+	virtual bool				Init(const maIntVec2& videoSize) = 0;
 	virtual void				Shutdown() = 0;
 
 	// MOVIE_DECODE_AGAIN means that frames must be received before sending the same packet again

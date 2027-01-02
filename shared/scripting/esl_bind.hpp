@@ -139,6 +139,7 @@ static int DestroyImpl(lua_State* L)
 	using BaseUType = BaseType<UT>;
 
 	// destructor is safe to use statically-compiled ByVal
+	// BY_VALUE objects live in the memory of Lua, they are always destroyed here
 	if constexpr (GetPushType<T>() == BY_VALUE)
 	{
 		ESL_VERBOSE_LOG("destroy val %s", LuaBaseTypeAlias<T>::value);
@@ -165,14 +166,14 @@ static int DestroyImpl(lua_State* L)
 		if constexpr (GetPushType<BaseUType>() == REF_PTR)
 		{
 			ESL_VERBOSE_LOG("deref obj %s", LuaBaseTypeAlias<T>::value);
-			static_cast<T*>(ud->objPtr)->Ref_Drop();
+			DestroyCollectedObject(L, ud->objPtr, [](void* objPtr) { static_cast<T*>(objPtr)->Ref_Drop(); });
 		}
 		else
 		{
 			if (ud->flags & BOX_UD_FLAG_OWNED)
 			{
 				ESL_VERBOSE_LOG("destroy owned obj %s", LuaBaseTypeAlias<T>::value);
-				delete static_cast<T*>(ud->objPtr);
+				DestroyCollectedObject(L, ud->objPtr, [](void* objPtr) { delete static_cast<T*>(objPtr); });
 				ud->flags &= ~BOX_UD_FLAG_OWNED;
 				ud->objPtr = nullptr;
 			}
@@ -242,7 +243,6 @@ struct PushGetImpl
 		isConst = false;
 
 		static_assert(std::is_fundamental_v<BaseUType> == false, "GetObject used for fundamental type");
-		ASSERT(upcastBaseInfo.offset == 0);
 
 		if constexpr (GetPushType<BaseUType>() == BY_VALUE)
 		{
@@ -591,7 +591,15 @@ static decltype(auto) GetValue(lua_State* L, int index)
 		if (!typeChecker(LUA_TNUMBER))
 			return Result::Failure(EqString::Format("expected %s, got %s", LuaBaseTypeAlias<T>::value, lua_typename(L, argType)));
 
-		return Result{ {}, true, {}, static_cast<T>(lua_tointeger(L, index)) };
+		lua_Integer value = 0;
+		if (!ToInteger(L, index, value))
+		{
+			if constexpr (!SilentTypeCheck)
+				luaL_argerror(L, index, "number is out of integer range");
+			return Result::Failure("number is out of integer range");
+		}
+
+		return Result{ {}, true, {}, static_cast<T>(value) };
 	}
 	else if constexpr (
 		   std::is_same_v<T, float>
@@ -627,7 +635,7 @@ static decltype(auto) GetValue(lua_State* L, int index)
 		using Result = ResultWithValue<BaseType<T>>;
 
 		if (argType != LUA_TNIL && !typeChecker(LUA_TFUNCTION))
-			return Result::Failure();
+			return Result::Failure(EqString::Format("expected %s, got %s", LuaBaseTypeAlias<T>::value, lua_typename(L, argType)));
 
 		return Result{ {}, true, {}, BaseType<T>(L, index) };
 	}
@@ -638,7 +646,7 @@ static decltype(auto) GetValue(lua_State* L, int index)
 		using Result = ResultWithValue<BaseType<T>>;
 
 		if (argType != LUA_TNIL && !typeChecker(LUA_TTABLE))
-			return Result::Failure();
+			return Result::Failure(EqString::Format("expected %s, got %s", LuaBaseTypeAlias<T>::value, lua_typename(L, argType)));
 
 		return Result{ {}, true, {}, BaseType<T>(L, index) };
 
@@ -1149,15 +1157,23 @@ struct MemberVariableBinder<T, MemberVar> : public esl::ScriptBind
 		return 1;
 	}
 
+	// returns -1 and pushes the error message if the value has a wrong type
 	int SetterFunc(lua_State* L)
 	{
 		T* thisPtr = static_cast<T*>(this->thisPtr);
 
-		// enums and fundamental types should be by-value
-		if constexpr (std::is_fundamental<V>::value || std::is_enum<V>::value)
-			thisPtr->*MemberVar = *runtime::GetValue<V, true>(L, 2);
-		else
-			thisPtr->*MemberVar = *runtime::GetValue<V&, true>(L, 2);
+		// enums, fundamental types and pointers should be by-value
+		constexpr bool isByValue = std::is_fundamental_v<V> || std::is_enum_v<V> || std::is_pointer_v<V>;
+		constexpr bool isNullable = std::is_pointer_v<V> || IsRefPtr<V>::value || IsWeakPtr<V>::value;
+
+		auto result = runtime::GetValue<std::conditional_t<isByValue, V, V&>, true>(L, 2);
+		if (!result && !(isNullable && lua_isnil(L, 2)))
+		{
+			lua_pushstring(L, result.errorMessage);
+			return -1;
+		}
+
+		thisPtr->*MemberVar = *result;
 		return 0;
 	}
 };
@@ -1272,7 +1288,11 @@ Member ClassBinder<T>::MakeDestructor()
 		Member m;
 		m.type = MEMB_DTOR;
 		m.name = "__gc";
-		m.staticFunc = &runtime::DestroyImpl<T>;
+		// Lua frees the memory of values itself, objects without __gc are cheaper to collect
+		if constexpr (GetPushType<T>() == BY_VALUE && std::is_trivially_destructible_v<T>)
+			m.staticFunc = nullptr;
+		else
+			m.staticFunc = &runtime::DestroyImpl<T>;
 		return m;
 	}
 }

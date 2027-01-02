@@ -12,6 +12,7 @@
 
 class CEqJobManager;
 class CEqStudioGeom;
+using CEqStudioGeomPtr = CRefPtr<CEqStudioGeom>;
 
 static constexpr const int STUDIOCACHE_INVALID_IDX = -1;
 
@@ -22,7 +23,8 @@ static constexpr const int STUDIOCACHE_INVALID_IDX = -1;
 class CStudioCache
 {
 public:
-	CStudioCache() = default;
+	CStudioCache();
+	~CStudioCache();
 
 	void					Init(CEqJobManager* jobMng);
 	void					Shutdown();
@@ -32,7 +34,11 @@ public:
 	int						GetModelCount() const;
 	CEqStudioGeom*			GetModel(int index) const;
 	int						PrecacheModel(const char* modelName);
-	void					FreeModel(int index);
+
+	// Deletes the model if it's loaded and only the cache holds it. Everything that keeps a model must hold CEqStudioGeomPtr.
+	// Call it when no other thread takes models from the cache.
+	bool					CanFreeModel(int index) const;
+	bool					FreeModel(int index);
 
 	int						GetMotionDataCount() const;
 	const StudioMotionData*	GetMotionData(int index) const;
@@ -51,7 +57,7 @@ private:
 	CEqJobManager*				m_jobMng{ nullptr };
 
 	Map<int, int>				m_geomCacheIndex{ PP_SL };
-	Array<CEqStudioGeom*>		m_geomCachedList{ PP_SL };
+	Array<CEqStudioGeomPtr>		m_geomCachedList{ PP_SL };
 	Array<int>					m_geomFreeCacheSlots{ PP_SL };
 
 	Map<int, int>				m_motionCacheIndex{ PP_SL };

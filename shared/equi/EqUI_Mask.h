@@ -23,20 +23,20 @@ public:
 	virtual ~Mask();
 
 	void				Parse(const KVSection& sec) override;
-	void				DrawSelf(const IAARectangle& rect, IGPURenderPassRecorder* rendPassRecorder) override;
+	void				DrawSelf(const maIntRect& rect, IGPURenderPassRecorder* rendPassRecorder) override;
 	void				RenderChilds(int depth, RenderContextAbstract& context) override;
 
 	// UV rectangle
-	AARectangle			GetUVRegion() const;
-	void				SetUVRegion(const AARectangle& rect);
+	maRect			GetUVRegion() const;
+	void				SetUVRegion(const maRect& rect);
 
 private:
 	void				InitMask(const char* fileName);
 
-	IAARectangle		m_renderRect;
+	maIntRect		m_renderRect;
 	ITexturePtr			m_maskedChilds;
 	IMaterialPtr		m_maskMaterial;
-	AARectangle			m_uvRegion;
+	maRect			m_uvRegion;
 	ColorRGBA			m_color{ color_white };
 };
 

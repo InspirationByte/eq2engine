@@ -11,18 +11,18 @@ struct SpiralIterator
 {
 	static int GetIterations(int radius);
 
-	SpiralIterator(const IVector2D& cell, int numIter) 
+	SpiralIterator(const maIntVec2& cell, int numIter) 
 		: cell(cell), numIter(numIter) {}
 	bool AtEnd() const;
 
 	void operator++();
-	IVector2D operator*() const;
+	maIntVec2 operator*() const;
 
 	int numIter{ 0 };
 	int dir{ 0 };
 	int p{ 0 };
 	int q{ 0 };
-	IVector2D cell{ 0 };
+	maIntVec2 cell{ 0 };
 };
 
 inline int SpiralIterator::GetIterations(int radius)
@@ -38,9 +38,9 @@ inline bool SpiralIterator::AtEnd() const
 	return numIter <= 0;
 }
 
-inline IVector2D SpiralIterator::operator*() const
+inline maIntVec2 SpiralIterator::operator*() const
 {
-	return cell + IVector2D(p, q);
+	return cell + maIntVec2(p, q);
 }
 
 inline void SpiralIterator::operator++()

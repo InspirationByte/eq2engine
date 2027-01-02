@@ -8,7 +8,9 @@
 #pragma once
 #include "core/IFileSystem.h"
 #include "core/platform/OSFile.h"
-#include "SourceControl.h"
+#ifdef ENABLE_SOURCE_CONTROL
+#include "core/ISourceControl.h"
+#endif
 
 class CBasePackageReader;
 struct FSSearchPathInfo;
@@ -111,6 +113,9 @@ public:
 	// NOTE: packageName must be root-level package file
 	bool						AddPackage(const char* packageName, ESearchPath type, const char* mountPath = nullptr);
 	void						RemovePackage(const char* packageName);
+
+	void						AddPackage(const IPackFileReaderPtr& reader, ESearchPath type);
+	void						RemovePackage(const IPackFileReaderPtr& reader);
 	
 	// opens package for further reading. Does not add package as FS layer
 	IPackFileReaderPtr			OpenPackage(const char* packageName, int searchFlags = -1);
@@ -137,9 +142,12 @@ public:
 	ESourceControlStatus		SetSourceControlOnline(bool online);
 	void						SetSourceControlStatusCallback(const SourceControlStatusFunc& func);
 	void						CheckoutSourceControlFiles(const char* fileOrDirName, ESearchPath search, ESourceControlFileType fileType);
+	void						PrepareSourceControlFiles(ArrayCRef<EqString> fileNames, ESearchPath search, ESourceControlFileType fileType);
 	void						AddSourceControlFile(const char* fileName, ESearchPath search, ESourceControlFileType fileType);
 
+#ifdef ENABLE_SOURCE_CONTROL
 	ISourceControl*				GetSourceControl() const { return m_sourceControl.Ptr(); }
+#endif // ENABLE_SOURCE_CONTROL
 
 	//-------------------------
 	bool						IsInitialized() const { return m_isInit; }
@@ -164,7 +172,9 @@ protected:
 	
 	Array<FSFindData*>			m_findDatas{ PP_SL };
 
+#ifdef ENABLE_SOURCE_CONTROL
 	ISourceControlPtr			m_sourceControl;
+#endif
 
 	bool						m_isInit{ false };
 };

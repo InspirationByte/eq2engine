@@ -49,6 +49,7 @@ bool CNVRHIRenderLibD3D11::InitAPI(const ShaderAPIParams& params)
 	{
 		// fill ShaderAPI capabilities
 		ShaderAPICapabilities& caps = CNVRHIRenderAPI::Instance.m_caps;
+		caps.presentIntervalSupport = true;
 		caps.minUniformBufferOffsetAlignment = supLimits.minUniformBufferOffsetAlignment;
 		caps.minStorageBufferOffsetAlignment = supLimits.minStorageBufferOffsetAlignment;
 		caps.maxDynamicUniformBuffersPerPipelineLayout = supLimits.maxDynamicUniformBuffersPerPipelineLayout;

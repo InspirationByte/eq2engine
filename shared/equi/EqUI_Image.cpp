@@ -38,7 +38,7 @@ void Image::Parse(const KVSection& sec )
 	const bool flipY = KV_GetValueBool(sec.FindSection("flipY"), 0, (m_imageFlags & FLIP_Y) > 0);
 
 	m_imageFlags = (flipX ? FLIP_X : 0) | (flipY ? FLIP_Y : 0);
-	m_uvRegion = AARectangle(0.0f, 0.0f, 1.0f, 1.0f);
+	m_uvRegion = maRect(0.0f, 0.0f, 1.0f, 1.0f);
 
 	const KVSection* pathBase = sec.FindSection("path");
 	if (pathBase)
@@ -68,7 +68,7 @@ void Image::Parse(const KVSection& sec )
 
 void Image::SetMaterial(const char* materialName)
 {
-	m_uvRegion = AARectangle(0.0f, 0.0f, 1.0f, 1.0f);
+	m_uvRegion = maRect(0.0f, 0.0f, 1.0f, 1.0f);
 	SetMaterialInternal(g_matSystem->GetMaterial(materialName));
 }
 
@@ -118,22 +118,22 @@ const ColorRGBA& Image::GetColor() const
 	return m_color;
 }
 
-AARectangle Image::GetUVRegion() const
+maRect Image::GetUVRegion() const
 {
 	const TextureExtent texSize = m_material->GetBaseTexture(0) ? m_material->GetBaseTexture(0)->GetSize() : TextureExtent{ 1, 1 };
-	return AARectangle(m_uvRegion.leftTop * texSize.xy(), m_uvRegion.rightBottom * texSize.xy());
+	return maRect(m_uvRegion.leftTop * texSize.xy(), m_uvRegion.rightBottom * texSize.xy());
 }
 
-void Image::SetUVRegion(const AARectangle& rect)
+void Image::SetUVRegion(const maRect& rect)
 {
 	const TextureExtent texSize = m_material->GetBaseTexture(0) ? m_material->GetBaseTexture(0)->GetSize() : TextureExtent{ 1, 1 };
-	const Vector2D invSize = 1.0f / texSize.xy();
-	m_uvRegion = AARectangle(rect.leftTop * invSize, rect.rightBottom * invSize);
+	const maVec2 invSize = 1.0f / texSize.xy();
+	m_uvRegion = maRect(rect.leftTop * invSize, rect.rightBottom * invSize);
 }
 
-void Image::DrawSelf( const IAARectangle& rect, IGPURenderPassRecorder* rendPassRecorder)
+void Image::DrawSelf( const maIntRect& rect, IGPURenderPassRecorder* rendPassRecorder)
 {
-	AARectangle uvRect = m_uvRegion;
+	maRect uvRect = m_uvRegion;
 	if (m_imageFlags & FLIP_X)
 		uvRect.FlipX();
 
@@ -151,9 +151,7 @@ void Image::DrawSelf( const IAARectangle& rect, IGPURenderPassRecorder* rendPass
 	defaultRenderPass.cullMode = CULL_NONE;
 
 	meshBuilder.Begin(PRIM_TRIANGLE_STRIP);
-		meshBuilder.Color4fv(m_color);
-		meshBuilder.TexturedQuad2(rect.GetLeftBottom(), rect.GetLeftTop(), rect.GetRightBottom(), rect.GetRightTop(),
-			uvRect.GetLeftBottom(), uvRect.GetLeftTop(), uvRect.GetRightBottom(), uvRect.GetRightTop());
+		MeshAddSmoothRectangle(meshBuilder, rect, uvRect, m_color);
 	if(meshBuilder.End(drawCmd))
 		g_matSystem->SetupDrawCommand(drawCmd, RenderPassContext(rendPassRecorder, &defaultRenderPass));
 }

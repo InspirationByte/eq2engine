@@ -19,11 +19,11 @@ DEFINE_MATVARPROXY(MatTextureProxy, ITexturePtr);
 DEFINE_MATVARPROXY(MatStringProxy, EqString);
 DEFINE_MATVARPROXY(MatIntProxy, int);
 DEFINE_MATVARPROXY(MatFloatProxy, float);
-DEFINE_MATVARPROXY(MatVec2Proxy, Vector2D);
-DEFINE_MATVARPROXY(MatVec3Proxy, Vector3D);
-DEFINE_MATVARPROXY(MatVec4Proxy, Vector4D);
-DEFINE_MATVARPROXY(MatM3x3Proxy, Matrix3x3);
-DEFINE_MATVARPROXY(MatM4x4Proxy, Matrix4x4);
+DEFINE_MATVARPROXY(MatVec2Proxy, maVec2);
+DEFINE_MATVARPROXY(MatVec3Proxy, maVec3);
+DEFINE_MATVARPROXY(MatVec4Proxy, maVec4);
+DEFINE_MATVARPROXY(MatM3x3Proxy, maMat3);
+DEFINE_MATVARPROXY(MatM4x4Proxy, maMat4);
 
 template<> struct MatProxyTypeResolve<bool> { using ProxyType = MatIntProxy; };
 
@@ -76,65 +76,65 @@ inline void MatVarProxy<int>::Set(const int& nValue)
 }
 
 template<>
-inline void MatVarProxy<Vector2D>::Set(const Vector2D& vector)
+inline void MatVarProxy<maVec2>::Set(const maVec2& vector)
 {
 	if (!m_vars)
 		return;
 
 	MatVarData& var = m_vars->variables[m_matVarIdx];
-	*(Vector2D*)var.vector = vector;
+	*(maVec2*)var.vector = vector;
 }
 
 template<>
-inline void MatVarProxy<Vector3D>::Set(const Vector3D& vector)
+inline void MatVarProxy<maVec3>::Set(const maVec3& vector)
 {
 	if (!m_vars)
 		return;
 
 	MatVarData& var = m_vars->variables[m_matVarIdx];
-	if(m_vars->onChangedCb && memcmp(var.vector, &vector, sizeof(Vector3D)))
+	if(m_vars->onChangedCb && memcmp(var.vector, &vector, sizeof(maVec3)))
 		m_vars->onChangedCb(m_matVarIdx, m_vars->onChangedUserData);
 
-	*(Vector3D*)var.vector = vector;
+	*(maVec3*)var.vector = vector;
 }
 
 template<>
-inline void MatVarProxy<Vector4D>::Set(const Vector4D& vector)
+inline void MatVarProxy<maVec4>::Set(const maVec4& vector)
 {
 	if (!m_vars)
 		return;
 
 	MatVarData& var = m_vars->variables[m_matVarIdx];
-	if(m_vars->onChangedCb && memcmp(var.vector, &vector, sizeof(Vector4D)))
+	if(m_vars->onChangedCb && memcmp(var.vector, &vector, sizeof(maVec4)))
 		m_vars->onChangedCb(m_matVarIdx, m_vars->onChangedUserData);
 
-	*(Vector4D*)var.vector = vector;
+	*(maVec4*)var.vector = vector;
 }
 
 template<>
-inline void MatVarProxy<Matrix3x3>::Set(const Matrix3x3& matrix)
+inline void MatVarProxy<maMat3>::Set(const maMat3& matrix)
 {
 	if (!m_vars)
 		return;
 
 	MatVarData& var = m_vars->variables[m_matVarIdx];
-	if(m_vars->onChangedCb && memcmp(var.vector, &matrix, sizeof(Matrix3x3)))
+	if(m_vars->onChangedCb && memcmp(var.vector, &matrix, sizeof(maMat3)))
 		m_vars->onChangedCb(m_matVarIdx, m_vars->onChangedUserData);
 
-	*(Matrix3x3*)var.vector = matrix;
+	*(maMat3*)var.vector = matrix;
 }
 
 template<>
-inline void MatVarProxy<Matrix4x4>::Set(const Matrix4x4& matrix)
+inline void MatVarProxy<maMat4>::Set(const maMat4& matrix)
 {
 	if (!m_vars)
 		return;
 
 	MatVarData& var = m_vars->variables[m_matVarIdx];
-	if(m_vars->onChangedCb && memcmp(var.vector, &matrix, sizeof(Matrix4x4)))
+	if(m_vars->onChangedCb && memcmp(var.vector, &matrix, sizeof(maMat4)))
 		m_vars->onChangedCb(m_matVarIdx, m_vars->onChangedUserData);
 
-	*(Matrix4x4*)var.vector = matrix;
+	*(maMat4*)var.vector = matrix;
 }
 
 template<>
@@ -184,53 +184,53 @@ inline const EqString& MatVarProxy<EqString>::Get() const
 }
 
 template<>
-inline const Vector2D& MatVarProxy<Vector2D>::Get() const
+inline const maVec2& MatVarProxy<maVec2>::Get() const
 {
 	if (!m_vars)
 		return vec2_zero;
 
 	const MatVarData& var = m_vars->variables[m_matVarIdx];
-	return *(Vector2D*)var.vector;
+	return *(maVec2*)var.vector;
 }
 
 template<>
-inline const Vector3D& MatVarProxy<Vector3D>::Get() const
+inline const maVec3& MatVarProxy<maVec3>::Get() const
 {
 	if (!m_vars)
 		return vec3_zero;
 
 	const MatVarData& var = m_vars->variables[m_matVarIdx];
-	return *(Vector3D*)var.vector;
+	return *(maVec3*)var.vector;
 }
 
 template<>
-inline const Vector4D& MatVarProxy<Vector4D>::Get() const
+inline const maVec4& MatVarProxy<maVec4>::Get() const
 {
 	if (!m_vars)
 		return vec4_zero;
 
 	const MatVarData& var = m_vars->variables[m_matVarIdx];
-	return *(Vector4D*)var.vector;
+	return *(maVec4*)var.vector;
 }
 
 template<>
-inline const Matrix3x3& MatVarProxy<Matrix3x3>::Get() const
+inline const maMat3& MatVarProxy<maMat3>::Get() const
 {
 	if (!m_vars)
 		return identity3;
 
 	const MatVarData& var = m_vars->variables[m_matVarIdx];
-	return *(Matrix3x3*)var.vector;
+	return *(maMat3*)var.vector;
 }
 
 template<>
-inline const Matrix4x4& MatVarProxy<Matrix4x4>::Get() const
+inline const maMat4& MatVarProxy<maMat4>::Get() const
 {
 	if (!m_vars)
 		return identity4;
 
 	const MatVarData& var = m_vars->variables[m_matVarIdx];
-	return *(Matrix4x4*)var.vector;
+	return *(maMat4*)var.vector;
 }
 
 template<>

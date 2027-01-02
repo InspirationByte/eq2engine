@@ -27,6 +27,9 @@ enum EEdgeAAMode : int
 class CRenderFullScreenEdgeAA
 {
 public:
+	// the resources of several instances need different names
+	CRenderFullScreenEdgeAA(const char* nameSuffix = "") : m_nameSuffix(nameSuffix) {}
+
 	bool			Init(EEdgeAAMode mode);
 	void			Shutdown();
 
@@ -34,23 +37,31 @@ public:
 	void			SetMode(EEdgeAAMode mode);
 	bool			IsEnabled() const;
 
-	void			PreRender(IGPUCommandRecorder* cmdRecorder);
+	// source is the back buffer by default. It can be the target of Render
+	void			PreRender(IGPUCommandRecorder* cmdRecorder, ITexture* source = nullptr);
 	void			Render(IGPURenderPassRecorder* rendPassRecorder);
+
+	// PreRender and Render of the scene before it is stretched to the back buffer.
+	// The host skips its own pass in this frame
+	void			RenderScene(IGPUCommandRecorder* cmdRecorder, ITexture* scene);
+	bool			TakeSceneRendered();
 
 protected:
 	EEdgeAAMode		GetMode() const;
 
-	IVector2D		CopyBackbuffer(IGPUCommandRecorder* cmdRecorder);
+	maIntVec2		CopySource(IGPUCommandRecorder* cmdRecorder, ITexture* source);
 
-	void			PreRenderFXAA(IGPUCommandRecorder* cmdRecorder);
+	void			PreRenderFXAA(IGPUCommandRecorder* cmdRecorder, ITexture* source);
 	void			RenderFXAA(IGPURenderPassRecorder* rendPassRecorder);
 
-	bool			InitSMAA(const IVector2D& screenSize);
-	void			PreRenderSMAA(IGPUCommandRecorder* cmdRecorder);
+	bool			InitSMAA(const maIntVec2& screenSize);
+	void			PreRenderSMAA(IGPUCommandRecorder* cmdRecorder, ITexture* source);
 	void			RenderSMAA(IGPURenderPassRecorder* rendPassRecorder);
 
+	const char*				m_nameSuffix;
 	EEdgeAAMode				m_mode{ EDGEAA_NONE };
 	bool					m_initialized{ false };
+	bool					m_sceneRendered{ false };
 
 	IMaterialPtr			m_edgeAAMat;
 	MatVec4Proxy			m_edgeAASettings;
@@ -68,3 +79,6 @@ protected:
 	IGPURenderPipelinePtr	m_smaaBlendPipeline;
 	ETextureFormat			m_smaaBlendTargetFormat{ FORMAT_NONE };
 };
+
+// the one of the host, its mode is r_aa
+extern CStaticAutoPtr<CRenderFullScreenEdgeAA> g_fullScreenEdgeAA;

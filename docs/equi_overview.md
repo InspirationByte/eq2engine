@@ -31,6 +31,11 @@ every frame and passes mouse and keyboard events to it (see
 - **Panels:** `AddPanel(panel)` adds a top-level panel to the root. Panel names must be unique
   (`FindPanel(name)` is case-insensitive). `DestroyPanel(panel)` removes and deletes it.
   `BringToTop(panel)` / `GetTopPanel()` change and return the drawing order.
+- **Offscreen panels:** `AddOffscreenPanel(panel, textureName, textureSize)` draws the panel to an own render
+  target every frame instead of the screen, for screens in the world: a material with
+  `basetexture "<textureName>"` shows it. Call it before the material is loaded. The panel is resized to the
+  texture (parsed `size` is the layout size), has no input and is not found by `FindPanel`. The world
+  is drawn before EqUI, so it shows the texture of the previous frame. Remove it with `DestroyPanel`.
 - **View frame:** the host sets it to the window or the state viewport size each frame
   (`SetViewFrame`). `GetScreenSize()` returns its size.
 - **Focus:** `SetFocus(control)` / `GetFocus()` — the keyboard focus. Clicking a control focuses
@@ -66,7 +71,10 @@ Controls are created by class name (case-insensitive) through registered factori
 | `mask` | `Mask` | Masked children |
 | `progressBar` | `ProgressBar` | Horizontal fill bar |
 
-`CreateElement(name)` returns a new control; `Create<T>()` creates by `T::Classname()` and casts.
+`CreateElement(name)` returns a new control by the factory name (as in layout files); `Create<T>()` finds
+the factory by the class name `T::Classname()` from `EQUI_CLASS`, which may differ from the factory name
+(the game control `replaytimeline` is `DrvSynReplayTimeline`), and casts. `DECLARE_EQUI_CONTROL` defines both
+the factory and the class name function, the registration macros pass both to `RegisterFactory`.
 To add a control type, derive from `IUIControl` (or another control), add `EQUI_CLASS(Class, Base)`
 in the class body, implement `DrawSelf`, define the factory with
 `DECLARE_EQUI_CONTROL(name, Class)` in its `.cpp` and register it with
@@ -140,13 +148,13 @@ panel
 | `label "text"` | UTF-8 text, or `#TOKEN` for a localized string |
 | `align ...` | Alignment inside the parent: `left`, `right`, `hcenter`, `top`, `bottom`, `vcenter`, `center` |
 | `anchors ...` | Sides kept at the same distance when the parent is resized: `left`, `top`, `right`, `bottom`, `all` |
-| `scaling mode` | How the parent's resize scales the control: `none`, `inherit`, `inherit_min`, `inherit_max`, `aspectw`, `aspecth` / `uniform`, `aspect_min`, `aspect_max` |
+| `scaling mode` | How the parent's size ratio scales the control: `none`, `inherit`, `inherit_min`, `inherit_max`, `aspectw`, `aspecth` / `uniform`, `aspect_min`, `aspect_max`; see [Size and scaling](#size-and-scaling) |
 | `transform { rotate deg; translate x y; elementScale x y; skew x y; }` | Extra transform around the control center (does not affect hit testing). `skew` is a shear in degrees, applied before rotation and scale: `x > 0` leans the vertical sides like `/` (top edge moves right), `y > 0` raises the right side; a single value is `x`. Clamped to ±80 |
 | `clipChilds 0/1`, `clipTransform 0/1` | Clip children to this control's rectangle; apply the transform to the clip rectangle. Default is inherited from the parent |
 | `command <args>` | Handler for the `command` event, see [Events](#events) |
 | `font "Name" [size] [bold] [italic]` | Font of the control. A single name refers to an entry of `fonts` in this control or a parent |
 | `fonts { Name "Font" size; ... }` | Named fonts for children (text properties can be set per entry) |
-| `fontScale x y`, `textColor r g b a`, `textAlign ...`, `textCase upper/lower`, `textWeight`, `textMonospace`, `textShadowColor`, `textShadowOffset`, `textShadowWeight` | Text style |
+| `fontScale x y`, `textColor r g b a`, `textAlign ...`, `textCase upper/lower/none`, `textWeight`, `textMonospace`, `textShadowColor`, `textShadowOffset`, `textShadowWeight` | Text style |
 
 Control-specific keys:
 
@@ -159,14 +167,34 @@ Control-specific keys:
 
 ### Size and scaling
 
-Positions and sizes are in layout units. When the manager resizes the root panel to the view
-frame, the difference between the current and the parsed size (`GetSizeDiff()`,
-`GetSizeDiffPerc()`) is used by children:
+Positions and sizes are in layout units. Every control remembers the size it was parsed with
+(`size` of its section, read by `InitFromKeyValues`); `SetSize` changes only the current size. The
+ratio of the two is the control's size ratio (`GetSizeDiffPerc()`, current / parsed), the difference
+is `GetSizeDiff()`. Only children use them: a control's own rectangle does not depend on its own
+ratio.
 
-- **Scaling** multiplies position, size and font scale by the parent's size ratio
-  (`CalcScaling()`). `uniform` keeps the aspect ratio by using the vertical ratio, so a layout
-  made for 640×480 keeps its proportions on wide screens.
-- **Anchors** move or stretch the control by the parent's size difference.
+- **Scaling.** `CalcScaling()` of a control is the size ratio of its parent multiplied by the
+  scaling of the parent, so the ratios of all ancestors accumulate. Position, size and font scale
+  are multiplied by it. Children of the root panel are not scaled; screen overlay panels
+  (`AddPanel` panels with `screenOverlay`) are resized to the view frame every frame, so a layout
+  made for `size 640 480` is scaled to the screen through them.
+- **Modes** (`scaling`) only change how the parent's ratio is applied:
+
+  | Mode | Parent's ratio `(x, y)` used as |
+  |---|---|
+  | `none` (default), `inherit` | `(x, y)`; `none` does not turn scaling off |
+  | `aspecth` / `uniform` | `(y, y)`: keeps proportions, a 640×480 layout keeps its look on wide screens |
+  | `aspectw` | `(x, x)` |
+  | `aspect_min` | the larger component on both axes (the name is swapped with `aspect_max` in code) |
+  | `aspect_max` | the smaller component on both axes |
+  | `inherit_min`, `inherit_max` | `(x, y)`, the accumulated ancestor scaling is made uniform by its min / max |
+
+- **Resizing a control scales its children.** `SetSize` on a control with children stretches them by
+  the new ratio, it does not lay them out again. For a list that changes its length (a background
+  fitted to rows), create the control from a section that already has the final `size`, so its
+  ratio is 1, and put the children inside it; or resize only a control without children.
+- **Anchors** move or stretch the control by the parent's size difference (`GetSizeDiff()`, in the
+  parent's layout units).
 - **Alignment** places the control relative to the parent's client rectangle; with `right` /
   `bottom`, `position` is an offset from that side.
 
@@ -192,7 +220,8 @@ if (equi::ProgressBar* bar = panel->FindChildRecursive("Health")->As<equi::Progr
 - Geometry: `SetPosition`, `SetSize`, `SetRectangle`, `SetAnchors`, `SetAlignment`, `SetScaling`,
   `SetTransform(translate, scale, rotate)` (leaves skew unchanged), `SetSkew(vec2 degrees)`, `GetSkew()`.
 - Text: `SetLabel` (UTF-8 or `#TOKEN`), `SetLabelText` (wide string), `SetFontScale`,
-  `SetTextColor`, `SetTextAlignment`. Labels support font tags (`TEXT_STYLE_USE_TAGS`).
+  `SetTextColor`, `SetTextAlignment`, `SetTextCase` (`TEXT_STYLE_UPPERCASE`, `TEXT_STYLE_LOWERCASE` or 0:
+  the text is drawn in this case, `GetLabel` is not changed). Labels support font tags (`TEXT_STYLE_USE_TAGS`).
 - `Image::SetMaterial`, `SetAtlasImage`, `SetColor`, `SetUVRegion` (in texture pixels);
   `ProgressBar::SetValue`, `SetColor`; `Panel::SetColor`, `CenterOnScreen`.
 
@@ -230,6 +259,11 @@ or the state viewport). Each control:
    `selfVisible` off; controls rendered without a parent (the game HUD layout) are drawn like any
    other control.
 4. Renders children, earliest first.
+
+The edges of images, masks, panels and progress bars that are slanted on the screen (rotation, skew) fade out in one
+pixel, the edges along the pixels stay sharp. `MeshAddSmoothPolygon` / `MeshAddSmoothRectangle` make the geometry, use
+them in `DrawSelf` of own controls. The alpha of the vertex color makes the fade, so the material needs
+`vertexcolor 1` and blending. Adjacent rotated images get a thin seam between them, use one image or let them overlap.
 
 `Mask` renders its children to a render target (`_ui_<name>_masked`) and draws it with the
 `UIOverlayMask` shader and the mask texture. It must be `selfVisible`.
@@ -286,6 +320,7 @@ end
 | `ui_listpanels` | List top-level panels and their visibility |
 | `ui_showpanel <name>`, `ui_hidepanel <name>` | Show / hide a panel |
 | `equi_debug <depth>` | Draw control rectangles and names at the given tree depth (`-1` for all) |
+| `equi_smoothEdges 0` | Turn off the smoothing of slanted edges |
 | `equi_debugMaskClear 1` | Clear mask render targets to red |
 
 ## Layout editor

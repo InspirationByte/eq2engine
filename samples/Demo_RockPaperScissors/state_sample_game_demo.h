@@ -45,7 +45,7 @@ private:
 	CRefPtr<CMoviePlayer>	m_moviePlayer;
 
 	float				m_zoomLevel{ 1.0f };
-	Vector2D			m_pan{ 0.0f };
+	maVec2			m_pan{ 0.0f };
 	bool				m_mouseDown{ false };
 };
 

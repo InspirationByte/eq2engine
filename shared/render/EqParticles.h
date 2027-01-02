@@ -10,7 +10,7 @@
 #include "SpriteBuilder.h"
 
 class CViewParams;
-class Volume;
+class maVolume;
 class IGPURenderPassRecorder;
 class IGPUCommandRecorder;
 struct AtlasEntry;
@@ -36,9 +36,9 @@ struct PFXVertex
 	static const VertexLayoutDesc& GetVertexLayoutDesc();
 
 	PFXVertex() = default;
-	PFXVertex(const Vector3D& p, const Vector2D& t, const ColorRGBA& c);
+	PFXVertex(const maVec3& p, const maVec2& t, const ColorRGBA& c);
 	
-	Vector3D		point;
+	maVec3		point;
 	TVec2D<half>	texcoord;
 	uint			color{ 0xffffffff };
 };
@@ -63,6 +63,9 @@ public:
 	int					AllocateGeom( int nVertices, int nIndices, PFXVertex** verts, uint16** indices, bool preSetIndices = false );
 	void				AddParticleStrip(PFXVertex* verts, int nVertices);
 
+	// CParticleRenderer does not draw the batch, its owner calls UpdateVBO and Render
+	void				SetManualDraw(bool enable) { m_manualDraw = enable; }
+
 	const IMaterialPtr&	GetMaterial() const	{ return m_material; }
 
 	const AtlasEntry&	GetEntry(int idx) const;
@@ -79,6 +82,7 @@ protected:
 	IMaterialPtr		m_material;
 	IGPUBufferPtr		m_vertexBuffer;
 	IGPUBufferPtr		m_indexBuffer;
+	bool				m_manualDraw{ false };
 };
 
 //------------------------------------------------------------------------------------
@@ -95,8 +99,8 @@ public:
 
 	CParticleBatch*		CreateBatch(const char* materialName, bool createOwnVBO = false, int maxQuads = 16384, CParticleBatch* insertAfter = nullptr);
 	CParticleBatch*		FindBatch(const char* materialName) const;
-	bool				GetBatchAndRectangle(PFXAtlasRef atlasRef, CParticleBatch*& batch, AARectangle& rect) const;
-	AARectangle			GetRectangle(PFXAtlasRef atlasRef) const;
+	bool				GetBatchAndRectangle(PFXAtlasRef atlasRef, CParticleBatch*& batch, maRect& rect) const;
+	maRect			GetRectangle(PFXAtlasRef atlasRef) const;
 
 	void				PreloadMaterials();
 
@@ -116,6 +120,7 @@ protected:
 	Array<CParticleBatch*>	m_batchs{ PP_SL };
 	IVertexFormatPtr	m_vertexFormat{ nullptr };
 	bool				m_initialized{ false };
+	bool				m_drawing{ false };		// from UpdateBuffers to ClearBuffers, nothing can be added to the batches
 };
 
 //------------------------------------------------------------------------------------
@@ -134,17 +139,17 @@ struct PFXBillboard
 	PFXAtlasRef	atlasRef;
 	uint		color;
 
-	Vector3D	origin;
-	Vector3D	lockDir;
-	Vector2D	size{ 1.0f, 1.0f };
+	maVec3	origin;
+	maVec3	lockDir;
+	maVec2	size{ 1.0f, 1.0f };
 	
 	float		zAngle { 1.0f };
 	int			flags { 0 };
 };
 
 // draws particle
-void Effects_DrawBillboard(const PFXBillboard& effect, const CViewParams& view, const Volume* frustum = nullptr);
-void Effects_DrawBillboard(const PFXBillboard& effect, const Matrix4x4& viewMatrix, const Volume* frustum = nullptr);
+void Effects_DrawBillboard(const PFXBillboard& effect, const CViewParams& view, const maVolume* frustum = nullptr);
+void Effects_DrawBillboard(const PFXBillboard& effect, const maMat4& viewMatrix, const maVolume* frustum = nullptr);
 
 //------------------------------------------------------------------------------------
 

@@ -13,7 +13,7 @@ While it demonstrates some best practices used in AA and AAA game development, s
 - Custom Lua script binding library (**ESL**) designed for engine data structures. Supporting shared pointers, by-value data and native weak pointers.
 - Custom memory tracking allocator (**PPMEM**) for memory leak detection and limited detection of buffer overflows
 - Simple multi-threading job system (**Parallel Jobs**), allowing easy setup of sequences, synchronization points
-- Integration with Concurrency Visualizer to debug multithreading within the project
+- Integration with Tracy and, on Windows, Concurrency Visualizer to profile and debug multithreading
   
 #### Rendering
 - RHI backend powered by **NVRHI** & **WebGPU**
@@ -45,19 +45,8 @@ While it demonstrates some best practices used in AA and AAA game development, s
 
 ## Building and Running
 
-#### Windows
-- Install VS2022
-- Run `utils/windows_dev_prepare.ps1` in repo root
-- Run `utils/premake5 --file=samples\GPUDriven\premake5.lua vs2022`
-- Open solution file located in `samples\GPUDriven\build`
-- Build All
-
-#### Linux
-- Install packages: `build-essential SDL2-devel openal-soft-devel libXxf86vm-devel`
-- Run `utils/linux_dev_prepare.sh`
-- Run `utils/premake5 --file=samples\GPUDriven\premake5.lua gmake2 && utils/premake5 --file=samples\GPUDriven\premake5.lua vscode` in repo root
-- Open VS Code and open `samples\GPUDriven\build` folder, install recommended C++ extensions
-- In VS Code, press F5, wait for build to complete and game will run.
+The prerequisites, the preparation scripts and the commands for the engine, the tests and the samples are in
+[docs/building.md](docs/building.md), the source layout in [docs/architecture.md](docs/architecture.md).
 
 #### Android
-- not supported currently
+- Supported partially. The `androidndk` premake action makes the project files, `android-project/` is the Gradle project

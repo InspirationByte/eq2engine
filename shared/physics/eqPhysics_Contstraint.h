@@ -6,6 +6,7 @@
 //////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
+#include "eqPhysics_Solver.h"
 
 class CEqRigidBody;
 
@@ -16,9 +17,13 @@ enum EConstraintFlags
     CONSTRAINT_FLAG_SKIP_INTERCOLLISION = (1 << 2),
 };
 
+// Constraint solved by the world soft step solver together with contacts.
+// Each step the world calls PrepareSolver once, then WarmStart and Solve
+// (with and without bias) for every substep.
 class IEqPhysicsConstraint
 {
 	friend class CEqRigidBody;
+	friend class CEqPhysicsWorld;
 
 public:
 					IEqPhysicsConstraint() = default;
@@ -27,23 +32,35 @@ public:
 	void			SetEnabled(bool enable) { m_enabled = enable; }
 	bool			IsEnabled()	const		{ return m_enabled; }
 
-    // prepare for applying constraints - the subsequent calls to
-    // apply will all occur with a constant position i.e. precalculate
-    // everything possible
-    virtual void	PreApply(float dt) { m_satisfied = false; }
-    
-    // apply the constraint by adding impulses. Return value
-    // indicates if any impulses were applied. If impulses were applied
-    // the derived class should set m_satisfied to false on each
-    // body that is involved.
-    virtual bool	Apply(float dt) = 0;
-    
-    // implementation should remove all references to bodies etc - they've 
-    // been destroyed.
-    virtual void	Destroy() = 0;
+	// returns bodies linked by the constraint
+	virtual void	GetBodies(CEqRigidBody*& bodyA, CEqRigidBody*& bodyB) const = 0;
+
+	// computes everything that stays constant during the step
+	virtual void	PrepareSolver(const eqPhysSolverContext& ctx) = 0;
+
+	// applies impulses accumulated in the previous step
+	virtual void	WarmStart(const eqPhysSolverContext& ctx) = 0;
+
+	// solves velocities, @useBias enables position error correction
+	virtual void	Solve(const eqPhysSolverContext& ctx, bool useBias) = 0;
+
+	// implementation should remove all references to bodies etc - they've
+	// been destroyed.
+	virtual void	Destroy() = 0;
 
 protected:
+	// sets up solver bodies with CONSTRAINT_FLAG_BODYA_NOIMPULSE / BODYB_NOIMPULSE,
+	// returns false if neither body moves in this step
+	bool			SetupSolverBodies(CEqRigidBody* bodyA, CEqRigidBody* bodyB);
+
+	// joint softness that respects the constraint timescale
+	eqPhysSoftness	GetJointSoftness(const eqPhysSolverContext& ctx, float timescale) const;
+
+	eqPhysSolverBody	m_solverBodyA;
+	eqPhysSolverBody	m_solverBodyB;
+
     bool			m_enabled{ false };
     bool			m_satisfied{ true };
+	bool			m_solverActive{ false };	// at least one body moves in this step
     int				m_flags{ 0 };
 };

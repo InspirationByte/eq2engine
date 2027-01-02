@@ -13,22 +13,22 @@ struct InstTransform
 {
 	DEFINE_GPU_BUFFER_INSTANCE_COMPONENT(GPUINST_PROP_ID_TRANSFORM, InstTransform);
 
-	Quaternion	orientation{ qidentity };
-	Vector3D	position{ vec3_zero };
+	maQuat	orientation{ qidentity };
+	maVec3	position{ vec3_zero };
 	float		boundingSphere{ 1.0f };
 };
 
 struct InstScale
 {
 	DEFINE_GPU_BUFFER_INSTANCE_COMPONENT(GPUINST_PROP_ID_SCALE, InstScale);
-	Vector3D	scale{ 1.0f };
+	maVec3	scale{ 1.0f };
 	float		pad{ 0.0f };
 };
 
 struct DemoRenderState : public GRIMRenderState
 {
-	Vector3D		viewPos;
-	Volume			frustum;
+	maVec3		viewPos;
+	maVolume			frustum;
 	IGPUBufferPtr	viewParamsBuffer;
 };
 

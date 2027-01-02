@@ -28,6 +28,7 @@ struct btBoxBoxDetector : public btDiscreteCollisionDetectorInterface
 {
 	const btBoxShape* m_box1;
 	const btBoxShape* m_box2;
+	btScalar m_maxDistance;  // EQ2: contacts of boxes separated by up to this distance are reported
 
 public:
 	btBoxBoxDetector(const btBoxShape* box1, const btBoxShape* box2);

@@ -665,7 +665,6 @@ dtStatus dtTileCache::buildNavMeshTile(const dtCompressedTileRef ref, dtNavMesh*
 	m_talloc->reset();
 	
 	NavMeshTileBuildContext bc(m_talloc);
-	const int walkableClimbVx = (int)(m_params.walkableClimb / m_params.ch);
 	dtStatus status;
 	
 	// Decompress tile layer data. 
@@ -705,14 +704,34 @@ dtStatus dtTileCache::buildNavMeshTile(const dtCompressedTileRef ref, dtNavMesh*
 	}
 	
 	// Build navmesh
-	status = dtBuildTileCacheRegions(m_talloc, *bc.layer, walkableClimbVx);
+	unsigned char* navData = 0;
+	int navDataSize = 0;
+	status = buildNavMeshTileData(*bc.layer, &navData, &navDataSize);
+	if (dtStatusFailed(status))
+		return status;
+	
+	return replaceNavMeshTile(tile->header->tx, tile->header->ty, tile->header->tlayer, navData, navDataSize, navmesh);
+}
+
+dtStatus dtTileCache::buildNavMeshTileData(dtTileCacheLayer& layer, unsigned char** navData, int* navDataSize) const
+{
+	dtAssert(m_talloc);
+	
+	*navData = 0;
+	*navDataSize = 0;
+	
+	NavMeshTileBuildContext bc(m_talloc);
+	const int walkableClimbVx = (int)(m_params.walkableClimb / m_params.ch);
+	const dtTileCacheLayerHeader* header = layer.header;
+	
+	dtStatus status = dtBuildTileCacheRegions(m_talloc, layer, walkableClimbVx);
 	if (dtStatusFailed(status))
 		return status;
 	
 	bc.lcset = dtAllocTileCacheContourSet(m_talloc);
 	if (!bc.lcset)
 		return DT_FAILURE | DT_OUT_OF_MEMORY;
-	status = dtBuildTileCacheContours(m_talloc, *bc.layer, walkableClimbVx,
+	status = dtBuildTileCacheContours(m_talloc, layer, walkableClimbVx,
 									  m_params.maxSimplificationError, *bc.lcset);
 	if (dtStatusFailed(status))
 		return status;
@@ -726,11 +745,7 @@ dtStatus dtTileCache::buildNavMeshTile(const dtCompressedTileRef ref, dtNavMesh*
 	
 	// Early out if the mesh tile is empty.
 	if (!bc.lmesh->npolys)
-	{
-		// Remove existing tile.
-		navmesh->removeTile(navmesh->getTileRefAt(tile->header->tx,tile->header->ty,tile->header->tlayer),0,0);
 		return DT_SUCCESS;
-	}
 	
 	dtNavMeshCreateParams params;
 	memset(&params, 0, sizeof(params));
@@ -744,33 +759,37 @@ dtStatus dtTileCache::buildNavMeshTile(const dtCompressedTileRef ref, dtNavMesh*
 	params.walkableHeight = m_params.walkableHeight;
 	params.walkableRadius = m_params.walkableRadius;
 	params.walkableClimb = m_params.walkableClimb;
-	params.tileX = tile->header->tx;
-	params.tileY = tile->header->ty;
-	params.tileLayer = tile->header->tlayer;
+	params.tileX = header->tx;
+	params.tileY = header->ty;
+	params.tileLayer = header->tlayer;
 	params.cs = m_params.cs;
 	params.ch = m_params.ch;
 	params.buildBvTree = false;
-	dtVcopy(params.bmin, tile->header->bmin);
-	dtVcopy(params.bmax, tile->header->bmax);
+	dtVcopy(params.bmin, header->bmin);
+	dtVcopy(params.bmax, header->bmax);
 	
 	if (m_tmproc)
 	{
 		m_tmproc->process(&params, bc.lmesh->areas, bc.lmesh->flags);
 	}
 	
-	unsigned char* navData = 0;
-	int navDataSize = 0;
-	if (!dtCreateNavMeshData(&params, &navData, &navDataSize))
+	if (!dtCreateNavMeshData(&params, navData, navDataSize))
 		return DT_FAILURE;
+	
+	return DT_SUCCESS;
+}
 
+dtStatus dtTileCache::replaceNavMeshTile(const int tx, const int ty, const int tlayer,
+										 unsigned char* navData, const int navDataSize, dtNavMesh* navmesh)
+{
 	// Remove existing tile.
-	navmesh->removeTile(navmesh->getTileRefAt(tile->header->tx,tile->header->ty,tile->header->tlayer),0,0);
+	navmesh->removeTile(navmesh->getTileRefAt(tx,ty,tlayer),0,0);
 
 	// Add new tile, or leave the location empty.
 	if (navData)
 	{
 		// Let the navmesh own the data.
-		status = navmesh->addTile(navData,navDataSize,DT_TILE_FREE_DATA,0,0);
+		dtStatus status = navmesh->addTile(navData,navDataSize,DT_TILE_FREE_DATA,0,0);
 		if (dtStatusFailed(status))
 		{
 			dtFree(navData);

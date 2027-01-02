@@ -10,7 +10,7 @@
 namespace AdjacentTriangles
 {
 
-using ITriangle = IVector3D;
+using ITriangle = maIntVec3;
 using Island = Array<ITriangle>;
 
 // edge
@@ -82,9 +82,8 @@ public:
 
 protected:
 
-	// builds neigbourhood table for specified triangle, also using a vertex information
-	void					BuildConnections( Triangle& forTri, int forTriIdx);
-	void					BuildConnectionsUsingVerts(Triangle& forTri, int forTriIdx, const ubyte* input_verts, int vert_stride, int vert_ofs);
+	// builds triangles and their neighbour tables, connected triangles have same vertexIds
+	void					BuildTriangles(ArrayCRef<int> indices, ArrayCRef<int> vertexIds);
 
 	Array<Triangle>			m_triangleList{ PP_SL };
 };

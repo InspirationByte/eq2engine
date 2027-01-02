@@ -1,4 +1,6 @@
 #include "core/core_common.h"
+#include "core/ConVar.h"
+#include "core/IConsoleCommands.h"
 
 #include "WGPUStates.h"
 #include "WGPURenderAPI.h"
@@ -16,10 +18,13 @@ static void FillWGPUSamplerDescriptor(const SamplerStateParams& samplerParams, W
 	rhiSamplerDesc.lodMinClamp = 0.0f;
 	rhiSamplerDesc.lodMaxClamp = 8192.0f;
 
+	HOOK_TO_CVAR(r_anisotropic);
+
+	// anisotropy is limited by the user setting
 	if (rhiSamplerDesc.minFilter == WGPUFilterMode_Nearest)
 		rhiSamplerDesc.maxAnisotropy = 1;
 	else
-		rhiSamplerDesc.maxAnisotropy = samplerParams.maxAnisotropy;
+		rhiSamplerDesc.maxAnisotropy = maMin<int>(samplerParams.maxAnisotropy, r_anisotropic->GetInt());
 }
 
 void FillWGPUBlendComponent(const BlendStateParams& blendParams, WGPUBlendComponent& rhiBlendComponent)
@@ -82,7 +87,7 @@ void FillWGPURenderPassDescriptor(const RenderPassDesc& renderPassDesc, WGPURend
 	// rhiRenderPassDesc.occlusionQuerySet
 }
 
-void FindWGPUBindGroupEntry(const BindGroupDesc::Entry& bindGroupEntry, const char* dbgName, WGPUBindGroupEntry& rhiBindGroupEntryDesc)
+static void FindWGPUBindGroupEntry(const BindGroupDesc::Entry& bindGroupEntry, const CWGPUBindingLayout::LayoutEntry* layoutEntry, const char* dbgName, WGPUBindGroupEntry& rhiBindGroupEntryDesc)
 {
 	WGPUDevice rhiDevice = CWGPURenderAPI::Instance.GetWGPUDevice();
 
@@ -120,7 +125,10 @@ void FindWGPUBindGroupEntry(const BindGroupDesc::Entry& bindGroupEntry, const ch
 		if (texture)
 		{
 			ASSERT_MSG(texture->GetWGPUTextureViewCount(), "Texture '%s' has no views", texture->GetName());
-			rhiBindGroupEntryDesc.textureView = texture->GetWGPUTextureView(bindGroupEntry.texture.arraySlice);
+			if (bindGroupEntry.type == BINDENTRY_TEXTURE && layoutEntry && bindGroupEntry.texture.arraySlice == 0)
+				rhiBindGroupEntryDesc.textureView = texture->GetWGPUTextureViewOfDimension(layoutEntry->texDimension);
+			else
+				rhiBindGroupEntryDesc.textureView = texture->GetWGPUTextureView(bindGroupEntry.texture.arraySlice);
 		}
 		else
 			ASSERT_FAIL("NULL texture for binding %d %s", bindGroupEntry.binding, dbgName);
@@ -132,19 +140,17 @@ void FillWGPUBindGroupEntriesByLayoutMap(const BindGroupDesc& bindGroupDesc, con
 {
 	for (const BindGroupDesc::Entry& bindGroupEntry : bindGroupDesc.entries)
 	{
-		WGPUBindGroupEntry& rhiBindGroupEntryDesc = rhiBindGroupEntryList.append();
-		FindWGPUBindGroupEntry(bindGroupEntry, "", rhiBindGroupEntryDesc);
+		auto it = groupLayoutMap.find(bindGroupEntry.binding);
 
-		if (bindGroupEntry.binding > maxBindingIndex)
-		{
-			auto it = groupLayoutMap.find(bindGroupEntry.binding);
-			if (it)
-				rhiBindGroupEntryDesc.binding = *it;
-		}
+		WGPUBindGroupEntry& rhiBindGroupEntryDesc = rhiBindGroupEntryList.append();
+		FindWGPUBindGroupEntry(bindGroupEntry, it ? &*it : nullptr, "", rhiBindGroupEntryDesc);
+
+		if (it && bindGroupEntry.binding > maxBindingIndex)
+			rhiBindGroupEntryDesc.binding = it->binding;
 	}
 }
 
-void FillWGPUBindGroupEntries(const BindGroupDesc& bindGroupDesc, const ShaderInfo& shaderInfo, ArrayCRef<int> shaderModuleIdxs, Array<WGPUBindGroupEntry>& rhiBindGroupEntryList)
+void FillWGPUBindGroupEntries(const BindGroupDesc& bindGroupDesc, const ShaderInfo& shaderInfo, const CWGPUBindingLayout* bindingLayout, ArrayCRef<int> shaderModuleIdxs, Array<WGPUBindGroupEntry>& rhiBindGroupEntryList)
 {
 	int bindingsToResolve = 0;
 
@@ -184,8 +190,16 @@ void FillWGPUBindGroupEntries(const BindGroupDesc& bindGroupDesc, const ShaderIn
 			usedBindingEntries.setTrue(bindingIds[i]);
 
 			const BindGroupDesc::Entry& bindGroupEntry = bindGroupDesc.entries[entryIdx];
+			const CWGPUBindingLayout::LayoutEntry* layoutEntry = nullptr;
+			if (bindingLayout && bindingLayout->m_layoutMap.inRange(bindGroupDesc.groupIdx))
+			{
+				auto it = bindingLayout->m_layoutMap[bindGroupDesc.groupIdx].find(binding.nameId);
+				if (it)
+					layoutEntry = &*it;
+			}
+
 			WGPUBindGroupEntry& rhiBindGroupEntryDesc = rhiBindGroupEntryList.append();
-			FindWGPUBindGroupEntry(bindGroupEntry, "", rhiBindGroupEntryDesc);
+			FindWGPUBindGroupEntry(bindGroupEntry, layoutEntry, "", rhiBindGroupEntryDesc);
 
 			// store correct index
 			rhiBindGroupEntryDesc.binding = binding.index;

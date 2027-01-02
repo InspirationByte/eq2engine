@@ -53,7 +53,7 @@ bool CTexture::InitProcedural(const TextureDesc& textureDesc)
 	return Init(genTex, textureDesc.sampler, textureDesc.flags);
 }
 
-static void MakeCheckerBoxImage(ubyte* dest, int width, int height, int checkerSize, const MColor& color1, const MColor& color2)
+static void MakeCheckerBoxImage(ubyte* dest, int width, int height, int checkerSize, const maColor& color1, const maColor& color2)
 {
 	PixelWriter pixelWriter(FORMAT_RGBA8, dest, 0);
 	for (int y = 0; y < height; ++y)
@@ -74,8 +74,8 @@ bool CTexture::GenerateErrorTexture(int flags)
 {
 	SamplerStateParams texSamplerParams(TEXFILTER_LINEAR, TEXADDRESS_WRAP);
 
-	MColor color1(0, 0, 0, 128);
-	MColor color2(255, 64, 255, 255);
+	maColor color1(0, 0, 0, 128);
+	maColor color2(255, 64, 255, 255);
 
 	const int depth = (flags & TEXFLAG_CUBEMAP) ? 0 : 1;
 

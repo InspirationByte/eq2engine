@@ -95,7 +95,13 @@ void CBaseShader::Init(IShaderAPI* renderAPI)
 		blendMode = SHADER_BLEND_MODULATE;
 
 	if (blendMode != SHADER_BLEND_NONE)
+	{
 		materialFlags |= MATERIAL_FLAG_TRANSPARENT;
+
+		// the surface under the decal is already in the depth
+		if (materialFlags & MATERIAL_FLAG_DECAL)
+			materialFlags |= MATERIAL_FLAG_NO_Z_WRITE;
+	}
 
 	m_flags = materialFlags;
 	m_blendMode = blendMode;
@@ -177,23 +183,26 @@ uint CBaseShader::GetRenderPipelineId(const PipelineInputParams& inputParams) co
 	const bool depthTestEnable = (flags & MATERIAL_FLAG_NO_Z_TEST) == 0;
 	const bool depthWriteEnable = translucentZWrite && (flags & MATERIAL_FLAG_NO_Z_WRITE) == 0;
 	const bool polyOffsetEnable = (flags & MATERIAL_FLAG_DECAL);
-	const bool withMeshInstProvider = inputParams.meshInstProvider ? true : false;
+	const bool wireframe = (flags & MATERIAL_FLAG_WIREFRAME) || g_matSystem->GetConfiguration().wireframeMode;
 
-	const uint pipelineFlags = 
+	const uint pipelineFlags =
 		  static_cast<uint>(cullMode)
 		| (static_cast<uint>(depthTestEnable) << 2)
 		| (static_cast<uint>(depthWriteEnable) << 3)
 		| (static_cast<uint>(polyOffsetEnable) << 4)
 		| (static_cast<uint>(onlyZ) << 5)
-		| (static_cast<uint>(withMeshInstProvider) << 6)
 		| (static_cast<uint>(inputParams.primitiveTopology) << 7)
-		| (m_blendMode << 10);
+		| (m_blendMode << 10)
+		| (static_cast<uint>(wireframe) << 12);
 
 	uint hash = m_shaderQueryId;
 	hash *= 31;
 	hash += inputParams.meshInstFormat.formatId | (inputParams.meshInstFormat.usedLayoutBits << 24);
 	hash *= 31;
 	hash += pipelineFlags;
+	hash *= 31;
+	// the binding layout and the kept bind group belong to the instance provider
+	hash += static_cast<uint>(reinterpret_cast<uintptr_t>(inputParams.meshInstProvider) >> 4);
 	hash *= 31;
 	hash += (inputParams.multiSampleCount & 15) | (static_cast<uint>(inputParams.multiSampleAlphaToCoverage) << 5) | (inputParams.multiSampleMask << 16);
 	for (int i = 0; i < inputParams.colorTargetFormat.numElem(); ++i)
@@ -222,6 +231,7 @@ void CBaseShader::FillRenderPipelineDesc(const PipelineInputParams& inputParams,
 	const bool depthTestEnable = (flags & MATERIAL_FLAG_NO_Z_TEST) == 0;
 	const bool depthWriteEnable = translucentZWrite && (flags & MATERIAL_FLAG_NO_Z_WRITE) == 0;
 	const bool polyOffsetEnable = (flags & MATERIAL_FLAG_DECAL);
+	const bool wireframe = (flags & MATERIAL_FLAG_WIREFRAME) || g_matSystem->GetConfiguration().wireframeMode;
 
 	// TODO: variant
 	const bool isStripIdx = inputParams.primitiveTopology == PRIM_TRIANGLE_STRIP || inputParams.primitiveTopology == PRIM_LINE_STRIP;
@@ -233,6 +243,7 @@ void CBaseShader::FillRenderPipelineDesc(const PipelineInputParams& inputParams,
 			.Topology(inputParams.primitiveTopology)
 			.Cull(cullMode)
 			.StripIndex(isStripIdx ? STRIPINDEX_UINT16 : STRIPINDEX_NONE)
+			.Wireframe(wireframe)
 			.End())
 		.End();
 
@@ -296,7 +307,7 @@ void CBaseShader::FillRenderPipelineDesc(const PipelineInputParams& inputParams,
 			break;
 		case SHADER_BLEND_MODULATE:
 			colorBlend = BlendStateModulate;
-			alphaBlend = BlendStateModulate; // TODO: figure out
+			alphaBlend = BlendStateModulateAlpha;
 			break;
 		}
 
@@ -403,10 +414,11 @@ const CBaseShader::PipelineInfo& CBaseShader::EnsureRenderPipeline(IShaderAPI* r
 {
 	using namespace Threading;
 
-	if (m_lastPipelineInfoHash == pipelineId && m_lastPipelineInfo)
+	PipelineInfo* lastPipelineInfo = Atomic::Load(m_lastPipelineInfo);
+	if (lastPipelineInfo && lastPipelineInfo->pipelineId == pipelineId)
 	{
-		ResolvePendingPipeline(*m_lastPipelineInfo);
-		return *m_lastPipelineInfo;
+		ResolvePendingPipeline(*lastPipelineInfo);
+		return *lastPipelineInfo;
 	}
 
 	HOOK_TO_CVAR(r_showPipelineCacheMisses);
@@ -423,8 +435,7 @@ const CBaseShader::PipelineInfo& CBaseShader::EnsureRenderPipeline(IShaderAPI* r
 		PipelineInfo& foundPipelineInfo = *it;
 		ResolvePendingPipeline(foundPipelineInfo);
 
-		m_lastPipelineInfo = &foundPipelineInfo;
-		m_lastPipelineInfoHash = pipelineId;
+		Atomic::Store(m_lastPipelineInfo, &foundPipelineInfo);
 		return foundPipelineInfo;
 	}
 
@@ -434,6 +445,7 @@ const CBaseShader::PipelineInfo& CBaseShader::EnsureRenderPipeline(IShaderAPI* r
 	}
 
 	PipelineInfo& newPipelineInfo = *it;
+	newPipelineInfo.pipelineId = pipelineId;
 	newPipelineInfo.vertexLayoutId = inputParams.meshInstFormat.formatId;
 
 	const bool usePipelineCache = r_pipelineCacheDisable->GetBool() == false;
@@ -465,8 +477,7 @@ const CBaseShader::PipelineInfo& CBaseShader::EnsureRenderPipeline(IShaderAPI* r
 				ResolvePendingPipeline(newPipelineInfo);
 			}
 
-			m_lastPipelineInfo = &newPipelineInfo;
-			m_lastPipelineInfoHash = pipelineId;
+			Atomic::Store(m_lastPipelineInfo, &newPipelineInfo);
 			return newPipelineInfo;
 		}
 	}
@@ -516,8 +527,7 @@ const CBaseShader::PipelineInfo& CBaseShader::EnsureRenderPipeline(IShaderAPI* r
 		{
 			MsgError("Material %s produced error:\nShader %s cannot create render pipeline\n", this->m_material->GetName(), GetName());
 
-			m_lastPipelineInfo = &newPipelineInfo;
-			m_lastPipelineInfoHash = pipelineId;
+			Atomic::Store(m_lastPipelineInfo, &newPipelineInfo);
 			return newPipelineInfo;
 		}
 
@@ -597,11 +607,10 @@ const CBaseShader::PipelineInfo& CBaseShader::EnsureRenderPipeline(IShaderAPI* r
 					MsgWarning("Render pipeline %s was not pre-created\n", pipelineName.ToCString());
 			}
 		});
-		g_parallelJobs->GetJobMng()->StartJob(pipelineJob);
+		g_parallelJobs->GetJobMng(JOBMNG_BACKGROUND)->StartJob(pipelineJob);
 	}
 
-	m_lastPipelineInfo = &newPipelineInfo;
-	m_lastPipelineInfoHash = pipelineId;
+	Atomic::Store(m_lastPipelineInfo, &newPipelineInfo);
 	return newPipelineInfo;
 }
 
@@ -650,11 +659,11 @@ IGPUBufferPtr CBaseShader::CreateAtlasBuffer(IShaderAPI* renderAPI) const
 	struct {
 		int entryCount{ 0 };
 		int _pad[3];
-		Vector4D entries[64]{ 0 };
+		maVec4 entries[64]{ 0 };
 	} atlasBufferData;
 
 	// add default atlas entry
-	atlasBufferData.entries[0] = Vector4D(1.0f, 1.0f, 0.0f, 0.0f);
+	atlasBufferData.entries[0] = maVec4(1.0f, 1.0f, 0.0f, 0.0f);
 
 	const CTextureAtlas* atlas = m_material->GetAtlas();
 	if (atlas)
@@ -663,10 +672,10 @@ IGPUBufferPtr CBaseShader::CreateAtlasBuffer(IShaderAPI* renderAPI) const
 		{
 			if (atlasBufferData.entryCount + 1 >= 64)
 				break;
-			atlasBufferData.entries[1 + atlasBufferData.entryCount++] = Vector4D(entry.rect.GetSize(), entry.rect.leftTop);
+			atlasBufferData.entries[1 + atlasBufferData.entryCount++] = maVec4(entry.rect.GetSize(), entry.rect.leftTop);
 		}
 	}
-	return renderAPI->CreateBuffer(BufferInfo(reinterpret_cast<ubyte*>(&atlasBufferData), sizeof(int) * 4 + sizeof(Vector4D) * (1 + atlasBufferData.entryCount)), BUFFERUSAGE_STORAGE, "atlasRects");
+	return renderAPI->CreateBuffer(BufferInfo(reinterpret_cast<ubyte*>(&atlasBufferData), sizeof(int) * 4 + sizeof(maVec4) * (1 + atlasBufferData.entryCount)), BUFFERUSAGE_STORAGE, "atlasRects");
 }
 
 void CBaseShader::InitShader(IShaderAPI* renderAPI)
@@ -745,11 +754,10 @@ void CBaseShader::Unload()
 		g_matSystem->ReleaseRenderPipelineCache(GetNameHash());
 	m_pipelineCache = nullptr;
 	m_lastPipelineInfo = nullptr;
-	m_lastPipelineInfoHash = 0;
-	m_renderPipelines.clear(true);
 	for (int i = 0; i < m_usedTextures.numElem(); ++i)
 	{
 		MatTextureProxy& texProxy = m_usedTextures[i];
+		m_unloadedTextures.append(texProxy.Get());
 		texProxy.Set(nullptr);
 	}
 	m_usedTextures.clear(true);
@@ -822,12 +830,12 @@ MatTextureProxy CBaseShader::LoadTextureByVar(const char* paramName, bool errorT
 }
 
 // get texture transformation from vars
-Vector4D CBaseShader::GetTextureTransform(const MatVec2Proxy& transformVar, const MatVec2Proxy& scaleVar) const
+maVec4 CBaseShader::GetTextureTransform(const MatVec2Proxy& transformVar, const MatVec2Proxy& scaleVar) const
 {
 	if (transformVar.IsValid() && scaleVar.IsValid())
-		return Vector4D(scaleVar.Get(), transformVar.Get());
+		return maVec4(scaleVar.Get(), transformVar.Get());
 
-	return Vector4D(1, 1, 0, 0);
+	return maVec4(1, 1, 0, 0);
 }
 
 void CBaseShader::AddManagedTexture(MatTextureProxy var, const ITexturePtr& tex)

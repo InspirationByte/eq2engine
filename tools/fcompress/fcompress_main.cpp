@@ -272,6 +272,30 @@ static void ProcessVariableString(EqString& string)
 	}
 }
 
+// '*' matches any characters inside of one folder, '**' also goes through subfolders
+static bool MatchPathWildcard(const char* wildcard, const char* path)
+{
+	for (; *wildcard; ++wildcard, ++path)
+	{
+		if (*wildcard == '*')
+		{
+			const bool anyFolder = (wildcard[1] == '*');
+			wildcard += anyFolder ? 2 : 1;
+
+			for (; !MatchPathWildcard(wildcard, path); ++path)
+			{
+				if (!*path || (!anyFolder && *path == '/'))
+					return false;
+			}
+			return true;
+		}
+
+		if (CType::LowerChar(*wildcard) != CType::LowerChar(*path))
+			return false;
+	}
+	return !*path;
+}
+
 class CFileListBuilder
 {
 public:
@@ -281,13 +305,17 @@ public:
 		EqString aliasName;
 	};
 
+	void				AddExclude(const char* wildcard) { m_excludes.append(wildcard); }
 	bool				AddFile(const char* fileName, const char* aliasName);
 	int					AddDirectory(const char* pathAndWildcard, const char* aliasPrefix);
 
 	ArrayCRef<FileInfo>	GetFiles() const { return m_files; }
+	int					GetExcludedCount() const { return m_excludedCount; }
 private:
 
 	Array<FileInfo>	m_files{ PP_SL };
+	Array<EqString>	m_excludes{ PP_SL };
+	int				m_excludedCount{ 0 };
 };
 
 
@@ -295,6 +323,15 @@ bool CFileListBuilder::AddFile(const char* fileName, const char* aliasName)
 {
 	if (!g_fileSystem->FileExist(fileName, SP_ROOT))
 		return false;
+
+	for (const EqString& wildcard : m_excludes)
+	{
+		if (MatchPathWildcard(wildcard, fileName))
+		{
+			++m_excludedCount;
+			return false;
+		}
+	}
 
 	m_files.append({ fileName , aliasName });
 	return true;
@@ -444,6 +481,14 @@ static void CookPackageTarget(const char* targetName)
 	CDPKFileWriter dpkWriter(mountPath, targetCompression, encryption);
 	CFileListBuilder fileListBuilder;
 
+	// excludes work for every 'add' of the target, their order does not matter
+	for (const KVSection& kvSec : currentTarget->Keys("exclude"))
+	{
+		EqString wildcard = KV_GetValueString(&kvSec);
+		ProcessVariableString(wildcard);
+		fileListBuilder.AddExclude(wildcard);
+	}
+
 	for (int i = 0; i < currentTarget->KeyCount(); ++i)
 	{
 		const KVSection& kvSec = currentTarget->KeyAt(i);
@@ -481,6 +526,9 @@ static void CookPackageTarget(const char* targetName)
 		}
 	}
 	
+	if (fileListBuilder.GetExcludedCount())
+		Msg("Excluded %d files\n", fileListBuilder.GetExcludedCount());
+
 	// also make a folder
 	fnmPathFixSeparators(outputFileName);
 	const EqString packagePath = fnmPathExtractPath(outputFileName).TrimChar(CORRECT_PATH_SEPARATOR);

@@ -18,6 +18,7 @@ enum ELoopCommand : int
 	LOOPCMD_NONE = 0,
 	LOOPCMD_FADE_IN,
 	LOOPCMD_FADE_OUT,
+	LOOPCMD_TAIL,			// loop is turned off, the rest of the sample after it is playing
 
 	LOOPCMD_FLAG_CHANGED = (1 << 31)
 };
@@ -44,7 +45,7 @@ struct SoundEmitterData : public WeakRefObject<SoundEmitterData>
 	float						params[SOUND_PARAM_COUNT];
 	int							nodesNeedUpdate{ true };	// triggers recalc of entire node set
 
-	Map<int, SoundNodeInput>	inputs{ PP_SL };
+	Map<int, SoundNodeInput>	inputs{ PP_SL };			// by name hash, they stay when the script is reloaded
 
 	SoundEmitterData*			delNext{ nullptr };
 
@@ -69,7 +70,6 @@ struct SoundEmitterData : public WeakRefObject<SoundEmitterData>
 	void	CreateNodeRuntime();
 
 	void	SetInputValue(int inputNameHash, int arrayIdx, float value);
-	void	SetInputValue(uint8 inputId, float value);
 
 	float	GetInputValue(int nodeId, int arrayIdx);
 	float	GetInputValue(uint8 inputId);

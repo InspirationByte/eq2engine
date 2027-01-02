@@ -12,7 +12,9 @@
 #include "utils/KeyValues.h"
 #include "FileSystem.h"
 #include "SourceControlP4.h"
-#include "SourceControl.h"
+#include "core/ISourceControl.h"
+
+#ifdef ENABLE_SOURCE_CONTROL
 
 DECLARE_CMD(fs_sc_status, "Prints file system source control status", CV_UNREGISTERED)
 {
@@ -109,7 +111,7 @@ EqStringRef ISourceControl::GetScopeChangelistDesc()
 	return s_changelistScopes.back().desc;
 }
 
-static void SCAppendUniquePath(Array<EqString>& paths, EqStringRef fullPath)
+static void scAppendUniquePath(Array<EqString>& paths, EqStringRef fullPath)
 {
 	for (const EqString& path : paths)
 	{
@@ -119,7 +121,7 @@ static void SCAppendUniquePath(Array<EqString>& paths, EqStringRef fullPath)
 	paths.append(fullPath);
 }
 
-static void SCRemovePath(Array<EqString>& paths, EqStringRef fullPath)
+static void scRemovePath(Array<EqString>& paths, EqStringRef fullPath)
 {
 	for (int i = 0; i < paths.numElem(); ++i)
 	{
@@ -138,9 +140,9 @@ bool ISourceControl::DeferScopeAdd(EqStringRef fullPath, ESourceControlFileType 
 
 	// the last requested file type wins
 	SCChangelistScope& scope = s_changelistScopes.back();
-	SCRemovePath(scope.pendingAdds, fullPath);
-	SCRemovePath(scope.pendingBinaryAdds, fullPath);
-	SCAppendUniquePath(scope.GetPendingAdds(fileType), fullPath);
+	scRemovePath(scope.pendingAdds, fullPath);
+	scRemovePath(scope.pendingBinaryAdds, fullPath);
+	scAppendUniquePath(scope.GetPendingAdds(fileType), fullPath);
 	return true;
 }
 
@@ -149,7 +151,7 @@ void ISourceControl::DeferScopeRevertUnchanged(EqStringRef fullPath)
 	if (!s_changelistScopes.numElem())
 		return;
 
-	SCAppendUniquePath(s_changelistScopes.back().pendingReverts, fullPath);
+	scAppendUniquePath(s_changelistScopes.back().pendingReverts, fullPath);
 }
 
 bool ISourceControl::DeferScopeRemove(EqStringRef fullPath)
@@ -157,7 +159,7 @@ bool ISourceControl::DeferScopeRemove(EqStringRef fullPath)
 	if (!s_changelistScopes.numElem())
 		return false;
 
-	SCAppendUniquePath(s_changelistScopes.back().pendingRemoves, fullPath);
+	scAppendUniquePath(s_changelistScopes.back().pendingRemoves, fullPath);
 	return true;
 }
 
@@ -167,10 +169,10 @@ void ISourceControl::CancelScopeFile(EqStringRef fullPath)
 		return;
 
 	SCChangelistScope& scope = s_changelistScopes.back();
-	SCRemovePath(scope.pendingAdds, fullPath);
-	SCRemovePath(scope.pendingBinaryAdds, fullPath);
-	SCRemovePath(scope.pendingRemoves, fullPath);
-	SCRemovePath(scope.pendingReverts, fullPath);
+	scRemovePath(scope.pendingAdds, fullPath);
+	scRemovePath(scope.pendingBinaryAdds, fullPath);
+	scRemovePath(scope.pendingRemoves, fullPath);
+	scRemovePath(scope.pendingReverts, fullPath);
 }
 
 void ISourceControl::CancelScopeRemove(EqStringRef fullPath)
@@ -178,7 +180,7 @@ void ISourceControl::CancelScopeRemove(EqStringRef fullPath)
 	if (!s_changelistScopes.numElem())
 		return;
 
-	SCRemovePath(s_changelistScopes.back().pendingRemoves, fullPath);
+	scRemovePath(s_changelistScopes.back().pendingRemoves, fullPath);
 }
 
 void ISourceControl::SetStatus(ESourceControlStatus status, const char* error)
@@ -204,7 +206,7 @@ EqString ISourceControl::ExpandDesc(EqStringRef description)
 
 //-------------------------------------------------------------------------------------------------
 
-static bool IsSourceControlApplication(const KVSection* scConfig)
+static bool scIsSourceControlApplication(const KVSection* scConfig)
 {
 	const KVSection* appsSec = scConfig ? scConfig->FindSection("Applications") : nullptr;
 
@@ -247,7 +249,7 @@ ISourceControlPtr ISourceControl::Create(const KVSection& coreConfig, const KVSe
 		}
 	}
 
-	if (!IsSourceControlApplication(scConfig))
+	if (!scIsSourceControlApplication(scConfig))
 		return nullptr;
 
 	ISourceControlPtr sourceControl;
@@ -268,7 +270,7 @@ ISourceControlPtr ISourceControl::Create(const KVSection& coreConfig, const KVSe
 		}
 
 		sourceControl = ISourceControlPtr(CRefPtr_new(CSourceControlP4, workDir, executable, ExpandDesc(changelistDesc), addNewFiles,
-			max(connectTimeout, 1), max(commandTimeout, 1)));
+			maMax(connectTimeout, 1), maMax(commandTimeout, 1)));
 	}
 	else
 	{
@@ -286,3 +288,5 @@ ISourceControlPtr ISourceControl::Create(const KVSection& coreConfig, const KVSe
 
 	return sourceControl;
 }
+
+#endif // ENABLE_SOURCE_CONTROL

@@ -6,7 +6,9 @@
 //////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
-#include "SourceControl.h"
+#include "core/ISourceControl.h"
+
+#ifdef ENABLE_SOURCE_CONTROL
 
 enum EP4FileState : int
 {
@@ -24,6 +26,7 @@ struct P4FileInfo
 	EP4FileState	state{ P4_FILE_UNKNOWN };
 	int				change{ -1 };	// changelist the file is opened in, 0 is the default changelist
 	int				generation{ 0 };	// cache generation the state was stored in
+	bool			prepared{ false };	// stored by PrepareFilesWrite, trusted when the file is created
 };
 
 // directory checked out by CheckoutDir, its depot files are cached
@@ -71,9 +74,11 @@ public:
 	ESourceControlStatus SetOnline(bool online) override;
 
 	void			CheckoutDir(EqStringRef fullPath) override;
+	void			PrepareFilesWrite(ArrayCRef<EqString> fullPaths, ESourceControlFileType fileType) override;
 	void			PrepareFileWrite(EqStringRef fullPath, ESourceControlFileType fileType) override;
 	void			FinishFileWrite(EqStringRef fullPath, ESourceControlFileType fileType) override;
 	bool			RemoveFile(EqStringRef fullPath) override;
+	bool			IsDepotFile(EqStringRef fullPath) override;
 	bool			RenameFile(EqStringRef oldFullPath, EqStringRef newFullPath) override;
 
 	void			ResetCache() override;
@@ -97,7 +102,7 @@ private:
 
 	const P4KnownDir*	FindKnownDir(EqStringRef fullPath) const;
 	P4FileInfo		GetCachedFileInfo(EqStringRef fullPath) const;
-	void			SetFileInfo(EqStringRef fullPath, EP4FileState state, int change);
+	void			SetFileInfo(EqStringRef fullPath, EP4FileState state, int change, bool prepared = false);
 	P4FileInfo		QueryFileInfo(EqStringRef fullPath);
 	P4FileInfo		GetFileInfo(EqStringRef fullPath);
 
@@ -106,6 +111,7 @@ private:
 	void			AddNewFile(EqStringRef fullPath, ESourceControlFileType fileType);
 	bool			ReopenToCurrentChangelist(EqStringRef fullPath, const P4FileInfo& info, ESourceControlFileType fileType);
 	bool			RevertKeepFile(EqStringRef fullPath);
+	void			ResolveCreatedFiles(ArrayCRef<EqString> fullPaths, ESourceControlFileType fileType);
 
 	// stops running commands until SetOnline(true), reason is passed to the status callback
 	void			GoOffline(EqStringRef reason);
@@ -113,6 +119,7 @@ private:
 	void			PrepareOfflineFileWrite(EqStringRef fullPath);
 
 	// operations while connected, the public ones handle the offline state after them
+	void			PrepareConnectedFilesWrite(ArrayCRef<EqString> fullPaths, ESourceControlFileType fileType);
 	void			PrepareConnectedFileWrite(EqStringRef fullPath, ESourceControlFileType fileType);
 	void			FinishConnectedFileWrite(EqStringRef fullPath, ESourceControlFileType fileType);
 	bool			RemoveConnectedFile(EqStringRef fullPath);
@@ -140,3 +147,5 @@ private:
 	bool			m_offline{ false };
 	bool			m_addNewFiles{ true };
 };
+
+#endif // ENABLE_SOURCE_CONTROL

@@ -47,6 +47,8 @@ struct SignalHandle_t
 	pthread_cond_t 	cond;
 	pthread_mutex_t mutex;
 	volatile int 	waiting; 	// number of threads waiting for a signal
+	uint			numRaises;	// manual reset: the threads that wait since an earlier raise are released
+	int				numReleases;	// auto reset: waiting threads that are released but not awake yet
 	volatile bool 	manualReset;
 	volatile bool 	signaled; 	// is it signaled right now?
 };
@@ -62,6 +64,7 @@ static constexpr int DEFAULT_THREAD_STACK_SIZE = 3072 * 1024;
 void			YieldCurrentThread();
 uintptr_t		GetCurrentThreadID();
 void			SetCurrentThreadName(const char* name);
+void			SetCurrentThreadPriority(ThreadPriority_e priority);
 void			SetCurrentThreadAffinity(uintptr_t affinityMask);
 void			GetCurrentProcessAffinity(uintptr_t& processAffinityMask, uintptr_t& systemAffinityMask);
 void			SetCurrentProcessAffinity(uintptr_t processAffinityMask);
@@ -118,6 +121,7 @@ private:
 // Read/Write locker is an object that can be locked both in shared and exclusive ways.
 // It's used to prevent two threads from writing the same piece of data simultaneously,
 // but allows read-only access for all threads when Write lock is not engaged.
+// New readers wait for a waiting writer: taking the Read lock again in the same thread can deadlock.
 //----------------------------------------------------------------------------------------
 class CEqReadWriteLock
 {

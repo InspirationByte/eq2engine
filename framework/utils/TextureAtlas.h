@@ -10,7 +10,7 @@
 // atlas element
 struct AtlasEntry
 {
-	const AARectangle	rect;
+	const maRect	rect;
 	const char*			name{ nullptr };
 };
 

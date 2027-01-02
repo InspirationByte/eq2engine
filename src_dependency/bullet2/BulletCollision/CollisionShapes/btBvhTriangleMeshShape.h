@@ -84,6 +84,9 @@ public:
 
 	void buildOptimizedBvh();
 
+	///makes the bvh from the nodes of a saved one instead of building it, see btQuantizedBvh::setQuantizedNodes
+	void loadOptimizedBvh(const void* nodes, int numNodes);
+
 	bool usesQuantizedAabbCompression() const
 	{
 		return m_useQuantizedAabbCompression;

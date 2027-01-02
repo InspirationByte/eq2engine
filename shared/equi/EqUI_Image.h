@@ -41,17 +41,17 @@ public:
 	const ColorRGBA& 	GetColor() const;
 
 	// UV rectangle
-	AARectangle			GetUVRegion() const;
-	void				SetUVRegion(const AARectangle& rect);
+	maRect			GetUVRegion() const;
+	void				SetUVRegion(const maRect& rect);
 
-	virtual void		DrawSelf( const IAARectangle& rect, IGPURenderPassRecorder* rendPassRecorder) override;
+	virtual void		DrawSelf( const maIntRect& rect, IGPURenderPassRecorder* rendPassRecorder) override;
 
 protected:
 	void				SetMaterialInternal(IMaterialPtr material);
 
 	IMaterialPtr		m_material;
 	EqString			m_atlasImageName;
-	AARectangle			m_uvRegion;
+	maRect			m_uvRegion;
 
 	ColorRGBA			m_color;
 	int					m_imageFlags;

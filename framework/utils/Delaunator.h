@@ -5,7 +5,7 @@ namespace delaunator {
 class Delaunator 
 {
 public:
-	ArrayCRef<Vector2D>		m_coords;
+	ArrayCRef<maVec2>		m_coords;
 	Array<int>				m_triangles{ PP_SL };
 	Array<int>				m_halfedges{ PP_SL };
 	Array<int>				m_hull_prev{ PP_SL };
@@ -13,7 +13,7 @@ public:
 	Array<int>				m_hull_tri{ PP_SL };
 	int						m_hull_start{ 0 };
 
-	Delaunator(ArrayCRef<Vector2D> in_coords);
+	Delaunator(ArrayCRef<maVec2> in_coords);
 
 	double					GetHullArea();
 

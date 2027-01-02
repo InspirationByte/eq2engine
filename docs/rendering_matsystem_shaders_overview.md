@@ -32,7 +32,7 @@ pipelines and binds the bind groups for each draw. Each material shader has a ma
 | `BaseTextureTransform`, `BaseTextureScale`, `BaseTextureFrame` | Texture transform proxies (`GetTextureTransform`) |
 | `Address` (`wrap`, `mirror`, `clamp`), `Filtering` (`nearest`, `linear`, `bilinear`, `trilinear`, `aniso`) | Sampler state |
 | `NoDraw`, `Wireframe`, `Decal`, `NoCull`, `ReverseCull`, `AlphaTest`, `ZOnly`, `ZTest`, `ZWrite`, `CastShadows`, `ReceiveShadows` | `MATERIAL_FLAG_*` (`GetFlags()`) |
-| `Translucent`, `Additive`, `Modulate` | Blend mode (+ `MATERIAL_FLAG_TRANSPARENT`) |
+| `Translucent`, `Additive`, `Modulate` | Blend mode (+ `MATERIAL_FLAG_TRANSPARENT`). With `Decal` the depth is not written (`MATERIAL_FLAG_NO_Z_WRITE`) |
 
 Material variables are looked up with `editor.` prefix first in editor mode, and a value starting
 with `$` refers to a global material variable.
@@ -52,8 +52,8 @@ BEGIN_SHADER_CLASS(
 
 	SHADER_INIT_RESOURCES()		// create GPU resources, load textures
 	{
-		m_paramsBuffer = MakeParameterUniformBuffer("myParams", BUFFERUSAGE_UNIFORM | BUFFERUSAGE_COPY_DST,
-			m_colorVar.Get(), Vector4D(1, 1, 0, 0));
+		m_paramsBuffer = MakeParameterUniformBuffer(
+			m_colorVar.Get(), maVec4(1, 1, 0, 0));
 		SHADER_PARAM_TEXTURE(BaseTexture, m_baseTexture);
 	}
 
@@ -63,7 +63,7 @@ BEGIN_SHADER_CLASS(
 	void FillBindGroupLayout_RenderPass(const MeshInstanceFormatRef& meshInstFormat, BindGroupLayoutDesc& bindGroupLayout) const override;
 	IGPUBindGroupPtr GetBindGroup(IShaderAPI* renderAPI, EBindGroupId bindGroupId, const BindGroupSetupParams& setupParams) const override;
 
-	IGPUBufferPtr		m_paramsBuffer;
+	PooledBufferView	m_paramsBuffer;
 	MatTextureProxy		m_baseTexture;
 	MatVec4Proxy		m_colorVar;
 END_SHADER_CLASS
@@ -88,8 +88,9 @@ Helpers in `CBaseShader`:
 - Textures: `SHADER_PARAM_TEXTURE(Var, member)` loads the texture named by the variable (error
   checkerboard if missing), `SHADER_PARAM_TEXTURE_NOERROR`, `SHADER_PARAM_TEXTURE_FIND` (already
   loaded textures only).
-- `MakeParameterUniformBuffer(name, usage, values...)` — packs values with std430-like alignment
-  into a new buffer.
+- `MakeParameterUniformBuffer(values...)` — packs values with std430-like alignment into a slice of
+  the uniform buffer pool (`IMaterialSystem::CreatePooledUniformBuffer`). Keep the returned
+  `PooledBufferView` while the bind group is used, update the data with `WriteBufferView`.
 - `GetTextureTransform`, `CreateAtlasBuffer` (rectangles of the material's atlas),
   `FillBindGroupLayout_Constant_Samplers` / `FillBindGroup_Constant_Samplers` (one shared
   `MaterialSampler`).
@@ -117,11 +118,12 @@ void BuildPipelineShaderQuery(Array<EqString>& shaderQuery) const override
 
 `SetupRenderPass` computes a pipeline id from the shader query, the vertex format and its used
 streams, the material flags (cull, depth test / write, decal, Z-only, blend mode), the topology,
-the presence of an instance provider, the render target formats and MSAA. The pipeline is looked up
+the instance provider, the render target formats and MSAA. The provider is a part of the id because the
+pipeline info keeps its bind group: one material can be drawn by several providers. The pipeline is looked up
 in the shader object, then in the material-system-wide cache for this shader name
 (`AcquireRenderPipelineCache`), and created otherwise. Each shader object holds one user of the
 cache from the first lookup until `Unload` (`ReleaseRenderPipelineCache`);
-`ReleaseUnusedMaterials` drops caches without users, `ReloadAllMaterials` / `ReloadShader` drop
+the release of unused materials (`ApplyDeferredChanges`) drops caches without users, `ReloadAllMaterials` / `ReloadShader` drop
 them after freeing the shaders.
 
 - `FillRenderPipelineDesc` builds the description: shader name and query, vertex layouts from the
@@ -130,14 +132,19 @@ them after freeing the shaders.
   get no fragment stage. Override it for special states.
 - The binding layout is made of `FillBindGroupLayout_Constant`, `_RenderPass`, `_Transient` and, if
   a mesh instance provider is passed, its `FillBindGroupLayoutDesc` (group 3).
-- Pipelines are created on a job thread; the draw is skipped (`SetupMaterialPipeline` returns
+- Pipelines are created on a thread of the `engBackground` job manager; the draw is skipped (`SetupMaterialPipeline` returns
   `false`) until the pipeline is ready. `RenderPassContext::waitForPipelines` or device
   validation create them synchronously. `r_showPipelineCacheMisses` logs pipelines created during
   rendering; `r_pipelineCacheDisable` disables the shared cache.
+- `CreateRenderPipeline` of the NVRHI renderer compiles on the thread that called it, not on the render
+  worker: the driver may take tens of milliseconds and `BeginFrame` waits for the worker.
 - The job owns its inputs (description, binding layout) and only resolves a future. The shader
   object and the cache entry keep that future, and `EnsureRenderPipeline` polls it on the next
   lookup. Nothing points back into the shader or material, so they may be freed (level unload,
-  `ReleaseUnusedMaterials`, material reload) while pipelines are still being created.
+  release of unused materials, material reload) while pipelines are still being created.
+- Compute pipelines are not a part of this cache: `CreateComputePipeline` of the NVRHI renderer returns the
+  already created pipeline for the same shader, query, layout and entry point. They live until the shader
+  package is reloaded or freed. Pipelines with a custom binding layout are created every time.
 
 ## Bind groups
 
@@ -161,6 +168,9 @@ them after freeing the shaders.
     process, so a group made for older render pass data never matches new data.
   - Call `IMaterialSystem::ReleaseSharedBindGroups` before freeing resources the groups reference
     (render targets, environment maps), e.g. on level unload.
+  - Declare and fill the same entries for all variants of the shader (blending, material values): the
+    first material drawn in the pass creates the group for all of them. Pipelines take only the entries
+    their shaders use.
 - `GetEmptyBindGroup` — for unused groups.
 
 `setupParams.uniformBuffers` holds buffers passed by the caller with a signature
@@ -177,6 +187,13 @@ GPU side bindings use the same group and binding indices; ShaderCooker defines
 [[vk::binding(1, BINDGROUP_CONSTANT)]]   SamplerState BaseTextureSampler;
 [[vk::binding(2, BINDGROUP_CONSTANT)]]   Texture2D BaseTexture;
 ```
+
+Storage buffers are `StructuredBuffer<T>` or `ByteAddressBuffer`. A D3D12 view of a structured buffer
+has the size of `T`, and AMD takes it from the view, not from the shader. ShaderCooker writes it to
+the binding (`ShaderInfo::Binding::structStride`, from the DXIL layout), and the NVRHI renderer
+creates the view for every binding by it, so one buffer can be read as different structures. The
+offset of `GPUBufferView` must be a multiple of this size. Packages without the size (cooked before
+it was added) get raw views, which work only on NVIDIA: cook them again.
 
 ## GPU shader — `.def` and Slang source
 
@@ -204,7 +221,9 @@ shader BaseUnlit
   `SMAA.def`, picked by `RenderPipelineDesc::ShaderVertexLayoutId`). Compute shaders never get
   these modules.
 - Every nested section with `define` adds a switchable define; ShaderCooker compiles all
-  combinations of defines for every vertex layout (`SkipCombo` excludes combinations). Section
+  combinations of defines for every vertex layout. `SkipCombo A B` excludes the combinations with all of the listed
+  defines, `!A` means that `A` is not set: `SkipCombo SHADOWMAP_HQ !SHADOWMAP` leaves the first one only with the second.
+  Exclude what the shader class never requests, every define doubles the number of the combinations. Section
   names (`Pass`, `MatVar`, `BlendMode`) only group and document the defines.
 - ShaderCooker defines for each permutation: `VERTEX` / `FRAGMENT` / `COMPUTE`,
   `CURRENT_VERTEX_ID`, `VID_<Layout>` for all layouts, `VERTEX_LAYOUT` (the layout type),
@@ -231,46 +250,25 @@ request decides it. EGF models request their materials with the format set by
 `CEqStudioGeom::SetInstanceFormatId` (`0` by default). Format `0` means "any": the
 `SetupMaterialPipeline` format check is skipped.
 
+The engine `Impostor` shader (EGF impostor LOD, unlit) is meant to be overridden by the application
+for its instanced formats with a lit version that has the same material variables (`ImpostorCenter`,
+`ImpostorRadius`, `ImpostorFrames`, `ImpostorHemi`, `ImpostorSlices`, `BaseTexture`,
+`NormalTexture`, `SliceTexture`) and uses `common/impostor.h`. `ImpostorShadow` (1 by default) is only for the lit
+version: the intensity of the shadow of the model on itself. `ImpostorBake` is used only by the
+egfMan2 baker.
+
 ## Example — `BaseUnlit` and GRIM (`samples/GPUDriven`)
 
 `samples/GPUDriven/shader_baseunlit.cpp` defines `BaseUnlitGame`, a copy of the engine `BaseUnlit`
-(`core/materialsystem1/Shaders/Base/BaseUnlit.cpp`) for instanced rendering with GRIM (see
-[rendering_grim_overview.md](rendering_grim_overview.md)).
+(`core/materialsystem1/Shaders/Base/BaseUnlit.cpp`) for instanced rendering. It sets `MATERIAL_FLAG_SKINNED`, takes
+`EGFVertexSkinned` and gets bind group 3 from `setupParams.meshInstProvider->GetInstancesBindGroup(...)`; the other groups
+are as in `BaseUnlit`. Its shader files, vertex format and overrides are described in
+[rendering_grim_overview.md](rendering_grim_overview.md#example--samplesgpudriven). How a draw comes together:
 
-C++ side:
-
-| Part | `BaseUnlitGame` |
-|---|---|
-| Vertex formats | `EGFVertexSkinned` (+ `0`) |
-| `SHADER_INIT_PARAMS` | Sets `MATERIAL_FLAG_SKINNED`; reads `color` |
-| `SHADER_INIT_RESOURCES` | `paramBuffer` uniform (color, texture transform); `BaseTexture` |
-| Query | `DOFOG` unless `NoFog`, `VERTEXCOLOR`, `ALPHATEST` |
-| `UpdateProxy` | Rewrites color and texture transform into the parameter buffer |
-| Group 0 (constant) | `materialParams` (b0), `BaseTextureSampler` (b1), `BaseTexture` (b2) — persistent |
-| Group 1 (render pass) | `camera` (b0) — passed buffer `'CMRA'` or the current camera |
-| Group 2 (transient) | Empty |
-| Group 3 (instances) | `setupParams.meshInstProvider->GetInstancesBindGroup(...)`, i.e. GRIM's instance roots and component buffers |
-
-GPU side (`build/GpuDriven/shadersSRC`):
-
-- `BaseShadersExt.def`: `shaderExt BaseUnlit.def BaseUnlit BaseUnlitGame { VertexLayouts {
-  DynMeshVertex; EGFVertexGameObj; } }` — the same `source_BaseUnlit.fx` compiled as
-  `BaseUnlitGame` for the instanced layout.
-- `VertexLayouts/EGFVertexGameObj.h` — EGF streams plus the `Instance` stream (`instanceId`).
-- `source_BaseUnlit.fx` enables instancing for `EGFVertexGameObj` (`INST`): it includes
-  `game/instances.h` (instance buffers in `BINDGROUP_INSTANCES`) and transforms the vertex with
-  `InstTransformVertex(instRoots[_in_instance.instanceId], pos)` before `camera.viewProj`.
-
-How a draw comes together:
-
-1. The sample creates the vertex format `EGFVertexGameObj` (EGF position/UV stream + GRIM instance
-   id stream) and EGF archetypes with it.
-2. `states.cpp` registers overrides: materials of `Skinned` and `DrvSynVehicle` always use
-   `BaseUnlitGame`; `BaseUnlit` materials use it when requested for `EGFVertexGameObj`.
-3. `GRIMBaseRenderer::Draw` calls `g_matSystem->SetupMaterialPipeline(material, nullptr, topology,
+1. `GRIMBaseRenderer::Draw` calls `g_matSystem->SetupMaterialPipeline(material, nullptr, topology,
    archetypeFormat, renderPassCtx, this)` with itself as the mesh instance provider.
-4. `CBaseShader::SetupRenderPass` builds a pipeline for `EGFVertexGameObj` with group 3 from
+2. `CBaseShader::SetupRenderPass` builds a pipeline for `EGFVertexGameObj` with group 3 from
    `DemoGRIMRenderer::FillBindGroupLayoutDesc`, then binds groups 0–3; group 3 comes from
    `DemoGRIMRenderer::GetInstancesBindGroup`, re-created when the instance buffers change.
-5. GRIM binds the vertex buffers (the instance stream = visible instance ids) and issues
+3. GRIM binds the vertex buffers (the instance stream = visible instance ids) and issues
    `DrawIndexedIndirect`.

@@ -143,7 +143,7 @@ int CMovieAudioDecoderVorbis::Decode(const MoviePacket& packet, Array<short>& ou
 		{
 			for (int ch = 0; ch < channels; ++ch)
 			{
-				const float sample = clamp(pcm[ch][i], -1.0f, 1.0f);
+				const float sample = maClamp(pcm[ch][i], -1.0f, 1.0f);
 				*dest++ = static_cast<short>(sample * 32767.0f);
 			}
 		}

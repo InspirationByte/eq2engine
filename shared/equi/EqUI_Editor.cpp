@@ -30,15 +30,15 @@ static constexpr const int s_maxZoomPercent = 400;
 struct PreviewSize
 {
 	const char*	name;
-	IVector2D	size;
+	maIntVec2	size;
 };
 
 static const PreviewSize s_previewSizes[] = {
-	{ "Fit to window",	IVector2D(0, 0) },
-	{ "640x480",		IVector2D(640, 480) },
-	{ "800x600",		IVector2D(800, 600) },
-	{ "1280x720",		IVector2D(1280, 720) },
-	{ "1920x1080",		IVector2D(1920, 1080) },
+	{ "Fit to window",	maIntVec2(0, 0) },
+	{ "640x480",		maIntVec2(640, 480) },
+	{ "800x600",		maIntVec2(800, 600) },
+	{ "1280x720",		maIntVec2(1280, 720) },
+	{ "1920x1080",		maIntVec2(1920, 1080) },
 };
 
 static constexpr const ImU32 s_selectionColor = IM_COL32(255, 160, 0, 255);
@@ -129,10 +129,10 @@ private:
 	void			DrawAddChildMenu(const SectionRef& ref, const EqString& path, bool editorOnly);
 	void			DrawPreviewTab();
 	void			DrawLayoutPopup();
-	void			MoveSelectedControl(const IVector2D& move);
+	void			MoveSelectedControl(const maIntVec2& move);
 	void			DrawPreviewOverlay(const ImVec2& origin, float zoom, IUIControl* hovered);
-	void			DrawPreviewRulers(const ImVec2& origin, const IVector2D& size, float zoom, const ImVec2& rulerSize);
-	void			RenderPreview(const IVector2D& size);
+	void			DrawPreviewRulers(const ImVec2& origin, const maIntVec2& size, float zoom, const ImVec2& rulerSize);
+	void			RenderPreview(const maIntVec2& size);
 	void			DrawKeyValuesTab();
 	void			DrawInspector();
 	void			DrawIncludes(const SectionRef& ref);
@@ -191,7 +191,7 @@ static CStaticAutoPtr<CUIEditor> s_uiEditor;
 
 //-------------------------------------------------------------------------------------------------
 
-static void ScanResFiles(const EqString& dirPath, Array<EqString>& outFiles)
+static void uiEditScanResFiles(const EqString& dirPath, Array<EqString>& outFiles)
 {
 	CFileSystemFind fsFind(EqString::Format("%s/*", dirPath), SP_MOD);
 	while (fsFind.Next())
@@ -203,7 +203,7 @@ static void ScanResFiles(const EqString& dirPath, Array<EqString>& outFiles)
 		const EqString filePath = EqString::Format("%s/%s", dirPath, name);
 		if (fsFind.IsDirectory())
 		{
-			ScanResFiles(filePath, outFiles);
+			uiEditScanResFiles(filePath, outFiles);
 			continue;
 		}
 
@@ -220,7 +220,7 @@ static void ScanResFiles(const EqString& dirPath, Array<EqString>& outFiles)
 	}
 }
 
-static void RemoveEditorOnlySections(KVSection& sec)
+static void uiEditRemoveEditorOnlySections(KVSection& sec)
 {
 	for (int i = sec.KeyCount() - 1; i >= 0; --i)
 	{
@@ -228,21 +228,21 @@ static void RemoveEditorOnlySections(KVSection& sec)
 		if (!CString::CompareCaseIns(key.GetName(), "child") && IsEditorOnly(key))
 			sec.RemoveSection(&key);
 		else if (key.KeyCount() > 0)
-			RemoveEditorOnlySections(key);
+			uiEditRemoveEditorOnlySections(key);
 	}
 }
 
-static bool IsIncludeSection(const KVSection& childSec)
+static bool uiEditIsIncludeSection(const KVSection& childSec)
 {
 	return childSec.ValueCount() > 1 && !CString::CompareCaseIns(childSec.ValueAt(0).GetString(), "file");
 }
 
-static const char* GetChildSectionName(const KVSection& childSec)
+static const char* uiEditGetChildSectionName(const KVSection& childSec)
 {
 	return childSec.ValueCount() > 1 ? childSec.ValueAt(1).GetString() : "";
 }
 
-static void AddFontNames(const KVSection& sec, Array<EqString>& outNames)
+static void uiEditAddFontNames(const KVSection& sec, Array<EqString>& outNames)
 {
 	const KVSection* fontsSec = sec.FindSection("fonts", KV_FLAG_SECTION);
 	if (!fontsSec)
@@ -260,7 +260,7 @@ static void AddFontNames(const KVSection& sec, Array<EqString>& outNames)
 }
 
 // containers and controls with selfVisible off draw nothing
-static bool IsDrawnControl(const IUIControl* control)
+static bool uiEditIsDrawnControl(const IUIControl* control)
 {
 	return control->IsSelfVisible()
 		&& CString::CompareCaseIns(control->GetClassname(), "Container")
@@ -269,25 +269,25 @@ static bool IsDrawnControl(const IUIControl* control)
 
 // Unlike IUIControl::HitTest, children outside of the parent rectangle are tested, and controls
 // that draw nothing are picked only when no drawn control is under the point.
-static void EditorHitTest(IUIControl* control, const IVector2D& point, IUIControl*& drawnHit, IUIControl*& anyHit)
+static void uiEditHitTest(IUIControl* control, const maIntVec2& point, IUIControl*& drawnHit, IUIControl*& anyHit)
 {
 	if (!control->IsVisible())
 		return;
 
 	// first children are drawn on top
 	for (auto it = control->GetFirstChild(); !it.atEnd() && !drawnHit; ++it)
-		EditorHitTest(*it, point, drawnHit, anyHit);
+		uiEditHitTest(*it, point, drawnHit, anyHit);
 
 	if (drawnHit || !control->GetClientRectangle().Contains(point))
 		return;
 
-	if (IsDrawnControl(control))
+	if (uiEditIsDrawnControl(control))
 		drawnHit = control;
 	else if (!anyHit)
 		anyHit = control;
 }
 
-static void SetIntPair(KVSection& sec, const char* name, int x, int y)
+static void uiEditSetIntPair(KVSection& sec, const char* name, int x, int y)
 {
 	KVSection& key = sec.CreateSection(name);
 	key.AddValue(x);
@@ -295,7 +295,7 @@ static void SetIntPair(KVSection& sec, const char* name, int x, int y)
 }
 
 // path of child names without the last one
-static EqString GetParentPath(const EqString& path)
+static EqString uiEditGetParentPath(const EqString& path)
 {
 	const char* separator = strrchr(path.ToCString(), '.');
 	if (!separator)
@@ -303,14 +303,14 @@ static EqString GetParentPath(const EqString& path)
 	return EqString(path.ToCString(), static_cast<int>(separator - path.ToCString()));
 }
 
-static EqString JoinPath(const EqString& parentPath, const char* name)
+static EqString uiEditJoinPath(const EqString& parentPath, const char* name)
 {
 	if (parentPath.Length() == 0)
 		return EqString(name);
 	return EqString::Format("%s.%s", parentPath, name);
 }
 
-static int KVTextResizeCb(ImGuiInputTextCallbackData* data)
+static int uiEditKVTextResizeCb(ImGuiInputTextCallbackData* data)
 {
 	if (data->EventFlag == ImGuiInputTextFlags_CallbackResize)
 	{
@@ -365,8 +365,8 @@ void CUIEditor::NewDocument()
 	m_mainDoc = CRefPtr_new(LayoutDoc);
 
 	KVSection& panelSec = m_mainDoc->root.CreateSection("panel", "NewPanel");
-	SetIntPair(panelSec, "position", 0, 0);
-	SetIntPair(panelSec, "size", 640, 480);
+	uiEditSetIntPair(panelSec, "position", 0, 0);
+	uiEditSetIntPair(panelSec, "size", 640, 480);
 
 	ResetDocumentState();
 }
@@ -392,7 +392,7 @@ bool CUIEditor::SaveDocument(LayoutDoc& doc, const char* filePath)
 {
 	KVSection document;
 	doc.root.CopyTo(document);
-	RemoveEditorOnlySections(document);
+	uiEditRemoveEditorOnlySections(document);
 
 	IFileStreamPtr file = g_fileSystem->Open(filePath, FS_OPEN_WRITE, SP_MOD);
 	if (!file)
@@ -575,15 +575,15 @@ void CUIEditor::FindChildSection(KVSection& sec, LayoutDoc* doc, const char* nam
 {
 	for (KVSection& childSec : sec.Keys("child"))
 	{
-		if (IsIncludeSection(childSec))
+		if (uiEditIsIncludeSection(childSec))
 		{
-			LayoutDoc* includeDoc = depth < s_maxIncludeDepth ? GetIncludeDoc(GetChildSectionName(childSec)) : nullptr;
+			LayoutDoc* includeDoc = depth < s_maxIncludeDepth ? GetIncludeDoc(uiEditGetChildSectionName(childSec)) : nullptr;
 			if (includeDoc)
 				FindChildSection(includeDoc->root, includeDoc, name, result, depth + 1, editorOnlyInclude || IsEditorOnly(childSec));
 			continue;
 		}
 
-		if (!CString::Compare(GetChildSectionName(childSec), name))
+		if (!CString::Compare(uiEditGetChildSectionName(childSec), name))
 			result = SectionRef{ &childSec, &sec, doc, editorOnlyInclude };
 	}
 }
@@ -678,7 +678,7 @@ void CUIEditor::AddChildSection(const SectionRef& parentRef, const EqString& par
 
 		bool nameUsed = false;
 		for (const KVSection& key : parentSec.Keys("child"))
-			nameUsed = nameUsed || !CString::Compare(GetChildSectionName(key), name);
+			nameUsed = nameUsed || !CString::Compare(uiEditGetChildSectionName(key), name);
 
 		if (!nameUsed)
 			break;
@@ -686,8 +686,8 @@ void CUIEditor::AddChildSection(const SectionRef& parentRef, const EqString& par
 
 	KVSection& childSec = parentSec.CreateSection("child", className);
 	childSec.AddValue(name);
-	SetIntPair(childSec, "position", 10, 10);
-	SetIntPair(childSec, "size", 100, 30);
+	uiEditSetIntPair(childSec, "position", 10, 10);
+	uiEditSetIntPair(childSec, "size", 100, 30);
 
 	if (!CString::CompareCaseIns(className, "label") || !CString::CompareCaseIns(className, "button"))
 		childSec.SetKey("label", name);
@@ -695,7 +695,7 @@ void CUIEditor::AddChildSection(const SectionRef& parentRef, const EqString& par
 	if (editorOnly)
 		childSec.SetKey(EDITOR_ONLY_KEY, 1);
 
-	Select(JoinPath(parentPath, name));
+	Select(uiEditJoinPath(parentPath, name));
 	OnDocumentChanged(parentRef.doc);
 }
 
@@ -710,7 +710,7 @@ void CUIEditor::RemoveChildSection(const EqString& path)
 	// selection inside of the removed control
 	const EqString childPrefix = EqString::Format("%s.", path);
 	if (m_hasSelection && (m_selection == path || !strncmp(m_selection, childPrefix, childPrefix.Length())))
-		Select(GetParentPath(path));
+		Select(uiEditGetParentPath(path));
 
 	OnDocumentChanged(ref.doc);
 }
@@ -778,16 +778,16 @@ void CUIEditor::CollectSectionFonts(const SectionRef& ref, Array<EqString>& outN
 	if (!ref.sec)
 		return;
 
-	AddFontNames(*ref.sec, outNames);
+	uiEditAddFontNames(*ref.sec, outNames);
 
 	// included files add their fonts to the control that includes them
 	for (const KVSection& childSec : ref.sec->Keys("child"))
 	{
-		if (!IsIncludeSection(childSec))
+		if (!uiEditIsIncludeSection(childSec))
 			continue;
 
-		if (const LayoutDoc* includeDoc = GetIncludeDoc(GetChildSectionName(childSec)))
-			AddFontNames(includeDoc->root, outNames);
+		if (const LayoutDoc* includeDoc = GetIncludeDoc(uiEditGetChildSectionName(childSec)))
+			uiEditAddFontNames(includeDoc->root, outNames);
 	}
 }
 
@@ -945,7 +945,7 @@ void CUIEditor::DrawMenuBar()
 void CUIEditor::RequestResFileList()
 {
 	m_resFiles.clear();
-	ScanResFiles(s_resourcesDir, m_resFiles);
+	uiEditScanResFiles(s_resourcesDir, m_resFiles);
 	arraySort(m_resFiles, [](const EqString& a, const EqString& b) {
 		return a.CompareCaseIns(b);
 	});
@@ -1268,7 +1268,7 @@ void CUIEditor::DrawAddChildMenu(const SectionRef& ref, const EqString& path, bo
 
 //-------------------------------------------------------------------------------------------------
 
-void CUIEditor::RenderPreview(const IVector2D& size)
+void CUIEditor::RenderPreview(const maIntVec2& size)
 {
 	if (!m_previewTarget)
 	{
@@ -1299,13 +1299,13 @@ void CUIEditor::RenderPreview(const IVector2D& size)
 	if (m_previewRoot->GetSize() != size)
 	{
 		KVSection rootSec;
-		SetIntPair(rootSec, "position", 0, 0);
-		SetIntPair(rootSec, "size", size.x, size.y);
+		uiEditSetIntPair(rootSec, "position", 0, 0);
+		uiEditSetIntPair(rootSec, "size", size.x, size.y);
 		m_previewRoot->Parse(rootSec);
 	}
 
 	// editor is drawn in the middle of the host frame
-	Matrix4x4 prevProj, prevView, prevWorld, prevWorld2;
+	maMat4 prevProj, prevView, prevWorld, prevWorld2;
 	g_matSystem->GetMatrix(MATRIXMODE_PROJECTION, prevProj);
 	g_matSystem->GetMatrix(MATRIXMODE_VIEW, prevView);
 	g_matSystem->GetMatrix(MATRIXMODE_WORLD, prevWorld);
@@ -1359,7 +1359,7 @@ void CUIEditor::DrawPreviewTab()
 	ImGui::SameLine();
 	ImGui::Checkbox("Bounds", &m_showBounds);
 
-	IVector2D size = s_previewSizes[m_previewSizeIdx].size;
+	maIntVec2 size = s_previewSizes[m_previewSizeIdx].size;
 	const bool fitToWindow = size.x == 0;
 
 	ImGui::SameLine();
@@ -1382,10 +1382,10 @@ void CUIEditor::DrawPreviewTab()
 
 	const ImVec2 availSize = ImGui::GetContentRegionAvail();
 	if (fitToWindow)
-		size = IVector2D(max(static_cast<int>(availSize.x), 1), max(static_cast<int>(availSize.y), 1));
+		size = maIntVec2(maMax(static_cast<int>(availSize.x), 1), maMax(static_cast<int>(availSize.y), 1));
 
 	const float zoom = fitToWindow ? 1.0f : m_zoomPercent / 100.0f;
-	const ImVec2 displaySize(floorf(size.x * zoom), floorf(size.y * zoom));
+	const ImVec2 displaySize(maFloor(size.x * zoom), maFloor(size.y * zoom));
 
 	if (m_panel)
 	{
@@ -1400,8 +1400,8 @@ void CUIEditor::DrawPreviewTab()
 			rulerSize = ImVec2(ImGui::CalcTextSize("0000").x + 6.0f, ImGui::GetFontSize() + 4.0f);
 
 			const ImVec2 blockSize(rulerSize.x + displaySize.x, rulerSize.y + displaySize.y);
-			const ImVec2 offset(max((availSize.x - blockSize.x) * 0.5f, 0.0f), max((availSize.y - blockSize.y) * 0.5f, 0.0f));
-			origin = ImVec2(floorf(origin.x + offset.x + rulerSize.x), floorf(origin.y + offset.y + rulerSize.y));
+			const ImVec2 offset(maMax((availSize.x - blockSize.x) * 0.5f, 0.0f), maMax((availSize.y - blockSize.y) * 0.5f, 0.0f));
+			origin = ImVec2(maFloor(origin.x + offset.x + rulerSize.x), maFloor(origin.y + offset.y + rulerSize.y));
 			ImGui::SetCursorScreenPos(origin);
 		}
 
@@ -1414,17 +1414,17 @@ void CUIEditor::DrawPreviewTab()
 
 		const ImGuiIO& io = ImGui::GetIO();
 		if (previewHovered && !fitToWindow && io.KeyCtrl && io.MouseWheel != 0.0f)
-			m_zoomPercent = clamp(m_zoomPercent + static_cast<int>(io.MouseWheel) * 10, s_minZoomPercent, s_maxZoomPercent);
+			m_zoomPercent = maClamp(m_zoomPercent + static_cast<int>(io.MouseWheel) * 10, s_minZoomPercent, s_maxZoomPercent);
 
 		IUIControl* hovered = nullptr;
 		if (previewHovered)
 		{
 			const ImVec2 mousePos = ImGui::GetMousePos();
-			const IVector2D point(static_cast<int>((mousePos.x - origin.x) / zoom), static_cast<int>((mousePos.y - origin.y) / zoom));
+			const maIntVec2 point(static_cast<int>((mousePos.x - origin.x) / zoom), static_cast<int>((mousePos.y - origin.y) / zoom));
 
 			IUIControl* drawnHit = nullptr;
 			IUIControl* anyHit = nullptr;
-			EditorHitTest(m_panel, point, drawnHit, anyHit);
+			uiEditHitTest(m_panel, point, drawnHit, anyHit);
 			hovered = drawnHit ? drawnHit : anyHit;
 		}
 
@@ -1447,9 +1447,9 @@ void CUIEditor::DrawPreviewTab()
 		if (ImGui::IsWindowFocused() && !io.WantTextInput)
 		{
 			const int step = io.KeyShift ? 10 : 1;
-			const IVector2D move(
-				(ImGui::IsKeyPressed(ImGui::GetKeyIndex(ImGuiKey_RightArrow)) ? step : 0) - (ImGui::IsKeyPressed(ImGui::GetKeyIndex(ImGuiKey_LeftArrow)) ? step : 0),
-				(ImGui::IsKeyPressed(ImGui::GetKeyIndex(ImGuiKey_DownArrow)) ? step : 0) - (ImGui::IsKeyPressed(ImGui::GetKeyIndex(ImGuiKey_UpArrow)) ? step : 0));
+			const maIntVec2 move(
+				(ImGui::IsKeyPressed(ImGuiKey_RightArrow) ? step : 0) - (ImGui::IsKeyPressed(ImGuiKey_LeftArrow) ? step : 0),
+				(ImGui::IsKeyPressed(ImGuiKey_DownArrow) ? step : 0) - (ImGui::IsKeyPressed(ImGuiKey_UpArrow) ? step : 0));
 
 			if (move.x || move.y)
 				MoveSelectedControl(move);
@@ -1500,7 +1500,7 @@ void CUIEditor::DrawLayoutPopup()
 }
 
 // position is the offset from the right and bottom sides with these alignments
-void CUIEditor::MoveSelectedControl(const IVector2D& move)
+void CUIEditor::MoveSelectedControl(const maIntVec2& move)
 {
 	const IUIControl* control = GetSelectedControl();
 	const SectionRef ref = FindSectionByPath(m_selection);
@@ -1508,12 +1508,12 @@ void CUIEditor::MoveSelectedControl(const IVector2D& move)
 		return;
 
 	const int alignment = control->GetAlignment();
-	const IVector2D offset(
+	const maIntVec2 offset(
 		(alignment & UI_ALIGN_RIGHT) ? -move.x : move.x,
 		(alignment & UI_ALIGN_BOTTOM) ? -move.y : move.y);
 
 	KVSection* key = ref.sec->FindSection("position");
-	IVector2D position(0);
+	maIntVec2 position(0);
 	if (key)
 		key->GetValues(position);
 	else
@@ -1527,9 +1527,9 @@ void CUIEditor::MoveSelectedControl(const IVector2D& move)
 	OnDocumentChanged(ref.doc);
 }
 
-void CUIEditor::DrawPreviewRulers(const ImVec2& origin, const IVector2D& size, float zoom, const ImVec2& rulerSize)
+void CUIEditor::DrawPreviewRulers(const ImVec2& origin, const maIntVec2& size, float zoom, const ImVec2& rulerSize)
 {
-	const ImVec2 displaySize(floorf(size.x * zoom), floorf(size.y * zoom));
+	const ImVec2 displaySize(maFloor(size.x * zoom), maFloor(size.y * zoom));
 
 	ImDrawList* drawList = ImGui::GetWindowDrawList();
 	const ImU32 backColor = ImGui::GetColorU32(ImGuiCol_FrameBg);
@@ -1551,7 +1551,7 @@ void CUIEditor::DrawPreviewRulers(const ImVec2& origin, const IVector2D& size, f
 	};
 
 	const int tickStep = pickStep(5.0f);
-	const int labelStep = max(pickStep(ImGui::CalcTextSize("0000").x + 8.0f), tickStep);
+	const int labelStep = maMax(pickStep(ImGui::CalcTextSize("0000").x + 8.0f), tickStep);
 
 	const auto tickLength = [&](int pos, float rulerLength) {
 		if (pos % labelStep == 0)
@@ -1561,7 +1561,7 @@ void CUIEditor::DrawPreviewRulers(const ImVec2& origin, const IVector2D& size, f
 
 	for (int x = 0; x <= size.x; x += tickStep)
 	{
-		const float tickX = origin.x + floorf(x * zoom);
+		const float tickX = origin.x + maFloor(x * zoom);
 		drawList->AddLine(ImVec2(tickX, origin.y), ImVec2(tickX, origin.y - tickLength(x, rulerSize.y)), tickColor);
 		if (x % labelStep == 0)
 			drawList->AddText(ImVec2(tickX + 2.0f, origin.y - rulerSize.y), textColor, EqString::Format("%d", x));
@@ -1569,7 +1569,7 @@ void CUIEditor::DrawPreviewRulers(const ImVec2& origin, const IVector2D& size, f
 
 	for (int y = 0; y <= size.y; y += tickStep)
 	{
-		const float tickY = origin.y + floorf(y * zoom);
+		const float tickY = origin.y + maFloor(y * zoom);
 		drawList->AddLine(ImVec2(origin.x, tickY), ImVec2(origin.x - tickLength(y, rulerSize.x), tickY), tickColor);
 		if (y % labelStep == 0)
 			drawList->AddText(ImVec2(origin.x - rulerSize.x + 2.0f, tickY + 1.0f), textColor, EqString::Format("%d", y));
@@ -1589,10 +1589,10 @@ void CUIEditor::DrawPreviewOverlay(const ImVec2& origin, float zoom, IUIControl*
 
 	// control transforms are not applied to the rectangles
 	const auto drawControlRect = [&](const IUIControl* control, ImU32 color, float thickness) {
-		const IAARectangle rect = control->GetClientRectangle();
+		const maIntRect rect = control->GetClientRectangle();
 		drawList->AddRect(
-			ImVec2(origin.x + floorf(rect.leftTop.x * zoom), origin.y + floorf(rect.leftTop.y * zoom)),
-			ImVec2(origin.x + floorf(rect.rightBottom.x * zoom), origin.y + floorf(rect.rightBottom.y * zoom)),
+			ImVec2(origin.x + maFloor(rect.leftTop.x * zoom), origin.y + maFloor(rect.leftTop.y * zoom)),
+			ImVec2(origin.x + maFloor(rect.rightBottom.x * zoom), origin.y + maFloor(rect.rightBottom.y * zoom)),
 			color, 0.0f, 0, thickness);
 	};
 
@@ -1618,17 +1618,17 @@ void CUIEditor::DrawPreviewOverlay(const ImVec2& origin, float zoom, IUIControl*
 	drawControlRect(selected, s_selectionColor, 2.0f);
 
 	// layout values as written in the file, above the rectangle or below it near the top edge
-	const IVector2D position = selected->GetPosition();
-	const IVector2D size = selected->GetSize();
+	const maIntVec2 position = selected->GetPosition();
+	const maIntVec2 size = selected->GetSize();
 	const EqString label = EqString::Format("pos X: %d Y: %d  size W: %d H: %d", position.x, position.y, size.x, size.y);
 
-	const IAARectangle rect = selected->GetClientRectangle();
+	const maIntRect rect = selected->GetClientRectangle();
 	const ImVec2 textSize = ImGui::CalcTextSize(label);
 	const float padding = 2.0f;
 
-	ImVec2 labelPos(origin.x + floorf(rect.leftTop.x * zoom), origin.y + floorf(rect.leftTop.y * zoom) - textSize.y - padding * 2.0f);
+	ImVec2 labelPos(origin.x + maFloor(rect.leftTop.x * zoom), origin.y + maFloor(rect.leftTop.y * zoom) - textSize.y - padding * 2.0f);
 	if (labelPos.y < ImGui::GetWindowPos().y)
-		labelPos.y = origin.y + floorf(rect.rightBottom.y * zoom) + padding * 2.0f;
+		labelPos.y = origin.y + maFloor(rect.rightBottom.y * zoom) + padding * 2.0f;
 
 	drawList->AddRectFilled(ImVec2(labelPos.x - padding, labelPos.y - padding), ImVec2(labelPos.x + textSize.x + padding, labelPos.y + textSize.y + padding), IM_COL32(0, 0, 0, 200));
 	drawList->AddText(labelPos, s_selectionColor, label);
@@ -1700,7 +1700,7 @@ void CUIEditor::DrawKeyValuesTab()
 		m_kvText.append(0);
 
 	constexpr ImGuiInputTextFlags textFlags = ImGuiInputTextFlags_AllowTabInput | ImGuiInputTextFlags_CallbackResize;
-	if (ImGui::InputTextMultiline("##kvText", m_kvText.ptr(), m_kvText.numElem(), ImVec2(-FLT_MIN, -FLT_MIN), textFlags, KVTextResizeCb, &m_kvText))
+	if (ImGui::InputTextMultiline("##kvText", m_kvText.ptr(), m_kvText.numElem(), ImVec2(-FLT_MIN, -FLT_MIN), textFlags, uiEditKVTextResizeCb, &m_kvText))
 		m_kvTextEdited = true;
 }
 
@@ -1724,7 +1724,7 @@ void CUIEditor::DrawInspector()
 
 	ImGui::Text("Class: %s", control->GetClassname());
 
-	const IAARectangle rect = control->GetClientRectangle();
+	const maIntRect rect = control->GetClientRectangle();
 	ImGui::TextDisabled("Screen rect: %d %d - %d %d", rect.leftTop.x, rect.leftTop.y, rect.rightBottom.x, rect.rightBottom.y);
 
 	if (!sec)
@@ -1754,7 +1754,7 @@ void CUIEditor::DrawInspector()
 		{
 			sec->SetValue(nameBuffer, 1);
 
-			Select(JoinPath(GetParentPath(m_selection), nameBuffer));
+			Select(uiEditJoinPath(uiEditGetParentPath(m_selection), nameBuffer));
 			OnDocumentChanged(ref.doc);
 		}
 
@@ -1803,7 +1803,7 @@ void CUIEditor::DrawIncludes(const SectionRef& ref)
 	for (int i = 0; i < sec.KeyCount(); ++i)
 	{
 		KVSection& childSec = sec.KeyAt(i);
-		if (CString::CompareCaseIns(childSec.GetName(), "child") || !IsIncludeSection(childSec))
+		if (CString::CompareCaseIns(childSec.GetName(), "child") || !uiEditIsIncludeSection(childSec))
 			continue;
 
 		ImGui::PushID(i);
@@ -1811,7 +1811,7 @@ void CUIEditor::DrawIncludes(const SectionRef& ref)
 			removeKeyIdx = i;
 
 		ImGui::SameLine();
-		const char* includePath = GetChildSectionName(childSec);
+		const char* includePath = uiEditGetChildSectionName(childSec);
 		const int includeIdx = arrayFindIndexF(m_includeDocs, [&](const LayoutDocPtr& doc) {
 			return !doc->filePath.CompareCaseIns(includePath);
 		});

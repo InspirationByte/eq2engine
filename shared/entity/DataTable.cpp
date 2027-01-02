@@ -95,7 +95,7 @@ bool CDataVariable::Convert( DataVarType_e newType )
 				}
 				case DTVAR_TYPE_VECTOR3D:
 				{
-					Vector3D tmpVec = vec3_zero;
+					maVec3 tmpVec = vec3_zero;
 
 					if (sscanf(pszVal, "[%f %f %f]", &tmpVec[0], &tmpVec[1], &tmpVec[2]) == 0)
 						sscanf(pszVal, "%f %f %f", &tmpVec[0], &tmpVec[1], &tmpVec[2]);

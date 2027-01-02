@@ -86,6 +86,10 @@ public:
 	// the targets are recreated (swap chain resize, device reset)
 	void						ReleaseCachedFramebuffers();
 
+	// drops the cached framebuffers that use the texture: called when a render target is
+	// resized or released, otherwise its old texture and views stay alive in the cache
+	void						ReleaseCachedFramebuffers(const nvrhi::ITexture* texture);
+
 
 //-------------------------------------------------------------
 // Buffer management
@@ -141,6 +145,7 @@ protected:
 	mutable Array<int>						m_rhiFreeCommandLists{ PP_SL };
 
 	Map<int, nvrhi::SamplerHandle>	m_rhiSamplers{ PP_SL };
+	CEqMutex						m_rhiSamplersMutex;
 
 	// pipelines with equal binding layouts share layout objects, so they can share binding sets too
 	Map<uint, nvrhi::BindingLayoutHandle>	m_rhiBindingLayouts{ PP_SL };
@@ -150,6 +155,10 @@ protected:
 	mutable CEqMutex				m_rhiFramebuffersMutex;
 
 	Map<int, ShaderInfo>		m_shaderCache{ PP_SL };
+
+	// created compute pipelines of every shader, they do not depend on any render state.
+	// Dropped with the shader package
+	mutable Map<int, Array<CRefPtr<CNVRHIComputePipeline>>>	m_computePipelines{ PP_SL };
 	nvrhi::DeviceHandle			m_rhiDevice{ nullptr };
 	ENVRHIBackendType			m_rhiBackendType;
 

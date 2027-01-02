@@ -167,8 +167,9 @@ void ShaderIncluderImpl::ReleaseInclude(IncludeResult* data)
 
 //----------------------------------------------
 
-SlangFileSystemIncluder::SlangFileSystemIncluder(ShaderInfo& shaderInfo, ArrayCRef<EqString> includePaths)
+SlangFileSystemIncluder::SlangFileSystemIncluder(ShaderInfo& shaderInfo, ArrayCRef<EqString> includePaths, SlangFileCache& fileCache)
 	: ShaderIncluderImpl(shaderInfo, includePaths)
+	, m_fileCache(fileCache)
 {
 }
 
@@ -185,7 +186,7 @@ static EqStringRef fnmRemoveCommonPath(EqStringRef commonPath, EqStringRef fullP
 	return fullPath.Mid(len, fullPath.Length() - len).TrimChar(_CORRECT_PATH_SEPARATOR_STR _INCORRECT_PATH_SEPARATOR_STR);
 }
 
-SLANG_NO_THROW SlangResult SLANG_MCALL SlangFileSystemIncluder::loadFile(char const* path, ISlangBlob** outBlob)
+void SlangFileSystemIncluder::LoadFile(const char* path, SlangFileCache::File& file)
 {
 	EqString mbcFilename = path;
 	fnmPathFixSeparators(mbcFilename);
@@ -195,18 +196,33 @@ SLANG_NO_THROW SlangResult SLANG_MCALL SlangFileSystemIncluder::loadFile(char co
 	EqString fileName = fnmRemoveCommonPath(basePath, mbcFilename);
 
 	IncludeResult* result = ShaderIncluderImpl::GetInclude(fileName, true, basePath);
-	if (result->isError)
+	if (!result->isError)
 	{
-		ReleaseInclude(result);
-		return SLANG_E_NOT_FOUND;
+		file.content.Open(FS_OPEN_READ | FS_OPEN_WRITE);
+		file.content.Write(result->includeContent.GetBasePointer(), 1, result->includeContent.Tell());
+		file.isFound = true;
+	}
+	ReleaseInclude(result);
+}
+
+SLANG_NO_THROW SlangResult SLANG_MCALL SlangFileSystemIncluder::loadFile(char const* path, ISlangBlob** outBlob)
+{
+	const uint fileId = StringId(EqString::Format("%s|%s", m_vertexLayoutName.ToCString(), path));
+
+	Threading::CScopedMutex m(m_fileCache.mutex);
+	auto it = m_fileCache.files.find(fileId);
+	if (it.atEnd())
+	{
+		it = m_fileCache.files.insert(fileId);
+		LoadFile(path, *it);
 	}
 
-	ISlangBlob* blob = slang_createBlob(result->includeContent.GetBasePointer(), result->includeContent.Tell());
-	if (!blob)
-	{
-		ReleaseInclude(result);
+	if (!it->isFound)
 		return SLANG_E_NOT_FOUND;
-	}
+
+	ISlangBlob* blob = slang_createBlob(it->content.GetBasePointer(), it->content.Tell());
+	if (!blob)
+		return SLANG_E_NOT_FOUND;
 
 	*outBlob = blob;
 

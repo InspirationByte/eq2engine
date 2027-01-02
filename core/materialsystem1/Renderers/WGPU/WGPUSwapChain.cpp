@@ -85,8 +85,9 @@ void CWGPUSwapChain::GetBackbufferSize(int& wide, int& tall) const
 	tall = m_backbufferSize.y;
 }
 
-void CWGPUSwapChain::SetVSync(bool enable)
+void CWGPUSwapChain::SetVSync(int interval)
 {
+	const bool enable = interval > 0;
 	if((m_vSync > 0) != enable)
 		m_vSync = TOGGLE_BIT | (int)enable;
 }
@@ -195,7 +196,7 @@ bool CWGPUSwapChain::UpdateResize()
 
 bool CWGPUSwapChain::SetBackbufferSize(int wide, int tall)
 {	 
-	m_backbufferSize = IVector2D(wide, tall);
+	m_backbufferSize = maIntVec2(wide, tall);
 	return true;
 }
 	 

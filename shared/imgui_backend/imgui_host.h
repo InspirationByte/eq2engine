@@ -14,7 +14,7 @@ class IGPURenderPassRecorder;
 static Array<EqStringRef> cmd_noArgs(PP_SL);
 #define IMGUI_MENUITEM_CONCMD(label, name, args) { \
 		HOOK_TO_CMD(name); \
-		if(ImGui::MenuItem(label)) \
+		if(ImGui::MenuItem(label, nullptr, false, name != nullptr)) \
 			name->DispatchFunc(args); \
 	}
 
@@ -24,6 +24,9 @@ class CEqImGuiHost
 {
 public:
 	using IMGUI_HANDLER = EqFunction<void(bool& visible)>;
+
+	// registers imgui_scale, without it the scale is always 1. For tools, call in InitAppStates (before Init and the user configuration)
+	void			EnableScale();
 
 	void			Init(EQWNDHANDLE window);
 	void			Shutdown();
@@ -48,6 +51,9 @@ public:
 	bool			IsImGuiItemsInFocus() const;
 	bool			IsTextInputActive() const;
 
+	// scale of the display with the window, used when imgui_scale is 0
+	float			GetSystemScale() const;
+
 private:
 	struct Menu
 	{
@@ -60,6 +66,7 @@ private:
 	Map<int, Menu>		m_imguiMenus{ PP_SL };
 	bool				m_imguiDrawStart{ false };
 	bool				m_sdlInit{ false };
+	bool				m_scaleEnabled{ false };
 };
 
 extern CEqImGuiHost* g_imGuiHost;

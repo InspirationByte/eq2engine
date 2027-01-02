@@ -10,17 +10,17 @@
 
 static CUniformRandomStream s_UniformRandomStream;
 
-void RandomSeed(int nSeed)
+void maRandomSeed(int nSeed)
 {
 	s_UniformRandomStream.SetSeed(nSeed);
 }
 
-float RandomFloat(float fMinVal, float fMaxVal)
+float maRandomFloat(float fMinVal, float fMaxVal)
 {
 	return s_UniformRandomStream.RandomFloat(fMinVal, fMaxVal);
 }
 
-int RandomInt(int nMinVal, int nMaxVal)
+int maRandomInt(int nMinVal, int nMaxVal)
 {
 	return s_UniformRandomStream.RandomInt(nMinVal, nMaxVal);
 }
@@ -64,7 +64,7 @@ uint CPseudoRandomGenerator::GenerateRandomNumber()
 float CPseudoRandomGenerator::RandomFloat(float fLow, float fHigh)
 {
 	// float in [0,1)
-	const float fl = min(AM * GenerateRandomNumber(), RNMX);
+	const float fl = maMin(AM * GenerateRandomNumber(), RNMX);
 	return fl * (fHigh - fLow) + fLow; // float in [low,high)
 }
 
@@ -137,7 +137,7 @@ int CUniformRandomStream::GenerateRandomNumber()
 float CUniformRandomStream::RandomFloat(float fLow, float fHigh)
 {
 	// float in [0,1)
-	const float fl = min(AM * GenerateRandomNumber(), RNMX);
+	const float fl = maMin(AM * GenerateRandomNumber(), RNMX);
 	return fl * (fHigh - fLow) + fLow; // float in [low,high)
 }
 

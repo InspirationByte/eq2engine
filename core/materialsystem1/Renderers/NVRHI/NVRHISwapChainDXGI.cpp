@@ -14,7 +14,10 @@
 #include <nvrhi/d3d12.h>
 
 // Triple buffering for NVRHI with command queue event query sync method
-static constexpr int SWAP_CHAIN_BUFFERS = 3;
+static constexpr int DXGI_SWAP_CHAIN_BUFFERS = 3;
+
+// limit of IDXGISwapChain::Present
+static constexpr int DXGI_MAX_SYNC_INTERVAL = 4;
 
 //DECLARE_CVAR_E(dxgi_maxFrameLatency);
 
@@ -34,7 +37,7 @@ CNVRHISwapChainDXGI::CNVRHISwapChainDXGI(const RenderWindowInfo& windowInfo, ITe
 	m_dxgiSwapChainDesc.SampleDesc.Count = 1;	// TODO
 	m_dxgiSwapChainDesc.SampleDesc.Quality = 0; // TODO
 	m_dxgiSwapChainDesc.BufferUsage = DXGI_USAGE_SHADER_INPUT | DXGI_USAGE_RENDER_TARGET_OUTPUT;
-	m_dxgiSwapChainDesc.BufferCount = SWAP_CHAIN_BUFFERS;
+	m_dxgiSwapChainDesc.BufferCount = DXGI_SWAP_CHAIN_BUFFERS;
 	m_dxgiSwapChainDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
 	m_dxgiSwapChainDesc.Flags |= DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
 
@@ -79,10 +82,9 @@ void CNVRHISwapChainDXGI::GetBackbufferSize(int& wide, int& tall) const
 	tall = m_dxgiSwapChainDesc.Height;
 }
 
-void CNVRHISwapChainDXGI::SetVSync(bool enable)
+void CNVRHISwapChainDXGI::SetVSync(int interval)
 {
-	if((m_vSync > 0) != enable)
-		m_vSync = (int)enable;
+	m_vSync = maMin(interval, DXGI_MAX_SYNC_INTERVAL);
 }
 
 bool CNVRHISwapChainDXGI::UpdateResize()

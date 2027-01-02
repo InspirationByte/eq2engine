@@ -119,6 +119,10 @@ public:
 
 	virtual IGPUBufferPtr				CreateBuffer(const BufferInfo& bufferInfo, int bufferUsageFlags, const char* name = nullptr) const = 0;
 
+	// creates one buffer with data of several arrays. A view is returned for each array, it's empty for an empty array.
+	// A separate buffer takes at least 64 KB of video memory, so prefer it for small data that is freed together
+	void								CreateSharedBuffer(ArrayCRef<BufferInfo> bufferInfos, ArrayRef<GPUBufferView> views, int bufferUsageFlags, const char* name = nullptr) const;
+
 	// DEPRECATED
 	virtual IVertexFormatPtr			CreateVertexFormat(const char* name, ArrayCRef<VertexLayoutDesc> vertexLayout) = 0;
 	virtual void						DestroyVertexFormat(IVertexFormat* pFormat) = 0;
@@ -197,6 +201,40 @@ public:
 	virtual ITexturePtr			CreateProceduralTexture(const TextureDesc& texDesc, const ubyte* data = nullptr, int dataSize = 0) = 0;
 };
 
+inline void IShaderAPI::CreateSharedBuffer(ArrayCRef<BufferInfo> bufferInfos, ArrayRef<GPUBufferView> views, int bufferUsageFlags, const char* name) const
+{
+	ASSERT(bufferInfos.numElem() == views.numElem());
+
+	int totalSize = 0;
+	for (const BufferInfo& info : bufferInfos)
+		totalSize += AlignBufferSize(info.dataSize);
+
+	if (!totalSize)
+		return;
+
+	ubyte* data = reinterpret_cast<ubyte*>(PPAlloc(totalSize));
+	defer{
+		PPFree(data);
+	};
+
+	int offset = 0;
+	for (const BufferInfo& info : bufferInfos)
+	{
+		if (info.dataSize)
+			memcpy(data + offset, info.data, info.dataSize);
+		offset += AlignBufferSize(info.dataSize);
+	}
+
+	IGPUBufferPtr buffer = CreateBuffer(BufferInfo(data, totalSize), bufferUsageFlags, name);
+
+	offset = 0;
+	for (int i = 0; i < bufferInfos.numElem(); ++i)
+	{
+		if (bufferInfos[i].dataSize)
+			views[i] = GPUBufferView(buffer, offset, bufferInfos[i].dataSize);
+		offset += AlignBufferSize(bufferInfos[i].dataSize);
+	}
+}
 
 // it always external, declare new one in your app...
 extern IShaderAPI* g_renderAPI;

@@ -21,12 +21,15 @@ EQSCRIPT_BIND_TYPE_NO_PARENT(ICommandLine, "ICommandLine", esl::BY_REF)
 //
 EQSCRIPT_BIND_TYPE_NO_PARENT(IPackFileReader, "IPackFileReader", esl::REF_PTR)
 EQSCRIPT_BIND_TYPE_NO_PARENT(IFileSystem, "IFileSystem", esl::BY_REF | esl::ABSTRACT)
-EQSCRIPT_BIND_TYPE_NO_PARENT(CFileSystemFind, "CFileSystemFind", esl::BY_VALUE)
+EQSCRIPT_BIND_TYPE_NO_PARENT(CFileSystemFind, "CFileSystemFind", esl::BY_REF)
 
 //
 // Localizer
 //
 EQSCRIPT_BIND_TYPE_NO_PARENT(ILocToken, "ILocToken", esl::BY_REF | esl::ABSTRACT)
+
+// an existing file is opened where it is found, so a file of an addon stays in the addon
+IFileStreamPtr eslSysOpenFileForWrite(const char* fileName, int searchFlags);
 
 bool eslSysCoreInit(const esl::ScriptState& state);
 bool eslSysDebugInit(const esl::ScriptState& state);

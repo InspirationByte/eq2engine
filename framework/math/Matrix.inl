@@ -40,7 +40,7 @@ inline TMat2<T> operator * (const TMat2<T> &m, const TMat2<T> &n)
 template <typename T>
 inline TVec2D<T> operator * (const TMat2<T> &m, const TVec2D<T> &v)
 {
-	return TVec2D<T>(dot(m.rows[0], v), dot(m.rows[1], v));
+	return TVec2D<T>(maDot(m.rows[0], v), maDot(m.rows[1], v));
 }
 
 template <typename T>
@@ -50,7 +50,7 @@ inline TMat2<T> operator * (const TMat2<T> &m, const T x)
 }
 
 template <typename T>
-inline T det(const TMat2<T> &m)
+inline T maDet(const TMat2<T> &m)
 {
 	return (m.rows[0].x * m.rows[1].y - m.rows[0].y * m.rows[1].x);
 }
@@ -58,7 +58,7 @@ inline T det(const TMat2<T> &m)
 template <typename T>
 inline TMat2<T> operator ! (const TMat2<T> &m)
 {
-	T invDet = T(1.0f) / (T)det(m);
+	T invDet = T(1.0f) / (T)maDet(m);
 
 	return TMat2<T>(
 		 m.rows[1].y, -m.rows[0].y,
@@ -68,7 +68,7 @@ inline TMat2<T> operator ! (const TMat2<T> &m)
 /* --------------------------------------------------------------------------------- */
 
 template <typename T>
-TMat3<T>::TMat3(const Quaternion &q)
+TMat3<T>::TMat3(const maQuat &q)
 {
 	float wx, wy, wz, xx, yy, yz, xy, xz, zz, x2, y2, z2;
 
@@ -136,7 +136,7 @@ inline TMat3<T> operator * (const TMat3<T> &m, const TMat3<T> &n)
 template <typename T>
 inline TVec3D<T> operator * (const TMat3<T> &m, const TVec3D<T> &v)
 {
-	return TVec3D<T>(dot(m.rows[0], v), dot(m.rows[1], v), dot(m.rows[2], v));
+	return TVec3D<T>(maDot(m.rows[0], v), maDot(m.rows[1], v), maDot(m.rows[2], v));
 }
 
 template <typename T>
@@ -146,7 +146,7 @@ inline TMat3<T> operator * (const TMat3<T> &m, const T x)
 }
 
 template <typename T>
-inline T det(const TMat3<T> &m)
+inline T maDet(const TMat3<T> &m)
 {
 	return	m.rows[0].x * (m.rows[1].y * m.rows[2].z - m.rows[2].y * m.rows[1].z) -
 			m.rows[0].y * (m.rows[1].x * m.rows[2].z - m.rows[1].z * m.rows[2].x) +
@@ -156,7 +156,7 @@ inline T det(const TMat3<T> &m)
 template <typename T>
 inline TMat3<T> operator ! (const TMat3<T> &m)
 {
-	T invDet = T(1.0f) / (T)det(m);
+	T invDet = T(1.0f) / (T)maDet(m);
 
 	return TMat3<T>(m.rows[1].y * m.rows[2].z - m.rows[1].z * m.rows[2].y, m.rows[2].y * m.rows[0].z - m.rows[0].y * m.rows[2].z, m.rows[0].y * m.rows[1].z - m.rows[1].y * m.rows[0].z,
 					m.rows[1].z * m.rows[2].x - m.rows[1].x * m.rows[2].z, m.rows[0].x * m.rows[2].z - m.rows[2].x * m.rows[0].z, m.rows[1].x * m.rows[0].z - m.rows[0].x * m.rows[1].z,
@@ -166,7 +166,7 @@ inline TMat3<T> operator ! (const TMat3<T> &m)
 /* --------------------------------------------------------------------------------- */
 
 template <typename T>
-TMat4<T>::TMat4(const Quaternion &q)
+TMat4<T>::TMat4(const maQuat &q)
 {
 	float wx, wy, wz, xx, yy, yz, xy, xz, zz, x2, y2, z2;
 
@@ -241,10 +241,10 @@ inline TMat3<T> TMat4<T>::getRotationComponentTransposed() const
 template <typename T>
 inline void TMat4<T>::translate(const TVec3D<T> &v)
 {
-	rows[0].w += dot(rows[0].xyz(), v);
-	rows[1].w += dot(rows[1].xyz(), v);
-	rows[2].w += dot(rows[2].xyz(), v);
-	rows[3].w += dot(rows[3].xyz(), v);
+	rows[0].w += maDot(rows[0].xyz(), v);
+	rows[1].w += maDot(rows[1].xyz(), v);
+	rows[2].w += maDot(rows[2].xyz(), v);
+	rows[3].w += maDot(rows[3].xyz(), v);
 }
 
 template <typename T>
@@ -267,9 +267,9 @@ template <typename T>
 inline void TMat4<T>::setRotation(const TVec3D<T> &v)
 {
 	float cx,sx,cy,sy,cz,sz;
-	SinCos(v.x,&sx,&cx);
-	SinCos(v.y,&sy,&cy);
-	SinCos(v.z,&sz,&cz);
+	maSinCos(v.x,&sx,&cx);
+	maSinCos(v.y,&sy,&cy);
+	maSinCos(v.z,&sz,&cz);
 
 	rows[0][0] = cy * cz;
 	rows[0][1] = cy * sz;
@@ -317,13 +317,13 @@ inline TMat4<T> operator * (const TMat4<T> &m, const TMat4<T> &n)
 template <typename T>
 inline TVec4D<T> operator * (const TMat4<T> &m, const TVec4D<T> &v)
 {
-	return TVec4D<T>(dot(m.rows[0], v), dot(m.rows[1], v), dot(m.rows[2], v), dot(m.rows[3], v));
+	return TVec4D<T>(maDot(m.rows[0], v), maDot(m.rows[1], v), maDot(m.rows[2], v), maDot(m.rows[3], v));
 }
 
 template <typename T>
 inline TVec3D<T> operator * (const TMat4<T> &m, const TVec3D<T> &v)
 {
-	return TVec3D<T>(dot(m.rows[0].xyz(), v), dot(m.rows[1].xyz(), v), dot(m.rows[2].xyz(), v));
+	return TVec3D<T>(maDot(m.rows[0].xyz(), v), maDot(m.rows[1].xyz(), v), maDot(m.rows[2].xyz(), v));
 }
 
 template <typename T>
@@ -385,14 +385,14 @@ inline TMat4<T> operator ! (const TMat4<T> &m)
 }
 
 template <typename T>
-inline TMat2<T> transpose(const TMat2<T> &m)
+inline TMat2<T> maTranspose(const TMat2<T> &m)
 {
 	return TMat2<T>(m.rows[0].x, m.rows[1].x,
 					m.rows[0].y, m.rows[1].y);
 }
 
 template <typename T>
-inline TMat3<T> transpose(const TMat3<T> &m)
+inline TMat3<T> maTranspose(const TMat3<T> &m)
 {
 	return TMat3<T>(
 		m.rows[0].x, m.rows[1].x, m.rows[2].x,
@@ -401,7 +401,7 @@ inline TMat3<T> transpose(const TMat3<T> &m)
 }
 
 template <typename T>
-inline TMat4<T> transpose(const TMat4<T> &m)
+inline TMat4<T> maTranspose(const TMat4<T> &m)
 {
 	return TMat4<T>(
 		m.rows[0].x, m.rows[1].x, m.rows[2].x, m.rows[3].x,
@@ -411,16 +411,16 @@ inline TMat4<T> transpose(const TMat4<T> &m)
 }
 
 template <typename T>
-inline TMat2<T> rotate2(const T angle)
+inline TMat2<T> maRotate2(const T angle)
 {
 	float cosA,sinA;
-	SinCos((float)angle,&sinA,&cosA);
+	maSinCos((float)angle,&sinA,&cosA);
 
 	return TMat2<T>(cosA, -sinA, sinA, cosA);
 }
 
 template <typename T>
-inline TMat2<T> scale2(const T u, const T v)
+inline TMat2<T> maScale2(const T u, const T v)
 {
 	return TMat2<T>(u,0, 0,v);
 }
@@ -428,10 +428,10 @@ inline TMat2<T> scale2(const T u, const T v)
 //---------------------------------------------------------------------------------------------------------------
 
 template <typename T>
-inline TMat3<T> rotateX3(const T angle)
+inline TMat3<T> maRotateX3(const T angle)
 {
 	float cosA,sinA;
-	SinCos(angle,&sinA,&cosA);
+	maSinCos(angle,&sinA,&cosA);
 
 	return TMat3<T>(
 		1, 0,     0,
@@ -440,10 +440,10 @@ inline TMat3<T> rotateX3(const T angle)
 }
 
 template <typename T>
-inline TMat3<T> rotateY3(const T angle)
+inline TMat3<T> maRotateY3(const T angle)
 {
 	float cosA,sinA;
-	SinCos(angle,&sinA,&cosA);
+	maSinCos(angle,&sinA,&cosA);
 
 	return TMat3<T>(
 		cosA, 0, -sinA,
@@ -452,10 +452,10 @@ inline TMat3<T> rotateY3(const T angle)
 }
 
 template <typename T>
-inline TMat3<T> rotateZ3(const T angle)
+inline TMat3<T> maRotateZ3(const T angle)
 {
 	float cosA,sinA;
-	SinCos(angle,&sinA,&cosA);
+	maSinCos(angle,&sinA,&cosA);
 
 	return TMat3<T>(
 		cosA, -sinA, 0,
@@ -464,12 +464,12 @@ inline TMat3<T> rotateZ3(const T angle)
 }
 
 template <typename T>
-inline TMat3<T> rotateXY3(const T angleX, const T angleY)
+inline TMat3<T> maRotateXY3(const T angleX, const T angleY)
 {
 	float cosX,sinX,cosY,sinY;
 
-	SinCos(angleX,&sinX,&cosX);
-	SinCos(angleY,&sinY,&cosY);
+	maSinCos(angleX,&sinX,&cosX);
+	maSinCos(angleY,&sinY,&cosY);
 
 	return TMat3<T>(
 		 cosY,        0,    -sinY,
@@ -478,12 +478,12 @@ inline TMat3<T> rotateXY3(const T angleX, const T angleY)
 }
 
 template <typename T>
-inline TMat3<T> rotateYX3(const T angleX, const T angleY)
+inline TMat3<T> maRotateYX3(const T angleX, const T angleY)
 {
 	float cosX,sinX,cosY,sinY;
 
-	SinCos(angleX,&sinX,&cosX);
-	SinCos(angleY,&sinY,&cosY);
+	maSinCos(angleX,&sinX,&cosX);
+	maSinCos(angleY,&sinY,&cosY);
 
 	return TMat3<T>(
 		cosY, -sinX * sinY, -cosX * sinY,
@@ -492,13 +492,13 @@ inline TMat3<T> rotateYX3(const T angleX, const T angleY)
 }
 
 template <typename T>
-inline TMat3<T> rotateXYZ3(const T angleX, const T angleY, const T angleZ)
+inline TMat3<T> maRotateXYZ3(const T angleX, const T angleY, const T angleZ)
 {
 	float cx,sx,cy,sy,cz,sz;
 
-	SinCos(angleX,&sx,&cx);
-	SinCos(angleY,&sy,&cy);
-	SinCos(angleZ,&sz,&cz);
+	maSinCos(angleX,&sx,&cx);
+	maSinCos(angleY,&sy,&cy);
+	maSinCos(angleZ,&sz,&cz);
 
 	float sxsy = sx*sy;
 	float cxsy = cx*sy;
@@ -519,13 +519,13 @@ inline TMat3<T> rotateXYZ3(const T angleX, const T angleY, const T angleZ)
 }
 
 template <typename T>
-inline TMat3<T> rotateZXY3(const T angleX, const T angleY, const T angleZ)
+inline TMat3<T> maRotateZXY3(const T angleX, const T angleY, const T angleZ)
 {
 	float cx,sx,cy,sy,cz,sz;
 
-	SinCos(angleX,&sx,&cx);
-	SinCos(angleY,&sy,&cy);
-	SinCos(angleZ,&sz,&cz);
+	maSinCos(angleX,&sx,&cx);
+	maSinCos(angleY,&sy,&cy);
+	maSinCos(angleZ,&sz,&cz);
 
 	float sxsy = sx*sy;
 	float sxcy = sx*cy;
@@ -547,13 +547,13 @@ inline TMat3<T> rotateZXY3(const T angleX, const T angleY, const T angleZ)
 }
 
 template <typename T>
-inline TMat3<T> rotateYZX3(const T angleX, const T angleY, const T angleZ)
+inline TMat3<T> maRotateYZX3(const T angleX, const T angleY, const T angleZ)
 {
 	float cosX,sinX,cosY,sinY,cosZ,sinZ;
 
-	SinCos(-angleX,&sinX,&cosX);
-	SinCos(angleY,&sinY,&cosY);
-	SinCos(-angleZ,&sinZ,&cosZ);
+	maSinCos(-angleX,&sinX,&cosX);
+	maSinCos(angleY,&sinY,&cosY);
+	maSinCos(-angleZ,&sinZ,&cosZ);
 
 	return TMat3<T>(
 		cosY * cosZ,
@@ -571,7 +571,7 @@ inline TMat3<T> rotateYZX3(const T angleX, const T angleY, const T angleZ)
 
 // maxtrix3 axis angle rotation
 template <typename T>
-inline TMat3<T> rotateAxis3(const TVec3D<T>& axis, T angle)
+inline TMat3<T> maRotateAxis3(const TVec3D<T>& axis, T angle)
 {
 	// from page 32(45) of glspec.dvi
 	TMat3<T> uut(	axis[0]*axis[0], axis[0]*axis[1], axis[0]*axis[2],
@@ -582,16 +582,16 @@ inline TMat3<T> rotateAxis3(const TVec3D<T>& axis, T angle)
 				axis[2],	0,			-axis[0],
 				-axis[1],	axis[0],	0);
   
-	return (uut + cos(angle) * (_identity3<T>() - uut) + sin(angle) * s);
+	return (uut + maCos(static_cast<double>(angle)) * (_identity3<T>() - uut) + maSin(static_cast<double>(angle)) * s);
 }
 
 //-------------------------------------------------------------------------------------------------------------------
 
 template <typename T>
-inline TMat4<T> rotateX4(const T angle)
+inline TMat4<T> maRotateX4(const T angle)
 {
 	float cosA,sinA;
-	SinCos(angle,&sinA,&cosA);
+	maSinCos(angle,&sinA,&cosA);
 
 	return TMat4<T>(
 		1, 0,     0,    0,
@@ -601,10 +601,10 @@ inline TMat4<T> rotateX4(const T angle)
 }
 
 template <typename T>
-inline TMat4<T> rotateY4(const T angle)
+inline TMat4<T> maRotateY4(const T angle)
 {
 	float cosA,sinA;
-	SinCos(angle,&sinA,&cosA);
+	maSinCos(angle,&sinA,&cosA);
 
 	return TMat4<T>(
 		cosA, 0, -sinA, 0,
@@ -614,10 +614,10 @@ inline TMat4<T> rotateY4(const T angle)
 }
 
 template <typename T>
-inline TMat4<T> rotateZ4(const T angle)
+inline TMat4<T> maRotateZ4(const T angle)
 {
 	float cosA,sinA;
-	SinCos(angle,&sinA,&cosA);
+	maSinCos(angle,&sinA,&cosA);
 
 	return TMat4<T>(
 		cosA, -sinA, 0, 0,
@@ -627,12 +627,12 @@ inline TMat4<T> rotateZ4(const T angle)
 }
 
 template <typename T>
-inline TMat4<T> rotateXY4(const T angleX, const T angleY)
+inline TMat4<T> maRotateXY4(const T angleX, const T angleY)
 {
 	float cosX,sinX,cosY,sinY;
 
-	SinCos(angleX,&sinX,&cosX);
-	SinCos(angleY,&sinY,&cosY);
+	maSinCos(angleX,&sinX,&cosX);
+	maSinCos(angleY,&sinY,&cosY);
 
 	return TMat4<T>(
 		 cosY,        0,    -sinY,        0,
@@ -642,12 +642,12 @@ inline TMat4<T> rotateXY4(const T angleX, const T angleY)
 }
 
 template <typename T>
-inline TMat4<T> rotateYX4(const T angleX, const T angleY)
+inline TMat4<T> maRotateYX4(const T angleX, const T angleY)
 {
 	float cosX,sinX,cosY,sinY;
 
-	SinCos(angleX,&sinX,&cosX);
-	SinCos(angleY,&sinY,&cosY);
+	maSinCos(angleX,&sinX,&cosX);
+	maSinCos(angleY,&sinY,&cosY);
 
 	return TMat4<T>(
 		cosY, -sinX * sinY, -cosX * sinY, 0,
@@ -657,13 +657,13 @@ inline TMat4<T> rotateYX4(const T angleX, const T angleY)
 }
 
 template <typename T>
-inline TMat4<T> rotateXYZ4(const T angleX, const T angleY, const T angleZ)
+inline TMat4<T> maRotateXYZ4(const T angleX, const T angleY, const T angleZ)
 {
 	float cx,sx,cy,sy,cz,sz;
 
-	SinCos(angleX,&sx,&cx);
-	SinCos(angleY,&sy,&cy);
-	SinCos(angleZ,&sz,&cz);
+	maSinCos(angleX,&sx,&cx);
+	maSinCos(angleY,&sy,&cy);
+	maSinCos(angleZ,&sz,&cz);
 
 	float sxsy = sx*sy;
 	float cxsy = cx*sy;
@@ -692,13 +692,13 @@ inline TMat4<T> rotateXYZ4(const T angleX, const T angleY, const T angleZ)
 }
 
 template <typename T>
-inline TMat4<T> rotateZXY4(const T angleX, const T angleY, const T angleZ)
+inline TMat4<T> maRotateZXY4(const T angleX, const T angleY, const T angleZ)
 {
 	float cx,sx,cy,sy,cz,sz;
 
-	SinCos(angleX,&sx,&cx);
-	SinCos(angleY,&sy,&cy);
-	SinCos(angleZ,&sz,&cz);
+	maSinCos(angleX,&sx,&cx);
+	maSinCos(angleY,&sy,&cy);
+	maSinCos(angleZ,&sz,&cz);
 
 	float sxsy = sx*sy;
 	float sxcy = sx*cy;
@@ -727,13 +727,13 @@ inline TMat4<T> rotateZXY4(const T angleX, const T angleY, const T angleZ)
 }
 
 template <typename T>
-inline TMat4<T> rotateYZX4(const T angleX, const T angleY, const T angleZ)
+inline TMat4<T> maRotateYZX4(const T angleX, const T angleY, const T angleZ)
 {
 	float cosX,sinX,cosY,sinY,cosZ,sinZ;
 
-	SinCos(-angleX,&sinX,&cosX);
-	SinCos(angleY,&sinY,&cosY);
-	SinCos(-angleZ,&sinZ,&cosZ);
+	maSinCos(-angleX,&sinX,&cosX);
+	maSinCos(angleY,&sinY,&cosY);
+	maSinCos(-angleZ,&sinZ,&cosZ);
 
 	return TMat4<T>(
 		cosY * cosZ,
@@ -760,25 +760,25 @@ inline TMat4<T> rotateYZX4(const T angleX, const T angleY, const T angleZ)
 //-------------------------------------------------------------------------------------------------------------------
 
 template <typename T>
-inline TMat4<T> translate(const TVec3D<T> &v)
+inline TMat4<T> maTranslate(const TVec3D<T> &v)
 {
 	return TMat4<T>(1,0,0,v.x, 0,1,0,v.y, 0,0,1,v.z, 0,0,0,1);
 }
 
 template <typename T>
-inline TMat4<T> translate(const T x, const T y, const T z)
+inline TMat4<T> maTranslate(const T x, const T y, const T z)
 {
 	return TMat4<T>(1,0,0,x, 0,1,0,y, 0,0,1,z, 0,0,0,1);
 }
 
 template <typename T>
-inline TMat3<T> scale3(const T x, const T y, const T z)
+inline TMat3<T> maScale3(const T x, const T y, const T z)
 {
 	return TMat3<T>(x,0,0, 0,y,0, 0,0,z);
 }
 
 template <typename T>
-inline TMat4<T> scale4(const T x, const T y, const T z)
+inline TMat4<T> maScale4(const T x, const T y, const T z)
 {
 	return TMat4<T>(x,0,0,0, 0,y,0,0, 0,0,z,0, 0,0,0,1);
 }
@@ -808,7 +808,7 @@ inline TMat4<T> _identity4()
 }
 
 template <typename T>
-inline TVec3D<T> rotateVector(const TVec3D<T> &in, const TMat3<T>& mat)
+inline TVec3D<T> maRotateVector(const TVec3D<T> &in, const TMat3<T>& mat)
 {
 	return TVec3D<T>(
 		in[0] * mat.rows[0][0] +
@@ -825,7 +825,7 @@ inline TVec3D<T> rotateVector(const TVec3D<T> &in, const TMat3<T>& mat)
 }
 
 template <typename T>
-inline TVec3D<T> rotateVector(const TVec3D<T>& in, const TMat4<T>& mat)
+inline TVec3D<T> maRotateVector(const TVec3D<T>& in, const TMat4<T>& mat)
 {
 	return TVec3D<T>(
 		in[0] * mat.rows[0][0] +
@@ -842,7 +842,7 @@ inline TVec3D<T> rotateVector(const TVec3D<T>& in, const TMat4<T>& mat)
 }
 
 template <typename T>
-inline TVec3D<T> rotateVectorTransposed(const TVec3D<T> &in, const TMat3<T>& mat)
+inline TVec3D<T> maRotateVectorTransposed(const TVec3D<T> &in, const TMat3<T>& mat)
 {
 	return TVec3D<T>(
 		in[0] * mat.rows[0][0] +
@@ -859,7 +859,7 @@ inline TVec3D<T> rotateVectorTransposed(const TVec3D<T> &in, const TMat3<T>& mat
 }
 
 template <typename T>
-inline TVec3D<T> rotateVectorTransposed(const TVec3D<T>& in, const TMat4<T>& mat)
+inline TVec3D<T> maRotateVectorTransposed(const TVec3D<T>& in, const TMat4<T>& mat)
 {
 	return TVec3D<T>(
 		in[0] * mat.rows[0][0] +
@@ -876,7 +876,7 @@ inline TVec3D<T> rotateVectorTransposed(const TVec3D<T>& in, const TMat4<T>& mat
 }
 
 template <typename T>
-inline TVec3D<T> transformPoint(const TVec3D<T> &in, const TMat4<T>& mat)
+inline TVec3D<T> maTransformPoint(const TVec3D<T> &in, const TMat4<T>& mat)
 {
 	return TVec3D<T>(
 		in[0] *	mat.rows[0][0] +
@@ -896,7 +896,7 @@ inline TVec3D<T> transformPoint(const TVec3D<T> &in, const TMat4<T>& mat)
 }
 
 template <typename T>
-inline TVec3D<T> transformPointTransposed(const TVec3D<T> &in, const TMat4<T>& mat)
+inline TVec3D<T> maTransformPointTransposed(const TVec3D<T> &in, const TMat4<T>& mat)
 {
 	return TVec3D<T>(
 		in[0] *	mat.rows[0][0] +
@@ -916,7 +916,7 @@ inline TVec3D<T> transformPointTransposed(const TVec3D<T> &in, const TMat4<T>& m
 }
 
 template <typename T>
-inline TVec3D<T> translateVector(const TVec3D<T> & in, const TMat4<T> &mat)
+inline TVec3D<T> maTranslateVector(const TVec3D<T> & in, const TMat4<T> &mat)
 {
 	return TVec3D<T>(
 		in[0] + mat.rows[0][3],
@@ -925,7 +925,7 @@ inline TVec3D<T> translateVector(const TVec3D<T> & in, const TMat4<T> &mat)
 }
 
 template <typename T>
-inline TVec3D<T> translateVectorTransposed(const TVec3D<T> & in, const TMat4<T> &mat)
+inline TVec3D<T> maTranslateVectorTransposed(const TVec3D<T> & in, const TMat4<T> &mat)
 {
 	return TVec3D<T>(
 		in[0] + mat.rows[3][0],
@@ -934,10 +934,75 @@ inline TVec3D<T> translateVectorTransposed(const TVec3D<T> & in, const TMat4<T> 
 }
 
 template <typename T>
-inline TMat4<T> inverse(const TMat4<T> &m)
+inline TMat4<T> maInverse(const TMat4<T> &m)
 {
 	return !m;
 }
+
+//---------------------------------------------------------------------------------------------------------------
+// SSE2 versions of the float matrix operations. Each element is the sum of the same products in the same order
+// as rcDot4 and dot above, so the results are the same bits.
+
+#ifdef MATH_SIMD_SSE2
+
+inline TMat4<float> operator * (const TMat4<float>& m, const TMat4<float>& n)
+{
+	const __m128 n0 = _mm_loadu_ps(&n.rows[0].x);
+	const __m128 n1 = _mm_loadu_ps(&n.rows[1].x);
+	const __m128 n2 = _mm_loadu_ps(&n.rows[2].x);
+	const __m128 n3 = _mm_loadu_ps(&n.rows[3].x);
+
+	// row r of the result: m[r].x * n[0] + m[r].y * n[1] + m[r].z * n[2] + m[r].w * n[3]
+	TMat4<float> out;
+	for (int r = 0; r < 4; ++r)
+	{
+		const __m128 row = _mm_loadu_ps(&m.rows[r].x);
+		__m128 sum = _mm_mul_ps(_mm_shuffle_ps(row, row, _MM_SHUFFLE(0, 0, 0, 0)), n0);
+		sum = _mm_add_ps(sum, _mm_mul_ps(_mm_shuffle_ps(row, row, _MM_SHUFFLE(1, 1, 1, 1)), n1));
+		sum = _mm_add_ps(sum, _mm_mul_ps(_mm_shuffle_ps(row, row, _MM_SHUFFLE(2, 2, 2, 2)), n2));
+		sum = _mm_add_ps(sum, _mm_mul_ps(_mm_shuffle_ps(row, row, _MM_SHUFFLE(3, 3, 3, 3)), n3));
+		_mm_storeu_ps(&out.rows[r].x, sum);
+	}
+	return out;
+}
+
+inline TVec4D<float> operator * (const TMat4<float>& m, const TVec4D<float>& v)
+{
+	__m128 c0 = _mm_loadu_ps(&m.rows[0].x);
+	__m128 c1 = _mm_loadu_ps(&m.rows[1].x);
+	__m128 c2 = _mm_loadu_ps(&m.rows[2].x);
+	__m128 c3 = _mm_loadu_ps(&m.rows[3].x);
+	_MM_TRANSPOSE4_PS(c0, c1, c2, c3);
+
+	// the columns scaled by the components: element i is dot(m.rows[i], v)
+	const __m128 vec = _mm_loadu_ps(&v.x);
+	__m128 sum = _mm_mul_ps(c0, _mm_shuffle_ps(vec, vec, _MM_SHUFFLE(0, 0, 0, 0)));
+	sum = _mm_add_ps(sum, _mm_mul_ps(c1, _mm_shuffle_ps(vec, vec, _MM_SHUFFLE(1, 1, 1, 1))));
+	sum = _mm_add_ps(sum, _mm_mul_ps(c2, _mm_shuffle_ps(vec, vec, _MM_SHUFFLE(2, 2, 2, 2))));
+	sum = _mm_add_ps(sum, _mm_mul_ps(c3, _mm_shuffle_ps(vec, vec, _MM_SHUFFLE(3, 3, 3, 3))));
+
+	TVec4D<float> out;
+	_mm_storeu_ps(&out.x, sum);
+	return out;
+}
+
+inline TMat4<float> maTranspose(const TMat4<float>& m)
+{
+	__m128 r0 = _mm_loadu_ps(&m.rows[0].x);
+	__m128 r1 = _mm_loadu_ps(&m.rows[1].x);
+	__m128 r2 = _mm_loadu_ps(&m.rows[2].x);
+	__m128 r3 = _mm_loadu_ps(&m.rows[3].x);
+	_MM_TRANSPOSE4_PS(r0, r1, r2, r3);
+
+	TMat4<float> out;
+	_mm_storeu_ps(&out.rows[0].x, r0);
+	_mm_storeu_ps(&out.rows[1].x, r1);
+	_mm_storeu_ps(&out.rows[2].x, r2);
+	_mm_storeu_ps(&out.rows[3].x, r3);
+	return out;
+}
+
+#endif // MATH_SIMD_SSE2
 
 #undef rcDot2
 #undef rcDot3

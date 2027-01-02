@@ -6,9 +6,6 @@ notifications and binary payload streams, over any transport of
 Blender link of the game (BLINK, [blink_overview.md](blink_overview.md), and `docs/blender_link_design.md` of the game repository); later the game uses
 it for its servers (rendez-vous, lobby, statistics) next to the multiplayer data channels.
 
-Status: the C++ endpoint and protocols and the Python side (`tools/python/eqrpc/`) are implemented
-and tested, also against each other.
-
 | File | Contents |
 |---|---|
 | `shared/network/rpc/RPCEndpoint.*` | `RPCEndpoint`: connections, call ids, futures, payload streams, the built-in `rpc` protocol |
@@ -290,7 +287,7 @@ struct RPCPayloadChunkHeader    // little-endian, followed by the chunk data
   elements). New fields go to the end; a layout change increases the protocol version.
 
   ```cpp
-  payload->WriteObj(positions);     // Array<Vector3D>
+  payload->WriteObj(positions);     // Array<maVec3>
   payload->WriteObj(indices);       // Array<uint32>
   ...
   payload->ReadObj(positions);
@@ -447,31 +444,10 @@ endpoint.update()   # from the main thread (in Blender: bpy.app.timers)
 
 ## Tests
 
-GoogleTest, the `auto_tests` workspace:
-
-- `ds_tests` (`tests/ds/keyvalues_tests.cpp`): binary KeyValues round trip, equal bytes for equal
-  sections, every truncation of a message and corrupt counts and lengths fail the parse;
-- `network_tests` (`tests/network/rpc_tests.cpp`), endpoints over the loopback transport: calls and
-  replies, Hello versions, notifies, unknown methods, errors and the default reply, deferred
-  replies, payload streams of several chunks both ways, empty payloads, the `WriteObj` / `ReadObj`
-  layout, refused payloads, disconnects and removed protocols failing the futures, two independent
-  client endpoints; one call with a payload over the TCP transport.
-
-Python unittest (`tools/python/eqrpc/tests/`, run from `tools/python`:
-`python -m unittest discover -s eqrpc/tests -t .`):
-
-- `test_kv.py`: the binary layout of every value type, round trips, every truncation and corrupt
-  headers fail, the nesting limit, every row of the JSON view;
-- `test_endpoint.py`: Python endpoints over TCP: calls, notifies, errors, exceptions, deferred
-  replies, payloads both ways, the payload layout, refused payloads, disconnects, removed protocols,
-  a failed connect;
-- `test_engine.py`: against the engine endpoint, the disabled `RPC_TESTS.DISABLED_ServePython` test
-  of `network_tests` that it starts (`EQRPC_NETWORK_TESTS` is the path of the executable, the tests
-  are skipped without it): `Hello` versions, every kind of KeyValues data and an engine `WriteObj`
-  payload read by Python, Python messages read by the engine, an echo of a section and a payload of
-  several chunks, a call from the engine to a Python method, an unknown method.
-
-The CI workflows run them after the C++ tests.
+The C++ tests are `tests/ds/keyvalues_tests.cpp` (binary KeyValues, corrupt messages) and `tests/network/rpc_tests.cpp`, the
+Python ones are in `tools/python/eqrpc/tests/`; how to run them is in [building.md](building.md#running-the-tests).
+`test_engine.py` checks Python against the engine endpoint: it starts the disabled `RPC_TESTS.DISABLED_ServePython` test of
+`network_tests`.
 
 ## Open questions
 

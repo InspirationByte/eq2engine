@@ -42,8 +42,8 @@ public:
 	virtual void			Render(int depth, RenderContextAbstract& context) override;
 protected:
 
-	virtual void			DrawSelf(const IAARectangle& rect, IGPURenderPassRecorder* rendPassRecorder) override;
-	bool					ProcessMouseEvents(const IVector2D& mousePos, const IVector2D& mouseDelta, int nMouseButtons, int flags);
+	virtual void			DrawSelf(const maIntRect& rect, IGPURenderPassRecorder* rendPassRecorder) override;
+	bool					ProcessMouseEvents(const maIntVec2& mousePos, const maIntVec2& mouseDelta, int nMouseButtons, int flags);
 
 	ColorRGBA				m_color;
 	ColorRGBA				m_selColor;
@@ -65,7 +65,7 @@ public:
 	~Container() {}
 
 	void			Parse(const KVSection& sec) override;
-	void			DrawSelf(const IAARectangle& rect, IGPURenderPassRecorder* rendPassRecorder) override {}
+	void			DrawSelf(const maIntRect& rect, IGPURenderPassRecorder* rendPassRecorder) override {}
 };
 
 };

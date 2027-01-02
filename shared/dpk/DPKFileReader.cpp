@@ -127,7 +127,7 @@ bool CDPKFileStream::DecodeBlock(int blockIdx)
 VSSize CDPKFileStream::Read(void* dest, VSSize count, VSSize size)
 {
 	const int fileRemainingBytes = m_info.size - m_curPos;
-	const int bytesToRead = min(static_cast<int>(count * size), fileRemainingBytes);
+	const int bytesToRead = maMin(static_cast<int>(count * size), fileRemainingBytes);
 
 	if (bytesToRead <= 0)
 		return 0;
@@ -150,7 +150,7 @@ VSSize CDPKFileStream::Read(void* dest, VSSize count, VSSize size)
 			ASSERT_MSG(decoded, "DPK DecodeBlock fail");
 
 			const int blockRemainingBytes = m_blockInfo[curBlockIdx].size - blockOffset;
-			const int blockBytesToRead = min(bytesToReadCnt, blockRemainingBytes);
+			const int blockBytesToRead = maMin(bytesToReadCnt, blockRemainingBytes);
 
 			// read the data from block
 			memcpy(destBuf, (ubyte*)m_blockData + blockOffset, blockBytesToRead);

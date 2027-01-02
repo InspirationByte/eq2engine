@@ -22,7 +22,7 @@ ShaderAPI_Base& ShaderAPI_Base::Instance = s_renderApi;
 class CEmptySwapChain : public ISwapChain
 {
 public:
-	void		SetVSync(bool enable) {}
+	void		SetVSync(int interval) {}
 	void*		GetWindow()  const { return nullptr; }
 	ITexturePtr	GetBackbuffer() const { return m_backbuffer; }
 	void		GetBackbufferSize(int& wide, int& tall) const { wide = 800; tall = 600; }
@@ -69,7 +69,7 @@ void CEmptyRenderLib::ExitAPI()
 	m_currentSwapChain = nullptr;
 }
 
-void CEmptyRenderLib::BeginFrame(ISwapChain* swapChain, bool enableVSync)
+void CEmptyRenderLib::BeginFrame(ISwapChain* swapChain, int vSyncInterval)
 {
 	m_currentSwapChain.Assign(swapChain ? swapChain : m_defaultSwapChain);
 }

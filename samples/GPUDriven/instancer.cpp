@@ -86,8 +86,8 @@ void DemoGRIMRenderer::VisibilityCullInstances_Compute(IntermediateState& interm
 
 	struct CullViewParams
 	{
-		Vector4D	frustumPlanes[6];
-		Vector4D	viewPos;
+		maVec4	frustumPlanes[6];
+		maVec4	viewPos;
 	};
 
 	DemoRenderState& renderState = static_cast<DemoRenderState&>(intermediate.renderState);
@@ -101,7 +101,7 @@ void DemoGRIMRenderer::VisibilityCullInstances_Compute(IntermediateState& interm
 
 	CullViewParams cullView;
 	memcpy(cullView.frustumPlanes, renderState.frustum.GetPlanes().ptr(), sizeof(cullView.frustumPlanes));
-	cullView.viewPos = Vector4D(renderState.viewPos, 1.0f);
+	cullView.viewPos = maVec4(renderState.viewPos, 1.0f);
 	intermediate.cmdRecorder->WriteBuffer(viewParamsBuffer, &cullView, sizeof(cullView), 0);
 
 	intermediate.cmdRecorder->ClearBuffer(renderState.culledInstanceCountBuffer, 0, sizeof(int));
@@ -130,7 +130,7 @@ void DemoGRIMRenderer::VisibilityCullInstances_Compute(IntermediateState& interm
 	computeRecorder->SetBindGroup(3, renderState.instBindGroup);
 
 	const int instanceCount = m_instAllocator.GetInstanceCount();
-	const IVector2D workGroups = VisCalcWorkSize(instanceCount);
+	const maIntVec2 workGroups = VisCalcWorkSize(instanceCount);
 
 	computeRecorder->DispatchWorkgroups(workGroups.x, workGroups.y);
 	computeRecorder->Complete();
@@ -141,8 +141,8 @@ bool DemoGRIMRenderer::CullInstance_Software(const GRIMRenderState& renderState,
 	const DemoGRIMInstanceAllocator& instAlloc = DemoGRIMRenderer::GetAllocator();
 	const DemoRenderState& demoRenderState = static_cast<const DemoRenderState&>(renderState);
 
-	const Vector3D& viewPos = demoRenderState.viewPos;
-	const Volume& frustum = demoRenderState.frustum;
+	const maVec3& viewPos = demoRenderState.viewPos;
+	const maVolume& frustum = demoRenderState.frustum;
 
 	const int trsIdx = instAlloc.GetInstanceComponentIdx(instInfo.instanceId, InstTransform::COMPONENT_ID);
 	const InstTransform& trs = instAlloc.GetComponentPool<InstTransform>().GetDataPool()[trsIdx];
@@ -150,7 +150,7 @@ bool DemoGRIMRenderer::CullInstance_Software(const GRIMRenderState& renderState,
 	if (!frustum.IsSphereInside(trs.position, trs.boundingSphere))
 		return false;
 
-	outViewDistanceSqr = distanceSqr(viewPos, trs.position);
+	outViewDistanceSqr = maDistanceSqr(viewPos, trs.position);
 
 	return true;
 }
@@ -193,7 +193,7 @@ void DemoGRIMRenderer::VisibilityCullInstances_Software(IntermediateState& inter
 			int lodIdx = lodList.firstLodInfo;
 			for (int i = 0; i < GRIM_MAX_INSTANCE_LODS; ++i)
 			{
-				if (lodIdx == -1 || distFromCameraSqr < sqr(m_drawLodInfos[lodIdx].distance))
+				if (lodIdx == -1 || distFromCameraSqr < maSqr(m_drawLodInfos[lodIdx].distance))
 					break;
 
 				++lodIndex;
@@ -231,10 +231,12 @@ void DemoInstManagerDebugDrawUI(bool& open)
 {
 #ifdef IMGUI_ENABLED
 	ImGui::SetNextWindowSize(ImVec2(512, 256), ImGuiCond_FirstUseEver);
-	if (open && ImGui::Begin("GRIM Debug", &open))
-	{
+	if (!open)
+		return;
+
+	// End is called even when Begin returns false (collapsed window)
+	if (ImGui::Begin("GRIM Debug", &open))
 		GRIMInstanceDebug::DrawUI(s_grimRenderer);
-		ImGui::End();
-	}
+	ImGui::End();
 #endif // IMGUI_ENABLED
 }

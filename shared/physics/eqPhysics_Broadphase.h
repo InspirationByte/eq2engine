@@ -10,7 +10,7 @@ struct eqPhysBroadphaseUnit
 	eqPhysBroadphaseUnit*	links[2]{ nullptr };
 	btDbvtNode*				leaf{ nullptr };
 	CEqCollisionObject*		object{ nullptr };
-	BoundingBox				bbox;
+	maBox				bbox;
 
 	int						setIdx{ 0 };
 };
@@ -19,17 +19,18 @@ class CEqPhysicsBroadphase
 {
 public:
 	using Unit = eqPhysBroadphaseUnit;
-	using ProcessObjectFunc = EqFunction<void(CEqCollisionObject* collObj)>;
-	struct RayTester;
-	struct AABBTester;
 
-	Unit*	CreateUnit(const BoundingBox& bbox, CEqCollisionObject* collObj);
+	// processes an object found by the tests; they run thousands of times per frame and must not allocate memory
+	using ObjectQuery = EqFunctionObject<void(CEqCollisionObject* collObj)>;
+	struct ObjectTester;
+
+	Unit*	CreateUnit(const maBox& bbox, CEqCollisionObject* collObj);
 	void	DestroyUnit(Unit* unit);
 
-	void	SetAabb(Unit* unit, const BoundingBox& bbox);
+	void	SetAabb(Unit* unit, const maBox& bbox);
 
-	void	RayTest(const Vector3D& rayFrom, const Vector3D& rayTo, const ProcessObjectFunc& processFunc, int physFilterFlags, const BoundingBox& shapeBox = BoundingBox(0, 0));
-	void	BoxTest(const BoundingBox& bbox, const ProcessObjectFunc& processFunc, int physFilterFlags);
+	void	RayTest(const maVec3& rayFrom, const maVec3& rayTo, const ObjectQuery& query, int physFilterFlags, const maBox& shapeBox = maBox(0, 0));
+	void	BoxTest(const maBox& bbox, const ObjectQuery& query, int physFilterFlags);
 
 	static btDbvtNode*	AllocNode();
 	static void			FreeNode(btDbvtNode* node);

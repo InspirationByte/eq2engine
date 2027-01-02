@@ -45,8 +45,8 @@ QuadTree::QuadTree(float* inp_data, int N)
 		mean_Y[d] /= (float)N;
     
     // Construct quadtree
-    Init(nullptr, inp_data, mean_Y[0], mean_Y[1], max(max_Y[0] - mean_Y[0], mean_Y[0] - min_Y[0]) + 1e-5f,
-                                               max(max_Y[1] - mean_Y[1], mean_Y[1] - min_Y[1]) + 1e-5f);
+    Init(nullptr, inp_data, mean_Y[0], mean_Y[1], maMax(max_Y[0] - mean_Y[0], mean_Y[0] - min_Y[0]) + 1e-5f,
+                                               maMax(max_Y[1] - mean_Y[1], mean_Y[1] - min_Y[1]) + 1e-5f);
     Fill(N);
 
     delete[] mean_Y;
@@ -338,9 +338,9 @@ int QuadTree::GetDepth()
     if(is_leaf)
 		return 1;
 
-    return 1 + max(max(northWest->GetDepth(),
+    return 1 + maMax(maMax(northWest->GetDepth(),
                        northEast->GetDepth()),
-                   max(southWest->GetDepth(),
+                   maMax(southWest->GetDepth(),
                        southEast->GetDepth()));
                    
 }
@@ -368,7 +368,7 @@ void QuadTree::ComputeNonEdgeForces(int point_index, float theta, float neg_f[],
 		D += buff[d] * buff[d];
     
     // Check whether we can use this node as a "summary"
-    if(is_leaf || max(boundary.hh, boundary.hw) / sqrt(D) < theta)
+    if(is_leaf || maMax(boundary.hh, boundary.hw) / maSqrt(static_cast<double>(D)) < theta)
 	{
         // Compute and add t-SNE force between point and current node
         float Q = 1.0f / (1.0f + D);

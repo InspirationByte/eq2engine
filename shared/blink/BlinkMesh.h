@@ -20,9 +20,9 @@ struct BlinkMesh
 		int			firstIndex{ 0 };	// the batch ends at the next one
 	};
 
-	Array<Vector3D>		positions{ PP_SL };
-	Array<Vector3D>		normals{ PP_SL };
-	Array<Vector2D>		texcoords{ PP_SL };
+	Array<maVec3>		positions{ PP_SL };
+	Array<maVec3>		normals{ PP_SL };
+	Array<maVec2>		texcoords{ PP_SL };
 	Array<int>			indices{ PP_SL };
 	Array<TVec4D<ubyte>>	colors{ PP_SL };	// empty, or a color of each position (the application gives it a meaning)
 	Array<Batch>		batches{ PP_SL };

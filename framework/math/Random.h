@@ -49,6 +49,6 @@ private:
 	int		m_ny{ 0 };
 };
 
-void	RandomSeed( int nSeed );
-float	RandomFloat( float fMinVal = 0.0f, float fMaxVal = 1.0f );
-int		RandomInt( int nMinVal, int nMaxVal );
+void	maRandomSeed( int nSeed );
+float	maRandomFloat( float fMinVal = 0.0f, float fMaxVal = 1.0f );
+int		maRandomInt( int nMinVal, int nMaxVal );

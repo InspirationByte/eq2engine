@@ -43,9 +43,11 @@ struct ShaderAPICapabilities
 	bool	textureFormatsSupported[FORMAT_COUNT]{ false };
 	bool	renderTargetFormatsSupported[FORMAT_COUNT]{ false };
 
+	bool	indirectFirstInstanceSupport{ true };		// firstInstance of the indirect commands can be other than 0
 	bool	multiDrawIndirectSupport{ false };			// MultiDrawIndirect without draw count buffer
 	bool	multiDrawIndexedIndirectSupport{ false };	// MultiDrawIndexedIndirect without draw count buffer
 	bool	multiDrawIndirectCountSupport{ false };		// Multi draws with draw count buffer
+	bool	presentIntervalSupport{ false };			// frame is shown once per several screen refreshes, can change at run time
 	
 	int		minUniformBufferOffsetAlignment{ 1 };
 	int		minStorageBufferOffsetAlignment{ 1 };

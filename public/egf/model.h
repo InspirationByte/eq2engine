@@ -14,16 +14,11 @@ constexpr EqStringRef s_egfGeomExt = "egf";
 constexpr EqStringRef s_egfMotionPackageExt = "mop";
 constexpr EqStringRef s_egfPhysicsObjectExt = "pod";
 constexpr EqStringRef s_egfSkinExt = "skin";
+constexpr EqStringRef s_egfImpostorExt = "imp";	// octahedral impostor desc, written by egfMan2
 
 // those are just runtime limits, they don't affect file data.
 static constexpr const int MAX_MOTIONPACKAGES = 8;		// maximum allowed motion packages to be used in model
 static constexpr const int MAX_STUDIOMATERIALS = 32;	// maximum allowed materials in model
-
-enum EStudioPrimType
-{
-	STUDIO_PRIM_TRIANGLES	= 0,
-	STUDIO_PRIM_TRI_STRIP	= 2,
-};
 
 // Base model header
 struct basemodelheader_s
@@ -76,7 +71,7 @@ struct StudioPhysData
 	ArrayRef<Object>		objects{ nullptr };
 	ArrayRef<physjoint_t>	joints{ nullptr };
 	ArrayRef<Shape>			shapes{ nullptr };
-	ArrayRef<Vector3D>		vertices{ nullptr };
+	ArrayRef<maVec3>		vertices{ nullptr };
 	ArrayRef<int>			indices{ nullptr };
 
 	EPhysModelUsage			usageType{ PHYSMODEL_USAGE_NONE };
@@ -104,9 +99,9 @@ struct StudioMotionData
 
 struct StudioJoint
 {
-	Matrix4x4			absTrans;
-	Matrix4x4			invAbsTrans;
-	Matrix4x4			localTrans;
+	maMat4			absTrans;
+	maMat4			invAbsTrans;
+	maMat4			localTrans;
 	FixedArray<int, 16>	childs;
 
 	const studioBoneDesc_t* bone{ nullptr };

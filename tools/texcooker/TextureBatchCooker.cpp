@@ -123,7 +123,7 @@ class CTextureCooker
 {
 public:
 	bool				Init(const char* confFileName, const char* targetName);
-	void				Execute(CEqJobManager& jobMng);
+	void				Execute(const CookOptions& options, CEqJobManager& jobMng);
 
 private:
 	void				LoadBatchConfig(const KVSection* batchSec);
@@ -144,6 +144,8 @@ private:
 
 	Array<TexInfo>		m_textureList{ PP_SL };
 	Array<EqString>		m_fontTextureList{ PP_SL };
+	CookOptions			m_options;
+	bool				m_keepOtherCRCs{ false };	// only some materials are converted
 };
 
 //-----------------------------------------------------------------------
@@ -377,12 +379,12 @@ void CTextureCooker::SearchFolderForAtlasesAndConvert(const char* wildcard)
 			const EqString searchTemplate = fnmPathCombine(searchFolder, fileName, "*");
 			SearchFolderForAtlasesAndConvert(searchTemplate);
 		}
-		else if(fnmPathExtractExt(fileName) == s_atlasFileExt)
+		else if(m_options.atlases && fnmPathExtractExt(fileName) == s_atlasFileExt)
 		{
 			const EqString fullAtlPath = fnmPathCombine(searchFolder, fileName);
 			ProcessAtlasFile(fullAtlPath, m_targetProps.sourceMaterialPath);
 		}
-		else if (fnmPathExtractExt(fileName) == s_fontDescFileExt)
+		else if (m_options.fonts && fnmPathExtractExt(fileName) == s_fontDescFileExt)
 		{
 			const EqString fullFontPath = fnmPathCombine(searchFolder, fileName);
 			ProcessFontFile(fullFontPath, m_targetProps.sourceMaterialPath, m_fontTextureList);
@@ -506,6 +508,17 @@ void CTextureCooker::ProcessTexture(TexInfo& textureInfo)
 	// store new CRC
 	{
 		CScopedMutex m(crcMutex);
+		if (m_keepOtherCRCs)
+		{
+			// the list holds all textures, drop the old CRC of this one
+			KVSection& crcSec = m_batchConfig.newCRCSec;
+			for (int i = crcSec.KeyCount() - 1; i >= 0; --i)
+			{
+				const KVSection& key = crcSec.KeyAt(i);
+				if (!sourceFilename.CompareCaseIns(KV_GetValueString(&key, 0, "")))
+					crcSec.RemoveSection(&key);
+			}
+		}
 		m_batchConfig.newCRCSec.SetKey(EqString::Format("%u", srcCRC), sourceFilename);
 	}
 
@@ -651,29 +664,81 @@ bool CTextureCooker::Init(const char* confFileName, const char* targetName)
 	return true;
 }
 
-void CTextureCooker::Execute(CEqJobManager& jobMng)
+void CTextureCooker::Execute(const CookOptions& options, CEqJobManager& jobMng)
 {
 	// perform batch conversion
 	Msg("Material source path: '%s'\n", m_targetProps.sourceMaterialPath.ToCString());
 
-	const EqString searchTemplate = fnmPathCombine(m_targetProps.sourceMaterialPath, "*");
+	m_options = options;
 
-	// convert atlas and font sources first
-	SearchFolderForAtlasesAndConvert(searchTemplate);
+	// source control asks the server per written file: the files are checked out with a few
+	// commands, new ones are added and unchanged ones reverted when the scope ends
+	SourceControlScope scScope("+auto $APP_NAME$");
 
-	// font atlas textures are converted through the fonts material
-	if (m_fontTextureList.numElem())
-		UpdateFontsMaterial(m_targetProps.sourceMaterialPath, m_fontTextureList);
+	const EqString crcFileName(EqString::Format("%s/cook_%s_crc.txt", m_targetProps.sourceMaterialPath.ToCString(), m_targetProps.targetCompression.ToCString()));
 
-	// walk up material files
-	SearchFolderForMaterialsAndGetTextures(searchTemplate);
+	ArrayCRef<EqString> materials = options.materials;
+	if (materials.numElem())
+	{
+		// only the given materials, atlases and fonts are not rebuilt
+		Array<EqString> materialFileNames(PP_SL);
+		Array<EqString> writtenFileNames(PP_SL);
+		writtenFileNames.append(crcFileName);
+		for (const EqString& materialName : materials)
+		{
+			EqString materialFileName = fnmPathCombine(m_targetProps.sourceMaterialPath, materialName);
+			if (!fnmPathHasExt(materialFileName))
+				materialFileName = fnmPathApplyExt(materialFileName, s_materialFileExt);
+			fnmPathFixSeparators(materialFileName);
+
+			if (!g_fileSystem->FileExist(materialFileName, SP_ROOT))
+			{
+				MsgError("Material '%s' does not exist\n", materialFileName.ToCString());
+				continue;
+			}
+
+			// target material written by ProcessMaterial
+			EqString localMaterialFileName = materialFileName + m_targetProps.sourceMaterialPath.Length();
+			localMaterialFileName = localMaterialFileName.TrimChar(CORRECT_PATH_SEPARATOR).TrimChar(INCORRECT_PATH_SEPARATOR);
+			writtenFileNames.append(fnmPathCombine(m_targetProps.targetFolder, localMaterialFileName));
+
+			materialFileNames.append(materialFileName);
+		}
+
+		g_fileSystem->PrepareSourceControlFiles(writtenFileNames, SP_ROOT);
+
+		for (const EqString& materialFileName : materialFileNames)
+			ProcessMaterial(materialFileName);
+	}
+	else
+	{
+		// all materials are written again, the output directory is checked out with one listing
+		g_fileSystem->CheckoutSourceControlFiles(m_targetProps.targetFolder, SP_ROOT);
+		g_fileSystem->CheckoutSourceControlFiles(crcFileName, SP_ROOT);
+
+		const EqString searchTemplate = fnmPathCombine(m_targetProps.sourceMaterialPath, "*");
+
+		// convert atlas and font sources first
+		if (options.atlases || options.fonts)
+			SearchFolderForAtlasesAndConvert(searchTemplate);
+
+		// font atlas textures are converted through the fonts material
+		if (m_fontTextureList.numElem())
+			UpdateFontsMaterial(m_targetProps.sourceMaterialPath, m_fontTextureList);
+
+		// walk up material files
+		SearchFolderForMaterialsAndGetTextures(searchTemplate);
+	}
 
 	Msg("Got %d textures\n", m_textureList.numElem());
 
-	EqString crcFileName(EqString::Format("%s/cook_%s_crc.txt", m_targetProps.sourceMaterialPath.ToCString(), m_targetProps.targetCompression.ToCString()));
-
 	// load CRC list, check for existing DDS files, and skip if necessary
 	KV_LoadFromFile(crcFileName, SP_ROOT, m_batchConfig.crcSec);
+
+	// textures of other materials keep their CRCs
+	m_keepOtherCRCs = materials.numElem() > 0;
+	if (m_keepOtherCRCs)
+		m_batchConfig.crcSec.CopyTo(m_batchConfig.newCRCSec);
 
 	SyncJob syncJob("WaitForTextures");
 	syncJob.InitSignal();
@@ -705,10 +770,10 @@ void CTextureCooker::Execute(CEqJobManager& jobMng)
 		KeyValues::WriteText(pStream, m_batchConfig.newCRCSec);
 }
 
-void CookTarget(const char* pszTargetName, CEqJobManager& jobMng)
+void CookTarget(const char* pszTargetName, const CookOptions& options, CEqJobManager& jobMng)
 {
 	CTextureCooker cooker;
 	if (!cooker.Init("TextureCooker.CONFIG", pszTargetName))
 		return;
-	cooker.Execute(jobMng);
+	cooker.Execute(options, jobMng);
 }

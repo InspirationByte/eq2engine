@@ -35,8 +35,9 @@ DECLARE_CVAR_F(nvrhi_validation);
 DECLARE_CVAR_F(nvrhi_breakOnError);
 DECLARE_CVAR_F(nvrhi_profiling);
 
-// Triple buffering for NVRHI with command queue event query sync method
-static constexpr uint32 SWAP_CHAIN_BUFFERS = 3;
+// Compositors can hold two images. Unlike in DXGI the image is taken at the beginning of the frame, with 3 images
+// there is none left when the frame takes more than one refresh of the display: 48 FPS at 72 Hz.
+static constexpr uint32 VULKAN_SWAP_CHAIN_BUFFERS = 4;
 
 VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
 
@@ -433,9 +434,9 @@ bool CNVRHIRenderLibVK::InitAPI(const ShaderAPIParams& params)
 	// init device swapchain capabilities
 	{
 		auto surfaceCaps = m_vkPhysicalDevice.getSurfaceCapabilitiesKHR(m_defaultSwapChain->m_vkWindowSurface);
-		uint32 swapBufferCount = SWAP_CHAIN_BUFFERS;
-		swapBufferCount = max(surfaceCaps.minImageCount, swapBufferCount);
-		swapBufferCount = surfaceCaps.maxImageCount > 0 ? min(swapBufferCount, surfaceCaps.maxImageCount) : swapBufferCount;
+		uint32 swapBufferCount = VULKAN_SWAP_CHAIN_BUFFERS;
+		swapBufferCount = maMax(surfaceCaps.minImageCount, swapBufferCount);
+		swapBufferCount = surfaceCaps.maxImageCount > 0 ? maMin(swapBufferCount, surfaceCaps.maxImageCount) : swapBufferCount;
 		m_swapChainBufferCount = swapBufferCount;
 	}
 
@@ -760,6 +761,9 @@ bool CNVRHIRenderLibVK::CreateDevice()
 		if(arrayFindIndex(m_optionalExtensions.device, name) == -1 )
 			m_optionalExtensions.device.insert( name );
 
+		if (name == VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME)
+			m_enabledExtensions.device.append(name);
+
 #ifdef NVRHI_TRACY_PROFILER
 		// the GPU profiler GPU context requires host-side query reset and timestamp calibration
 		if ((name == VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME || name == VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME) &&
@@ -1003,11 +1007,14 @@ void CNVRHIRenderLibVK::ExitAPI()
 	}
 #endif
 
-	CNVRHIRenderAPI::Instance.m_rhiDevice = nullptr;
-	m_nvrhiDevice = nullptr;
+	// NVRHI resources use the device when they are destroyed, so it goes last
+	m_defaultSwapChain = nullptr;
+	m_currentSwapChain = nullptr;
 	m_nvrhiFrameWaitQuery = nullptr;
 	m_nvrhiFramePresentCmdList = nullptr;
 	m_framePresentSemaphore = nullptr;
+	CNVRHIRenderAPI::Instance.m_rhiDevice = nullptr;
+	m_nvrhiDevice = nullptr;
 
 	for (VkSemaphore& semaphore : m_framePresentSemaphores)
 	{
@@ -1020,9 +1027,6 @@ void CNVRHIRenderLibVK::ExitAPI()
 
 	if (m_vkDebugReportCallback)
 		m_vkInstance.destroyDebugReportCallbackEXT(m_vkDebugReportCallback);
-
-	m_defaultSwapChain = nullptr;
-	m_currentSwapChain = nullptr;
 
 	if (m_vkDevice)
 	{
@@ -1037,18 +1041,21 @@ void CNVRHIRenderLibVK::ExitAPI()
 	g_consoleCommands->UnregisterCommand(&vulkan_fastSync);
 }
 
-void CNVRHIRenderLibVK::BeginFrame(ISwapChain* swapChain, bool enableVSync)
+void CNVRHIRenderLibVK::BeginFrame(ISwapChain* swapChain, int vSyncInterval)
 {
 	CNVRHIRenderAPI::Instance.m_deviceLost = false;
 	m_currentSwapChain.Assign(swapChain ? static_cast<CNVRHISwapChainVK*>(swapChain) : m_defaultSwapChain);
-	m_currentSwapChain->SetVSync(enableVSync);
 
 	// must obtain valid texture view upon Present
-	g_renderWorker.WaitForExecute(__func__, [this]() {
+	g_renderWorker.WaitForExecute(__func__, [this, vSyncInterval]() {
+		m_currentSwapChain->SetVSync(vSyncInterval);
 		m_currentSwapChain->UpdateResize();
 		m_currentSwapChain->UpdateBackbufferView();
+		CNVRHIRenderAPI::Instance.m_caps.presentIntervalSupport = m_currentSwapChain->m_lastShownTime != 0;
 		return 0;
 	});
+
+	m_currentSwapChain->WaitForFrameStart();
 
 	g_renderWorker.Execute(__func__, [this]() {
 		m_nvrhiDevice->runGarbageCollection();

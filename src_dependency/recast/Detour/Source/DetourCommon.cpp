@@ -112,7 +112,8 @@ bool dtIntersectSegmentPoly2D(const float* p0, const float* p1,
 							  float& tmin, float& tmax,
 							  int& segMin, int& segMax)
 {
-	static const float EPS = 0.00000001f;
+	static const float EPS = 0.000001f;
+	static const float EDGE_DIST_EPS = 0.001f;
 	
 	tmin = 0;
 	tmax = 1;
@@ -121,6 +122,7 @@ bool dtIntersectSegmentPoly2D(const float* p0, const float* p1,
 	
 	float dir[3];
 	dtVsub(dir, p1, p0);
+	const float dirLen = dtMathSqrtf(dtVdot2D(dir, dir));
 	
 	for (int i = 0, j = nverts-1; i < nverts; j=i++)
 	{
@@ -129,37 +131,70 @@ bool dtIntersectSegmentPoly2D(const float* p0, const float* p1,
 		dtVsub(diff, p0, &verts[j*3]);
 		const float n = dtVperp2D(edge, diff);
 		const float d = dtVperp2D(dir, edge);
-		if (fabsf(d) < EPS)
+		const float edgeLenSqr = dtVdot2D(edge, edge);
+		const float edgeLen = dtMathSqrtf(edgeLenSqr);
+		
+		// n / |edge| is the signed distance from p0 to the edge line, n is compared against the scaled distance.
+		const float edgeEps = EDGE_DIST_EPS * edgeLen;
+		
+		// |d| = |dir| * |edge| * sin(angle), so compare against a relative
+		// threshold instead of an absolute one. This keeps the parallel test
+		// stable for long edges/segments and small floating point errors.
+		if (edgeLen <= 0.0f || dirLen <= 0.0f || dtMathFabsf(d) <= EPS * edgeLen * dirLen)
 		{
-			// S is nearly parallel to this edge
-			if (n < 0)
+			// S is parallel to this edge. It can intersect the polygon only if
+			// p0 is on the inner side of the edge. Allow a small negative distance
+			// so a segment lying on the edge is not rejected due to roundoff.
+			if (n < -edgeEps)
 				return false;
-			else
-				continue;
+			continue;
 		}
+		
+		// Check if p0 is on the edge. The height is ignored, and p0 on the continuation
+		// of the edge is outside of the polygon, it goes through the regular clipping.
+		const float edgeProj = dtVdot2D(edge, diff);
+		if (dtMathFabsf(n) < edgeEps && edgeProj > -edgeEps && edgeProj < edgeLenSqr + edgeEps)
+		{
+			if (d > 0)
+			{
+				// segment S starts on the edge and leaves the polygon
+				tmin = 0.0f;
+				tmax = 0.0f;
+				segMin = j;
+				segMax = j;
+				return true;
+			}
+			continue;
+		}
+		
 		const float t = n / d;
 		if (d < 0)
 		{
 			// segment S is entering across this edge
-			if (t > tmin)
+			if (t - EPS > tmin)
 			{
 				tmin = t;
 				segMin = j;
 				// S enters after leaving polygon
-				if (tmin > tmax)
+				if (tmin - tmax > EPS)
 					return false;
 			}
 		}
 		else
 		{
 			// segment S is leaving across this edge
-			if (t < tmax)
+			if (t + EPS < tmax)
 			{
 				tmax = t;
 				segMax = j;
 				// S leaves before entering polygon
-				if (tmax < tmin)
+				if (tmin - tmax > EPS)
 					return false;
+			}
+			else if (segMax == -1 && t <= tmax + EPS)
+			{
+				// S ends on this edge
+				segMax = j;
 			}
 		}
 	}

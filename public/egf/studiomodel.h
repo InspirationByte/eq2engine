@@ -30,6 +30,12 @@ enum EStudioLODFlags
 	STUDIO_LOD_FLAG_MANUAL		= (1 << 0),
 };
 
+enum EStudioPrimType
+{
+	STUDIO_PRIM_TRIANGLES	= 0,
+	STUDIO_PRIM_TRI_STRIP	= 2,
+};
+
 enum EStudioVertexStreamType : int
 {
 	STUDIO_VERTSTREAM_POS_UV		= 0,
@@ -69,8 +75,8 @@ struct studioIkLink_s
 	int bone;
 
 	// link limits
-	Vector3D	mins;
-	Vector3D	maxs;
+	maVec3	mins;
+	maVec3	maxs;
 
 	float		damping;
 };
@@ -95,7 +101,7 @@ ALIGNED_TYPE(studioIkChain_s, 4) studioIkChain_t;
 struct studioTransform_s
 {
 	char			name[MAX_MODEL_PART_NAME_LENGTH];
-	Matrix4x4		transform;
+	maMat4		transform;
 	uint8			attachBoneIdx;
 };
 ALIGNED_TYPE(studioTransform_s, 4) studioTransform_t;
@@ -138,8 +144,8 @@ ALIGNED_TYPE(studioMaterialDesc_s, 4) studioMaterialDesc_t;
 // base vertex stream
 struct studioVertexPosUv_s
 {
-	Vector3D		point;
-	Vector2D		texCoord;
+	maVec3		point;
+	maVec2		texCoord;
 };
 ALIGNED_TYPE(studioVertexPosUv_s, 4) studioVertexPosUv_t;
 
@@ -157,9 +163,9 @@ ALIGNED_TYPE(studioBoneWeight_s, 4) studioBoneWeight_t;
 // TBN extra vertex stream
 struct studioVertexTBN_s
 {
-	Vector3D		tangent;
-	Vector3D		binormal;
-	Vector3D		normal;
+	maVec3		tangent;
+	maVec3		binormal;
+	maVec3		normal;
 };
 ALIGNED_TYPE(studioVertexTBN_s, 4) studioVertexTBN_t;
 
@@ -173,13 +179,13 @@ ALIGNED_TYPE(studioVertexColor_s, 4) studioVertexColor_t;
 // Vertex descriptor (EGF version <= 13)
 struct studioVertexDesc_s
 {
-	Vector3D		point;
-	Vector2D		texCoord;
+	maVec3		point;
+	maVec2		texCoord;
 
 	// TBN in EGF 12 is computed by compiler
-	Vector3D		tangent;
-	Vector3D		binormal;
-	Vector3D		normal;
+	maVec3		tangent;
+	maVec3		binormal;
+	maVec3		normal;
 
 	studioBoneWeight_t	boneweights;
 };
@@ -294,8 +300,8 @@ struct studioBoneDesc_s
 
     int8					parent;		//Parent bone index
 
-    Vector3D				rotation;	//Starting rotation
-    Vector3D				position;	//Starting position
+    maVec3				rotation;	//Starting rotation
+    maVec3				position;	//Starting position
 };
 ALIGNED_TYPE(studioBoneDesc_s, 4) studioBoneDesc_t;
 
@@ -490,6 +496,51 @@ inline studioBodyGroup_t* Studio_FindBodyGroup(const studioHdr_t* pStudioHdr, co
 		return nullptr;
 
 	return pStudioHdr->pBodyGroups(id);
+}
+
+//---------------------------------------------------------------
+// Returns meshes of the body group for the LOD, a missing LOD uses the previous one
+//---------------------------------------------------------------
+inline const studioMeshGroupDesc_t* Studio_GetBodyGroupMeshes(const studioHdr_t* pStudioHdr, int bodyGroup, int lod)
+{
+	const studioLodModel_t* lodModel = pStudioHdr->pLodModel(pStudioHdr->pBodyGroups(bodyGroup)->lodModelIndex);
+	for (int i = lod; i >= 0; --i)
+	{
+		const uint8 meshGroupIdx = lodModel->meshIndexes[i];
+		if (meshGroupIdx != EGF_INVALID_IDX)
+			return pStudioHdr->pMeshGroupDesc(meshGroupIdx);
+	}
+
+	return nullptr;
+}
+
+//---------------------------------------------------------------
+// Calls func(i0, i1, i2) with vertex indices of every triangle of the mesh
+//---------------------------------------------------------------
+template<typename F>
+inline void Studio_ForEachTriangle(const studioMeshDesc_t* pMesh, F func)
+{
+	const bool isStrip = pMesh->primitiveType == STUDIO_PRIM_TRI_STRIP;
+	const int numIndices = isStrip ? static_cast<int>(pMesh->numIndices) - 2 : static_cast<int>(pMesh->numIndices);
+	const int indexStep = isStrip ? 1 : 3;
+	const uint32* pIndices = pMesh->pVertexIdx(0);
+
+	for (int i = 0; i < numIndices; i += indexStep)
+	{
+		const int i0 = pIndices[i];
+		const int i1 = pIndices[i + 1];
+		const int i2 = pIndices[i + 2];
+
+		// skip strip degenerates
+		if (i0 == i1 || i0 == i2 || i1 == i2)
+			continue;
+
+		// odd triangles of the strip are flipped
+		if (isStrip && (i & 1))
+			func(i2, i1, i0);
+		else
+			func(i0, i1, i2);
+	}
 }
 
 //---------------------------------------------------------------

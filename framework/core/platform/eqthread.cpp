@@ -143,6 +143,18 @@ void SetThreadName(uintptr_t threadID, const char* name)
 	SetThreadNameOLD(threadID, name);
 }
 
+static int GetSystemThreadPriority(ThreadPriority_e priority)
+{
+	switch (priority)
+	{
+	case TP_LOWEST:			return THREAD_PRIORITY_LOWEST;
+	case TP_BELOW_NORMAL:	return THREAD_PRIORITY_BELOW_NORMAL;
+	case TP_ABOVE_NORMAL:	return THREAD_PRIORITY_ABOVE_NORMAL;
+	case TP_HIGHEST:		return THREAD_PRIORITY_HIGHEST;
+	default:				return THREAD_PRIORITY_NORMAL;
+	}
+}
+
 uintptr_t ThreadCreate( threadfunc_t fnThread, void* pThreadParams, ThreadPriority_e nPriority,
 								  const char* pszThreadName, int nStackSize, bool bSuspended )
 {
@@ -161,22 +173,8 @@ uintptr_t ThreadCreate( threadfunc_t fnThread, void* pThreadParams, ThreadPriori
 		return (uintptr_t)0;
 	}
 
-	if( nPriority == TP_HIGHEST )
-	{
-		SetThreadPriority( (HANDLE)handle, THREAD_PRIORITY_HIGHEST );		//  we better sleep enough to do this
-	}
-	else if( nPriority == TP_ABOVE_NORMAL )
-	{
-		SetThreadPriority( (HANDLE)handle, THREAD_PRIORITY_ABOVE_NORMAL );
-	}
-	else if( nPriority == TP_BELOW_NORMAL )
-	{
-		SetThreadPriority( (HANDLE)handle, THREAD_PRIORITY_BELOW_NORMAL );
-	}
-	else if ( nPriority == TP_LOWEST )
-	{
-		SetThreadPriority( (HANDLE)handle, THREAD_PRIORITY_LOWEST );
-	}
+	if( nPriority != TP_NORMAL )
+		SetThreadPriority( (HANDLE)handle, GetSystemThreadPriority(nPriority) );
 
 	SetThreadName(threadId, pszThreadName);
 
@@ -193,6 +191,11 @@ uintptr_t GetCurrentThreadID()
 void SetCurrentThreadName(const char* name)
 {
 	SetThreadName(GetCurrentThreadID(), name);
+}
+
+void SetCurrentThreadPriority(ThreadPriority_e priority)
+{
+	SetThreadPriority(GetCurrentThread(), GetSystemThreadPriority(priority));
 }
 
 void SetCurrentThreadAffinity(uintptr_t affinityMask)
@@ -437,6 +440,11 @@ void SetCurrentThreadName(const char* name)
 	SetThreadName(GetCurrentThreadID(), name);
 }
 
+void SetCurrentThreadPriority(ThreadPriority_e priority)
+{
+	// threads are created with the default priority too
+}
+
 void SetCurrentThreadAffinity(uintptr_t affinityMask)
 {
 	cpu_set_t cpuSet;
@@ -567,6 +575,8 @@ void SignalCreate( SignalHandle_t& handle, bool bManualReset )
 	// the inital state is always "not signaled"
 	handle.signaled = false;
 	handle.waiting = 0;
+	handle.numRaises = 0;
+	handle.numReleases = 0;
 
 	pthread_mutex_init( &handle.mutex, nullptr);
 
@@ -589,15 +599,17 @@ void SignalRaise( SignalHandle_t& handle )
 	{
 		// signaled until reset
 		handle.signaled = true;
+		++handle.numRaises;
 		// wake *all* threads waiting on this cond
 		pthread_cond_broadcast( &handle.cond );
 	}
 	else
 	{
 		// automode: signaled until first thread is released
-		if( handle.waiting > 0 )
+		if( handle.waiting > handle.numReleases )
 		{
 			// there are waiting threads => release one
+			++handle.numReleases;
 			pthread_cond_signal( &handle.cond );
 		}
 		else
@@ -628,27 +640,19 @@ void SignalClear( SignalHandle_t& handle )
 
 bool SignalWait( SignalHandle_t& handle, int nTimeout )
 {
-	int status;
+	int status = 0;
 	pthread_mutex_lock( &handle.mutex );
 
 	if( handle.signaled ) // there is a signal that hasn't been used yet
 	{
 		if( ! handle.manualReset ) // for auto-mode only one thread may be released - this one.
 			handle.signaled = false;
-
-		status = 0; // success!
 	}
 	else // we'll have to wait for a signal
 	{
-		++handle.waiting;
-		if( nTimeout == WAIT_INFINITE )
+		timespec ts;
+		if( nTimeout != WAIT_INFINITE )
 		{
-			status = pthread_cond_wait( &handle.cond, &handle.mutex );
-		}
-		else
-		{
-			timespec ts;
-
 			clock_gettime( CLOCK_REALTIME, &ts );
 
 			ts.tv_nsec += ( nTimeout % 1000 ) * 1000000; // millisec to nanosec
@@ -658,10 +662,30 @@ bool SignalWait( SignalHandle_t& handle, int nTimeout )
 				ts.tv_nsec -= 1000000000; // remove one second in nanoseconds
 				ts.tv_sec += 1; // add one second to seconds
 			}
+		}
 
-			status = pthread_cond_timedwait( &handle.cond, &handle.mutex, &ts );
+		// pthread_cond_wait may return without a signal, so the state is checked after it.
+		// The signal can be already cleared when the thread wakes up, it is released anyway
+		const uint startRaises = handle.numRaises;
+		auto isReleased = [&]() {
+			return handle.manualReset ? handle.numRaises != startRaises : handle.numReleases > 0;
+		};
+
+		++handle.waiting;
+		while( !isReleased() && status == 0 )
+		{
+			status = nTimeout == WAIT_INFINITE
+				? pthread_cond_wait( &handle.cond, &handle.mutex )
+				: pthread_cond_timedwait( &handle.cond, &handle.mutex, &ts );
 		}
 		--handle.waiting;
+
+		if( isReleased() )
+		{
+			status = 0;
+			if( ! handle.manualReset )
+				--handle.numReleases;
+		}
 	}
 
 	pthread_mutex_unlock( &handle.mutex );
@@ -714,7 +738,15 @@ void MutexUnlock( MutexHandle_t& handle )
 
 void ReadWriteLockCreate(ReadWriteLockHandle_t& handle)
 {
-	pthread_rwlock_init(&handle, nullptr);
+	pthread_rwlockattr_t attr;
+	pthread_rwlockattr_init(&attr);
+#ifdef __GLIBC__
+	// readers come first by default, threads that read in turns can hold a writer back for long.
+	// PTHREAD_RWLOCK_PREFER_WRITER_NP does nothing in glibc
+	pthread_rwlockattr_setkind_np(&attr, PTHREAD_RWLOCK_PREFER_WRITER_NONRECURSIVE_NP);
+#endif
+	pthread_rwlock_init(&handle, &attr);
+	pthread_rwlockattr_destroy(&attr);
 }
 
 void ReadWriteLockDestroy(ReadWriteLockHandle_t& handle)
@@ -829,7 +861,13 @@ void CEqThread::StopThread( bool wait )
 		m_bIsTerminating = true;
 
 	if ( wait )
-		WaitForThread();
+	{
+		// The thread itself and not m_SignalWorkerDone: at the process exit the system terminates threads
+		// before the static objects are destroyed, and nobody raises the signal
+		ThreadDestroy( m_nThreadHandle );
+		m_nThreadHandle = 0;
+		m_bIsRunning = false;
+	}
 }
 
 bool CEqThread::WaitForThread(int timeout)

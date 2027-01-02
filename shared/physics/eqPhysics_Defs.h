@@ -16,6 +16,7 @@ static constexpr const float PHYSICS_DEFAULT_FRICTION = 0.5f;
 static constexpr const float PHYSICS_DEFAULT_RESTITUTION = 0.25f;
 static constexpr const float PHYSICS_DEFAULT_TIRE_FRICTION = 0.2f;
 static constexpr const float PHYSICS_DEFAULT_TIRE_TRACTION = 1.0f;
+static constexpr const float PHYSICS_DEFAULT_DENSITY = 0.5f;
 
 static constexpr const int COLLISION_MASK_ALL = 0xFFFFFFFF;
 static constexpr const int MAX_COLLISION_FILTER_OBJECTS = 8;
@@ -64,6 +65,8 @@ struct eqPhysSurfParam
 
 	float		tireFriction{ PHYSICS_DEFAULT_TIRE_FRICTION };
 	float		tireTraction{ PHYSICS_DEFAULT_TIRE_TRACTION };
+
+	float		density{ PHYSICS_DEFAULT_DENSITY };	// relative to water: the part of a body under water at rest, above 1 sinks
 
 	char		word{ 'C' };
 	char		_zero{ 0 };

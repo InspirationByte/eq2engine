@@ -374,6 +374,24 @@ bool btPolyhedralConvexShape::initializePolyhedralFeatures(int shiftVerticesByMa
 
 #endif  //BT_RECONSTRUCT_FACES
 
+	// EQ2: support distances of the faces, the plane of a face is taken from one of its merged triangles
+	// and may cut the hull, the support distance bounds all points of the shape
+	m_polyhedron->m_faceSupports.resize(m_polyhedron->m_faces.size());
+	for (int i = 0; i < m_polyhedron->m_faces.size(); i++)
+	{
+		const btScalar* plane = m_polyhedron->m_faces[i].m_plane;
+		btVector3 normal(plane[0], plane[1], plane[2]);
+
+		btScalar support = -BT_LARGE_FLOAT;
+		for (int v = 0; v < orgVertices.size(); v++)
+			support = btMax(support, orgVertices[v].dot(normal));
+		for (int v = 0; v < m_polyhedron->m_vertices.size(); v++)
+			support = btMax(support, m_polyhedron->m_vertices[v].dot(normal));
+
+		normal.setW(support);
+		m_polyhedron->m_faceSupports[i] = normal;
+	}
+
 	m_polyhedron->initialize();
 
 	return true;

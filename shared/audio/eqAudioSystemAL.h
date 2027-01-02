@@ -17,10 +17,26 @@
 struct KVSection;
 class CEqAudioSourceAL;
 
+// Samples of a streamed sound read ahead for one voice: written by the stream thread, read by the OpenAL mixer
+struct AudioStreamRing
+{
+	const ISoundSource*	sample{ nullptr };
+	ubyte*				data{ nullptr };
+	int					capacity{ 0 };		// all of these are in samples
+	int					readPos{ 0 };
+	int					count{ 0 };
+	int					fillPos{ 0 };		// position in the sound to read next
+	int					restartCount{ 0 };	// changes when the samples being read are not needed anymore
+	bool				looping{ false };
+	bool				ended{ false };		// nothing more to read
+	bool				released{ false };	// the stream thread deletes it
+};
+
 // Audio system, controls voices
 class CEqAudioSystemAL : public IEqAudioSystem
 {
 	friend class CEqAudioSourceAL;
+	friend class CEqAudioStreamThread;
 public:
 	CEqAudioSystemAL();
 	~CEqAudioSystemAL();
@@ -45,15 +61,16 @@ public:
 	void						SetMasterVolume(float value);
 
 	// sets listener properties
-	void						SetListener(const Vector3D& position,
-											const Vector3D& velocity,
-											const Vector3D& forwardVec,
-											const Vector3D& upVec);
+	void						SetListener(const maVec3& position,
+											const maVec3& velocity,
+											const maVec3& forwardVec,
+											const maVec3& upVec);
 
-	const Vector3D&				GetListenerPosition() const;
+	const maVec3&				GetListenerPosition() const;
 
 	// loads sample source data
 	ISoundSourcePtr				GetSample(const char* filename);
+	Future<ISoundSourcePtr>		GetSampleAsync(const char* filename);
 	void						AddSample(ISoundSource* sample);
 	void						OnSampleDeleted(ISoundSource* sample);
 
@@ -82,6 +99,12 @@ private:
 		int			updateFlags{ 0 }; // IAudioSource::Update enum
 	};
 
+	struct SampleRequest
+	{
+		EqString					filename;
+		Promise<ISoundSourcePtr>	promise;
+	};
+
 	using ContextParamsList = FixedArray<int, 32>;
 	using MixerChannelList = FixedArray<MixerChannel, EQSND_MIXER_CHANNELS>;
 	using EffectSlotList = FixedArray<ALuint, EQSND_EFFECT_SLOTS>;
@@ -91,6 +114,13 @@ private:
 
 	bool			CreateALEffect(const char* pszName, const KVSection& section, EffectInfo& effect);
 	void			SuspendSourcesWithSample(ISoundSource* sample);
+
+	AudioStreamRing* CreateStreamRing(const ISoundSource* sample);
+	void			ReleaseStreamRing(AudioStreamRing* ring);
+	void			RestartStreamRing(AudioStreamRing* ring, int samplePos, bool looping);
+	int				ReadStreamRing(AudioStreamRing* ring, void* out, int numSamples, bool& starved);
+	bool			FillNextStreamRing();
+	bool			LoadNextSample();
 
 	void			GetContextParams(ContextParamsList& paramsList) const;
 
@@ -105,14 +135,16 @@ private:
 	EffectSlotList			m_effectSlots;
 	SourceList				m_sources{ PP_SL };	// tracked sources
 	SampleList				m_samples{ PP_SL };
+	Array<SampleRequest>	m_sampleRequests{ PP_SL };	// loaded by the stream thread
 	EffectsList				m_effects{ PP_SL };
+	Array<AudioStreamRing*>	m_streamRings{ PP_SL };
 
 	struct Listener
 	{
-		Vector3D position{ vec3_zero };
-		Vector3D velocity{ vec3_zero };
-		Vector3D orientF{ vec3_forward };
-		Vector3D orientU{ vec3_up };
+		maVec3 position{ vec3_zero };
+		maVec3 velocity{ vec3_zero };
+		maVec3 orientF{ vec3_forward };
+		maVec3 orientU{ vec3_up };
 	} m_listener;
 
 	ALCcontext*				m_ctx{ nullptr };

@@ -152,7 +152,8 @@ Future<BufferMapData> CWGPUBuffer::Lock(int lockOfs, int sizeToLock, int flags)
 			context->promise.SetResult(std::move(context->data));
 	};
 
-	rhiMapCbInfo.mode = WGPUCallbackMode_AllowSpontaneous;
+	// not AllowSpontaneous: Dawn runs such callbacks with the device lock taken, the callback uses the device
+	rhiMapCbInfo.mode = WGPUCallbackMode_AllowProcessEvents;
 	rhiMapCbInfo.userdata1 = context;
 	wgpuBufferMapAsync(m_rhiBuffer, WGPUMapMode_Read, lockOfs, sizeToLock, rhiMapCbInfo);
 	m_isLocked = true;

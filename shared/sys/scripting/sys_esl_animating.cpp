@@ -21,6 +21,7 @@ EQSCRIPT_TYPE_BEGIN(CAnimatingEGF)
 	EQSCRIPT_BIND_FUNC(FindSequenceByActivity)
 	EQSCRIPT_BIND_FUNC(SetSequence)
 	EQSCRIPT_BIND_FUNC(SetSequenceByName)
+	EQSCRIPT_BIND_FUNC(SetSequenceSynced)
 
 	EQSCRIPT_BIND_FUNC(IsSequencePlaying)
 	EQSCRIPT_BIND_FUNC(PlaySequence)

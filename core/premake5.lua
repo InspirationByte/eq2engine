@@ -183,5 +183,8 @@ project "eqWGPURHI"
 		"materialsystem1/Renderers/WGPU/**",
 	}
 
+	-- there is no Dawn library for ARM64
+	removeplatforms { "arm64" }
+
 
 end -- ENABLE_MATSYSTEM

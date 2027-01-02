@@ -6,11 +6,11 @@ usage "slang"
 		"./lib",
 	}
 	links {
-		"slang"
+		"slang-compiler"
 	}
 	filter "system:Windows"
 		postbuildcommands { 
-			"{COPYFILE} %[%{!_WORKING_DIR}/src_dependency/slang/bin/slang.dll] %[%{!cfg.targetdir}/slang.dll]",
+			"{COPYFILE} %[%{!_WORKING_DIR}/src_dependency/slang/bin/slang-compiler.dll] %[%{!cfg.targetdir}/slang-compiler.dll]",
 			"{COPYFILE} %[%{!_WORKING_DIR}/src_dependency/slang/bin/slang-glslang.dll] %[%{!cfg.targetdir}/slang-glslang.dll]",
 			"{COPYFILE} %[%{!_WORKING_DIR}/src_dependency/slang/bin/slang-glsl-module.dll] %[%{!cfg.targetdir}/slang-glsl-module.dll]",
 			"{COPYFILE} %[%{!_WORKING_DIR}/src_dependency/slang/bin/slang-llvm.dll] %[%{!cfg.targetdir}/slang-llvm.dll]",

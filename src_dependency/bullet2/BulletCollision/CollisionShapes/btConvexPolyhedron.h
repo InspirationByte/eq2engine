@@ -42,6 +42,7 @@ public:
 	btAlignedObjectArray<btVector3> m_vertices;
 	btAlignedObjectArray<btFace> m_faces;
 	btAlignedObjectArray<btVector3> m_uniqueEdges;
+	btAlignedObjectArray<btVector3> m_faceSupports;  // EQ2: normal of every face, w is the largest projection of the shape on it
 
 	btVector3 m_localCenter;
 	btVector3 m_extents;

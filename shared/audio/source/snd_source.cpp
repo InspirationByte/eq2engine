@@ -17,7 +17,8 @@
 #include "snd_ogg_cache.h"
 #include "snd_ogg_stream.h"
 
-#define STREAM_THRESHOLD    (1024 * 1024)     // 1mb
+#define WAV_STREAM_THRESHOLD    (3 * 1024 * 1024)
+#define OGG_STREAM_THRESHOLD    (1024 * 1024)		// takes about 10 times more when decoded
 
 //-----------------------------------------------------------------
 
@@ -31,7 +32,7 @@ ISoundSourcePtr ISoundSource::CreateSound( const char* szFilename )
 	{
 		const int filelen = g_fileSystem->GetFileSize( szFilename );
 
-		if ( filelen > STREAM_THRESHOLD )
+		if ( filelen > WAV_STREAM_THRESHOLD )
 			pSource = ISoundSourcePtr(CRefPtr_new(CSoundSource_WaveStream));
 		else
 			pSource = ISoundSourcePtr(CRefPtr_new(CSoundSource_WaveCache));
@@ -40,7 +41,7 @@ ISoundSourcePtr ISoundSource::CreateSound( const char* szFilename )
 	{
 		int filelen = g_fileSystem->GetFileSize( szFilename );
 
-		if ( filelen > STREAM_THRESHOLD )
+		if ( filelen > OGG_STREAM_THRESHOLD )
 			pSource = ISoundSourcePtr(CRefPtr_new( CSoundSource_OggStream));
 		else
 			pSource = ISoundSourcePtr(CRefPtr_new(CSoundSource_OggCache));

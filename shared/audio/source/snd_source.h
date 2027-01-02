@@ -8,12 +8,13 @@
 #pragma once
 
 constexpr const int SOUND_SOURCE_MAX_LOOP_REGIONS = 2;
+constexpr const int SOUND_SOURCE_STREAM_HEAD_SIZE = 128 * 1024;	// beginning of a streamed sound kept in memory, in bytes
 
 class ISoundSource;
 using ISoundSourcePtr = CRefPtr<ISoundSource>;
 
 class ISoundSource
-	: public RefCountedObject<ISoundSource, RefCountDefaultPolicy, RefCountedUnsafe>
+	: public RefCountedObject<ISoundSource>	// samples are also loaded by the stream thread
 {
 public:
 	enum EFormatType
@@ -45,6 +46,7 @@ public:
 	void					SetFilename(const char* filename);
 
 	virtual int             GetSamples(void* out, int samplesToRead, int startOffset, bool loop) const = 0;
+	// all samples, only the beginning of the sound if it is streamed
 	virtual void*			GetDataPtr(int& dataSize) const = 0;
 
 	virtual const Format&	GetFormat() const = 0;

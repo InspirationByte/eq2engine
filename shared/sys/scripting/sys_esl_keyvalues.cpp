@@ -3,6 +3,7 @@
 #include "core/IFileSystem.h"
 #include "utils/KeyValues.h"
 #include "sys_esl.h"
+#include "sys_esl_core.h"
 #include "sys_esl_keyvalues.h"
 
 ESL_ENUM(EKVPairType);
@@ -37,6 +38,7 @@ EQSCRIPT_TYPE_BEGIN(KVSection)
 	EQSCRIPT_BIND_FUNC(Clone, ESL_APPLY_TRAITS(esl::ToLua<KVSection*>, void))
 	EQSCRIPT_BIND_FUNC(CopyTo)
 	EQSCRIPT_BIND_FUNC(MergeFrom)
+	EQSCRIPT_BIND_FUNC(Equals)
 
 	EQSCRIPT_BIND_FUNC(IsSection)
 	EQSCRIPT_BIND_FUNC(IsArray)
@@ -88,6 +90,15 @@ EQSCRIPT_TYPE_BEGIN(KVSection)
 	EQSCRIPT_BIND_FUNC_NAMED_OVERLOAD("SetValueBoolAt", SetValue, void, (bool, int))
 EQSCRIPT_TYPE_END
 
+static EqString KV_GetSectionText(const KVSection& base)
+{
+	CMemoryStream stream(PP_SL);
+	stream.Open(FS_OPEN_WRITE, nullptr, 2048);
+	KeyValues::WriteText(&stream, base, 0, true);
+
+	return EqString(reinterpret_cast<const char*>(stream.GetBasePointer()), static_cast<int>(stream.Tell()));
+}
+
 // This class only left as lua wrapper
 class LuaKeyValues
 {
@@ -104,8 +115,7 @@ public:
 
 	bool SaveFile(const char* pszFileName, int nSearchFlags)
 	{
-		IFileStreamPtr pStream = g_fileSystem->Open(pszFileName, FS_OPEN_WRITE, nSearchFlags);
-
+		IFileStreamPtr pStream = eslSysOpenFileForWrite(pszFileName, nSearchFlags);
 		if (pStream)
 		{
 			KeyValues::WriteText(pStream, m_root, 0, true);
@@ -118,6 +128,15 @@ public:
 		return true;
 	}
 
+	// false when the text has an error, nothing is read then
+	bool ParseText(EqStringRef text)
+	{
+		m_root.Clear();
+		return KeyValues::IsTextValid(text.ToCString(), text.Length()) && KeyValues::ParseText(text.ToCString(), text.Length(), m_root);
+	}
+
+	EqString GetText() const { return KV_GetSectionText(m_root); }
+
 	KVSection& GetRoot() { return m_root; }
 private:
 	KVSection				m_root;
@@ -127,20 +146,15 @@ EQSCRIPT_TYPE_BEGIN(LuaKeyValues)
 	EQSCRIPT_BIND_CONSTRUCTOR()
 	EQSCRIPT_BIND_FUNC(LoadFile)
 	EQSCRIPT_BIND_FUNC(SaveFile)
+	EQSCRIPT_BIND_FUNC(ParseText)
+	EQSCRIPT_BIND_FUNC(GetText)
 	EQSCRIPT_BIND_FUNC(GetRoot)
 	EQSCRIPT_BIND_FUNC(Reset)
 EQSCRIPT_TYPE_END
 
 static void KV_PrintSection(const KVSection& base)
 {
-	CMemoryStream stream(PP_SL);
-	stream.Open(FS_OPEN_WRITE, nullptr, 2048);
-	KeyValues::WriteText(&stream, base, 0, true);
-
-	char nullChar = '\0';
-	stream.Write(&nullChar, 1, 1);
-
-	Msg("%s\n", stream.GetBasePointer());
+	Msg("%s\n", KV_GetSectionText(base).ToCString());
 }
 
 bool eslSysKeyValuesInit(const esl::ScriptState& state)

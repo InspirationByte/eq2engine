@@ -18,7 +18,8 @@ class ISwapChain
 public:
 	virtual ~ISwapChain() = default;
 
-	virtual void		SetVSync(bool enable) = 0;
+	// interval is a number of screen refreshes per frame, 0 - no vertical sync
+	virtual void		SetVSync(int interval) = 0;
 
 	virtual void*		GetWindow()  const = 0;
 	virtual ITexturePtr	GetBackbuffer() const = 0;

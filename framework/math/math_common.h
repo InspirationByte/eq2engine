@@ -9,6 +9,14 @@
 #include "ds/common_types.h"
 #include <math.h>
 #include <float.h>
+#include <type_traits>
+
+// SSE2 paths of the hot operations; they give the same bits as the scalar code:
+// the same operations in the same order for each component, and SSE2 has no FMA
+#if defined(_M_X64) || defined(__SSE2__)
+#include <emmintrin.h>
+#define MATH_SIMD_SSE2
+#endif
 
 enum ECubeSide : int
 {
@@ -36,12 +44,21 @@ constexpr const float M_PI_2_F		= M_PI_F * 2.0f;
 constexpr const float M_RAD2DEG		= (180.f / M_PI_F);
 constexpr const float M_DEG2RAD		= (M_PI_F / 180.f);
 
-#define RAD2DEG( x )			( (x) * M_RAD2DEG )
-#define DEG2RAD( x )			( (x) * M_DEG2RAD )
-#define M_SQR( x )				sqr(x)
+// x * M_RAD2DEG / x * M_DEG2RAD: the result has the type of the product, as with the old macros
+template<typename T>
+constexpr auto maRad2Deg(const T x)
+{
+	return x * M_RAD2DEG;
+}
+
+template<typename T>
+constexpr auto maDeg2Rad(const T x)
+{
+	return x * M_DEG2RAD;
+}
 
 // Math routines done in optimized assembly math package routines
-inline void SinCos( float radians, float *sine, float *cosine )
+inline void maSinCos( float radians, float *sine, float *cosine )
 {
 #if defined(_WIN32) && !defined(_WIN64)
 	_asm
@@ -62,7 +79,7 @@ inline void SinCos( float radians, float *sine, float *cosine )
 }
 
 // Math routines done in optimized assembly math package routines
-inline void SinCos( double radians, double *sine, double *cosine )
+inline void maSinCos( double radians, double *sine, double *cosine )
 {
 	// GCC handles better...
 	*sine = sin(radians);
@@ -70,7 +87,7 @@ inline void SinCos( double radians, double *sine, double *cosine )
 }
 
 // It computes a fast 1 / sqrtf(v) approximation
-inline float rsqrtf( float v )
+inline float maRsqrt( float v )
 {
 	// TODO: __mm_rsqrt_ss as it's faster on new machines
 	float v_half = v * 0.5f;
@@ -80,19 +97,200 @@ inline float rsqrtf( float v )
     return v * (1.5f - v_half * v * v);
 }
 
-inline float sincf( const float x )
+// square root of float and double, the same bits as sqrtf and sqrt;
+// without their errno check of negative values, and float stays float.
+// Not fsqrt: glibc declares float fsqrt(double), a narrowing function of TS 18661-1
+inline float maSqrt(const float x)
 {
-	return (x == 0.0f) ? 1.0f : sinf(x) / x;
+#ifdef MATH_SIMD_SSE2
+	return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(x)));
+#else
+	return sqrtf(x);
+#endif
 }
 
-inline float intAdjustf(const float x, const float diff = 0.01f)
+inline double maSqrt(const double x)
 {
-	float f = roundf(x);
-
-	return (fabsf(f - x) < diff)? f : x;
+	return sqrt(x);
 }
 
-inline unsigned int getClosestPowerOfTwo(const unsigned int x)
+// other types (integer and fixed point vectors): the float square root, as sqrtf took them
+template<typename T>
+inline float maSqrt(const T x)
+{
+	return maSqrt(static_cast<float>(x));
+}
+
+// C library math functions with the ma prefix: the float overloads call the f suffixed functions,
+// the double ones the plain functions, so the results keep their bits
+inline float maSin(const float x)
+{
+	return sinf(x);
+}
+
+inline double maSin(const double x)
+{
+	return sin(x);
+}
+
+inline float maCos(const float x)
+{
+	return cosf(x);
+}
+
+inline double maCos(const double x)
+{
+	return cos(x);
+}
+
+inline float maTan(const float x)
+{
+	return tanf(x);
+}
+
+inline double maTan(const double x)
+{
+	return tan(x);
+}
+
+inline float maAsin(const float x)
+{
+	return asinf(x);
+}
+
+inline double maAsin(const double x)
+{
+	return asin(x);
+}
+
+inline float maAcos(const float x)
+{
+	return acosf(x);
+}
+
+inline double maAcos(const double x)
+{
+	return acos(x);
+}
+
+inline float maAtan(const float x)
+{
+	return atanf(x);
+}
+
+inline double maAtan(const double x)
+{
+	return atan(x);
+}
+
+inline float maFloor(const float x)
+{
+	return floorf(x);
+}
+
+inline double maFloor(const double x)
+{
+	return floor(x);
+}
+
+inline float maCeil(const float x)
+{
+	return ceilf(x);
+}
+
+inline double maCeil(const double x)
+{
+	return ceil(x);
+}
+
+inline float maRound(const float x)
+{
+	return roundf(x);
+}
+
+inline double maRound(const double x)
+{
+	return round(x);
+}
+
+inline float maAbs(const float x)
+{
+	return fabsf(x);
+}
+
+inline double maAbs(const double x)
+{
+	return fabs(x);
+}
+
+inline int maAbs(const int x)
+{
+	return abs(x);
+}
+
+inline float maExp(const float x)
+{
+	return expf(x);
+}
+
+inline double maExp(const double x)
+{
+	return exp(x);
+}
+
+inline float maLog(const float x)
+{
+	return logf(x);
+}
+
+inline double maLog(const double x)
+{
+	return log(x);
+}
+
+inline float maAtan2(const float y, const float x)
+{
+	return atan2f(y, x);
+}
+
+inline double maAtan2(const double y, const double x)
+{
+	return atan2(y, x);
+}
+
+inline float maMod(const float x, const float y)
+{
+	return fmodf(x, y);
+}
+
+inline double maMod(const double x, const double y)
+{
+	return fmod(x, y);
+}
+
+inline float maPow(const float x, const float y)
+{
+	return powf(x, y);
+}
+
+inline double maPow(const double x, const double y)
+{
+	return pow(x, y);
+}
+
+inline float maSinc( const float x )
+{
+	return (x == 0.0f) ? 1.0f : maSin(x) / x;
+}
+
+inline float maIntAdjust(const float x, const float diff = 0.01f)
+{
+	float f = maRound(x);
+
+	return (maAbs(f - x) < diff)? f : x;
+}
+
+inline unsigned int maClosestPowerOfTwo(const unsigned int x)
 {
 	unsigned int i = 1;
 	while (i < x) i += i;
@@ -101,7 +299,7 @@ inline unsigned int getClosestPowerOfTwo(const unsigned int x)
 	return i;
 }
 
-inline unsigned int getUpperPowerOfTwo(const unsigned int x)
+inline unsigned int maUpperPowerOfTwo(const unsigned int x)
 {
 	unsigned int i = 1;
 	while (i < x) i += i;
@@ -109,7 +307,7 @@ inline unsigned int getUpperPowerOfTwo(const unsigned int x)
 	return i;
 }
 
-inline unsigned int getLowerPowerOfTwo(const unsigned int x)
+inline unsigned int maLowerPowerOfTwo(const unsigned int x)
 {
 	unsigned int i = 1;
 	while (i <= x) i += i;
@@ -117,22 +315,22 @@ inline unsigned int getLowerPowerOfTwo(const unsigned int x)
 	return i >> 1;
 }
 
-inline bool fsimilar( float a, float b, float cmp = F_EPS )
+inline bool maSimilar( float a, float b, float cmp = F_EPS )
 {
-	return fabs(a-b) < cmp;
+	return maAbs(a-b) < cmp;
 }
 
-inline bool fsimilar( double a, double b, double cmp = F_EPS )
+inline bool maSimilar( double a, double b, double cmp = F_EPS )
 {
-	return fabs(a-b) < cmp;
+	return maAbs(a-b) < cmp;
 }
 
-constexpr bool isPowerOf2(int v)
+constexpr bool maIsPowerOf2(int v)
 {
     return v && ((v & (v - 1)) == 0);
 }
 
-inline uint nextPowerOf2(uint v)
+inline uint maNextPowerOf2(uint v)
 {
 	v--;
 	v |= v >> 1;
@@ -145,46 +343,47 @@ inline uint nextPowerOf2(uint v)
 }
 
 template <typename T, typename T2>
-inline T clamp(const T v, const T2 c0, const T2 c1)
+inline T maClamp(const T v, const T2 c0, const T2 c1)
 {
-	return min((T)max((T)v, (T)c0), (T)c1);
+	return maMin((T)maMax((T)v, (T)c0), (T)c1);
 }
 
 // Remap a value in the range [A,B] to [C,D].
-inline float RemapVal(float val, float A, float B, float C, float D)
+inline float maRemapVal(float val, float A, float B, float C, float D)
 {
 	return C + (D - C) * (val - A) / (B - A);
 }
 
 // Remap a value in the range [A,B] to [C,D] and clamp result to [C,D]
 // Either range may be descending (B < A or D < C). An empty range A == B gives C below A, D otherwise.
-inline float RemapValClamp(float val, float A, float B, float C, float D)
+inline float maRemapValClamp(float val, float A, float B, float C, float D)
 {
 	if (A == B)
 		return val < A ? C : D;
 
-	const float t = min(max((val - A) / (B - A), 0.0f), 1.0f);
+	const float t = maMin(maMax((val - A) / (B - A), 0.0f), 1.0f);
 	return C + (D - C) * t;
 }
 
 template<typename T>
-inline constexpr T sqr(const T x)
+inline constexpr T maSqr(const T x)
 {
 	return x * x;
 }
 
 template<typename T>
-inline bool fisNan(const T x)
+inline bool maIsNan(const T x)
 {
-	static_assert(std::is_same_v<float, T> || std::is_same_v<double, T>, "fIsNaN accepts only float and double types");
+	static_assert(std::is_same_v<float, T> || std::is_same_v<double, T>, "maIsNan accepts only float and double types");
 	return x != x;
 }
 
 template<typename T>
-inline bool fisFinite(const T x)
+inline bool maIsFinite(const T x)
 {
-	static_assert(std::is_same_v<float, T> || std::is_same_v<double, T>, "fisFinite accepts only float and double types");
-	return fpclassify(x) != FP_INFINITE;
+	static_assert(std::is_same_v<float, T> || std::is_same_v<double, T>, "maIsFinite accepts only float and double types");
+	// false for infinity and NaN
+	return isfinite(x);
 }
 
 #include "Vector.h"
@@ -199,3 +398,4 @@ inline bool fisFinite(const T x)
 
 #include "Vector.inl"
 #include "Matrix.inl"
+#include "Quaternion.inl"

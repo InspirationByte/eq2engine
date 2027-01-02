@@ -22,6 +22,11 @@ enum ESearchPath : int
 	SP_IGNORE_PACKAGE	= (1 << 4),	// ignore files from packages
 };
 
+// source control is for development builds only, CFileSystem does nothing for it without the define
+#if !defined(_RETAIL) && !defined(_PROFILE)
+#define ENABLE_SOURCE_CONTROL
+#endif
+
 // file type a file is added or checked out with by the source control
 enum ESourceControlFileType : int
 {
@@ -56,7 +61,7 @@ class IFileSystem : public IEqCoreModule
 {
 	friend class CFileSystemFind;
 public:
-	CORE_INTERFACE("E2_Filesystem_012")
+	CORE_INTERFACE("E2_Filesystem_013")
 
     // Initialization of filesystem
     virtual bool			Init(bool bEditorMode) = 0;
@@ -121,6 +126,11 @@ public:
 	virtual bool			AddPackage(const char* packageName, ESearchPath type, const char* mountPath = nullptr) = 0;
 	virtual void			RemovePackage(const char* packageName) = 0;
 
+	// adds a package reader made by the application (derived from CBasePackageReader, e.g. files
+	// made in memory) as another layer of the search path
+	virtual void			AddPackage(const IPackFileReaderPtr& reader, ESearchPath type) = 0;
+	virtual void			RemovePackage(const IPackFileReaderPtr& reader) = 0;
+
 	// opens package for further reading. Does not add package as FS layer.
 	virtual IPackFileReaderPtr OpenPackage(const char* packageName, int searchFlags = -1) = 0;
 
@@ -152,6 +162,10 @@ public:
 	// Also used by writers which do not open files with Open.
 	// A checked out file gets the file type unless it is SC_FILETYPE_AUTO, directories ignore it.
 	virtual void			CheckoutSourceControlFiles(const char* fileOrDirName, ESearchPath search, ESourceControlFileType fileType = SC_FILETYPE_AUTO) = 0;
+
+	// prepares files a batch is going to write: depot files are checked out and the states of all
+	// files are cached, with a few commands for the whole list instead of queries per written file
+	virtual void			PrepareSourceControlFiles(ArrayCRef<EqString> fileNames, ESearchPath search, ESourceControlFileType fileType = SC_FILETYPE_AUTO) = 0;
 
 	// adds a file created without Open with the file type, or checks it out when it is in the depot
 	virtual void			AddSourceControlFile(const char* fileName, ESearchPath search, ESourceControlFileType fileType = SC_FILETYPE_AUTO) = 0;

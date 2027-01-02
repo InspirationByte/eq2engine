@@ -19,7 +19,7 @@ static Threading::CEqMutex s_shapeCacheMutex;
 DECLARE_CVAR(ph_studioShapeMargin, "0.05", "Studio model shape marginal", CV_CHEAT);
 
 // makes and caches shape. IsConvex defines that it was convex or not (also for internal use)
-static btCollisionShape* ShapeCache_GenerateBulletShape(ArrayCRef<Vector3D> vertices, ArrayCRef<int> indices, EPhysShapeType type)
+static btCollisionShape* ShapeCache_GenerateBulletShape(ArrayCRef<maVec3> vertices, ArrayCRef<int> indices, EPhysShapeType type)
 {
 	using namespace EqBulletUtils;
 
@@ -36,7 +36,7 @@ static btCollisionShape* ShapeCache_GenerateBulletShape(ArrayCRef<Vector3D> vert
 				sizeof(int)*3,
 				vertices.numElem(),
 				(float*)vertices.ptr(),
-				sizeof(Vector3D)
+				sizeof(maVec3)
 				);
 
 			btCollisionShape* shape = nullptr;
@@ -70,7 +70,29 @@ static btCollisionShape* ShapeCache_GenerateBulletShape(ArrayCRef<Vector3D> vert
 			convexShape->setMargin(EQ2BULLET(0.1f * margin));
 			convexShape->recalcLocalAabb();
 
-			return convexShape;
+			// faces for contact clipping, the narrow-phase gives the whole manifold instead of one point
+			convexShape->initializePolyhedralFeatures();
+
+			// the points come from the triangle list and repeat, the support search of GJK goes over all of them:
+			// the shape keeps each point once and the faces built above
+			Array<maVec3> uniquePoints(PP_SL);
+			for (const int index : indices)
+				uniquePoints.addUnique(vertices[index]);
+
+			btConvexHullShape* uniqueShape = new btConvexHullShape;
+			for (const maVec3& point : uniquePoints)
+			{
+				btVector3 vec;
+				ConvertPositionToBullet(vec, point);
+				uniqueShape->addPoint(vec, false);
+			}
+
+			uniqueShape->setMargin(convexShape->getMargin());
+			uniqueShape->recalcLocalAabb();
+			uniqueShape->setPolyhedralFeatures(const_cast<btConvexPolyhedron&>(*convexShape->getConvexPolyhedron()));
+			delete convexShape;
+
+			return uniqueShape;
 		}
 	}
 

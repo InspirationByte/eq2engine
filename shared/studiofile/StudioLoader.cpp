@@ -11,12 +11,27 @@
 #include "core/IFileSystem.h"
 #include "StudioLoader.h"
 
-static bool IsValidModelIdentifier(int id)
+static bool studioIsValidModelHeader(const char* pszPath, const basemodelheader_t& hdr, int fileSize)
 {
-	if(EQUILIBRIUM_MODEL_SIGNATURE == id)
-		return true;
+	if (hdr.ident != EQUILIBRIUM_MODEL_SIGNATURE)
+	{
+		MsgError("Invalid model file '%s'\n", pszPath);
+		return false;
+	}
 
-	return false;
+	if (hdr.version != EQUILIBRIUM_MODEL_VERSION)
+	{
+		MsgError("Wrong model '%s' version, excepted %i, but model version is %i\n", pszPath, EQUILIBRIUM_MODEL_VERSION, hdr.version);
+		return false;
+	}
+
+	if (hdr.size != fileSize)
+	{
+		MsgError("Model '%s' is not valid (read %d vs size %d in header)!\n", pszPath, fileSize, hdr.size);
+		return false;
+	}
+
+	return true;
 }
 
 static void ConvertHeaderToLatestVersion(basemodelheader_t* pBaseHdr)
@@ -34,6 +49,20 @@ static void ConvertHeaderToLatestVersion(basemodelheader_t* pBaseHdr)
 				meshGroupDesc->pMesh(j)->vertexType = STUDIO_VERTFLAG_POS_UV | STUDIO_VERTFLAG_TBN | STUDIO_VERTFLAG_BONEWEIGHT;
 		}
 	}
+}
+
+bool Studio_CheckModel(const char* pszPath)
+{
+	IFileStreamPtr file = g_fileSystem->Open(pszPath, FS_OPEN_READ);
+	if (!file)
+	{
+		MsgError("Can't open model file '%s'\n", pszPath);
+		return false;
+	}
+
+	basemodelheader_t hdr{};
+	file->Read(&hdr, 1, sizeof(hdr));
+	return studioIsValidModelHeader(pszPath, hdr, file->GetSize());
 }
 
 // loads all supported EGF model formats
@@ -55,31 +84,15 @@ studioHdr_t* Studio_LoadModel(const char* pszPath)
 
 	basemodelheader_t* pBaseHdr = (basemodelheader_t*)_buffer;
 
-	if(!IsValidModelIdentifier( pBaseHdr->ident ))
+	if (!studioIsValidModelHeader(pszPath, *pBaseHdr, len))
 	{
 		PPFree(_buffer);
-		MsgError("Invalid model file '%s'\n",pszPath);
 		return nullptr;
 	}
 
 	ConvertHeaderToLatestVersion( pBaseHdr );
-	
-	studioHdr_t* pHdr = (studioHdr_t*)pBaseHdr;
-	if(pHdr->version != EQUILIBRIUM_MODEL_VERSION)
-	{
-		MsgError("Wrong model '%s' version, excepted %i, but model version is %i\n",pszPath, EQUILIBRIUM_MODEL_VERSION,pBaseHdr->version);
-		PPFree(_buffer);
-		return nullptr;
-	}
 
-	if(len != pHdr->length)
-	{
-		MsgError("Model is not valid (read %d vs size %d in header)!\n",len, pBaseHdr->size);
-		PPFree(_buffer);
-		return nullptr;
-	}
-
-	return pHdr;
+	return (studioHdr_t*)pBaseHdr;
 }
 
 bool Studio_LoadMotionData(const char* pszPath, StudioMotionData& motionData)
@@ -208,7 +221,7 @@ bool Studio_LoadPhysModel(const char* pszPath, StudioPhysData& physData)
 		return false;
 	}
 
-	if(pHdr->version != PHYSFILE_VERSION)
+	if(pHdr->version != PHYSFILE_VERSION && pHdr->version != PHYSFILE_VERSION_2)
 	{
 		MsgError("POD-File '%s' has physics model version\n", pszPath);
 		return false;
@@ -260,15 +273,15 @@ bool Studio_LoadPhysModel(const char* pszPath, StudioPhysData& physData)
 			}
 			case PHYSFILE_OBJECTS:
 			{
-				const int numObjInfos = pLump->size / sizeof(physobject_t);
-				ArrayCRef<physobject_t> physObjsFile(reinterpret_cast<physobject_t*>(pData), numObjInfos);
+				const int objectSize = pHdr->version == PHYSFILE_VERSION_2 ? offsetof(physobject_t, ignoreObjects) : sizeof(physobject_t);
+				const int numObjInfos = pLump->size / objectSize;
 
 				physData.objects = PPNewArrayRef(StudioPhyObjData, numObjInfos);
-				for(int i = 0; i < physObjsFile.numElem(); i++)
+				for (auto [i, objData] : arrayEnumerate(physData.objects))
 				{
-					StudioPhyObjData& objData = physData.objects[i];
 					memset(objData.shapeCacheRefs, 0, sizeof(objData.shapeCacheRefs));
-					objData.desc = physObjsFile[i];
+					objData.desc = physobject_t();
+					memcpy(&objData.desc, pData + i * objectSize, objectSize);
 					
 					if(objectNames.numElem() > 0)
 						objData.name = objectNames[i];
@@ -277,18 +290,23 @@ bool Studio_LoadPhysModel(const char* pszPath, StudioPhysData& physData)
 			}
 			case PHYSFILE_JOINTDATA:
 			{
-				const int numJointInfos = pLump->size / sizeof(physjoint_t);
+				const int jointSize = pHdr->version == PHYSFILE_VERSION_2 ? offsetof(physjoint_t, friction) : sizeof(physjoint_t);
+				const int numJointInfos = pLump->size / jointSize;
 				if(numJointInfos)
 				{
 					physData.joints = PPNewArrayRef(physjoint_t, numJointInfos);
-					memcpy(physData.joints.ptr(), pData, pLump->size);
+					for (auto [i, joint] : arrayEnumerate(physData.joints))
+					{
+						joint = physjoint_t();
+						memcpy(&joint, pData + i * jointSize, jointSize);
+					}
 				}
 				break;
 			}
 			case PHYSFILE_VERTEXDATA:
 			{
-				const int numVerts = pLump->size / sizeof(Vector3D);
-				physData.vertices = PPNewArrayRef(Vector3D, numVerts);
+				const int numVerts = pLump->size / sizeof(maVec3);
+				physData.vertices = PPNewArrayRef(maVec3, numVerts);
 
 				memcpy(physData.vertices.ptr(), pData, pLump->size);
 				break;

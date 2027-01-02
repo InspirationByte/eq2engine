@@ -43,7 +43,16 @@ public:
 	// when 'false' returned the next state goes on
 	virtual bool	Update( float fDt ) = 0;
 
+	// records the frame from the data its Update prepared, called after Update.
+	// Reads no game logic or script state: it is meant to run apart from the next Update.
+	virtual void	Render() {}
+
+	// the frame may be presented on the render thread while the next Update runs (sys_renderThread).
+	// Update then calls g_pHost->BeginRender before it records any rendering
+	virtual bool	UsesRenderThread() const { return false; }
+
 	virtual void	HandleKeyPress( int key, bool down ) {}
+	virtual void	HandleTextInput( const char* utfText ) {}
 	virtual void	HandleMouseClick( int x, int y, int buttons, bool down ) {}
 	virtual void	HandleMouseMove( int x, int y, float deltaX, float deltaY ) {}
 	virtual void	HandleMouseWheel( int x,int y,int scroll ) {}
@@ -80,6 +89,10 @@ namespace eqAppStateMng
 
 	const char*			GetAppNameTitle();
 
+	// runs after the file system is initialized, before the host (window, renderer, app states);
+	// returns false to exit with exitCode without them (a command line mode)
+	bool				AppStartup(int& exitCode);
+
 	bool				InitAppStates();
 	void				ShutdownAppStates();
 
@@ -107,6 +120,7 @@ namespace eqAppStateMng
 
 	// updates and manages the states
 	bool				UpdateStates(float fDt);
+	void				RenderStates();
 	void				GetStateMouseCursorProperties(bool& visible, bool& centered);
 
 	bool				IsPauseAllowed();

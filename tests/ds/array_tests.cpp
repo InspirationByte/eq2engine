@@ -637,6 +637,45 @@ TEST(ARRAY_TESTS, SwapRaw)
 	EXPECT_EQ(arr[1], 2);
 }
 
+// the references are assigned through their constructors
+TEST(ARRAY_TESTS, AssignArrayRef)
+{
+	Array<int> arr(PP_SL);
+	FillSequence(arr, 4);
+	FixedArray<int, 8> fixedArr;
+	FillSequence(fixedArr, 3);
+	int raw[2]{ 5, 6 };
+
+	ArrayRef<int> ref = nullptr;
+	ref = arr;
+	EXPECT_EQ(ref.ptr(), arr.ptr());
+	EXPECT_EQ(ref.numElem(), 4);
+	ref = raw;
+	EXPECT_EQ(ref.ptr(), raw);
+	EXPECT_EQ(ref.numElem(), 2);
+	ref[0] = 7;
+	EXPECT_EQ(raw[0], 7);
+
+	ArrayCRef<int> cref = nullptr;
+	cref = ref;
+	EXPECT_EQ(cref.ptr(), raw);
+	cref = fixedArr;
+	EXPECT_EQ(cref.ptr(), fixedArr.ptr());
+	EXPECT_EQ(cref.numElem(), 3);
+	cref = ArrayCRef<int>(raw, 1);
+	EXPECT_EQ(cref.ptr(), raw);
+	EXPECT_EQ(cref.numElem(), 1);
+
+	ref = nullptr;
+	EXPECT_EQ(ref.ptr(), nullptr);
+	EXPECT_TRUE(ref.isEmpty());
+	cref = nullptr;
+	EXPECT_EQ(cref.ptr(), nullptr);
+	EXPECT_TRUE(cref.isEmpty());
+
+	static_assert(std::is_trivially_copyable_v<ArrayRef<int>> && std::is_trivially_copyable_v<ArrayCRef<int>>);
+}
+
 TEST(ARRAY_TESTS, NestedArrays)
 {
 	Array<Array<int>> arr(PP_SL);

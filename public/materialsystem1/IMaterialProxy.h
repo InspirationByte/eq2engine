@@ -46,7 +46,7 @@ struct proxyvar_t
 		type = PV_CONSTANT;
 	}
 
-	MatVarProxy<Vector4D>	mv;
+	MatVarProxy<maVec4>	mv;
 	float					value{ 0.0f };
 
 	int8					vec_idx : 4;
@@ -186,7 +186,7 @@ inline void CBaseMaterialProxy::mvSetValue(proxyvar_t& var, float value)
 
 	if(var.vec_idx >= 0)
 	{
-		Vector4D outval = var.mv.Get();
+		maVec4 outval = var.mv.Get();
 		outval[(int)var.vec_idx] = value;
 		var.mv.Set(outval);
 	}

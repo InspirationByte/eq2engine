@@ -93,7 +93,7 @@ void btOptimizedBvh::build(btStridingMeshInterface* triangles, bool useQuantized
 		{
 			// The partId and triangle index must fit in the same (positive) integer
 			btAssert(partId < (1 << MAX_NUM_PARTS_IN_BITS));
-			btAssert(triangleIndex < (1 << (31 - MAX_NUM_PARTS_IN_BITS)));
+			btAssert(triangleIndex < (1 << MAX_TRIANGLES_IN_BITS));
 			//negative indices are reserved for escapeIndex
 			btAssert(triangleIndex >= 0);
 
@@ -147,10 +147,8 @@ void btOptimizedBvh::build(btStridingMeshInterface* triangles, bool useQuantized
 
 		triangles->InternalProcessAllTriangles(&callback, m_bvhAabbMin, m_bvhAabbMax);
 
-		//now we have an array of leafnodes in m_leafNodes
-		numLeafNodes = m_quantizedLeafNodes.size();
-
-		m_quantizedContiguousNodes.resize(2 * numLeafNodes);
+		buildInternal();
+		return;
 	}
 	else
 	{
@@ -277,6 +275,7 @@ void btOptimizedBvh::updateBvhNodes(btStridingMeshInterface* meshInterface, int 
 		if (curNode.isLeafNode())
 		{
 			//recalc aabb from triangle data
+			btAssert(curNode.getNumTriangles() == 1);  //not implemented for groupLeafNodes
 			int nodeSubPart = curNode.getPartId();
 			int nodeTriangleIndex = curNode.getTriangleIndex();
 			if (nodeSubPart != curNodeSubPart)

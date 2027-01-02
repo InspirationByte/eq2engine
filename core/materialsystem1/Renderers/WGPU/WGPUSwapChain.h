@@ -22,7 +22,7 @@ public:
 	~CWGPUSwapChain();
 	CWGPUSwapChain(CWGPURenderLib* host, const RenderWindowInfo& windowInfo, ITexturePtr swapChainTexture);
 
-	void			SetVSync(bool enable);
+	void			SetVSync(int interval);
 
 	void*			GetWindow() const;
 	ITexturePtr		GetBackbuffer() const;
@@ -43,6 +43,6 @@ protected:
 	RenderWindowInfo	m_winInfo;
 
 	WGPUSurface			m_surface{ nullptr };
-	IVector2D			m_backbufferSize{ 0 };
+	maIntVec2			m_backbufferSize{ 0 };
 	int					m_vSync{ -1 };
 };

@@ -168,10 +168,14 @@ void ComponentContainer<TComponentBase, THostType>::Remove()
 template<typename TComponentBase, typename THostType>
 void ComponentContainer<TComponentBase, THostType>::RemoveAllComponents()
 {
-	for (TComponentBase* component : STORAGE::components)
+	for (TComponentBase*& componentRef : STORAGE::components)
 	{
+		TComponentBase* component = componentRef;
 		if (!component)
 			continue;
+
+		// components removed later must not get the deleted one
+		componentRef = nullptr;
 
 		if constexpr (TComponentBase::FLAGS & EComponentFlags::COMPONENT_VIRTUAL)
 			component->OnRemoved();

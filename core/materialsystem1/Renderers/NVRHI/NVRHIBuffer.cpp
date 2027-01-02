@@ -216,9 +216,10 @@ Future<BufferMapData> CNVRHIBuffer::Lock(int lockOfs, int sizeToLock, int flags)
 		return errorPromise.CreateFuture();
 	}
 
+	m_isLocked = true;
 	Promise<BufferMapData> promise;
 
-	g_renderWorker.Execute(__func__, [this, promise, flags, sizeToLock, lockOfs]() {
+	auto mapFunc = [buffer = CRefPtr<CNVRHIBuffer>(this), promise, flags, sizeToLock, lockOfs]() {
 		nvrhi::IDevice* rhiDevice = CNVRHIRenderAPI::Instance.GetNVRHIDevice();
 
 		BufferMapData lockData;
@@ -226,15 +227,33 @@ Future<BufferMapData> CNVRHIBuffer::Lock(int lockOfs, int sizeToLock, int flags)
 		lockData.size = sizeToLock;
 		lockData.offset = lockOfs;
 
-		lockData.data = rhiDevice->mapBuffer(m_rhiBuffer, (m_usageFlags & BUFFERUSAGE_READ) ? nvrhi::CpuAccessMode::Read : nvrhi::CpuAccessMode::Write);
+		lockData.data = rhiDevice->mapBuffer(buffer->m_rhiBuffer, (buffer->m_usageFlags & BUFFERUSAGE_READ) ? nvrhi::CpuAccessMode::Read : nvrhi::CpuAccessMode::Write);
 		if (!lockData.data)
 			promise.SetError(-1, "Failed to lock buffer, wrong usage?");
 		else
 			promise.SetResult(std::move(lockData));
 		return 0;
-	});
+	};
 
-	m_isLocked = true;
+	// mapBuffer waits for the GPU. The worker maps the buffer when the work submitted before the lock is done
+	// and executes other work until then
+	auto waitFunc = [mapFunc]() {
+		nvrhi::IDevice* rhiDevice = CNVRHIRenderAPI::Instance.GetNVRHIDevice();
+		nvrhi::EventQueryHandle submittedQuery = rhiDevice->createEventQuery();
+		rhiDevice->setEventQuery(submittedQuery, nvrhi::CommandQueue::Graphics);
+
+		g_renderWorker.ExecuteWhenReady("LockBuffer", [rhiDevice, submittedQuery]() {
+			return rhiDevice->pollEventQuery(submittedQuery);
+		}, mapFunc);
+		return 0;
+	};
+
+	// a callback of a submission locks right after it, not after the work queued since then
+	if (g_renderWorker.GetThreadID() == Threading::GetCurrentThreadID())
+		waitFunc();
+	else
+		g_renderWorker.Execute("WaitLockBuffer", waitFunc);
+
 	return promise.CreateFuture();
 }
 

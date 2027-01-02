@@ -57,7 +57,7 @@ using IGPUCommandBufferPtr = CRefPtr<IGPUCommandBuffer>;
 class IGPURenderPassRecorder : public RefCountedObject<IGPURenderPassRecorder>
 {
 public:
-	virtual IVector2D					GetRenderTargetDimensions() const = 0;
+	virtual maIntVec2					GetRenderTargetDimensions() const = 0;
 	virtual ArrayCRef<ETextureFormat>	GetRenderTargetFormats() const = 0;
 	virtual ETextureFormat			GetDepthTargetFormat() const = 0;
 
@@ -80,8 +80,8 @@ public:
 	void							SetVertexBufferView(int slot, const GPUBufferView& vertexBuffer);
 	void							SetIndexBufferView(const GPUBufferView& indexBuffer, EIndexFormat indexFormat);
 
-	virtual void					SetViewport(const AARectangle& rectangle, float minDepth, float maxDepth) = 0;
-	virtual void					SetScissorRectangle(const IAARectangle& rectangle) = 0;
+	virtual void					SetViewport(const maRect& rectangle, float minDepth, float maxDepth) = 0;
+	virtual void					SetScissorRectangle(const maIntRect& rectangle) = 0;
 
 	virtual void					Draw(int vertexCount, int firstVertex, int instanceCount, int firstInstance = 0) = 0;
 	virtual void					DrawIndexed(int indexCount, int firstIndex, int instanceCount, int baseVertex = 0, int firstInstance = 0) = 0;

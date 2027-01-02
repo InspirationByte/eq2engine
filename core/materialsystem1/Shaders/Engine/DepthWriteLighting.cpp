@@ -71,9 +71,9 @@ BEGIN_SHADER_CLASS(DepthWriteLighting)
 		else
 		{
 			// override world-view-projection
-			Matrix4x4 wvp_matrix = materials->GetLight()->lightWVP;
+			maMat4 wvp_matrix = materials->GetLight()->lightWVP;
 
-			Matrix4x4 worldtransform = identity4();
+			maMat4 worldtransform = identity4();
 			materials->GetMatrix(MATRIXMODE_WORLD, worldtransform);
 
 			g_pShaderAPI->SetShaderConstantMatrix4("WVP", wvp_matrix*worldtransform);
@@ -105,7 +105,7 @@ BEGIN_SHADER_CLASS(DepthWriteLighting)
 		SetupDefaultParameter(SHADERPARAM_RASTERSETUP);
 		SetupDefaultParameter(SHADERPARAM_FOG);
 
-		g_pShaderAPI->SetShaderConstantVector3D("LightParams", Vector3D(1, materials->GetLight()->radius.x, 1.0f / materials->GetLight()->radius.x));
+		g_pShaderAPI->SetShaderConstantVector3D("LightParams", maVec3(1, materials->GetLight()->radius.x, 1.0f / materials->GetLight()->radius.x));
 	}
 
 	ITexture*	GetBaseTexture(int stage)

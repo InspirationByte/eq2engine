@@ -36,7 +36,7 @@ void BlurShader::SetDestinationTexture(ITexture* dest)
 {
 	m_dstTexture = dest;
 
-	const IVector2D dstSize = m_dstTexture->GetSize();
+	const maIntVec2 dstSize = m_dstTexture->GetSize();
 	const ETextureFormat destTexFormat = m_dstTexture->GetFormat();
 
 	if(m_destTextureFormat != destTexFormat || !m_pipeline)
@@ -104,7 +104,7 @@ void BlurShader::SetupExecute(IGPUCommandRecorder* commandRecorder, int arraySli
 {
 	commandRecorder->DbgPushGroup("BlurShader");
 
-	const IVector2D dstSize = m_dstTexture->GetSize();
+	const maIntVec2 dstSize = m_dstTexture->GetSize();
 
 	IGPUBindGroupPtr bindGroupStg0 = g_renderAPI->CreateBindGroup(m_pipeline, Builder<BindGroupDesc>()
 		.GroupIndex(1)

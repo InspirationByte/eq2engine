@@ -11,8 +11,7 @@
 #include "core/ICommandLine.h"
 #include "core/ConVar.h"
 
-#include "egf/MotionPackageGenerator.h"
-#include "egf/model.h"
+#include "egf/ScriptBatch.h"
 
 
 DECLARE_CVAR(__cheats, "1", "Enable cheats", CV_PROTECTED | CV_INVISIBLE);
@@ -37,30 +36,19 @@ int main(int argc, char **argv)
 
 	g_cmdLine->ExecuteCommandLine();
 
-	ArrayCRef<EqString> args = g_cmdLine->GetParameters();
-	if (args.numElem() <= 1)
+	Array<EqString> scripts(PP_SL);
+	EGFCollectScriptBatch("asc", scripts);
+	if (scripts.isEmpty())
 	{
-		MsgError("example: animca <asc_script.asc> <asc_script2.asc> [<...>]\n");
+		MsgError("example: animca <script.asc | directory> [<...>] [-outputDir <dir>]\n");
 		getchar();
 		return 0;
 	}
 
-	for (EqStringRef argStr : args)
-	{
-		if(argStr[0] == '+')
-			continue;
+	const int numFailed = EGFCompileScriptBatch(scripts);
+	if (numFailed)
+		getchar();
 
-		if (fnmPathExtractExt(argStr) != "asc")
-			continue;
-
-		CMotionPackageGenerator generator;
-		if(!generator.CompileScript(argStr))
-		{
-			getchar();
-			break;
-		}
-	}
-	
 	g_eqCore->Shutdown();
-	return 0;
+	return numFailed ? 1 : 0;
 }

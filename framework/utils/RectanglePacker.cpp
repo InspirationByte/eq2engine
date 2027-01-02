@@ -100,8 +100,8 @@ bool CRectanglePacker::AssignCoords(float& width, float& height, COMPRECTFUNC co
 			const float x = rect.x + rect.width;
 			const float y = rect.y + rect.height;
 
-			width = max(x, width);
-			height = max(y, height);
+			width = maMax(x, width);
+			height = maMax(y, height);
 		}
 		else
 			return false;
@@ -110,12 +110,12 @@ bool CRectanglePacker::AssignCoords(float& width, float& height, COMPRECTFUNC co
 	return true;
 }
 
-void CRectanglePacker::GetRectangle(AARectangle& rect, void** userData, int index) const
+void CRectanglePacker::GetRectangle(maRect& rect, void** userData, int index) const
 {
 	const PackerRectangle& packRect = m_rectList[index];
 
-	rect.leftTop = Vector2D(packRect.x + m_padding, packRect.y + m_padding);
-	rect.rightBottom = rect.leftTop + Vector2D(packRect.width - m_padding*2.0f, packRect.height - m_padding*2.0f);
+	rect.leftTop = maVec2(packRect.x + m_padding, packRect.y + m_padding);
+	rect.rightBottom = rect.leftTop + maVec2(packRect.width - m_padding*2.0f, packRect.height - m_padding*2.0f);
 	
 	if(userData)
 		*userData = m_rectUserData[index];

@@ -28,7 +28,7 @@ DECLARE_CVAR(wgpu_breakOnError, "0", nullptr, 0);
 DECLARE_CVAR(wgpu_backend, "", "Specifies which WebGPU backend is going to be used", CV_ARCHIVE);
 
 static const char* s_wgpuErrorTypesStr[] = {
-	"(null)"
+	"(null)",
 	"NoError",
 	"Validation",
 	"OutOfMemory",
@@ -317,6 +317,14 @@ bool CWGPURenderLib::InitAPI(const ShaderAPIParams& params)
 		if (wgpuAdapterHasFeature(m_rhiAdapter, WGPUFeatureName_IndirectFirstInstance))
 			requiredFeatures.append(WGPUFeatureName_IndirectFirstInstance);
 
+		// the device is used from many threads (render jobs, material loader, render worker), Dawn locks it only with this feature
+		if (wgpuAdapterHasFeature(m_rhiAdapter, WGPUFeatureName_ImplicitDeviceSynchronization))
+			requiredFeatures.append(WGPUFeatureName_ImplicitDeviceSynchronization);
+
+		// R32F textures with filtering samplers
+		if (wgpuAdapterHasFeature(m_rhiAdapter, WGPUFeatureName_Float32Filterable))
+			requiredFeatures.append(WGPUFeatureName_Float32Filterable);
+
 		//requiredFeatures.append(WGPUFeatureName_BGRA8UnormStorage);
 		//requiredFeatures.append(WGPUFeatureName_SurfaceCapabilities);
 		requiredFeatures.append(WGPUFeatureName_Norm16TextureFormats);
@@ -349,8 +357,8 @@ bool CWGPURenderLib::InitAPI(const ShaderAPIParams& params)
 		m_deviceQueue = wgpuDeviceGetQueue(m_rhiDevice);
 
 		// multi-draw is only reported when indirect commands may also use firstInstance
-		caps.multiDrawIndirectSupport = wgpuDeviceHasFeature(m_rhiDevice, WGPUFeatureName_MultiDrawIndirect)
-									&& wgpuDeviceHasFeature(m_rhiDevice, WGPUFeatureName_IndirectFirstInstance);
+		caps.indirectFirstInstanceSupport = wgpuDeviceHasFeature(m_rhiDevice, WGPUFeatureName_IndirectFirstInstance);	// not on D3D11
+		caps.multiDrawIndirectSupport = caps.indirectFirstInstanceSupport && wgpuDeviceHasFeature(m_rhiDevice, WGPUFeatureName_MultiDrawIndirect);
 		caps.multiDrawIndexedIndirectSupport = caps.multiDrawIndirectSupport;
 		caps.multiDrawIndirectCountSupport = caps.multiDrawIndirectSupport;
 	}
@@ -398,13 +406,13 @@ void CWGPURenderLib::ExitAPI()
 	m_deviceQueue = nullptr;
 }
 
-void CWGPURenderLib::BeginFrame(ISwapChain* swapChain, bool enableVSync)
+void CWGPURenderLib::BeginFrame(ISwapChain* swapChain, int vSyncInterval)
 {
 	m_endFrameWait.Wait();
 
 	CWGPURenderAPI::Instance.m_deviceLost = false;
 	m_currentSwapChain.Assign(swapChain ? static_cast<CWGPUSwapChain*>(swapChain) : m_defaultSwapChain);
-	m_currentSwapChain->SetVSync(enableVSync);
+	m_currentSwapChain->SetVSync(vSyncInterval);
 
 	// must obtain valid texture view upon Present
 	g_renderWorker.WaitForExecute(__func__, [this]() {

@@ -20,9 +20,9 @@ public:
 
 
 	void			WritePixel(int r, int g, int b, int a = 255);
-	void			WritePixel(const MColor& color);
+	void			WritePixel(const maColor& color);
 	void			WritePixelNoAdvance(int r, int g, int b, int a = 255); 
-	void			WritePixelNoAdvance(const MColor& color);
+	void			WritePixelNoAdvance(const maColor& color);
 
 	ubyte			GetPixelSize() { return m_Size; }
 private:
@@ -145,7 +145,7 @@ inline void PixelWriter::WritePixel( int r, int g, int b, int a )
 	m_nWritePos += m_Size;
 }
 
-inline void PixelWriter::WritePixel(const MColor& color)
+inline void PixelWriter::WritePixel(const maColor& color)
 {
 	const uint packed = color.pack();
 	WritePixel(packed & 255, packed >> 8 & 255, packed >> 16 & 255, packed >> 24 & 255);
@@ -177,7 +177,7 @@ inline void PixelWriter::WritePixelNoAdvance( int r, int g, int b, int a )
 }
 
 
-inline void PixelWriter::WritePixelNoAdvance(const MColor& color)
+inline void PixelWriter::WritePixelNoAdvance(const maColor& color)
 {
 	const uint packed = color.pack();
 	WritePixelNoAdvance(packed & 255, packed >> 8 & 255, packed >> 16 & 255, packed >> 24 & 255);

@@ -21,7 +21,7 @@ public:
     float hw;
     float hh;
 
-    bool ContainsPoint(const Vector2D& point)
+    bool ContainsPoint(const maVec2& point)
 	{
 		if(x - hw > point.x) return false;
 		if(x + hw < point.x) return false;

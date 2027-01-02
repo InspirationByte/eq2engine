@@ -138,13 +138,14 @@ public:
 	class WorkerThread;
 
 	~CEqJobManager();
-	CEqJobManager(const char* name, int numThreads, int queueSize, int stackSize = Threading::DEFAULT_THREAD_STACK_SIZE);
+	CEqJobManager(const char* name, int numThreads, int queueSize, int stackSize = Threading::DEFAULT_THREAD_STACK_SIZE, Threading::ThreadPriority_e priority = Threading::TP_NORMAL);
 
 	void			InitStartJob(IParallelJob* job);
 	void			StartJob(IParallelJob* job, bool submit = true);
 	
 	void			Wait(int waitTimeout = Threading::WAIT_INFINITE);
 
+	const char*		GetName() const { return m_name; }
 	bool			AllJobsCompleted() const;
 	int				GetJobThreadsCount() const { return m_workerThreads.numElem(); }
 
@@ -158,6 +159,7 @@ private:
 
 	using JobQueue = BoundedQueue<IParallelJob*>;
 
+	EqString				m_name;
 	ArrayRef<WorkerThread>	m_workerThreads{ nullptr };
 	mutable JobQueue		m_jobQueue;
 	int						m_queueSize{ 0 };

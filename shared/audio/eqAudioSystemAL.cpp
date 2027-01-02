@@ -28,6 +28,35 @@ static CEqMutex s_audioSysMutex;
 static CEqAudioSystemAL s_audioSystemAL;
 IEqAudioSystem* g_audioSystem = &s_audioSystemAL;
 
+#define EQSND_STREAM_RING_SIZE		(1024 * 512)	// 2.7 seconds of 48 kHz 16 bit stereo
+#define EQSND_STREAM_CHUNK_SIZE		(1024 * 16)
+#define EQSND_STREAM_THREAD_SLEEP	10
+
+// Protects the rings. The mixer locks it, so never read files or decode under it
+static CEqMutex s_streamRingMutex;
+
+// Held by the stream thread while it uses a sample. Locked before s_streamRingMutex
+static CEqMutex s_streamReadMutex;
+
+// Held while a sample is loaded, so two threads do not load the same one. Locked before s_audioSysMutex
+static CEqMutex s_sampleLoadMutex;
+
+// Reads streamed samples ahead, so neither long frames nor slow disk are heard. Loads the requested samples
+class CEqAudioStreamThread : public CEqThread
+{
+	int Run() override
+	{
+		while (!IsTerminating())
+		{
+			const bool ringFilled = s_audioSystemAL.FillNextStreamRing();
+			if (!s_audioSystemAL.LoadNextSample() && !ringFilled)
+				Platform_Sleep(EQSND_STREAM_THREAD_SLEEP);
+		}
+		return 0;
+	}
+};
+static CEqAudioStreamThread s_audioStreamThread;
+
 // AL context functions
 static LPALCGETSTRINGISOFT alcGetStringiSOFT = nullptr;
 static LPALCRESETDEVICESOFT alcResetDeviceSOFT = nullptr;
@@ -204,6 +233,8 @@ void CEqAudioSystemAL::Init()
 	m_mixerChannels.setNum(EQSND_MIXER_CHANNELS);
 	InitEffects();
 
+	s_audioStreamThread.StartThread("AudioStream", TP_ABOVE_NORMAL);
+
 	m_noSound = false;
 
 	// set other properties
@@ -309,7 +340,7 @@ void CEqAudioSystemAL::InitEffects()
 
 bool CEqAudioSystemAL::CreateALEffect(const char* pszName, const KVSection& section, EffectInfo& effect)
 {
-#define PARAM_VALUE(type, name, str_name)  AL_##type##_##name, clamp(KV_GetValueFloat(section.FindSection(str_name), 0, AL_##type##_DEFAULT_##name), AL_##type##_MIN_##name, AL_##type##_MAX_##name)
+#define PARAM_VALUE(type, name, str_name)  AL_##type##_##name, maClamp(KV_GetValueFloat(section.FindSection(str_name), 0, AL_##type##_DEFAULT_##name), AL_##type##_MIN_##name, AL_##type##_MAX_##name)
 
 
 	if (!CString::CompareCaseIns(pszName, "reverb"))
@@ -368,6 +399,12 @@ void CEqAudioSystemAL::Shutdown()
 
 	// clear voices
 	m_sources.clear(true);
+
+	// the voices have released their rings, delete them
+	s_audioStreamThread.StopThread();
+	FillNextStreamRing();
+	m_streamRings.clear(true);
+	m_sampleRequests.clear(true);
 
 	// delete sample sources
 	m_samples.clear(true);
@@ -469,8 +506,17 @@ void CEqAudioSystemAL::SetChannelPitch(int chanType, float value)
 // loads sample source data
 ISoundSourcePtr CEqAudioSystemAL::GetSample(const char* filename)
 {
+	const int nameHash = StringId24(filename, true);
 	{
-		const int nameHash = StringId24(filename, true);
+		CScopedMutex m(s_audioSysMutex);
+		auto it = m_samples.find(nameHash);
+		if (!it.atEnd())
+			return ISoundSourcePtr(*it);
+	}
+
+	CScopedMutex loadMutex(s_sampleLoadMutex);
+	{
+		// other thread could load it while this one waited
 		CScopedMutex m(s_audioSysMutex);
 		auto it = m_samples.find(nameHash);
 		if (!it.atEnd())
@@ -507,6 +553,37 @@ ISoundSourcePtr CEqAudioSystemAL::GetSample(const char* filename)
 	return sampleSource;
 }
 
+Future<ISoundSourcePtr> CEqAudioSystemAL::GetSampleAsync(const char* filename)
+{
+	// there is no thread without a sound device
+	if (!s_audioStreamThread.IsRunning())
+		return Future<ISoundSourcePtr>::Succeed(GetSample(filename));
+
+	CScopedMutex m(s_audioSysMutex);
+	SampleRequest& request = m_sampleRequests.append();
+	request.filename = filename;
+	return request.promise.CreateFuture();
+}
+
+// Loads one of the samples requested by GetSampleAsync. Returns false when there is nothing to load
+bool CEqAudioSystemAL::LoadNextSample()
+{
+	SampleRequest request;
+	{
+		CScopedMutex m(s_audioSysMutex);
+		if (m_sampleRequests.isEmpty())
+			return false;
+
+		request = m_sampleRequests.front();
+		m_sampleRequests.removeIndex(0);
+	}
+
+	PROF_EVENT("AudioSystemAL load sample");
+
+	request.promise.SetResult(GetSample(request.filename));
+	return true;
+}
+
 void CEqAudioSystemAL::AddSample(ISoundSource* sample)
 {
 	const int nameHash = sample->GetNameHash();
@@ -526,8 +603,22 @@ void CEqAudioSystemAL::OnSampleDeleted(ISoundSource* sampleSource)
 	if (!sampleSource)
 		return;
 
+	{
+		// was not added: failed to load or replaced by the OpenAL cache
+		CScopedMutex m(s_audioSysMutex);
+		auto it = m_samples.find(sampleSource->GetNameHash());
+		if (it.atEnd() || *it != sampleSource)
+			return;
+	}
+
 	// stop voices using that sample
 	SuspendSourcesWithSample(sampleSource);
+
+	// the stream thread may still be reading it
+	if (sampleSource->IsStreaming())
+	{
+		CScopedMutex m(s_streamReadMutex);
+	}
 
 	DevMsg(DEVMSG_SOUND, "freeing sample %s\n", sampleSource->GetFilename());
 
@@ -569,6 +660,7 @@ int	CEqAudioSystemAL::GetEffectSlotCount() const
 
 void CEqAudioSystemAL::SuspendSourcesWithSample(ISoundSource* sample)
 {
+	CScopedMutex m(s_audioSysMutex);
 	for (CEqAudioSourceAL* src : m_sources)
 	{
 		const int idx = arrayFindIndexF(src->m_streams, [&](const CEqAudioSourceAL::SourceStream& stream) {
@@ -579,6 +671,144 @@ void CEqAudioSystemAL::SuspendSourcesWithSample(ISoundSource* sample)
 		if (idx != -1) 
 			src->Release();
 	}
+}
+
+AudioStreamRing* CEqAudioSystemAL::CreateStreamRing(const ISoundSource* sample)
+{
+	AudioStreamRing* ring = PPNew AudioStreamRing();
+	ring->sample = sample;
+	ring->capacity = EQSND_STREAM_RING_SIZE / sample->GetFormat().GetStride();
+	ring->data = (ubyte*)PPAlloc(EQSND_STREAM_RING_SIZE);
+	RestartStreamRing(ring, 0, false);
+
+	CScopedMutex m(s_streamRingMutex);
+	m_streamRings.append(ring);
+	return ring;
+}
+
+void CEqAudioSystemAL::ReleaseStreamRing(AudioStreamRing* ring)
+{
+	CScopedMutex m(s_streamRingMutex);
+	ring->released = true;
+}
+
+void CEqAudioSystemAL::RestartStreamRing(AudioStreamRing* ring, int samplePos, bool looping)
+{
+	const ISoundSource* sample = ring->sample;
+	const int stride = sample->GetFormat().GetStride();
+
+	// the beginning of the sound is in memory and plays while the thread reads the rest
+	int headSize = 0;
+	const ubyte* headData = (const ubyte*)sample->GetDataPtr(headSize);
+	int headEnd = headSize / stride;
+
+	if (looping)
+	{
+		int loopPoints[SOUND_SOURCE_MAX_LOOP_REGIONS * 2];
+		const int numLoopRegions = sample->GetLoopRegions(loopPoints);
+		for (int i = 0; i < numLoopRegions; ++i)
+		{
+			if (loopPoints[i * 2 + 1] > samplePos)
+				headEnd = maMin(headEnd, loopPoints[i * 2 + 1]);
+		}
+	}
+
+	const int numHeadSamples = maClamp(headEnd - samplePos, 0, ring->capacity);
+
+	CScopedMutex m(s_streamRingMutex);
+	++ring->restartCount;
+	ring->looping = looping;
+	ring->ended = false;
+	ring->readPos = 0;
+	ring->count = numHeadSamples;
+	ring->fillPos = WrapAroundSampleOffset(samplePos + numHeadSamples, sample, looping);
+	if (numHeadSamples > 0)
+		memcpy(ring->data, headData + samplePos * stride, numHeadSamples * stride);
+}
+
+// Takes samples out of the ring, they are skipped if out is null.
+// starved is set when the samples have not been read from the file yet
+int CEqAudioSystemAL::ReadStreamRing(AudioStreamRing* ring, void* out, int numSamples, bool& starved)
+{
+	const int stride = ring->sample->GetFormat().GetStride();
+
+	CScopedMutex m(s_streamRingMutex);
+	const int numToRead = maMin(numSamples, ring->count);
+	starved = numToRead < numSamples && !ring->ended;
+	if (out)
+	{
+		const int numToEnd = maMin(numToRead, ring->capacity - ring->readPos);
+		memcpy(out, ring->data + ring->readPos * stride, numToEnd * stride);
+		memcpy((ubyte*)out + numToEnd * stride, ring->data, (numToRead - numToEnd) * stride);
+	}
+	ring->readPos = (ring->readPos + numToRead) % ring->capacity;
+	ring->count -= numToRead;
+	return numToRead;
+}
+
+// Reads one chunk for the ring that has the least samples. Returns false when there is nothing to read
+bool CEqAudioSystemAL::FillNextStreamRing()
+{
+	static ubyte chunk[EQSND_STREAM_CHUNK_SIZE];
+
+	CScopedMutex readMutex(s_streamReadMutex);
+
+	AudioStreamRing* ring = nullptr;
+	int restartCount = 0;
+	int fillPos = 0;
+	bool looping = false;
+	{
+		CScopedMutex m(s_streamRingMutex);
+		for (int i = 0; i < m_streamRings.numElem(); ++i)
+		{
+			AudioStreamRing* checkRing = m_streamRings[i];
+			if (checkRing->released)
+			{
+				PPFree(checkRing->data);
+				delete checkRing;
+				m_streamRings.fastRemoveIndex(i--);
+				continue;
+			}
+
+			const int chunkSamples = EQSND_STREAM_CHUNK_SIZE / checkRing->sample->GetFormat().GetStride();
+			if (checkRing->ended || checkRing->capacity - checkRing->count < chunkSamples)
+				continue;
+
+			if (!ring || checkRing->count < ring->count)
+				ring = checkRing;
+		}
+
+		if (!ring)
+			return false;
+
+		restartCount = ring->restartCount;
+		fillPos = ring->fillPos;
+		looping = ring->looping;
+	}
+
+	PROF_EVENT("AudioSystemAL read stream");
+
+	const ISoundSource* sample = ring->sample;
+	const int stride = sample->GetFormat().GetStride();
+	const int chunkSamples = EQSND_STREAM_CHUNK_SIZE / stride;
+
+	// silence if the file cannot be read
+	memset(chunk, 0, sizeof(chunk));
+	const int numRead = sample->GetSamples(chunk, chunkSamples, fillPos, looping);
+
+	CScopedMutex m(s_streamRingMutex);
+	if (ring->released || ring->restartCount != restartCount)
+		return true;
+
+	const int writePos = (ring->readPos + ring->count) % ring->capacity;
+	const int numToEnd = maMin(numRead, ring->capacity - writePos);
+	memcpy(ring->data + writePos * stride, chunk, numToEnd * stride);
+	memcpy(ring->data, chunk + numToEnd * stride, (numRead - numToEnd) * stride);
+
+	ring->count += numRead;
+	ring->fillPos = WrapAroundSampleOffset(fillPos + numRead, sample, looping);
+	ring->ended = numRead < chunkSamples;
+	return true;
 }
 
 // updates all channels
@@ -659,10 +889,10 @@ void CEqAudioSystemAL::SetMasterVolume(float value)
 }
 
 // sets listener properties
-void CEqAudioSystemAL::SetListener(const Vector3D& position,
-	const Vector3D& velocity,
-	const Vector3D& forwardVec,
-	const Vector3D& upVec)
+void CEqAudioSystemAL::SetListener(const maVec3& position,
+	const maVec3& velocity,
+	const maVec3& forwardVec,
+	const maVec3& upVec)
 {
 	m_listener.position = position;
 	m_listener.velocity = velocity;
@@ -671,7 +901,7 @@ void CEqAudioSystemAL::SetListener(const Vector3D& position,
 }
 
 // gets listener properties
-const Vector3D& CEqAudioSystemAL::GetListenerPosition() const
+const maVec3& CEqAudioSystemAL::GetListenerPosition() const
 {
 	return m_listener.position;
 }

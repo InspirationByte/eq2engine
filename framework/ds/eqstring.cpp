@@ -231,7 +231,7 @@ bool EqTStr<CH>::ExtendAlloc(int nSize, bool keepContents)
 template<typename CH>
 bool EqTStr<CH>::Resize(int nSize, bool keepContents)
 {
-	const int newSize = max(STR_BASE_BUFFER, nSize + 1);
+	const int newSize = maMax(STR_BASE_BUFFER, nSize + 1);
 	if (!keepContents)
 	{
 		PPFree(m_data);
@@ -247,7 +247,7 @@ bool EqTStr<CH>::Resize(int nSize, bool keepContents)
 	m_data = newBuffer;
 	m_size = newSize;
 
-	m_length = min(m_length, newSize - 1);
+	m_length = maMin(m_length, newSize - 1);
 	m_data[m_length] = 0;
 
 	return true;
@@ -304,8 +304,8 @@ void EqTStr<CH>::Assign(StrRef str, int start, int len)
 	ASSERT(start >= 0 && start <= strLen);
 	ASSERT(len < 0 || start + len <= strLen);
 
-	const int maxLength = max(0, strLen - start);
-	const int assignLen = (len < 0) ? maxLength : min(len, maxLength);
+	const int maxLength = maMax(0, strLen - start);
+	const int assignLen = (len < 0) ? maxLength : maMin(len, maxLength);
 	if (!ExtendAlloc(assignLen + 1, false))
 		return;
 
@@ -329,7 +329,7 @@ void EqTStr<CH>::Append(const CH c)
 
 // string length limited by maxCount, does not scan further than needed
 template<typename CH>
-static int StrLengthMax(const CH* str, int maxCount)
+static int strLengthMax(const CH* str, int maxCount)
 {
 	int length = 0;
 	while (length < maxCount && str[length])
@@ -344,7 +344,7 @@ void EqTStr<CH>::Append(const CH* pszStr, int count)
 	if(pszStr == nullptr || count == 0)
 		return;
 
-	Append(StrRef(pszStr, (count < 0) ? -1 : StrLengthMax(pszStr, count)));
+	Append(StrRef(pszStr, (count < 0) ? -1 : strLengthMax(pszStr, count)));
 }
 
 template<typename CH>
@@ -424,7 +424,7 @@ void EqTStr<CH>::Insert(const CH* pszStr, int pos, int count)
 	if(pszStr == nullptr || count == 0)
 		return;
 
-	Insert(StrRef(pszStr, (count < 0) ? -1 : StrLengthMax(pszStr, count)), pos);
+	Insert(StrRef(pszStr, (count < 0) ? -1 : strLengthMax(pszStr, count)), pos);
 }
 
 template<typename CH>
@@ -535,11 +535,18 @@ int EqTStr<CH>::ReplaceSubstr(StrRef find, StrRef replaceTo, bool caseSensivite 
 template<typename CH>
 VSSize EqTStr<CH>::ReadString(IFileStream* stream, int length, EqTStr& output)
 {
-	output.Resize(length, false);
-	stream->Read(output.m_data, sizeof(CH), length);
-	output.m_data[length] = 0;
-	output.m_length = length;
-	return 1;
+	output.Empty();
+	if (length <= 0)
+		return length == 0;
+
+	// a broken stream can have less characters
+	if (!output.Resize(length, false))
+		return 0;
+
+	const VSSize numRead = stream->Read(output.m_data, length, sizeof(CH));
+	output.m_length = static_cast<int>(maClamp(numRead, static_cast<VSSize>(0), static_cast<VSSize>(length)));
+	output.m_data[output.m_length] = 0;
+	return output.m_length == length;
 }
 
 template<typename CH>

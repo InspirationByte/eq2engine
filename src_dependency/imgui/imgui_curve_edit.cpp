@@ -442,7 +442,7 @@ bool CurveFrame(const char* label, const ImVec2& size, const int maxpoints, ImVe
 
     PushID(label);
 
-    const bool hovered = ImGui::ItemHoverable(bb, id);
+    const bool hovered = ImGui::ItemHoverable(bb, id, g.LastItemData.ItemFlags);
 
     int pointCount = 0;
     while (pointCount < maxpoints && points[pointCount].x >= rangeMin.x)
@@ -488,6 +488,7 @@ bool CurveFrame(const char* label, const ImVec2& size, const int maxpoints, ImVe
     }
 
     drawList->PopClipRect();
+    PopID();
 
     return hovered && IsMouseDoubleClicked(0);
 }
@@ -521,7 +522,7 @@ int Curve(const char* label, const ImVec2& size, const int maxpoints, ImVec2* po
 
     int currentSelection = selection ? *selection : -1;
 
-    const bool hovered = ImGui::ItemHoverable(bb, id);
+    const bool hovered = ImGui::ItemHoverable(bb, id, g.LastItemData.ItemFlags);
 
     int pointCount = 0;
     while (pointCount < maxpoints && points[pointCount].x >= rangeMin.x)

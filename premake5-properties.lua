@@ -74,6 +74,10 @@ property "e2_ws_configurations"
 		buildoptions { "/GL", "/Ot" }
 		linkoptions { "/LTCG:incremental" }
 
+	-- the symbols are split from the binaries when they are packed
+	filter { "configurations:Retail", "system:Linux" }
+		symbols "On"
+
 	filter "system:Linux"
 		defines {
 			"__LINUX__"
@@ -116,8 +120,27 @@ property "e2_ws_configurations"
 		platforms { 
 			--"x86", 
 			"x64"
-			-- TODO: arm
 		}
+
+	if ARM64_SYSROOT then
+		filter "system:linux"
+			platforms { "arm64" }
+
+		-- cross compilation, only clang and lld can do it without a separate toolchain
+		filter { "system:linux", "platforms:arm64" }
+			architecture "ARM64"
+			buildoptions {
+				"--target=aarch64-linux-gnu",
+				"--sysroot=" .. ARM64_SYSROOT,
+				-- no fused multiply-add: physics must give the same bits as on x64
+				"-ffp-contract=off",
+			}
+			linkoptions {
+				"--target=aarch64-linux-gnu",
+				"--sysroot=" .. ARM64_SYSROOT,
+				"-fuse-ld=lld",
+			}
+	end
 
 	filter "system:Windows"
 		platforms { 
@@ -205,6 +228,9 @@ property "app"
 	
 property "tools"
 	filter "configurations:Retail or configurations:Profile"
+		kind "None"
+
+	filter { "system:linux", "platforms:arm64" }
 		kind "None"
 		
 property "thirdpartylib"

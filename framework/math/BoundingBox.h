@@ -43,7 +43,7 @@ struct TAABBox3D
 
 	TVec3D<T>			GetCenter() const { return (minPoint + maxPoint) / static_cast<T>(2); }
 	TVec3D<T>			GetSize() const { return maxPoint - minPoint; }
-	TVec3D<T>			ClampPoint( const TVec3D<T>& pos ) const { return clamp(pos, minPoint, maxPoint); }
+	TVec3D<T>			ClampPoint( const TVec3D<T>& pos ) const { return maClamp(pos, minPoint, maxPoint); }
 
 	TVec3D<T>			GetVertex(int index) const;
 };
@@ -99,8 +99,11 @@ void TAABBox3D<T>::AddVertex(const TVec3D<T>& v)
 template <class T>
 void TAABBox3D<T>::AddVertices(const TVec3D<T>* v, int numVertices)
 {
+	// a local box stays in registers: the vertices may alias this box, so the members would be stored for each vertex
+	TAABBox3D<T> box = *this;
 	for (int i = 0; i < numVertices; i++)
-		AddVertex(v[i]);
+		box.AddVertex(v[i]);
+	*this = box;
 }
 
 template <class T>
@@ -108,17 +111,19 @@ void TAABBox3D<T>::AddVertices(const void* v, int numVertices, int posDataOffset
 {
 	char* pData = (char*)v;
 
+	TAABBox3D<T> box = *this;
 	for (int i = 0; i < numVertices; i++)
 	{
 		TVec3D<T> pos = *((TVec3D<T>*)(pData + stride * i + posDataOffset));
-		AddVertex(pos);
+		box.AddVertex(pos);
 	}
+	*this = box;
 }
 
 template <class T>
 bool TAABBox3D<T>::IsValid() const
 {
-	return minPoint.x <= maxPoint.x || minPoint.y <= maxPoint.y || minPoint.z <= maxPoint.z;
+	return minPoint.x <= maxPoint.x && minPoint.y <= maxPoint.y && minPoint.z <= maxPoint.z;
 }
 
 template <class T>
@@ -160,7 +165,7 @@ bool TAABBox3D<T>::IntersectsRay(const TVec3D<T>& rayStart, const TVec3D<T>& ray
 
 	for (int i = 0; i < 3; i++)
 	{
-		if (abs(rayDir[i]) < EPS)
+		if (maAbs(rayDir[i]) < EPS)
 		{
 			// ray parallel to planes in this direction
 			if ((rayStart[i] < minPoint[i]) || (rayStart[i] > maxPoint[i]))
@@ -204,16 +209,16 @@ bool TAABBox3D<T>::IntersectsSphere(const TVec3D<T>& center, T radius) const
 		if (center[i] < minPoint[i])
 		{
 			const T cmin = center[i] - minPoint[i];
-			dmin += M_SQR(cmin);
+			dmin += maSqr(cmin);
 		}
 		else if (center[i] > maxPoint[i])
 		{
 			const T cmax = center[i] - maxPoint[i];
-			dmin += M_SQR(cmax);
+			dmin += maSqr(cmax);
 		}
 	}
 
-	return dmin <= M_SQR(radius);
+	return dmin <= maSqr(radius);
 }
 
 template <class T>
@@ -264,5 +269,5 @@ void TAABBox3D<T>::Expand(const TVec3D<T>& value)
 	minPoint -= value;
 }
 
-typedef TAABBox3D<float>	BoundingBox;
-typedef TAABBox3D<int>		IBoundingBox;
+typedef TAABBox3D<float>	maBox;
+typedef TAABBox3D<int>		maIntBox;

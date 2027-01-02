@@ -256,7 +256,7 @@ public:
 		ASSERT_FAIL("BufferedArrayStorage: swap unsupported");
 	}
 
-	int					getSize() const						{ return max(SIZE, m_dynamicStorage.getSize()); }
+	int					getSize() const						{ return maMax(SIZE, m_dynamicStorage.getSize()); }
 	int					getGranularity() const				{ return m_dynamicStorage.getGranularity();}
 	void				setGranularity(int newGranularity)	{ m_dynamicStorage.setGranularity(newGranularity); }
 
@@ -1113,7 +1113,7 @@ inline bool ArrayBase<T, STORAGE_TYPE>::removeRange(int index, int count)
 	ASSERT(index >= 0);
 	ASSERT(index + count <= m_numElem);
 
-	count = min(index + count, m_numElem) - index;
+	count = maMin(index + count, m_numElem) - index;
 	if (index >= m_numElem || count <= 0)
 		return false;
 

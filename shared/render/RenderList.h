@@ -22,7 +22,7 @@ public:
 
 	void					AddRenderable(Renderable* renderable, void* userData = nullptr);		// adds a single object
 	ArrayCRef<Renderable*>	GetRenderables() const { return m_objectList; }
-	void					SortByDistanceFrom(const Vector3D& origin, bool reverse);
+	void					SortByDistanceFrom(const maVec3& origin, bool reverse);
 
 	void					Render(int renderFlags, const RenderPassContext& passContext, void* userdata = nullptr);// draws render list
 

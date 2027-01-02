@@ -222,7 +222,7 @@ public:
 	{
 		UpdateVar(in, dt);
 
-		mvSetValue(out, sin(in.value));
+		mvSetValue(out, maSin(static_cast<double>(in.value)));
 	}
 private:
 	proxyvar_t in;
@@ -253,7 +253,7 @@ public:
 	{
 		UpdateVar(in, dt);
 
-		mvSetValue(out, fabs(in.value));
+		mvSetValue(out, maAbs(static_cast<double>(in.value)));
 	}
 private:
 	proxyvar_t in;
@@ -289,7 +289,7 @@ public:
 		UpdateVar(frameRate, dt);
 		UpdateVar(out, dt);
 
-		time = fmodf(time + dt * frameRate.value,  frameCount);
+		time = maMod(time + dt * frameRate.value,  static_cast<float>(frameCount));
 
 		mvSetValueInt( out, time );
 	}

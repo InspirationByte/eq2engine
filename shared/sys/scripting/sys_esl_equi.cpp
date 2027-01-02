@@ -106,6 +106,9 @@ static const EqWString& S_UIFormatString(const esl::ScriptState& state, int star
 				// make a span of the string and try formatting it
 				fmtSpan.Assign(start, end - start);
 
+				// strings are passed wide, but wide %s means a narrow string everywhere except Windows
+				fmtSpan.ReplaceSubstr(L"%s", L"%ls");
+
 				if (luaArgIdx <= n) // Ensure we don't exceed Lua arguments
 				{
 					const int type = lua_type(state, luaArgIdx);
@@ -210,6 +213,7 @@ EQSCRIPT_TYPE_BEGIN(equi::IUIControl)
 	EQSCRIPT_BIND_VAR_EX_GET_SET(rectangle, GetRectangle, SetRectangle)
 	EQSCRIPT_BIND_VAR_EX_GET_SET(fontScale, GetFontScale, SetFontScale)
 	EQSCRIPT_BIND_VAR_EX_GET_SET(textAlignment, GetTextAlignment, SetTextAlignment)
+	EQSCRIPT_BIND_VAR_EX_GET_SET(textCase, GetTextCase, SetTextCase)
 
 	EQSCRIPT_BIND_FUNC( GetName )
 	EQSCRIPT_BIND_FUNC( SetName )
@@ -264,6 +268,9 @@ EQSCRIPT_TYPE_BEGIN(equi::IUIControl)
 
 	EQSCRIPT_BIND_FUNC( GetTextAlignment )
 	EQSCRIPT_BIND_FUNC( SetTextAlignment )
+
+	EQSCRIPT_BIND_FUNC( GetTextCase )
+	EQSCRIPT_BIND_FUNC( SetTextCase )
 
 	EQSCRIPT_BIND_FUNC( SetTransform )
 	EQSCRIPT_BIND_FUNC( SetSkew )
@@ -353,6 +360,7 @@ EQSCRIPT_TYPE_BEGIN(equi::CUIManager)
 	EQSCRIPT_BIND_FUNC( CreateElement )
 
 	EQSCRIPT_BIND_FUNC( AddPanel )
+	EQSCRIPT_BIND_FUNC( AddOffscreenPanel )
 	EQSCRIPT_BIND_FUNC( DestroyPanel )
 	EQSCRIPT_BIND_FUNC( FindPanel )
 
@@ -386,6 +394,8 @@ bool eslSysEquiInit(const esl::ScriptState& state)
 	LUA_SET_GLOBAL_CONST(state, TEXT_STYLE_REGULAR);
 	LUA_SET_GLOBAL_CONST(state, TEXT_STYLE_BOLD);
 	LUA_SET_GLOBAL_CONST(state, TEXT_STYLE_ITALIC);
+	LUA_SET_GLOBAL_CONST(state, TEXT_STYLE_UPPERCASE);
+	LUA_SET_GLOBAL_CONST(state, TEXT_STYLE_LOWERCASE);
 
 	LUA_SET_GLOBAL_CONST(state, TEXT_ALIGN_LEFT);
 	LUA_SET_GLOBAL_CONST(state, TEXT_ALIGN_RIGHT);

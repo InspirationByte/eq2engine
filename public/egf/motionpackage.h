@@ -92,8 +92,8 @@ ALIGNED_TYPE(sequenceevent_s, 4) sequenceevent_t;
 // animation frame for single bone.
 struct animframe_s
 {
-	Vector3D vecBonePosition;
-	Vector3D angBoneAngles;
+	maVec3 vecBonePosition;
+	maVec3 angBoneAngles;
 };
 ALIGNED_TYPE(animframe_s, 4) animframe_t;
 

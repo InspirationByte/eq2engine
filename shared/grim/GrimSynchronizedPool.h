@@ -105,7 +105,7 @@ public:
 	bool					IsValid() const { return m_updatePipeline != nullptr; }
 
 	void					InitBuffer(int extraBufferFlags = 0, int initialSize = 3072, int gpuItemsGranularity = 1024);
-	void					InitTexture(ETextureFormat format, IVector2D textureSize, int extraTextureFlags = 0, int initialArraySize = 3072, int gpuItemsGranularity = 1024);
+	void					InitTexture(ETextureFormat format, maIntVec2 textureSize, int extraTextureFlags = 0, int initialArraySize = 3072, int gpuItemsGranularity = 1024);
 
 	void					SetPipeline(IGPUComputePipelinePtr updatePipeline);
 	virtual void			Clear(bool deallocate = false) = 0;
@@ -126,11 +126,12 @@ public:
 	static void				PrepareBuffers(IGPUCommandRecorder* cmdRecorder, const Set<int>& updated, Array<int>& elementIds, const ubyte* sourceData, int sourceStride, int elemSize, IGPUBufferPtr& destIdxsBuffer, IGPUBufferPtr& destDataBuffer);
 	static int				GetGranulatedCapacity(int capacity, int granularity);
 
-	static IVector2D		CalcWorkSize(int length);
+	static maIntVec2		CalcWorkSize(int length);
 
 protected:
-	bool					SyncImpl(IGPUCommandRecorder* cmdRecorder, const void* dataPtr, int stride, GRIMLock& lock, IGPUBufferPtr& updDataBuffer, IGPUBufferPtr& updIdxsBuffer);
+	bool					SyncImpl(IGPUCommandRecorder* cmdRecorder, const void* dataPtr, int stride, IGPUBufferPtr& updDataBuffer, IGPUBufferPtr& updIdxsBuffer);
 
+	MT_ACCESS_DETECTOR(m_access);		// elements and m_updated, a caller of another thread needs a lock
 	Set<int>				m_updated{ PP_SL };
 	Array<int>				m_syncElementIds{ PP_SL };
 	GRIMResource			m_gpuData;
@@ -138,7 +139,7 @@ protected:
 	EqString				m_name;
 
 	ETextureFormat			m_texFormat{ (ETextureFormat)0 };
-	IVector2D				m_texSize{ 0 };
+	maIntVec2				m_texSize{ 0 };
 
 	int						m_extraResourceFlags{ 0 };
 	int						m_initialSize{ 3072 };
@@ -172,7 +173,7 @@ public:
 
 	int				NumElem() const override { return DATA::numElem(); }
 	int				NumSlots() const override { return DATA::numSlots(); }
-	void			Reserve(int count) override { DATA::reserve(count); }
+	void			Reserve(int count) override { MT_WRITE(m_access); DATA::reserve(count); }
 
 	// syncrhonizes data with GPU buffer
 	// returns true if buffer has been changed
@@ -185,6 +186,7 @@ public:
 template<typename T>
 void GRIMSyncrhronizedPool<T>::Clear(bool deallocate)
 {
+	MT_WRITE(m_access);
 	m_updated.clear(deallocate);
 	DATA::clear(deallocate);
 
@@ -195,6 +197,7 @@ void GRIMSyncrhronizedPool<T>::Clear(bool deallocate)
 template<typename T>
 int	GRIMSyncrhronizedPool<T>::Add(const T& item)
 {
+	MT_WRITE(m_access);
 	const int idx = DATA::add(item);
 	m_updated.insert(idx);
 	return idx;
@@ -203,12 +206,14 @@ int	GRIMSyncrhronizedPool<T>::Add(const T& item)
 template<typename T>
 void GRIMSyncrhronizedPool<T>::Remove(const int idx)
 {
+	MT_WRITE(m_access);
 	DATA::remove(idx);
 }
 
 template<typename T>
 void GRIMSyncrhronizedPool<T>::Update(int idx, const T& item)
 {
+	MT_WRITE(m_access);
 	(*this)[idx] = item;
 	SetUpdated(idx);
 }
@@ -216,5 +221,11 @@ void GRIMSyncrhronizedPool<T>::Update(int idx, const T& item)
 template<typename T>
 bool GRIMSyncrhronizedPool<T>::Sync(IGPUCommandRecorder* cmdRecorder, GRIMLock& lock, IGPUBufferPtr& updDataBuffer, IGPUBufferPtr& updIdxsBuffer)
 {
-	return SyncImpl(cmdRecorder, GetData(), sizeof(T), lock, updDataBuffer, updIdxsBuffer);
+	// the write lock spans the entire sync: other threads add and set elements meanwhile, an element that
+	// is added after the slots are counted would lose its upload, and the data can be reallocated
+	lock.LockWrite();
+	const bool buffersUpdated = SyncImpl(cmdRecorder, GetData(), sizeof(T), updDataBuffer, updIdxsBuffer);
+	lock.UnlockWrite();
+
+	return buffersUpdated;
 }

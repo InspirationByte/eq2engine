@@ -25,7 +25,7 @@
 ## Interface mechanism — `InterfaceManager.h`
 
 - Core interfaces derive from `IEqCoreModule` (`IsInitialized()`, `GetInterfaceName()`) and declare
-  a unique versioned name with `CORE_INTERFACE("E2_Filesystem_011")`. Change the version string
+  a unique versioned name with `CORE_INTERFACE("E2_<Name>_<version>")`. Change the version string
   when the interface layout changes.
 - `INTERFACE_SINGLETON(IInterface, g_name)` (in the interface header) declares the global accessor
   `g_name`. Inside `e2Core` it calls the exported getter directly; in other modules it looks the
@@ -73,11 +73,6 @@ IMyService* service = g_eqCore->GetInterface<IMyService>();
 const KVSection* regionalCfg = g_eqCore->GetConfig().FindSection("RegionalSettings", KV_FLAG_SECTION);
 ```
 
-## File system — `IFileSystem.h` (`g_fileSystem`)
-
-Layered file access (game/data/root search paths, packages, file search). See
-[public_filesystem.md](public_filesystem.md).
-
 ## Logging — `Logger.h`
 
 | Macro / function | Output |
@@ -96,13 +91,9 @@ Layered file access (game/data/root search paths, packages, file search). See
 - `SetSpewFunction(fn)` redirects log output (`void fn(ESpewType type, const char* text)`), e.g.
   to the in-game console.
 
-## Localization — `ILocalize.h` (`g_localizer`)
-
-Token-based localized strings, language files and `LocalizedString` / `DKLOC` helpers. See
-[public_localization.md](public_localization.md).
-
 ## CPU information — `IEqCPUServices.h` (`g_cpuCaps`)
 
 `GetFrequency()`, `GetCPUCount()`, `GetCPUVendor()`, `GetBrandName()`, `GetCPUFamily()` and
 instruction set checks (`IsCPUHasSSE2()`, `IsCPUHasSSE41()`, `IsCPUHasSSE42()`, ...).
+On Linux `GetCPUCount()` is the number of cores that the process may use (its affinity), not all cores of the machine.
 `cpuInstrDefs.h` contains SIMD helper macros and vector types for intrinsics.

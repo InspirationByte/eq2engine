@@ -24,7 +24,7 @@ class CMovieVideoDecoderDav1d : public IMovieVideoDecoder
 public:
 	~CMovieVideoDecoderDav1d();
 
-	bool				Init(const IVector2D& videoSize) override;
+	bool				Init(const maIntVec2& videoSize) override;
 	void				Shutdown() override;
 
 	EMovieDecodeResult	SendPacket(const MoviePacket& packet) override;
@@ -42,7 +42,7 @@ CMovieVideoDecoderDav1d::~CMovieVideoDecoderDav1d()
 	Shutdown();
 }
 
-bool CMovieVideoDecoderDav1d::Init(const IVector2D& videoSize)
+bool CMovieVideoDecoderDav1d::Init(const maIntVec2& videoSize)
 {
 	Shutdown();
 

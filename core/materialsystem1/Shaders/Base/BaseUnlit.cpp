@@ -26,9 +26,9 @@ BEGIN_SHADER_CLASS(
 
 	SHADER_INIT_RESOURCES()
 	{
-		m_materialParamsBuffer = MakeParameterUniformBuffer("unlitMaterialParams", BUFFERUSAGE_UNIFORM | BUFFERUSAGE_COPY_DST,
+		m_materialParamsBuffer = MakeParameterUniformBuffer(
 			m_colorVar.Get(),
-			Vector4D(1, 1, 0, 0)
+			maVec4(1, 1, 0, 0)
 		);
 		SHADER_PARAM_TEXTURE(BaseTexture, m_baseTexture);
 	}
@@ -48,13 +48,13 @@ BEGIN_SHADER_CLASS(
 
 	void UpdateProxy(IGPUCommandRecorder* cmdRecorder) const override
 	{
-		Vector4D bufferData[2];
-		Vector4D textureTransform = GetTextureTransform(m_baseTextureTransformVar, m_baseTextureScaleVar);
+		maVec4 bufferData[2];
+		maVec4 textureTransform = GetTextureTransform(m_baseTextureTransformVar, m_baseTextureScaleVar);
 
 		bufferData[0] = m_colorVar.Get();
 		bufferData[1] = textureTransform;
 
-		cmdRecorder->WriteBuffer(m_materialParamsBuffer, &bufferData, sizeof(bufferData), 0);
+		cmdRecorder->WriteBufferView(m_materialParamsBuffer, &bufferData, sizeof(bufferData), 0);
 	}
 
 	IGPUBindGroupPtr GetBindGroup(IShaderAPI* renderAPI, EBindGroupId bindGroupId, const BindGroupSetupParams& setupParams) const override
@@ -124,7 +124,7 @@ BEGIN_SHADER_CLASS(
 
 	mutable GPUBufferView		m_currentCameraBuffer;
 	mutable int					m_currentCameraId{ -1 };
-	IGPUBufferPtr				m_materialParamsBuffer;
+	PooledBufferView			m_materialParamsBuffer;
 
 	MatTextureProxy				m_baseTexture;
 	MatVec4Proxy				m_colorVar;

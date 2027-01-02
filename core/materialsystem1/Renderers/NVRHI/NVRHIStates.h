@@ -51,6 +51,11 @@ public:
 	int								m_vertexShaderModuleIdx{ -1 };
 	int								m_fragmentShaderModuleIdx{ -1 };
 	uint							m_pipelineId{ 0 };
+
+	// D3D11 and D3D12 set the vertex buffer strides with the vertex buffers, the render pass recorder
+	// sets the buffers again when they differ from the strides of the previous pipeline
+	uint16							m_vertexStrides[MAX_VERTEXSTREAM]{ 0 };
+	bool							m_vertexStridesInState{ false };
 };
 
 using CNVRHIRenderPipelinePtr = CRefPtr<CNVRHIRenderPipeline>;

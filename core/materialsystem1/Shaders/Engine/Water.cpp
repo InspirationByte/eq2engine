@@ -196,7 +196,7 @@ BEGIN_SHADER_CLASS(Water)
 		SetupDefaultParameter( SHADERPARAM_COLOR );
 		SetupDefaultParameter( SHADERPARAM_FOG );
 
-		Matrix4x4 view, proj, world;
+		maMat4 view, proj, world;
 		materials->GetMatrix(MATRIXMODE_VIEW, view);
 		materials->GetMatrix(MATRIXMODE_PROJECTION, proj);
 		materials->GetMatrix(MATRIXMODE_WORLD, world);
@@ -208,7 +208,7 @@ BEGIN_SHADER_CLASS(Water)
 		materials->GetFogInfo(fog);
 
 		// retranslate
-		view = view*translate(fog.viewPos);
+		view = view*maTranslate(fog.viewPos);
 
 		g_pShaderAPI->SetShaderConstantMatrix4("InvViewProj", !(proj*view)); // inverse view projection
 
@@ -229,12 +229,12 @@ BEGIN_SHADER_CLASS(Water)
 
 				g_pShaderAPI->SetShaderConstantMatrix4("LightWVP", materials->GetLight()->lightWVP);
 
-				Vector3D lightPosView = materials->GetLight()->position;
+				maVec3 lightPosView = materials->GetLight()->position;
 				g_pShaderAPI->SetShaderConstantVector3D("LightPos", lightPosView);
 
 				// Light color, and inv light radius
-				g_pShaderAPI->SetShaderConstantVector4D("LightColorAndInvRad", Vector4D(materials->GetLight()->color * materials->GetLight()->curintensity * r_lightscale->GetFloat(), 1.0 / materials->GetLight()->radius.x));
-				g_pShaderAPI->SetShaderConstantVector4D("LightRadius", Vector4D(materials->GetLight()->radius.x,0,0,0));
+				g_pShaderAPI->SetShaderConstantVector4D("LightColorAndInvRad", maVec4(materials->GetLight()->color * materials->GetLight()->curintensity * r_lightscale->GetFloat(), 1.0 / materials->GetLight()->radius.x));
+				g_pShaderAPI->SetShaderConstantVector4D("LightRadius", maVec4(materials->GetLight()->radius.x,0,0,0));
 			}
 		}
 		else

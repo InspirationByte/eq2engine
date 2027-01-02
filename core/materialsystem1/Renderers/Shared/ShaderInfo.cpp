@@ -108,7 +108,7 @@ void ShaderInfo::ParseModuleBindings(const KVSection& bindingsSec, uint shaderMo
 		int rangeTypeIdx;
 		EqStringRef rwFlagsStr;
 		EqStringRef typeName;
-		bindingSec.GetValues(typeName, rwFlagsStr, binding.descriptorSetIdx, binding.index, rangeTypeIdx, binding.registerIdx);
+		bindingSec.GetValues(typeName, rwFlagsStr, binding.descriptorSetIdx, binding.index, rangeTypeIdx, binding.registerIdx, binding.structStride);
 
 #ifdef DEBUG_SHADER_BINDINGS
 		binding.name = bindingSec.GetName();
@@ -133,6 +133,8 @@ void ShaderInfo::ParseModuleBindings(const KVSection& bindingsSec, uint shaderMo
 		bindingId += binding.rwFlags | (binding.type << 3) | (binding.rangeType << 5) | (binding.descriptorSetIdx << 8);
 		bindingId *= 31;
 		bindingId += binding.index | (binding.registerIdx << 16);
+		bindingId *= 31;
+		bindingId += binding.structStride;
 
 		auto it = usedBindingSlots.find(bindingId);
 		int idx = -1;
@@ -146,6 +148,7 @@ void ShaderInfo::ParseModuleBindings(const KVSection& bindingsSec, uint shaderMo
 			ASSERT_MSG(foundBinding.index == binding.index, "bindingId hash collision");
 			ASSERT_MSG(foundBinding.rangeType == binding.rangeType, "bindingId hash collision");
 			ASSERT_MSG(foundBinding.registerIdx == binding.registerIdx, "bindingId hash collision");
+			ASSERT_MSG(foundBinding.structStride == binding.structStride, "bindingId hash collision");
 		}
 		else
 		{

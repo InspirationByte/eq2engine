@@ -123,10 +123,10 @@ inline void QuickSwap( T &a, T &b )
 }
 
 template <class T, class T2 = T, class TR = T>
-static constexpr TR min(T x, T2 y) { return static_cast<TR>((x < y) ? x : y); }
+static constexpr TR maMin(T x, T2 y) { return static_cast<TR>((x < y) ? x : y); }
 
 template <class T, class T2 = T, class TR = T>
-static constexpr TR max(T x, T2 y) { return static_cast<TR>((x > y) ? x : y); }
+static constexpr TR maMax(T x, T2 y) { return static_cast<TR>((x > y) ? x : y); }
 
 // portable format specifiers for int64 & uint64
 #ifndef PRId64

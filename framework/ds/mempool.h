@@ -83,7 +83,7 @@ private:
 template <typename T, int CHUNK_ITEMS>
 struct MemoryPool<T, CHUNK_ITEMS>::Buffer
 {
-	static constexpr size_t BLOCK_SIZE = max(sizeof(T), sizeof(Block));
+	static constexpr size_t BLOCK_SIZE = maMax(sizeof(T), sizeof(Block));
 
 	uint8			data[BLOCK_SIZE * CHUNK_ITEMS];
 	Buffer* const	next{ nullptr };

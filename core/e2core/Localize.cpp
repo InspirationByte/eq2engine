@@ -29,7 +29,21 @@ static void languageChangeCb(ConVar* pVar, char const* pszOldValue)
 }
 DECLARE_CVAR_CHANGE(language, "", languageChangeCb, "The language of the game", CV_UNREGISTERED | CV_ARCHIVE);
 
-static void LocalizeConvertSymbols(char* str, bool doNewline)
+// language of the regional settings in the core config
+static EqString localizeGetDefaultLanguage()
+{
+	EqString defaultLanguage = "English";
+
+	const KVSection* regionalCfg = g_eqCore->GetConfig().FindSection("RegionalSettings", KV_FLAG_SECTION);
+	if (regionalCfg)
+		regionalCfg->Get("DefaultLanguage").GetValues(defaultLanguage);
+	else
+		Msg("Core config missing RegionalSettings section... force english!\n");
+
+	return defaultLanguage;
+}
+
+static void localizeConvertSymbols(char* str, bool doNewline)
 {
 	char c = *str;
 	char nextchar = *(str+1);
@@ -69,7 +83,7 @@ static void LocalizeConvertSymbols(char* str, bool doNewline)
 
 //-------------------------------------------------------------------------------------------------
 
-static void ReplaceStrFmt(EqWString& str)
+static void localizeReplaceStrFmt(EqWString& str)
 {
 	int found = 0;
 	do {
@@ -82,7 +96,7 @@ CLocToken::CLocToken(int fileIdx, const char* tok, const wchar_t* text)
 	, m_text(text)
 	, m_fileIdx(fileIdx)
 {
-	ReplaceStrFmt(m_text);
+	localizeReplaceStrFmt(m_text);
 }
 
 CLocToken::CLocToken(int fileIdx, const char* tok, const char* text)
@@ -90,7 +104,7 @@ CLocToken::CLocToken(int fileIdx, const char* tok, const char* text)
 	, m_fileIdx(fileIdx)
 {
 	AnsiUnicodeConverter(m_text, text);
-	ReplaceStrFmt(m_text);
+	localizeReplaceStrFmt(m_text);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -110,7 +124,10 @@ void CLocalize::Init()
 	ConCommandBase::Register(&language);
 	SetLanguageName(language.GetString());
 
-	m_language = m_language.LowerCase();
+	// no language in the user config: store the default one, so the menu shows it.
+	// The change callback also loads the files added before Init, they had no language to load from
+	if (*language.GetString() == '\0')
+		language.SetValue(localizeGetDefaultLanguage());
 
 	// add the copyright
 	AddToken("INSCOPYRIGHT", L"\xa9 Inspiration Byte 2009-2025");
@@ -122,6 +139,7 @@ void CLocalize::Shutdown()
 	ConCommandBase::Unregister(&language);
 	m_tokens.clear(true);
 	m_languageFilePrefixes.clear(true);
+	m_freeSlots.clear(true);
 }
 
 void CLocalize::ReloadLanguageFiles()
@@ -151,19 +169,8 @@ void CLocalize::SetLanguageName(const char* name)
 
 	m_language = name;
 
-	// try using EqConfig regional settings instead
 	if (m_language.Length() == 0)
-	{
-		const KVSection* regionalCfg = g_eqCore->GetConfig().FindSection("RegionalSettings", KV_FLAG_SECTION);
-		if (!regionalCfg)
-		{
-			Msg("Core config missing RegionalSettings section... force english!\n");
-			return;
-		}
-
-		m_language = "english";
-		regionalCfg->Get("DefaultLanguage").GetValues(m_language);
-	}
+		m_language = localizeGetDefaultLanguage();
 
 	// add localized path
 	EqString localizedPath(g_fileSystem->GetCurrentGameDirectory() + _Es("_") + m_language);
@@ -279,7 +286,7 @@ void CLocalize::ParseLanguageFile(int langFileIdx, bool reload)
 					break;
 				}
 
-				LocalizeConvertSymbols(currentTokens[1].GetData(), true);
+				localizeConvertSymbols(currentTokens[1].GetData(), true);
 
 				const int hash = StringId24(currentTokens[0], true);
 				m_tokens.insert(hash, CLocToken(langFileIdx, currentTokens[0], currentTokens[1]));
@@ -299,7 +306,7 @@ const ILocToken* CLocalize::AddToken(const char* token, const wchar_t* pszTokenS
 	if(token == nullptr || pszTokenString == nullptr)
 		return nullptr;
 
-	LocalizeConvertSymbols( (char*)pszTokenString, true );
+	localizeConvertSymbols( (char*)pszTokenString, true );
 
 	const int hash = StringId24(token, true);
 	auto newIt = m_tokens.insert(hash, CLocToken(-1, token, pszTokenString));
@@ -311,7 +318,7 @@ const ILocToken* CLocalize::AddToken(const char* token, const char* pszUTF8Token
 	if(token == nullptr || pszUTF8TokenString == nullptr)
 		return nullptr;
 
-	LocalizeConvertSymbols( (char*)pszUTF8TokenString, true );
+	localizeConvertSymbols( (char*)pszUTF8TokenString, true );
 
 	const int hash = StringId24(token, true);
 	auto newIt = m_tokens.insert(hash, CLocToken(-1, token, pszUTF8TokenString));
