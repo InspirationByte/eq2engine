@@ -112,6 +112,7 @@ private:
 	ImpostorBakeSettings		m_bakeSettings;		// of the model being baked
 	int							m_bakeAtlasSize{ 0 };
 	maVec4					m_bakeSphere{ 0.0f };	// center, radius
+	float					m_bakeShadow{ 1.0f };	// shadow of the model on itself, FluffyShadow of the leaves
 
 	ITexturePtr					m_albedoTarget;
 	ITexturePtr					m_normalTarget;

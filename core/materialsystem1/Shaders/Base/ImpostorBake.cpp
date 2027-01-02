@@ -22,13 +22,14 @@ BEGIN_SHADER_CLASS(
 
 	SHADER_INIT_RESOURCES()
 	{
-		// FluffyScale default of the game Skinned shader
+		// defaults of the game Skinned shader
+		const maVec2 fluffyLight = GetMaterialValue("FluffyLight", maVec2(1.0f, 0.5f));
 		m_materialParamsBuffer = MakeParameterUniformBuffer(
 			GetTextureTransform(m_baseTextureTransformVar, m_baseTextureScaleVar),
 			GetMaterialValue("FluffyScale", 0.85f),
-			0.0f,
-			0.0f,
-			0.0f
+			maSaturate(GetMaterialValue("FluffyNormal", 0.6f)),
+			fluffyLight.x,
+			fluffyLight.y
 		);
 		SHADER_PARAM_TEXTURE(BaseTexture, m_baseTexture);
 	}

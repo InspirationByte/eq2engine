@@ -675,6 +675,17 @@ IMaterialPtr CImpostorBaker::GetBakeMaterial(IMaterial* material)
 	{
 		shaderSec.SetKey("FluffyTree", true);
 		shaderSec.SetKey("FluffyScale", fluffyScale);
+
+		const MatFloatProxy normalVar = material->FindMaterialVar("FluffyNormal");
+		if (normalVar.IsValid())
+			shaderSec.SetKey("FluffyNormal", normalVar.Get());
+
+		const MatVec2Proxy lightVar = material->FindMaterialVar("FluffyLight");
+		if (lightVar.IsValid())
+		{
+			const maVec2 fluffyLight = lightVar.Get();
+			shaderSec.SetKey("FluffyLight", EqString::Format("[%g %g]", fluffyLight.x, fluffyLight.y).ToCString());
+		}
 	}
 
 	IMaterialPtr bakeMaterial = g_matSystem->CreateMaterial(EqString::Format("_impostorBake_%s", material->GetName()), &shaderSec);
@@ -702,10 +713,19 @@ bool CImpostorBaker::RenderModel(const EqString& modelPath)
 
 	// loads the model materials, fluffy leaf quads are moved by up to FluffyScale along both frame axes
 	float fluffyExtent = 0.0f;
+	m_bakeShadow = 1.0f;
 	for (const IMaterialPtr& material : geom->GetMaterials(0))
 	{
 		GetBakeMaterial(material)->WaitForLoading();
-		fluffyExtent = maMax(fluffyExtent, impostorFluffyScale(material) * maSqrt(2.0f));
+
+		const float fluffyScale = impostorFluffyScale(material);
+		if (fluffyScale <= 0.0f)
+			continue;
+		fluffyExtent = maMax(fluffyExtent, fluffyScale * maSqrt(2.0f));
+
+		// the leaves are most of the impostor, without the key they don't shade each other (Skinned shader default)
+		const MatFloatProxy shadowVar = material->FindMaterialVar("FluffyShadow");
+		m_bakeShadow = maMin(m_bakeShadow, shadowVar.IsValid() ? shadowVar.Get() : 0.0f);
 	}
 
 	const maBox& bbox = geom->GetBoundingBox();
@@ -844,6 +864,8 @@ bool CImpostorBaker::ReadbackModel(const EqString& modelPath)
 		shaderSec.SetKey("ImpostorFrames", settings.frames);
 		shaderSec.SetKey("ImpostorHemi", settings.hemi);
 		shaderSec.SetKey("ImpostorSlices", settings.slices);
+		if (m_bakeShadow < 1.0f)
+			shaderSec.SetKey("ImpostorShadow", m_bakeShadow);
 		shaderSec.SetKey("Address", "clamp");
 		// shadows are drawn by the game ImpostorShadowBuild shader
 		saved = impostorSaveKV(matKvs, srcPath + ".mat") && saved;

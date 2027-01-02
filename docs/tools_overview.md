@@ -453,7 +453,8 @@ come from `nfd` (`src_dependency/nfd`), the compilers from `egfLib`.
   (`waitForPipelines`). Each model renders all frames with the `ImpostorBake` MRT shader in one frame (lod 0,
   all body groups, invisible materials skipped) and reads the targets back in the next one.
   `FluffyTree` materials are baked with their leaf quads facing the frame camera
-  (`E2Base/shadersSRC/common/fluffy_tree_vs.h`, no wind); the bounding sphere grows by
+  (`E2Base/shadersSRC/common/fluffy_tree_vs.h`, no wind) and with the `FluffyNormal` and `FluffyLight` of the material, its `FluffyShadow` is written
+  to the impostor material as `ImpostorShadow`; the bounding sphere grows by
   `FluffyScale × √2`. The albedo and
   normal + depth atlases are dilated inside each cell, the slice extents are computed from the
   alpha, then the baker writes `materialsSRC/<model>_imp_{albedo,normal,slices}.tga`,
