@@ -290,6 +290,10 @@ struct NetPropType<T, true> : NetPropType<std::underlying_type_t<T>, false> {};
 #define DEFINE_SENDPROP(name) \
 	{#name, StringIdConst24(#name), NETPROP_FLAG_SEND, NetPropType<typename decltype(NetPropertyHostType::name)::TYPE>::type, offsetOf(NetPropertyHostType, name), sizeof(NetPropertyHostType::name), nullptr},
 
+// plain array in an embedded structure, it is always written whole
+#define DEFINE_SENDPROP_ARRAY(name) \
+	{#name, StringIdConst24(#name), NETPROP_FLAG_SEND | NETPROP_FLAG_ARRAY, NetPropType<std::remove_extent_t<decltype(NetPropertyHostType::name)>>::type, offsetOf(NetPropertyHostType, name), sizeof(NetPropertyHostType::name), nullptr},
+
 #define DEFINE_SENDPROP_EMBEDDED(name) \
 	{#name, StringIdConst24(#name), NETPROP_FLAG_SEND, NETPROP_NETPROP, offsetOf(NetPropertyHostType, name), 0, &memb(NetPropertyHostType, name).netPropertyMap },
 

@@ -221,6 +221,28 @@ langs.AddValue("Russian");
 - `Clone()` (new section outside the pool), `CopyTo(dest)`, `MergeFrom(base, recursive)`.
 - `Equals(other)`: same names (case-insensitive), value strings and nested keys in the same order.
 
+### Lua tables with types
+
+`KVSection:FromTable(tbl, true, nil, true)` of `eqKeyValues.lua` keeps the types, `ToTable` reads them back. The key `__type` has
+the name of the type:
+
+```
+bombsLeft 3;
+target
+{
+	__type Vector3D;
+	x 1.5;
+	y -2;
+	z 3;
+};
+```
+
+- `__type` is the name from the metatable. The type has `__kvwrite` (returns the fields) and `__kvread` (makes the value from
+  them), in `eqVectorMath.lua` for the vectors and `Quaternion`. A section with an unknown `__type` is read as a plain table.
+- `__type table` marks empty tables and the root section, so that lists of one element stay lists.
+- Numbers are 32 bit int and float. The binary form keeps the type of each value. The text form does not: bools are read as 0
+  and 1, numeric strings as numbers (as strings with `autoConvert = false`, together with the numbers).
+
 ## Description-based parsing and writing (`KeyValuesDesc.h`)
 
 Plain structures can be filled from a section with field descriptions, and written back into a
