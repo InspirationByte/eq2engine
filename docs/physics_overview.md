@@ -476,6 +476,8 @@ the joints of the model (`CEqStudioGeom::GetJoints`), used by egfMan2 and the ga
   joints have `CONSTRAINT_FLAG_SKIP_INTERCOLLISION`: the parts of a joint overlap at it and don't
   collide, neither do the objects ignored in the model (`physobject_t::ignoreObjects`, `ignoreCollision` in the
   script, `CEqRigidBody::AddIgnoredBody`); other parts of the ragdoll and other ragdolls collide by the masks;
+- `mainBody` of the constructor is the body of the first part when it is an object of its own that has the other parts hung on
+  it: its owner makes it from the same physics object, adds it to the world and deletes it after the ragdoll;
 - `SetBoneTransform(bones, transform)` places the bodies by the bone matrices (translation in the
   last row, as the bone matrices keep it; `maTransform::toMatrix` keeps it in the last column, transpose it);
 - `GetVisualBonesTransforms(bones, interpRatio)` returns the bone matrices relative to `GetPosition()`,

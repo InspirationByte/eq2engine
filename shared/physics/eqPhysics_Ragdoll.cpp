@@ -49,9 +49,10 @@ static maMat4 physGetRagdollBodyMatrix(const CEqRigidBody* body, float interpRat
 	return physMakeBoneMatrix(orientation, position);
 }
 
-CEqRagdoll::CEqRagdoll(CEqPhysicsWorld& physWorld, const StudioPhysData& physModel, ArrayCRef<StudioJoint> joints)
+CEqRagdoll::CEqRagdoll(CEqPhysicsWorld& physWorld, const StudioPhysData& physModel, ArrayCRef<StudioJoint> joints, CEqRigidBody* mainBody)
 	: m_physWorld(physWorld)
 	, m_studioBones(joints)
+	, m_mainBody(mainBody)
 {
 	if (physModel.usageType != PHYSMODEL_USAGE_RAGDOLL)
 	{
@@ -96,20 +97,24 @@ CEqRagdoll::CEqRagdoll(CEqPhysicsWorld& physWorld, const StudioPhysData& physMod
 		if (boneIdx == -1)
 			continue;
 
-		CEqRigidBody* body = PPNew CEqRigidBody();
-		body->Initialize(physObj);
-
-		const eqPhysSurfParam* physSurfParam = m_physWorld.FindSurfaceParam(physObj.desc.surfaceprops);
-		body->SetFriction(physSurfParam ? physSurfParam->friction : RAGDOLL_DEFAULT_FRICTION);
-		body->SetRestitution(physSurfParam ? physSurfParam->restitution : RAGDOLL_DEFAULT_RESTITUTION);
-		body->SetMass(physObj.desc.mass);
-		body->SetContents(COLLISION_GROUP_DEBRIS);
-		body->SetCollideMask(COLLISION_GROUP_WORLD | COLLISION_GROUP_DEBRIS);	// the parts without a common joint collide
-		body->SetUserData(reinterpret_cast<void*>(static_cast<intptr_t>(physObj.desc.bodyPartId)));
-		body->SetPosition(physObj.desc.offset);
-
 		Part& part = m_parts[i];
-		part.body = body;
+		part.body = i == 0 ? m_mainBody : nullptr;
+		if (!part.body)
+		{
+			CEqRigidBody* body = PPNew CEqRigidBody();
+			body->Initialize(physObj);
+
+			const eqPhysSurfParam* physSurfParam = m_physWorld.FindSurfaceParam(physObj.desc.surfaceprops);
+			body->SetFriction(physSurfParam ? physSurfParam->friction : RAGDOLL_DEFAULT_FRICTION);
+			body->SetRestitution(physSurfParam ? physSurfParam->restitution : RAGDOLL_DEFAULT_RESTITUTION);
+			body->SetMass(physObj.desc.mass);
+			body->SetContents(COLLISION_GROUP_DEBRIS);
+			body->SetCollideMask(COLLISION_GROUP_WORLD | COLLISION_GROUP_DEBRIS);	// the parts without a common joint collide
+			body->SetUserData(reinterpret_cast<void*>(static_cast<intptr_t>(physObj.desc.bodyPartId)));
+			body->SetPosition(physObj.desc.offset);
+			part.body = body;
+		}
+
 		part.boneFrame = m_studioBones[boneIdx].absTrans;
 		part.boneFrame.rows[3] -= maVec4(physObj.desc.offset, 0.0f);
 	}
@@ -174,7 +179,10 @@ CEqRagdoll::~CEqRagdoll()
 	}
 
 	for (Part& part : m_parts)
-		delete part.body;
+	{
+		if (part.body != m_mainBody)
+			delete part.body;
+	}
 }
 
 void CEqRagdoll::AddToWorld()
@@ -185,7 +193,7 @@ void CEqRagdoll::AddToWorld()
 	m_inWorld = true;
 	for (Part& part : m_parts)
 	{
-		if (part.body)
+		if (part.body && part.body != m_mainBody)
 			m_physWorld.AddBody(part.body);
 	}
 
@@ -228,7 +236,7 @@ void CEqRagdoll::RemoveFromWorld()
 
 	for (Part& part : m_parts)
 	{
-		if (part.body)
+		if (part.body && part.body != m_mainBody)
 			m_physWorld.RemoveBody(part.body);
 	}
 }

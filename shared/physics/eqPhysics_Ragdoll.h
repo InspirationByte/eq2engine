@@ -18,8 +18,10 @@ struct StudioPhysData;
 class CEqRagdoll
 {
 public:
-	// bodies are created in the bind pose of the joints, the physics model must be a ragdoll
-	CEqRagdoll(CEqPhysicsWorld& physWorld, const StudioPhysData& physModel, ArrayCRef<StudioJoint> joints);
+	// Bodies are created in the bind pose of the joints, the physics model must be a ragdoll.
+	// @mainBody is the body of the first part when it is a separate object that has the other parts hung on it: made
+	// from the same physics object, set up, added to the world and deleted by its owner, after the ragdoll
+	CEqRagdoll(CEqPhysicsWorld& physWorld, const StudioPhysData& physModel, ArrayCRef<StudioJoint> joints, CEqRigidBody* mainBody = nullptr);
 	~CEqRagdoll();
 
 	// adds bodies and joints to the world (starts simulation)
@@ -140,6 +142,7 @@ protected:
 	Map<int16, int16>		m_boneToPartIds{ PP_SL };
 	Map<int16, int16>		m_farParents{ PP_SL };
 
+	CEqRigidBody*			m_mainBody{ nullptr };		// not owned
 	float					m_muscleStrength{ 0.0f };
 	bool					m_inWorld{ false };
 };
