@@ -75,28 +75,6 @@ public:
 	{
 	}
 
-	ArrayRef<T>& operator=(std::nullptr_t)
-	{
-		m_data = nullptr;
-		m_numElem = 0;
-		return *this;
-	}
-
-	template<typename ARRAY_TYPE>
-	ArrayRef<T>& operator=(const ARRAY_TYPE& other)
-	{
-		m_data = other.m_data;
-		m_numElem = other.m_numElem;
-		return *this;
-	}
-
-	ArrayRef<T>& operator=(const ArrayRef<T>& other)
-	{
-		m_data = const_cast<T*>(other.m_data);
-		m_numElem = other.m_numElem;
-		return *this;
-	}
-
 	T& operator[](int index)
 	{
 		ASSERT_MSG(index >= 0 && index < m_numElem, "ArrayRef<%s> invalid index %d (numElem = %d)", typeid(T).name(), index, m_numElem);
@@ -194,35 +172,6 @@ public:
 	ArrayCRef(T(&otherArray)[N])
 		: m_data(otherArray), m_numElem(N)
 	{
-	}
-
-	ArrayRef<T>& operator=(std::nullptr_t)
-	{
-		m_data = nullptr;
-		m_numElem = 0;
-		return *this;
-	}
-
-	template<typename ARRAY_TYPE>
-	ArrayCRef<T>& operator=(const ARRAY_TYPE& other)
-	{
-		m_data = other.ptr();
-		m_numElem = other.numElem();
-		return *this;
-	}
-
-	ArrayCRef<T>& operator=(const ArrayRef<T>& other)
-	{
-		m_data = other.m_data;
-		m_numElem = other.m_numElem;
-		return *this;
-	}
-
-	ArrayCRef<T>& operator=(const ArrayCRef<T>& other)
-	{
-		m_data = other.m_data;
-		m_numElem = other.m_numElem;
-		return *this;
 	}
 
 	const T& operator[](int index) const
